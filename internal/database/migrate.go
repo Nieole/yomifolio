@@ -107,6 +107,7 @@ func Migrate(dbPath string) error {
 		// 非提案证据来源（种类 + id）；提案来源仍走 review_id，存量行两列留空。
 		{table: "series_metadata_provenance", name: "evidence_kind", definition: "TEXT NOT NULL DEFAULT ''"},
 		{table: "series_metadata_provenance", name: "evidence_id", definition: "INTEGER NOT NULL DEFAULT 0"},
+		{table: "series_identification_decisions", name: "not_found_considered", definition: "TEXT NOT NULL DEFAULT '[]'"},
 	} {
 		if err := ensureColumn(db, column.table, column.name, column.definition); err != nil {
 			return err

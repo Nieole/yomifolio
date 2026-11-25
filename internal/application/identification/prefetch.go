@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -88,18 +89,80 @@ func (s *Service) WithPrefetch(access PrefetchAccess) *Service {
 	return s
 }
 
-// pendingSQL selects unprocessed series in scope (0 means every library) without a packet.
-const pendingSQL = `SELECT s.id FROM series s LEFT JOIN series_identification_decisions d ON d.series_id=s.id
-WHERE (?=0 OR s.library_id=?) AND (` + statusSQL + `)='unprocessed'
- AND NOT EXISTS(SELECT 1 FROM series_evidence_packets p WHERE p.series_id=s.id) ORDER BY s.id`
+// staleAfter is the age past which a packet is withheld from claims until a refresh replaces it.
+const staleAfter = 30 * 24 * time.Hour
+
+// offeredSQL holds for series offered for identification: unprocessed, or not found while an
+// enabled source (:sources, a JSON array) is newly enabled, i.e. neither searched for the verdict
+// nor among the sources enabled when its packet was fetched.
+const offeredSQL = `((` + statusSQL + `)='unprocessed' OR ((` + statusSQL + `)='not_found' AND EXISTS(SELECT 1 FROM json_each(:sources) e WHERE e.value NOT IN (SELECT n.value FROM json_each(d.not_found_sources) n) AND e.value NOT IN (SELECT n.value FROM json_each(d.not_found_considered) n))))`
+
+// readySQL holds when packet p may be handed out: fetched after :stale, and after the not-found
+// verdict a newly enabled source reopened.
+const readySQL = `(p.series_id IS NOT NULL AND p.fetched_at>=:stale AND (d.not_found_at IS NULL OR p.fetched_at>d.not_found_at))`
+
+// fromSQL joins a series with its decisions and packet for offeredSQL and readySQL.
+const fromSQL = ` FROM series s LEFT JOIN series_identification_decisions d ON d.series_id=s.id LEFT JOIN series_evidence_packets p ON p.series_id=s.id `
+
+// pendingSQL selects offered series in scope (0 means every library) without a ready packet,
+// narrowed to one selection.
+const pendingSQL = `SELECT s.id` + fromSQL + `WHERE (:library=0 OR s.library_id=:library) AND ` + offeredSQL + ` AND NOT ` + readySQL + `
+ AND (:since='' OR (p.series_id IS NULL AND s.created_at>=:since)) AND (NOT :outdated OR p.series_id IS NOT NULL) ORDER BY s.id`
+
+// prefetchSelection narrows a run to part of the pending series. The zero value takes them all.
+type prefetchSelection struct {
+	// since keeps series without a packet created at or after it (SQLite timestamp text).
+	since string
+	// outdated keeps series whose packet exists but is stale or predates a reopening.
+	outdated bool
+}
+
+// readiness binds the named parameters of offeredSQL and readySQL.
+func (s *Service) readiness() []any {
+	sources := []string{}
+	if s.prefetch != nil {
+		sources = delegated.CatalogSources(s.prefetch.Config())
+	}
+	raw, _ := json.Marshal(sources)
+	return []any{sql.Named("sources", string(raw)), sql.Named("stale", s.now().UTC().Add(-staleAfter))}
+}
 
 // ErrLibraryNotFound reports a prefetch scope naming no library.
 var ErrLibraryNotFound = errors.New("library not found")
 
 // StartPrefetch launches one prefetch run over a library, or over every library when libraryID
-// is 0. It only fetches unprocessed series without an evidence packet, so a run started after an
+// is 0. It only fetches offered series without a ready packet, so a run started after an
 // interruption continues where the last one stopped; with nothing pending it launches no run.
 func (s *Service) StartPrefetch(ctx context.Context, libraryID int64, trigger task.Trigger) (task.Launched, error) {
+	return s.startPrefetch(ctx, libraryID, trigger, prefetchSelection{})
+}
+
+// ChainPrefetch follows a completed library scan with a prefetch over the series that scan
+// added. It only runs while the MCP endpoint is configured, since no agent can claim otherwise.
+func (s *Service) ChainPrefetch(ctx context.Context, libraryID int64, since time.Time) {
+	if s.prefetch == nil {
+		return
+	}
+	if origin, err := s.prefetch.Config().MCP.Origin(); origin == nil || err != nil {
+		return
+	}
+	_, err := s.startPrefetch(ctx, libraryID, task.TriggerChained, prefetchSelection{since: since.UTC().Format(time.DateTime)})
+	if err != nil && !errors.Is(err, task.ErrRunAlreadyActive) {
+		slog.WarnContext(ctx, "Evidence prefetch after scan not started", "library_id", libraryID, "error", err)
+	}
+}
+
+// refreshOutdated starts a refresh of the outdated packets in each library a claim found them in.
+func (s *Service) refreshOutdated(ctx context.Context, libraries []int64) {
+	for _, id := range libraries {
+		_, err := s.startPrefetch(ctx, id, task.TriggerChained, prefetchSelection{outdated: true})
+		if err != nil && !errors.Is(err, task.ErrRunAlreadyActive) {
+			slog.WarnContext(ctx, "Evidence packet refresh not started", "library_id", id, "error", err)
+		}
+	}
+}
+
+func (s *Service) startPrefetch(ctx context.Context, libraryID int64, trigger task.Trigger, selection prefetchSelection) (task.Launched, error) {
 	if s.prefetch == nil {
 		return task.Launched{}, errors.New("evidence prefetch is not assembled")
 	}
@@ -113,7 +176,7 @@ func (s *Service) StartPrefetch(ctx context.Context, libraryID int64, trigger ta
 			return task.Launched{}, err
 		}
 	}
-	pending, err := s.pendingSeries(ctx, libraryID)
+	pending, err := s.pendingSeries(ctx, libraryID, selection)
 	if err != nil || len(pending) == 0 {
 		return task.Launched{}, err
 	}
@@ -124,13 +187,14 @@ func (s *Service) StartPrefetch(ctx context.Context, libraryID int64, trigger ta
 		spec.LibraryIDs = []int64{libraryID}
 		spec.Key = fmt.Sprintf("%s_library_%d", PrefetchType, libraryID)
 	}
-	return s.prefetch.Start(ctx, spec, func(ctx context.Context, h *runhandle.Handle) (task.Result, error) {
-		return s.runPrefetch(ctx, h, libraryID)
+	return s.prefetch.Start(context.WithoutCancel(ctx), spec, func(ctx context.Context, h *runhandle.Handle) (task.Result, error) {
+		return s.runPrefetch(ctx, h, libraryID, selection)
 	})
 }
 
-func (s *Service) pendingSeries(ctx context.Context, libraryID int64) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, pendingSQL, libraryID, libraryID)
+func (s *Service) pendingSeries(ctx context.Context, libraryID int64, selection prefetchSelection) ([]int64, error) {
+	args := append(s.readiness(), sql.Named("library", libraryID), sql.Named("since", selection.since), sql.Named("outdated", selection.outdated))
+	rows, err := s.db.QueryContext(ctx, pendingSQL, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -146,8 +210,8 @@ func (s *Service) pendingSeries(ctx context.Context, libraryID int64) ([]int64, 
 	return ids, rows.Err()
 }
 
-func (s *Service) runPrefetch(ctx context.Context, h *runhandle.Handle, libraryID int64) (task.Result, error) {
-	pending, err := s.pendingSeries(ctx, libraryID)
+func (s *Service) runPrefetch(ctx context.Context, h *runhandle.Handle, libraryID int64, selection prefetchSelection) (task.Result, error) {
+	pending, err := s.pendingSeries(ctx, libraryID, selection)
 	if err != nil {
 		return task.Result{}, err
 	}
@@ -179,7 +243,8 @@ func (s *Service) runPrefetch(ctx context.Context, h *runhandle.Handle, libraryI
 }
 
 // prefetchSeries builds and stores one packet; it stores nothing when every source failed, so
-// the series stays pending for the next run.
+// the series stays pending for the next run. A not-found series reopened by a newly enabled
+// source is searched on the sources its verdict has not covered only.
 func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, seriesID int64) (bool, error) {
 	local, libraryID, books, err := s.localClues(ctx, seriesID)
 	if err != nil {
@@ -204,7 +269,16 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 	}
 	packet := EvidencePacket{SeriesID: seriesID, FetchedAt: s.now().UTC(), Queries: searchTerms(local), Local: local}
 	cfg := s.prefetch.Config()
-	names := delegated.CatalogSources(cfg)
+	_, covered, err := notFoundSources(ctx, s.db, seriesID)
+	if err != nil {
+		return false, err
+	}
+	var names []string
+	for _, name := range delegated.CatalogSources(cfg) {
+		if !slices.Contains(covered, name) {
+			names = append(names, name)
+		}
+	}
 	bySource := make(map[string]*SourceEvidence, len(names))
 	for _, name := range names {
 		packet.Sources = append(packet.Sources, SourceEvidence{Source: name, Status: EvidenceUnavailable, Candidates: []EvidenceCandidate{}})
@@ -212,15 +286,15 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 	for i := range packet.Sources {
 		bySource[packet.Sources[i].Source] = &packet.Sources[i]
 	}
-	source := s.prefetch.Source
-	if !s.prefetch.Unthrottled {
-		source = func(cfg config.Config, name string) metadata.Provider {
-			p := s.prefetch.Source(cfg, name)
-			if p == nil {
-				return nil
-			}
-			return throttledSource{Provider: p, name: name, throttle: s.throttle}
+	source := func(cfg config.Config, name string) metadata.Provider {
+		if bySource[name] == nil {
+			return nil
 		}
+		p := s.prefetch.Source(cfg, name)
+		if p == nil || s.prefetch.Unthrottled {
+			return p
+		}
+		return throttledSource{Provider: p, name: name, throttle: s.throttle}
 	}
 	available := false
 	for _, query := range packet.Queries {
@@ -349,12 +423,30 @@ func storedEvidence(ctx context.Context, q queryer, seriesID int64) (EvidencePac
 	return packet, nil
 }
 
-// prefetchCounts counts the unprocessed series of one library with and without a packet.
+// prefetchCounts counts the offered series of one library with and without a ready packet.
 func (s *Service) prefetchCounts(ctx context.Context, libraryID int64) (PrefetchProgress, error) {
 	var out PrefetchProgress
-	var total int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*), count(p.series_id) FROM series s LEFT JOIN series_identification_decisions d ON d.series_id=s.id
-LEFT JOIN series_evidence_packets p ON p.series_id=s.id WHERE s.library_id=? AND (`+statusSQL+`)='unprocessed'`, libraryID).Scan(&total, &out.Ready)
-	out.Pending = total - out.Ready
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(`+readySQL+`),0), coalesce(sum(NOT `+readySQL+`),0)`+fromSQL+`WHERE s.library_id=:library AND `+offeredSQL,
+		append(s.readiness(), sql.Named("library", libraryID))...).Scan(&out.Ready, &out.Pending)
 	return out, err
+}
+
+// notFoundSources reads the sources a standing not-found verdict searched, and those it covered:
+// searched or enabled when its packet was fetched. Both are nil without such a verdict.
+func notFoundSources(ctx context.Context, q queryer, seriesID int64) (searched, covered []string, err error) {
+	var rawSearched, rawConsidered string
+	err = q.QueryRowContext(ctx, `SELECT not_found_sources, not_found_considered FROM series_identification_decisions WHERE series_id=? AND not_found_at IS NOT NULL`, seriesID).Scan(&rawSearched, &rawConsidered)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var considered []string
+	if err = json.Unmarshal([]byte(rawSearched), &searched); err == nil {
+		err = json.Unmarshal([]byte(rawConsidered), &considered)
+	}
+	covered = append(slices.Clone(searched), considered...)
+	slices.Sort(covered)
+	return searched, slices.Compact(covered), err
 }
