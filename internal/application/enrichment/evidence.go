@@ -71,7 +71,7 @@ func (s *Service) ApplyEvidence(ctx context.Context, actor delegated.Subject, in
 	}
 	seen := map[string]bool{}
 	for _, f := range in.Fields {
-		if seen[f] || f == "cover" || !slices.Contains([]string{"title", "summary", "publisher", "status", "rating", "tags", "source_links", "authors"}, f) {
+		if seen[f] || !slices.Contains([]string{"title", "summary", "publisher", "status", "rating", "tags", "source_links", "authors"}, f) {
 			return Operation{}, delegated.ErrInvalid
 		}
 		seen[f] = true

@@ -88,7 +88,7 @@ func applyDigest(in Input) string {
 }
 func expectedCommand(e ExpectedState) expectedV1 {
 	expected := expectedV1{Title: e.Title, Summary: e.Summary, Publisher: e.Publisher, Status: e.Status, Rating: e.Rating, Tags: e.Tags}
-	// Preserve base08's nil versus empty link representation, as for tags above.
+	// Preserve base08's nil versus empty link representation, as for tags.
 	if e.Links != nil {
 		expected.Links = make([]linkV1, 0, len(e.Links))
 	}

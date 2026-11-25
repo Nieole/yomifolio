@@ -66,8 +66,13 @@ func TestNonProposalEvidenceProvenanceAndUndo(t *testing.T) {
 	}
 	for rows.Next() {
 		var f string
-		_ = rows.Scan(&f)
+		if err = rows.Scan(&f); err != nil {
+			t.Fatal(err)
+		}
 		fields = append(fields, f)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	rows.Close()
 	if len(fields) != 1 || fields[0] != "title" {

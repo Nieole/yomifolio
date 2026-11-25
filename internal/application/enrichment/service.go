@@ -565,7 +565,7 @@ func changedFields(fields []FieldAudit) []string {
 }
 
 // fieldEvidence is the per-field source evidence for one operation, independent of
-// where it was confirmed (proposals today, other durable conclusions later).
+// which durable source confirmed it.
 type fieldEvidence struct {
 	byField map[string][]metadata.FieldEvidence
 	reason  string
