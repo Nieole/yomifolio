@@ -150,7 +150,7 @@ Other tools:
 - library_get_identification_progress: counts of series per identification state and prefetch progress.
 - library_get_identification_images: local cover, chosen page thumbnails and candidate covers to compare; library_get_series_cover and library_get_page_thumbnails read the series' own images.
 - library_get_series, library_find_series, library_list_books, library_get_book_clues: read a series, its books and file clues.
-- library_replace_identification: replace a wrong identification; the old entry is excluded from then on.
+- library_replace_identification: replace your own wrong identification with another packet candidate; the unchanged fields the old entry filled are withdrawn.
 - library_correct_series_field: correct one field value of a series.
 - library_correct_series_authors: swap wrong author credits on one identified series.
 - library_improve_series_cover: replace an archive-generated cover with a better page of the same series.

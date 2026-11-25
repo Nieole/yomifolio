@@ -1272,6 +1272,7 @@ export const messages: MessageCatalog = {
     'series.metadataReview.description': 'Scraped and AI-generated fields land here first. Apply them explicitly to update the series and record provenance.',
     'series.metadataReview.pendingCount': '{{count}} pending',
     'series.metadataReview.unknownSource': 'Unknown source',
+    'series.metadataReview.identifiedSource': 'Identified',
     'series.metadataReview.confidence': 'Confidence {{value}}',
     'series.metadataReview.apply': 'Apply',
     'series.metadataReview.reject': 'Reject',

@@ -129,6 +129,11 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 	if err = authorize(ctx, tx, actor, current.LibraryID, true); err != nil {
 		return Operation{}, err
 	}
+	// A delegated credential undoes only what a delegated credential did; a receipt left by a
+	// person, such as an owner's identification, is out of its reach.
+	if actor.CredentialID != "" && original.Actor.CredentialID == "" {
+		return Operation{}, delegated.ErrDenied
+	}
 	digest := undoDigest(in)
 	if out, found, e := retry(ctx, j, actor, in.RequestKey, digest); e != nil || found {
 		return out, e
@@ -164,8 +169,9 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 				continue
 			}
 			out.Fields = append(out.Fields, field)
-			// A replaced scan placeholder title is restored under the lock it kept.
-			placeholder := field.Field == "title" && original.Before.Title != nil && *original.Before.Title == current.Name
+			// A replaced scan placeholder title is restored under the lock it kept, and a title a
+			// withdrawal put back to the placeholder is replaced again the way supplementation did.
+			placeholder := field.Field == "title" && (original.Before.Title != nil && *original.Before.Title == current.Name || original.After.Title != nil && *original.After.Title == current.Name)
 			if (seriesmeta.EnrichmentLocked(current, field.Field) && !placeholder) || !same(before, original.After, field.Field) || (field.Field == "cover" && (before.Cover == nil || before.Cover.Locked)) {
 				out.Outcome = "conflict"
 				out.Reason = "current field or lock differs from operation after-state"

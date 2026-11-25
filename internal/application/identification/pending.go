@@ -213,8 +213,9 @@ func (s *Service) ownerTx(ctx context.Context, seriesID int64) (*sql.Tx, Status,
 
 func conflict(reason string) error { return fmt.Errorf("%w: %s", ErrConflict, reason) }
 
-// ConfirmPendingCandidate confirms the owner's pick of an evidence-packet candidate through
-// ConfirmByOwner, with the full source metadata kept beside the packet. A candidate missing from
+// ConfirmPendingCandidate confirms the owner's pick of an evidence-packet candidate as
+// ConfirmByOwner does, with the full source metadata kept beside the packet. The series' status,
+// the packet and the exclusions are read in the same write transaction. A candidate missing from
 // the packet, an excluded one included, or an owner-reviewed series is ErrConflict.
 func (s *Service) ConfirmPendingCandidate(ctx context.Context, userID, seriesID int64, ref CandidateRef) error {
 	tx, status, err := s.ownerTx(ctx, seriesID)
@@ -247,9 +248,17 @@ func (s *Service) ConfirmPendingCandidate(ctx context.Context, userID, seriesID 
 			picked.SourceID = id
 		}
 	}
-	_ = tx.Rollback()
-	_, err = s.ConfirmByOwner(ctx, userID, seriesID, ref.Source, picked)
-	return err
+	published, err := s.confirmByOwnerTx(ctx, tx, userID, seriesID, ref.Source, picked)
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if published {
+		s.enrichment.Published()
+	}
+	return nil
 }
 
 // ExcludeCandidate records the owner's veto of a candidate; it leaves the evidence packet and

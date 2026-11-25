@@ -29,14 +29,8 @@ func (c *administrationHTTP) withdrawOwnerReviewed(w http.ResponseWriter, r *htt
 
 // getSeriesEvidence reads the stored evidence packet; a series without one is 404.
 func (c *administrationHTTP) getSeriesEvidence(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	id, err := strconv.ParseInt(chi.URLParam(r, "seriesId"), 10, 64)
-	if err != nil || id <= 0 {
-		jsonError(w, http.StatusBadRequest, "Invalid series id")
-		return
-	}
-	if c.identification == nil {
-		http.NotFound(w, r)
+	id, ok := c.identificationSeries(w, r)
+	if !ok {
 		return
 	}
 	packet, err := c.identification.Evidence(r.Context(), id)
@@ -53,20 +47,14 @@ func (c *administrationHTTP) getSeriesEvidence(w http.ResponseWriter, r *http.Re
 // startSeriesResearch starts a custom search of one series as a run; the run is read and
 // cancelled through the task center.
 func (c *administrationHTTP) startSeriesResearch(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	id, err := strconv.ParseInt(chi.URLParam(r, "seriesId"), 10, 64)
-	if err != nil || id <= 0 {
-		jsonError(w, http.StatusBadRequest, "Invalid series id")
-		return
-	}
-	if c.identification == nil {
-		http.NotFound(w, r)
+	id, ok := c.identificationSeries(w, r)
+	if !ok {
 		return
 	}
 	var in struct {
 		Query string `json:"query"`
 	}
-	if err = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
@@ -83,15 +71,25 @@ func (c *administrationHTTP) startSeriesResearch(w http.ResponseWriter, r *http.
 	}
 }
 
-func (c *administrationHTTP) respondIdentification(w http.ResponseWriter, r *http.Request, run func(int64) (identification.SeriesIdentification, error)) {
+// identificationSeries marks the answer uncacheable and reads the series id of an identification
+// route; it has answered when ok is false.
+func (c *administrationHTTP) identificationSeries(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(chi.URLParam(r, "seriesId"), 10, 64)
 	if err != nil || id <= 0 {
 		jsonError(w, http.StatusBadRequest, "Invalid series id")
-		return
+		return 0, false
 	}
 	if c.identification == nil {
 		http.NotFound(w, r)
+		return 0, false
+	}
+	return id, true
+}
+
+func (c *administrationHTTP) respondIdentification(w http.ResponseWriter, r *http.Request, run func(int64) (identification.SeriesIdentification, error)) {
+	id, ok := c.identificationSeries(w, r)
+	if !ok {
 		return
 	}
 	out, err := run(id)
@@ -127,11 +125,13 @@ func (c *administrationHTTP) listPendingIdentification(w http.ResponseWriter, r 
 }
 
 func (c *administrationHTTP) confirmPendingCandidate(w http.ResponseWriter, r *http.Request) {
+	user, ok := userFromContext(r.Context())
+	if !ok {
+		w.Header().Set("Cache-Control", "no-store")
+		jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
+		return
+	}
 	c.pendingCandidateAction(w, r, func(id int64, ref identification.CandidateRef) error {
-		user, ok := userFromContext(r.Context())
-		if !ok {
-			return errors.New("no signed-in user")
-		}
 		return c.identification.ConfirmPendingCandidate(r.Context(), user.ID, id, ref)
 	})
 }
@@ -175,14 +175,8 @@ func (c *administrationHTTP) pendingCandidateAction(w http.ResponseWriter, r *ht
 }
 
 func (c *administrationHTTP) pendingAction(w http.ResponseWriter, r *http.Request, run func(int64) error) {
-	w.Header().Set("Cache-Control", "no-store")
-	id, err := strconv.ParseInt(chi.URLParam(r, "seriesId"), 10, 64)
-	if err != nil || id <= 0 {
-		jsonError(w, http.StatusBadRequest, "Invalid series id")
-		return
-	}
-	if c.identification == nil {
-		http.NotFound(w, r)
+	id, ok := c.identificationSeries(w, r)
+	if !ok {
 		return
 	}
 	c.respondPending(w, r, id, run(id))

@@ -146,7 +146,7 @@ export function SeriesMetadataReviewPanel({
               <span key={row.field_name} className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/10 bg-gray-950/70 px-3 py-2 text-xs text-gray-300">
                 <span className="font-semibold text-white">{row.label}</span>
                 <span className="text-gray-500">{row.source || t('series.metadataReview.unknownSource')}</span>
-                <span className="text-gray-600">{percent(row.confidence)}</span>
+                <span className="text-gray-600">{row.identified ? t('series.metadataReview.identifiedSource') : percent(row.confidence)}</span>
               </span>
             ))}
           </div>

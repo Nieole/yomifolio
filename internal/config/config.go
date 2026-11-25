@@ -615,8 +615,12 @@ func BuildLLMEndpoint(cfg *Config) string {
 	return LLMEndpoint(LLMConnection{Provider: cfg.LLM.Provider, APIMode: cfg.LLM.APIMode, BaseURL: cfg.LLM.BaseURL, RequestPath: cfg.LLM.RequestPath})
 }
 
+// IdentificationSources are the metadata sources a series can be identified on, in default
+// priority order; every Go list of source names derives from it.
+var IdentificationSources = []string{"bangumi", "anilist", "mangadex", "myanimelist", "comicvine"}
+
 // DefaultSourcePriority is the source priority when none is configured.
-var DefaultSourcePriority = []string{"bangumi", "anilist", "mangadex", "myanimelist", "comicvine"}
+var DefaultSourcePriority = slices.Clone(IdentificationSources)
 
 // SourcePriority returns the configured catalog source priority: known names in their configured
 // order, then every known source left out, in default order. Unknown names are ignored.
@@ -632,17 +636,16 @@ func SourcePriority(cfg Config) []string {
 }
 
 // DefaultTagMinVotes, DefaultTagBlocklist and DefaultTagMaxAdded are the tag policy when none is
-// configured. The blocklist covers medium, region, year and personal-state labels; an entry
-// wrapped in slashes is a regular expression.
+// configured. The blocklist covers medium, region, year and personal-state labels and the source
+// names; an entry wrapped in slashes is a regular expression.
 var (
 	DefaultTagMinVotes  = 10
-	DefaultTagBlocklist = []string{
+	DefaultTagBlocklist = append([]string{
 		"漫画", "日漫", "国漫", "韩漫", "条漫", "单行本", "连载", "完结", "已完结", "manga", "manhwa", "manhua", "comic", "comics", "webtoon", "one shot",
 		"日本", "中国", "韩国", "美国", "台湾", "香港", "japan", "china", "korea", "japanese", "chinese", "korean",
 		"/^[0-9]{4}年?$/", "/^[0-9]{4}年[0-9]{1,2}月$/", "/^[0-9]{2,4}年代$/",
 		"已购", "已买", "已读", "未读", "想读", "在读", "已看", "未看", "收藏", "推荐", "神作", "补完", "弃",
-		"bangumi", "anilist", "mangadex", "myanimelist", "comicvine",
-	}
+	}, IdentificationSources...)
 	DefaultTagMaxAdded = 8
 )
 

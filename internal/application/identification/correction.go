@@ -59,8 +59,8 @@ const (
 
 // Replace swaps an agent-confirmed identification of one source for another evidence-packet
 // candidate: it withdraws the fields the old identification filled that nobody changed since,
-// then confirms the new entry, which supplements as usual. Human-confirmed identifications are
-// refused. The same request key replays the stored result.
+// then confirms the new entry, which supplements as usual. Human-confirmed identifications and
+// series before a human, up for recheck or owner-reviewed are refused. The same request key replays the stored result.
 func (s *Service) Replace(ctx context.Context, subject delegated.Subject, in ReplaceInput) (ReplaceResult, error) {
 	reason := strings.TrimSpace(in.Reason)
 	if in.RequestKey == "" || len(in.RequestKey) > maxRequestKeyBytes || in.SeriesID <= 0 || in.Source == "" || in.EntryID == "" || reason == "" || utf8.RuneCountInString(reason) > maxReasonRunes {
@@ -134,8 +134,8 @@ func (s *Service) Replace(ctx context.Context, subject delegated.Subject, in Rep
 
 // replace performs the replacement inside tx, or returns a rejection.
 func (s *Service) replace(ctx context.Context, tx *sql.Tx, subject delegated.Subject, in ReplaceInput, reason string, status Status, out *ReplaceResult) error {
-	if status == OwnerReviewed {
-		return rejection("the owner reviewed this series; leave it as it is")
+	if e := refuseHumanStatus(status); e != nil {
+		return e
 	}
 	if s.enrichment == nil {
 		return errors.New("identification replacement needs supplementation")

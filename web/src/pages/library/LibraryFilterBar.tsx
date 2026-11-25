@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Filter, FilterX, Search, X } from 'lucide-react';
+import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { normalizeSeriesStatus } from '../../i18n/status';
 import type { NamedOption } from './types';
@@ -58,6 +59,7 @@ export function LibraryFilterBar({
   onAuthorSearch,
 }: LibraryFilterBarProps) {
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
   const [open, setOpen] = useState(false);
   const [tagSearch, setTagSearch] = useState('');
   const [authorSearch, setAuthorSearch] = useState('');
@@ -390,7 +392,8 @@ export function LibraryFilterBar({
             </div>
           </div>
 
-          {/* 识别状态 */}
+          {/* 识别状态：所有者的筛选，普通用户不显示 */}
+          {isAdmin && (
           <div className="flex flex-col lg:flex-row gap-3 py-5 border-t border-gray-800/30">
             <div className="flex items-center lg:w-32 shrink-0 h-9">
               <span className="text-gray-400 font-medium text-sm">{t('library.filters.identificationLabel')}</span>
@@ -421,6 +424,7 @@ export function LibraryFilterBar({
               ))}
             </div>
           </div>
+          )}
 
           {/* 评分区间 0–10 */}
           <div className="flex flex-col lg:flex-row gap-3 py-5 border-t border-gray-800/30">

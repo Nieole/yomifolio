@@ -1272,6 +1272,7 @@ export const messages: MessageCatalog = {
     'series.metadataReview.description': '刮削和 AI 生成的字段会先进入这里，确认后才会写入系列，并记录来源与置信度。',
     'series.metadataReview.pendingCount': '{{count}} 项待审核',
     'series.metadataReview.unknownSource': '未知来源',
+    'series.metadataReview.identifiedSource': '已识别',
     'series.metadataReview.confidence': '置信度 {{value}}',
     'series.metadataReview.apply': '应用',
     'series.metadataReview.reject': '拒绝',

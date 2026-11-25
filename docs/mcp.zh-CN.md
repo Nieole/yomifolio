@@ -108,7 +108,7 @@ go build -o mcp-proxy ./cmd/mcp-proxy
 agent 领取之前，服务端要先备好证据包：在资料库（或全库）的批量刮削按钮上启动一次预取。此后每次资料库扫描完成都会自动为新系列预取。
 
 1. `library_claim_identification_batch` 一次发放最多 20 个系列及其证据包（本地线索，加每个来源最多 3 条候选），租约 30 分钟；并发领取互不重叠。
-2. `library_submit_identification_verdicts` 每个系列一条裁决，附一句理由：`identify`（每个来源指一条候选，可多来源）、`not_found`，或带分类的 `report`（`ambiguous_candidates`、`uncertain_edition`、`suspected_unlisted`）。结果逐系列返回；同一 `request_key` 重放原结果。
+2. `library_submit_identification_verdicts` 每个系列一条裁决，附一句理由：`identify`（每个来源指一条候选，可多来源）、`not_found`，或带分类的 `report`（`ambiguous_candidates`、`uncertain_edition`、`suspected_unlisted`）。裁决只接受未处理系列或本凭据持有租约的系列。结果逐系列返回；同一 `request_key` 重试只执行尚未记下的裁决，全部记下后重放原结果。
 3. 再领取。领空时会说明原因：`all_processed`（全部处理完）、`prefetch_pending`（证据包还在抓取，稍后再领）或 `all_claimed`（余下的在别的 agent 手里）。
 
 系列一经识别，服务端就补空字段、追加过滤后的标签与来源链接，并留下可撤销的收据；封面不替换。被上报的系列进入所有者的**待人工**页。其余工具是原语，用于证据包不够用或之前的裁决有误时。
@@ -131,7 +131,7 @@ agent 领取之前，服务端要先备好证据包：在资料库（或全库�
 - `library_start_scan` 不是幂等的：排队中的扫描可能合并，否则会接受新的一次运行。
 - 服务重启保留中断历史，但不会自动重放已派发的工作。
 - 已实测的是官方 Go SDK v1.8.0 客户端与 protocol `2025-11-25`；其他客户端与协议版本不作兼容承诺。
-- agent 只能撤换 agent 做出的识别；人确认的识别只能用 `library_report_series_issue`（`challenged_human_identification`）质疑，系列随之进入待复核。
+- agent 只能撤换 agent 做出的识别，且系列待人工或待复核时不能撤换；人确认的识别（包括所有者在 agent 之后挑了同一条目）只能用 `library_report_series_issue`（`challenged_human_identification`）质疑，系列随之进入待复核。agent 只能撤销凭据留下的收据，所有者的不行。
 - 所有者设为已审定的系列从不发放；所有者否决过的排除候选不会出现在证据包里。
 - 超过 30 天的证据包在再次发放前于后台刷新；查无此作的系列只在启用新来源时重开。
 - 目录分组错误、重复系列和标签整理只能上报：agent 不能重新分组、合并或改名。

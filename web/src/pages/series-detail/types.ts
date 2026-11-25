@@ -115,6 +115,8 @@ export interface MetadataProvenance {
   source: string;
   source_url: string;
   confidence: number;
+  /** 识别写入的值：confidence 不是概率，不显示百分比。 */
+  identified: boolean;
   updated_at: string;
 }
 

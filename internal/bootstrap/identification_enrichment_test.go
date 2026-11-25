@@ -223,9 +223,10 @@ func TestIdentificationEnrichesSeries(t *testing.T) {
 		t.Fatalf("superseded proposal %q %v", closed, err)
 	}
 
-	// AniList arriving later: summary and status fill, the publisher stays Bangumi's, links are the
+	// AniList arriving later, picked by the owner: summary and status fill, the publisher stays Bangumi's, links are the
 	// union, authors stay with the existing set, and the formula rating is recomputed.
-	identify("alpha-2", "Alpha", "anilist")
+	// Agents only judge unprocessed series, so a later source arrives through the owner's pick.
+	request("POST", fmt.Sprintf("/identification/pending/%d/confirm", ids["Alpha"]), fmt.Sprintf(`{"source":"anilist","entry_id":"%d"}`, base["Alpha"]+11), 200)
 	alpha = read("Alpha")
 	if alpha.Series.Summary.String != "AniList summary" || alpha.Series.Status.String != "ongoing" || alpha.Series.Publisher.String != "BGM Pub" ||
 		alpha.Series.Title.String != "Alpha 中文" || alpha.Series.Rating.Float64 != 7 {
@@ -252,7 +253,7 @@ func TestIdentificationEnrichesSeries(t *testing.T) {
 	if _, err = store.DB().ExecContext(ctx, `UPDATE series SET rating=9.5 WHERE id=?`, ids["Charlie"]); err != nil {
 		t.Fatal(err)
 	}
-	identify("charlie-2", "Charlie", "anilist")
+	request("POST", fmt.Sprintf("/identification/pending/%d/confirm", ids["Charlie"]), fmt.Sprintf(`{"source":"anilist","entry_id":"%d"}`, base["Charlie"]+11), 200)
 	if c := read("Charlie"); c.Series.Rating.Float64 != 9.5 {
 		t.Fatalf("human rating recomputed %+v", c.Series)
 	}
@@ -282,7 +283,8 @@ func TestIdentificationEnrichesSeries(t *testing.T) {
 	if len(page.Operations) != 2 {
 		t.Fatalf("alpha receipts %+v", page)
 	}
-	call("library_undo_metadata_operation", map[string]any{"request_key": "undo-alpha-2", "operation_id": page.Operations[0].ID}, &undone)
+	// The AniList supplementation came from the owner's pick, so the owner undoes it on the web.
+	request("POST", "/mcp/operations/"+page.Operations[0].ID+"/undo", `{"request_key":"undo-alpha-2"}`, 200)
 	call("library_undo_metadata_operation", map[string]any{"request_key": "undo-alpha-1", "operation_id": page.Operations[1].ID}, &undone)
 	if a := read("Alpha"); undone.Outcome != "changed" || a.Series.Title.String != "Alpha" || !strings.Contains(a.Series.LockedFields.String, "title") {
 		t.Fatalf("alpha after undo %s %+v", undone.Outcome, a.Series)
