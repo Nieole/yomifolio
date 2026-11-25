@@ -61,6 +61,9 @@ type Scanner struct {
 	// 它刻意仍是装配期注册的进程级回调，与**扫描观察者**分属两件事：这几条事件从入库批次
 	// 和封面 worker 两处发出，消费方是缓存失效与 SSE 广播，与「哪一次扫描」无关。
 	onBatchIngested func(action string)
+	// onArrivals receives the committed new books of each batch that carry local clues.
+	// It is atomic because assembly registers it after the scanner may already be running.
+	onArrivals atomic.Pointer[func(context.Context, []BookArrival)]
 	// dirtyRefreshInterval 是系列读模型的节流刷新间隔。做成字段而不是常量，是为了让
 	// 回归测试能在毫秒级触发 ticker 分支——否则「刷新失败保留脏标记、下一次 tick 重试」
 	// 这条路径需要一次跑满 10 秒的扫描才能覆盖到。
@@ -92,6 +95,25 @@ func NewScanner(store database.Store, cfg *config.Manager) *Scanner {
 // SetBatchCallback 允许外部注册事件通知钩子
 func (s *Scanner) SetBatchCallback(cb func(string)) {
 	s.onBatchIngested = cb
+}
+
+// BookArrival is a book newly added to a series by a scan, with the local clue it carried.
+// Renamed books reattached to their old record are not arrivals.
+type BookArrival struct {
+	SeriesID        int64
+	ComicInfoSeries string
+}
+
+// SetArrivalCallback registers the process-level consumer of committed book arrivals. It runs
+// after each batch commits, outside the ingestion transaction, and cannot fail the scan.
+func (s *Scanner) SetArrivalCallback(cb func(context.Context, []BookArrival)) {
+	s.onArrivals.Store(&cb)
+}
+
+func (s *Scanner) arrivals(ctx context.Context, arrivals []BookArrival) {
+	if cb := s.onArrivals.Load(); cb != nil && *cb != nil {
+		(*cb)(ctx, arrivals)
+	}
 }
 
 // ScanObserver 是一次扫描把**计数推进**与收尾指标交给的对象，由发起方在调用扫描时交出。
