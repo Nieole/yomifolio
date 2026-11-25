@@ -184,4 +184,5 @@
 - **选项：** A 如上，旧测试随票 19 下线旧工具时删改（推荐，因为在旧工具仍在时改写它们只会丢覆盖）｜ B 现在就把旧测试逐条改写到新原语，组合文字+封面的场景删掉。
 - **不处理会怎样：** 两套测试并存到票 19。
 - **归谁裁：** 票 19
-- **状态：** open
+- **裁定：** 工头，2026-11-25：取消与清理两类断言现在就在新原语上跑。
+- **状态：** settled（`internal/bootstrap/mcp_author_cover_primitives_cleanup_test.go` 的 `verifyPrimitiveCoverCleanup` / `verifyPrimitiveCoverCancellation`，由 `TestMCPAuthorAndCoverPrimitives` 调用；旧测试留守旧工具，票 19 删）

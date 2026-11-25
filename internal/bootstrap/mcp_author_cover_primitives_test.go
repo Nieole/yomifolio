@@ -240,9 +240,14 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 	if cover["outcome"] != "changed" || state["cover"].(map[string]any)["path"] == oldCover {
 		t.Fatalf("cover %+v %+v", cover, state)
 	}
-	if undone := call("library_undo_metadata_operation", map[string]any{"request_key": "cover-undo", "operation_id": cover["id"]}); undone["outcome"] != "changed" {
+	undone := call("library_undo_metadata_operation", map[string]any{"request_key": "cover-undo", "operation_id": cover["id"]})
+	if undone["outcome"] != "changed" {
 		t.Fatalf("cover undo %+v", undone)
 	}
+	verifyPrimitiveCoverCleanup(t, store, cfg, lib.ID, server, request, cover, undone)
+	verifyPrimitiveCoverCancellation(t, process, cfg, server, issued.Token, filepath.Join(root, "alpha.cbz"), lib.ID, improve("cancelled", alpha, alphaBook, 2), func() any {
+		return call("library_get_enrichment_state", map[string]any{"series_id": alpha})
+	})
 	// A manual cover is protected: the series is a conflict, never rewritten.
 	if _, err = store.DB().Exec(`UPDATE books SET cover_path='manual/upload.jpg' WHERE id=?`, betaBook); err != nil {
 		t.Fatal(err)
