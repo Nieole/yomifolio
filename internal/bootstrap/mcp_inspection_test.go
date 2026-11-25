@@ -53,7 +53,6 @@ func TestMCPInspectionPrimitives(t *testing.T) {
 	entryB := create(libB, "Sousou no Frieren")
 	lonely := create(libA, "Lonely")
 	hiddenTwin := create(hidden, "Lonely")
-	_ = hiddenTwin
 	for _, id := range []int64{entryA, entryB} {
 		if _, err = store.DB().Exec(`INSERT INTO series_identifications(series_id,source,entry_id,entry_url,source_title,original_name,aliases,confirmer,confirmer_user_id,credential_id,reason,confirmed_at) VALUES(?,'bangumi','400602','','Frieren','','[]','human',1,'','seed',CURRENT_TIMESTAMP)`, id); err != nil {
 			t.Fatal(err)
@@ -133,7 +132,8 @@ func TestMCPInspectionPrimitives(t *testing.T) {
 		} `json:"items"`
 		NextAfterName string `json:"next_after_name"`
 	}
-	// allUnprocessed reports whether every granted series is still unprocessed.
+	// allUnprocessed reports whether every granted series apart from the two seeded identified ones
+	// (entryA, entryB) is still unprocessed.
 	allUnprocessed := func(session *mcp.ClientSession) bool {
 		t.Helper()
 		var progress struct {
@@ -150,8 +150,11 @@ func TestMCPInspectionPrimitives(t *testing.T) {
 	defer readOnly.Close()
 	ordinary := connect(member.ID, []string{delegated.Read, delegated.MetadataWrite})
 	defer ordinary.Close()
-	for _, label := range []string{"read", "ordinary"} {
-		session := map[string]*mcp.ClientSession{"read": readOnly, "ordinary": ordinary}[label]
+	for _, c := range []struct {
+		label   string
+		session *mcp.ClientSession
+	}{{"read", readOnly}, {"ordinary", ordinary}} {
+		label, session := c.label, c.session
 		{
 			var page duplicates
 			if res := call(session, "library_find_duplicate_series", map[string]any{"limit": 1}, &page); res.IsError {
