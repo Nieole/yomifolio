@@ -129,3 +129,23 @@ type evidenceCommandV1 struct {
 func evidenceDigest(in EvidenceInput) string {
 	return commandHash(evidenceCommandV1{Command: "evidence", RequestKey: in.RequestKey, SeriesID: in.SeriesID, Fields: in.Fields, Expected: expectedCommand(in.Expected), Source: in.Source, Reason: in.Reason, Evidence: in.Evidence})
 }
+
+// authorsCommandV1 carries a discriminator so it never collides with other commands.
+type authorsCommandV1 struct {
+	Command     string         `json:"command"`
+	RequestKey  string         `json:"request_key"`
+	SeriesID    int64          `json:"series_id"`
+	Expected    []authorV1     `json:"expected"`
+	Corrections []correctionV1 `json:"corrections"`
+}
+
+func authorsDigest(in AuthorsInput) string {
+	command := authorsCommandV1{Command: "correct_authors", RequestKey: in.RequestKey, SeriesID: in.SeriesID, Expected: []authorV1{}, Corrections: []correctionV1{}}
+	for _, a := range seriesmeta.AuthorSet(in.ExpectedAuthors) {
+		command.Expected = append(command.Expected, authorV1{Name: a.Name, Role: a.Role})
+	}
+	for _, c := range in.Corrections {
+		command.Corrections = append(command.Corrections, correctionV1{From: authorV1{Name: c.From.Name, Role: c.From.Role}, To: authorV1{Name: c.To.Name, Role: c.To.Role}, Reason: c.Reason})
+	}
+	return commandHash(command)
+}

@@ -114,7 +114,7 @@
 - **选项：** A 维持现状（推荐）｜ B 登记为可续跑、进程重启后自动接着跑；或全部失败也存一个「全不可用」的包，交给领取侧说明。
 - **不处理会怎样：** 进程重启打断的预取要人手动再点一次。
 - **归谁裁：** 下一次结算
-- **状态：** open
+- **状态：** open（票 15：变体与可续跑部分已处置——串联预取与手动回填是同一任务的合并发起、无变体、不可续跑，写入 `internal/application/SPEC.md` 识别一节；只剩「全部来源失败时不存包」一问待裁。）
 
 ## D54 · 票 05 · 新增所有者只读接口 `GET /api/series/{id}/identification/evidence`
 
@@ -170,6 +170,43 @@
 - **归谁裁：** 下一次结算
 - **状态：** open
 
+## D131 · 票 15 · 扫描收尾的串联预取只在 MCP 端点已配置时发起
+
+- **问：** spec 只说「扫描收尾串联一次低优先级预取」，没说不用 agent 的部署是否也要在每次扫描后向外部来源发请求（`identification.Service.ChainPrefetch`）。
+- **已做：** `mcp.public_url` 为空或无效时不串联；配置后才串联。
+- **选项：** A 按 MCP 端点是否配置门控（推荐，没有 agent 能领取时证据包只会过期）｜ B 无条件串联｜ C 另设一个配置开关。
+- **不处理会怎样：** 未开 MCP 的用户扫描后不会预取；之后开 MCP 时，存量要手动回填一次。
+- **归谁裁：** 下一次结算
+- **状态：** open
+
+## D132 · 票 15 · 新增列 `not_found_considered` 区分「新启用」与「当时启用但不可用」
+
+- **问：** 查无此作只记了「搜过（可用）的来源」；判定时启用但临时不可用的来源若也算「新来源」，系列会立刻重开，来源仍挂时还会永远停在 prefetch_pending（`offeredSQL`、`notFound`）。
+- **已做：** `series_identification_decisions` 加列 `not_found_considered`（判定所依据证据包列出的全部来源，含不可用），重开只看两列之外的启用来源；`ensureColumn` 兼容已有开发库，旧行默认 `[]` 时退化为只看搜过的来源。
+- **选项：** A 加列（推荐，语义直白、对展示的 `not_found_sources` 无影响）｜ B 不加列，把不可用来源也写进 `not_found_sources`——会改变 06 已定的「搜过的来源」展示语义。
+- **不处理会怎样：** 多一列；人工判查无此作（票 16）若不写这一列，会对判定时不可用的来源重开。
+- **归谁裁：** 票 16 / 下一次结算
+- **状态：** open
+
+## D133 · 票 15 · 串联预取或领取触发的刷新撞上已在跑的同库预取时直接放弃
+
+- **问：** 串联与手动回填同一身份；手动运行开始时已读定待预取清单，扫描新建的系列不在其中，而串联因 `task.ErrRunAlreadyActive` 被放弃（`ChainPrefetch`）；领取触发的刷新（`refreshOutdated`）同理，过旧系列这次不刷新，下一次领取再发起。
+- **已做：** 放弃并不记日志；这些系列留到下一次手动回填，或之后领取时仍报 prefetch_pending。
+- **选项：** A 维持（推荐，罕见且可见）｜ B 预取运行体在结束前重读一次待预取清单，把运行期间新出现的系列也收进来。
+- **不处理会怎样：** 罕见情况下新系列要等人再点一次回填。
+- **归谁裁：** 下一次结算
+- **状态：** open
+
+## D121 · 票 10 · 作者校正的「来源支持」只比对姓名，角色由调用方给
+
+- **问：** 证据包候选的 `Authors` 只存姓名（`internal/application/identification/evidence.go` 的 `candidate`），角色在抓取时丢了；`enrichment.Service.CorrectAuthors` 无从按「姓名+角色」比对替换后的作者。
+- **已做：** 取识别结论的每个来源 × 条目，在存储的证据包里找到该候选，用其姓名表作支持（`identification.Service.IdentifiedAuthors`）；`to.name` 须逐字等于其中一个姓名，`to.role` 由调用方给（非空、≤100）。证据包里找不到已识别条目时该来源不提供支持。
+- **选项：** A 如上（推荐，因为角色是本地分类，来源角色体系各异，姓名才是可核对的事实）｜ B 证据包候选改存带角色的作者，校正要求角色也一致（要改包格式并重抓）。
+- **不处理会怎样：** agent 可以给被支持的姓名配任意角色；收据里写明了理由与来源，可撤销。
+- **归谁裁：** 工头
+- **裁定：** 工头，2026-11-25：按 spec「沿用现有的系列内作者校正规则」，姓名+角色整体核对，不放宽。
+- **状态：** settled（`identification.Service.IdentifiedAuthors` 改读票 07 的 `series_evidence_sources` 中已识别来源 × 条目的完整作者（含角色）；`enrichment` 的 `creditedCorrection` 交 `correctAuthors` 按原规则核对；`TestMCPAuthorAndCoverPrimitives` 断言角色不符被拒）
+
 ## D111 · 票 07 · 旧审核页的裁决经数据库触发器写识别侧，而不是经 `confirmIdentification`
 
 - **问：** D41 裁定旧审核页应用 / 驳回要同步写识别结论 / 排除候选，派单说「经 `confirmIdentification`」。但审核页走 `proposal.Service.Apply/Reject`，事务由 `proposal.Store.ExecTx` 只交出 sqlc `Queries`，拿不到 `*sql.Tx`；在事务外补写则不原子。
@@ -187,3 +224,13 @@
 - **不处理会怎样：** 先识别了一个只有作者没有作画的来源，后到来源的作画不会补进来，需要人或作者校正原语补。
 - **归谁裁：** 用户
 - **状态：** open
+
+## D122 · 票 10 · 旧集成测试只部分迁到新原语
+
+- **问：** `mcp_authors_test.go`、`mcp_covers_test.go`、`mcp_cover_cancel_test.go` 大量断言的是「文字 + 封面 / 作者在同一次 `library_enrich_metadata` 中一起生效」与提案裁决，新原语按票只做单一类改动，没有对应入口。
+- **已做：** 新增 `internal/bootstrap/mcp_author_cover_primitives_test.go`，在新原语上用等价断言覆盖：系列内校正、共享记录不动、被替换者须属当前组、替换者须有已识别来源支持（未识别候选与杜撰均拒）、整组期望值冲突、锁冲突、重放与同键异参拒绝、收据可查可列、撤销；封面的同系列归档书、页码越界、未比较拒绝、成功、撤销、人工封面冲突。旧测试原样保留，继续守旧工具（票 19 才下线）。`ImproveCover` 内部走 `Apply` 的同一条封面路径，故旧测试里的封面准入、取消、清理断言对新原语同样成立。
+- **选项：** A 如上，旧测试随票 19 下线旧工具时删改（推荐，因为在旧工具仍在时改写它们只会丢覆盖）｜ B 现在就把旧测试逐条改写到新原语，组合文字+封面的场景删掉。
+- **不处理会怎样：** 两套测试并存到票 19。
+- **归谁裁：** 票 19
+- **裁定：** 工头，2026-11-25：取消与清理两类断言现在就在新原语上跑。
+- **状态：** settled（`internal/bootstrap/mcp_author_cover_primitives_cleanup_test.go` 的 `verifyPrimitiveCoverCleanup` / `verifyPrimitiveCoverCancellation`，由 `TestMCPAuthorAndCoverPrimitives` 调用；旧测试留守旧工具，票 19 删）
