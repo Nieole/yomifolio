@@ -122,12 +122,8 @@ func (s *Relations) ScheduleRebuild() { s.rebuilder.schedule() }
 
 // IsRelationType reports whether kind is one of the franchise relation types.
 func IsRelationType(kind string) bool {
-	switch kind {
-	case "sequel", "prequel", "spinoff", "side_story", "adaptation", "remake", "same_universe", "parent_story",
-		"alternative_version", "alternate_story", "crossover", "one_shot", "anthology", "doujinshi":
-		return true
-	}
-	return false
+	_, ok := relationInverses[kind]
+	return ok
 }
 
 func (s *Relations) Graph(ctx context.Context, id int64) ([]database.GetConnectedSeriesRelationsRow, error) {
@@ -144,42 +140,21 @@ type SeriesRelation struct {
 	RelationType     string `json:"relation_type"`
 }
 
-// inverseRelationType returns the inverse relation type for display
+// relationInverses maps each franchise relation type to its inverse, used for display
 // when viewing a relation from the target's perspective.
 // e.g. A → B (spinoff) means B sees A as "parent_story"
+var relationInverses = map[string]string{
+	"sequel": "prequel", "prequel": "sequel", "spinoff": "parent_story", "side_story": "parent_story",
+	"adaptation": "source", "remake": "original", "same_universe": "same_universe", "parent_story": "spinoff",
+	"alternative_version": "alternative_version", "alternate_story": "alternate_story", "crossover": "crossover",
+	"one_shot": "serialization", "anthology": "original", "doujinshi": "original",
+}
+
 func inverseRelationType(rt string) string {
-	switch rt {
-	case "sequel":
-		return "prequel"
-	case "prequel":
-		return "sequel"
-	case "spinoff":
-		return "parent_story"
-	case "side_story":
-		return "parent_story"
-	case "adaptation":
-		return "source"
-	case "remake":
-		return "original"
-	case "same_universe":
-		return "same_universe"
-	case "parent_story":
-		return "spinoff"
-	case "alternative_version":
-		return "alternative_version"
-	case "alternate_story":
-		return "alternate_story"
-	case "crossover":
-		return "crossover"
-	case "one_shot":
-		return "serialization"
-	case "anthology":
-		return "original"
-	case "doujinshi":
-		return "original"
-	default:
-		return rt
+	if inverse, ok := relationInverses[rt]; ok {
+		return inverse
 	}
+	return rt
 }
 
 func (s *Relations) List(ctx context.Context, seriesID int64) ([]SeriesRelation, error) {

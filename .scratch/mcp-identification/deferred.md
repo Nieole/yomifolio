@@ -77,3 +77,12 @@
 - **不处理会怎样：** 门禁在高负载机器上会间歇性红，每次都要人工判一遍旧红。
 - **归谁裁：** 用户
 - **状态：** open
+
+## D71 · 票 18 · 并发添加同一对系列的反向关系可能各插一行
+
+- **问：** `series_relations` 只有 `UNIQUE(source_series_id, target_series_id)`，没有无向唯一。`enrichment.Service.AddRelation` 与既有 `organize.Relations.Create` 都是先 `FindExistingSeriesRelation` 再插入，两个并发事务分别写 A→B 与 B→A 时都能通过检查。
+- **已做：** 沿用既有 `Relations.Create` 的检查方式，未加约束。
+- **选项：** A 加无向唯一索引（`min/max` 表达式索引），迁移前先去重（推荐，因为两个入口一并收口）｜ B 写事务改 `BEGIN IMMEDIATE`。
+- **不处理会怎样：** 极少数并发下一对系列有两条方向相反的关系；撤销各自只删自己那行，不会误删。
+- **归谁裁：** 下一次结算
+- **状态：** open

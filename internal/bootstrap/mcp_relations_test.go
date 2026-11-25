@@ -3,6 +3,7 @@ package bootstrap_test
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -125,6 +126,12 @@ func TestMCPFranchiseRelationAddAndUndo(t *testing.T) {
 		t.Fatalf("rejected adds wrote %+v", rows)
 	}
 
+	// An existing pair is left alone, and the receipt keeps the agent's reason.
+	dup, res := call("library_add_series_relation", map[string]any{"request_key": "rel-dup", "source_series_id": b, "target_series_id": a, "relation_type": "prequel", "reason": "dup reason"})
+	if res.IsError || dup.Outcome != "no-change" || dup.Relation != nil || !strings.Contains(dup.Reason, "dup reason") {
+		t.Fatalf("duplicate %+v %+v", dup, res)
+	}
+
 	undone, res := call("library_undo_metadata_operation", map[string]any{"request_key": "undo-1", "operation_id": added.ID})
 	if res.IsError || undone.Outcome != "changed" {
 		t.Fatalf("undo %+v %+v", undone, res)
@@ -147,6 +154,16 @@ func TestMCPFranchiseRelationAddAndUndo(t *testing.T) {
 	}
 	if rows := forward(b); len(rows) != 1 || rows[0].RelationType != "side_story" {
 		t.Fatalf("changed relation removed %+v", rows)
+	}
+
+	// A relation whose target series is gone is a conflict, not a denial.
+	third, _ := call("library_add_series_relation", map[string]any{"request_key": "rel-3", "source_series_id": a, "target_series_id": c, "relation_type": "crossover", "reason": "shared cast"})
+	if _, err = store.DB().Exec(`DELETE FROM series WHERE id = ?`, c); err != nil {
+		t.Fatal(err)
+	}
+	gone, res := call("library_undo_metadata_operation", map[string]any{"request_key": "undo-3", "operation_id": third.ID})
+	if res.IsError || gone.Outcome != "conflict" {
+		t.Fatalf("gone %+v %+v", gone, res)
 	}
 }
 

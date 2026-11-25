@@ -69,7 +69,7 @@ func (s *Service) AddRelation(ctx context.Context, actor delegated.Subject, in R
 	out.Before, out.After = before, before
 	out.Reason = in.Reason
 	if _, e := q.FindExistingSeriesRelation(ctx, database.FindExistingSeriesRelationParams{LeftID: in.SourceSeriesID, RightID: in.TargetSeriesID}); e == nil {
-		out.Reason = "a relation between these series already exists; it is left unchanged"
+		out.Reason = "a relation between these series already exists; it is left unchanged. Requested because: " + in.Reason
 	} else if !errors.Is(e, sql.ErrNoRows) {
 		return Operation{}, e
 	} else {
@@ -110,9 +110,6 @@ func authorizeSeries(ctx context.Context, tx *sql.Tx, q *database.Queries, actor
 // undoRelation removes the added relation only while it is still exactly as added.
 func undoRelation(ctx context.Context, tx *sql.Tx, q *database.Queries, actor delegated.Subject, original Operation, out *Operation) error {
 	rel := original.Relation
-	if err := authorizeSeries(ctx, tx, q, actor, rel.TargetSeriesID); err != nil {
-		return err
-	}
 	out.Relation = rel
 	var source, target int64
 	var kind string
@@ -123,6 +120,10 @@ func undoRelation(ctx context.Context, tx *sql.Tx, q *database.Queries, actor de
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	// The row still joins both series, so the target exists and must be authorized too.
+	if err = authorizeSeries(ctx, tx, q, actor, rel.TargetSeriesID); err != nil {
 		return err
 	}
 	if _, err = q.DeleteSeriesRelation(ctx, rel.ID); err != nil {
