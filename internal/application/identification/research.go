@@ -66,7 +66,7 @@ func (s *Service) StartResearch(ctx context.Context, seriesID int64, query strin
 	if err != nil {
 		return ResearchStarted{}, err
 	}
-	launched, err := s.startResearch(ctx, seriesID, library, query, task.TriggerManual, nil)
+	launched, err := s.startResearch(ctx, seriesID, library, query, nil)
 	if err != nil {
 		return ResearchStarted{}, err
 	}
@@ -90,7 +90,7 @@ func (s *Service) ResearchForCredential(ctx context.Context, subject delegated.S
 	if err != nil {
 		return delegated.Run{}, err
 	}
-	launched, err := s.startResearch(ctx, in.SeriesID, library, query, task.TriggerManual, func(spec task.RunSpec, body task.Body) (task.RunSpec, task.Body, error) {
+	launched, err := s.startResearch(ctx, in.SeriesID, library, query, func(spec task.RunSpec, body task.Body) (task.RunSpec, task.Body, error) {
 		return s.delegated.PrepareRun(ctx, subject, library, delegated.MetadataWrite, spec, body)
 	})
 	if err != nil {
@@ -110,7 +110,7 @@ func (s *Service) seriesLibrary(ctx context.Context, seriesID int64) (int64, err
 
 // startResearch is the one use case behind both entries. The run is cancellable and runs on its
 // own context, so a closed request or MCP session does not stop it.
-func (s *Service) startResearch(ctx context.Context, seriesID, library int64, query string, trigger task.Trigger, prepare prepareRun) (task.Launched, error) {
+func (s *Service) startResearch(ctx context.Context, seriesID, library int64, query string, prepare prepareRun) (task.Launched, error) {
 	if s.prefetch == nil {
 		return task.Launched{}, errors.New("evidence research is not assembled")
 	}
@@ -118,7 +118,7 @@ func (s *Service) startResearch(ctx context.Context, seriesID, library int64, qu
 	sum := sha256.Sum256([]byte(query))
 	variant := task.Variant(fmt.Sprintf("series:%d:%x", seriesID, sum[:8]))
 	spec := task.RunSpec{Identity: task.Identity{Type: ResearchType, Scope: task.ScopeLibrary, ScopeID: library, Variant: variant},
-		LibraryIDs: []int64{library}, Key: fmt.Sprintf("%s_series_%d", ResearchType, seriesID), Trigger: trigger, Total: 1, CanCancel: true,
+		LibraryIDs: []int64{library}, Key: fmt.Sprintf("%s_series_%d", ResearchType, seriesID), Trigger: task.TriggerManual, Total: 1, CanCancel: true,
 		Args:      map[string]string{"series_id": strconv.FormatInt(seriesID, 10), "query": query},
 		StartCode: "task.msg.identification_research.start", CompleteCode: "task.msg.identification_research.complete", CancelCode: "task.msg.identification_research.cancelled", FailCode: "task.msg.identification_research.failed"}
 	body := task.Body(func(ctx context.Context, h *runhandle.Handle) (task.Result, error) {
@@ -164,7 +164,7 @@ func (s *Service) runResearch(ctx context.Context, h *runhandle.Handle, seriesID
 	}
 	added := 0
 	if available {
-		if added, err = s.mergeResearch(ctx, seriesID, query, local, scratch, excluded); err != nil {
+		if added, err = s.mergeResearch(ctx, seriesID, query, local, scratch); err != nil {
 			return task.Result{}, err
 		}
 	}
@@ -173,42 +173,12 @@ func (s *Service) runResearch(ctx context.Context, h *runhandle.Handle, seriesID
 }
 
 // mergeResearch folds a search result into the stored packet, or stores a new packet when the
-// series has none. Existing candidates stay; a source that answered becomes available; excluded
-// and already-present entries are skipped.
-func (s *Service) mergeResearch(ctx context.Context, seriesID int64, query string, local LocalClues, found EvidencePacket, excluded map[string]bool) (int, error) {
-	s.researchMu.Lock()
-	defer s.researchMu.Unlock()
+// series has none.
+func (s *Service) mergeResearch(ctx context.Context, seriesID int64, query string, local LocalClues, found EvidencePacket) (int, error) {
 	now := s.now().UTC()
-	packet, err := s.storedPacket(ctx, seriesID)
-	if errors.Is(err, ErrNotFound) {
-		packet = EvidencePacket{SeriesID: seriesID, FetchedAt: now, Queries: searchTerms(local), Local: local}
-		for _, name := range delegated.CatalogSources(s.prefetch.Config()) {
-			packet.source(name)
-		}
-	} else if err != nil {
-		return 0, err
+	fresh := EvidencePacket{SeriesID: seriesID, FetchedAt: now, Queries: searchTerms(local), Local: local}
+	for _, name := range delegated.CatalogSources(s.prefetch.Config()) {
+		fresh.source(name)
 	}
-	added := 0
-	for _, src := range found.Sources {
-		if src.Status != EvidenceAvailable {
-			continue
-		}
-		into := packet.source(src.Source)
-		into.Status = EvidenceAvailable
-		kept := into.Candidates[:0]
-		for _, c := range into.Candidates {
-			if !excluded[src.Source+"\x00"+c.EntryID] {
-				kept = append(kept, c)
-			}
-		}
-		into.Candidates = kept
-		for _, c := range src.Candidates {
-			if !excluded[src.Source+"\x00"+c.EntryID] && !hasEntry(into.Candidates, c.EntryID) {
-				into.Candidates = append(into.Candidates, c)
-				added++
-			}
-		}
-	}
-	packet.Researches = append(packet.Researches, ResearchRecord{Query: query, At: now})
-	return added, s.storePacket(ctx, packet)
+	return s.mergePacket(ctx, fresh, found, &ResearchRecord{Query: query, At: now})
 }

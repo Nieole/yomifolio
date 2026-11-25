@@ -102,8 +102,8 @@ type Service struct {
 	now       func() time.Time
 	prefetch  *PrefetchAccess
 	throttle  *throttle
-	// researchMu serializes read-modify-write merges of custom searches into packets.
-	researchMu sync.Mutex
+	// packetMu serializes the read-modify-write of evidence packets (see mergePacket).
+	packetMu sync.Mutex
 }
 
 // New builds the module. now is the module's only clock; nil means the real clock.

@@ -161,6 +161,13 @@ func TestResearchMergesCustomSearchIntoEvidencePacket(t *testing.T) {
 		t.Fatalf("new packet bangumi %v", ids)
 	}
 
+	// When every source fails, the packet is left as it was.
+	request("POST", path, `{"query":"Bare"}`, 202)
+	waitResearchRuns(t, request, "completed", 3)
+	if r := packet(series.ID).Researches; len(r) != 1 {
+		t.Fatalf("failed research changed the packet: %+v", r)
+	}
+
 	// MCP: the metadata_write tool starts the same run; a disconnect does not cancel it.
 	router := chi.NewRouter()
 	process.HTTP.SetupRoutes(router)
@@ -209,7 +216,7 @@ func TestResearchMergesCustomSearchIntoEvidencePacket(t *testing.T) {
 	<-entered
 	_ = session.Close()
 	close(gate)
-	waitResearchRuns(t, request, "completed", 3)
+	waitResearchRuns(t, request, "completed", 4)
 	if r := packet(series.ID).Researches; len(r) != 2 || r[1].Query != "Blocked One" {
 		t.Fatalf("mcp research not merged: %+v", r)
 	}

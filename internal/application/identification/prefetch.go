@@ -198,7 +198,42 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 	if err != nil || !available {
 		return false, err
 	}
-	return true, s.storePacket(ctx, packet)
+	_, err = s.mergePacket(ctx, packet, packet, nil)
+	return err == nil, err
+}
+
+// mergePacket is the only writer of evidence packets. It stores fresh when the series has no
+// packet yet; otherwise it folds the available sources of found into the stored packet: every
+// stored candidate stays (excluded ones are hidden when read), new entries are appended, and
+// research is recorded. Writers are serialized so a research and a prefetch never overwrite
+// each other. It returns how many candidates were appended to a stored packet.
+func (s *Service) mergePacket(ctx context.Context, fresh, found EvidencePacket, research *ResearchRecord) (int, error) {
+	s.packetMu.Lock()
+	defer s.packetMu.Unlock()
+	packet, err := s.storedPacket(ctx, fresh.SeriesID)
+	if errors.Is(err, ErrNotFound) {
+		packet = fresh
+	} else if err != nil {
+		return 0, err
+	}
+	added := 0
+	for _, src := range found.Sources {
+		if src.Status != EvidenceAvailable {
+			continue
+		}
+		into := packet.source(src.Source)
+		into.Status = EvidenceAvailable
+		for _, c := range src.Candidates {
+			if !hasEntry(into.Candidates, c.EntryID) {
+				into.Candidates = append(into.Candidates, c)
+				added++
+			}
+		}
+	}
+	if research != nil {
+		packet.Researches = append(packet.Researches, *research)
+	}
+	return added, s.storePacket(ctx, packet)
 }
 
 // seriesClues reads the local clues of a series, including the first available ComicInfo.

@@ -18,7 +18,7 @@ func registerMCPIdentification(server *mcp.Server, service *identification.Servi
 		out, err := service.Progress(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid library_ids; pass at most 256 positive IDs of granted libraries, or {} for all", "identification progress unavailable; retry later")
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "library_research_series", Description: researchSeriesDescription, Annotations: &mcp.ToolAnnotations{OpenWorldHint: new(true)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ResearchInput) (*mcp.CallToolResult, delegated.Run, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "library_research_series", Description: researchSeriesDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(true)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ResearchInput) (*mcp.CallToolResult, delegated.Run, error) {
 		out, err := service.ResearchForCredential(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid query; pass 1..100 characters with a letter or digit and no control characters", "research unavailable; retry later")
 	})
