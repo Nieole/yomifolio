@@ -63,9 +63,11 @@ type ExcludedCandidate struct {
 
 // SeriesIdentification is the owner-facing view of one series.
 type SeriesIdentification struct {
-	SeriesID           int64               `json:"series_id"`
-	Status             Status              `json:"status"`
-	OwnerReviewedAt    *time.Time          `json:"owner_reviewed_at,omitempty"`
+	SeriesID        int64      `json:"series_id"`
+	Status          Status     `json:"status"`
+	OwnerReviewedAt *time.Time `json:"owner_reviewed_at,omitempty"`
+	// NotFoundSources are the sources searched when the series was judged not found.
+	NotFoundSources    []string            `json:"not_found_sources,omitempty"`
 	Identifications    []Conclusion        `json:"identifications"`
 	ExcludedCandidates []ExcludedCandidate `json:"excluded_candidates"`
 }
@@ -115,7 +117,8 @@ func New(db *sql.DB, access *delegated.Service, now func() time.Time) *Service {
 func (s *Service) Get(ctx context.Context, seriesID int64) (SeriesIdentification, error) {
 	out := SeriesIdentification{SeriesID: seriesID, Identifications: []Conclusion{}, ExcludedCandidates: []ExcludedCandidate{}}
 	var reviewed sql.NullTime
-	err := s.db.QueryRowContext(ctx, `SELECT `+statusSQL+`, d.owner_reviewed_at FROM series s LEFT JOIN series_identification_decisions d ON d.series_id=s.id WHERE s.id=?`, seriesID).Scan(&out.Status, &reviewed)
+	var notFound sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT `+statusSQL+`, d.owner_reviewed_at, d.not_found_sources FROM series s LEFT JOIN series_identification_decisions d ON d.series_id=s.id WHERE s.id=?`, seriesID).Scan(&out.Status, &reviewed, &notFound)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -124,6 +127,9 @@ func (s *Service) Get(ctx context.Context, seriesID int64) (SeriesIdentification
 	}
 	if reviewed.Valid {
 		out.OwnerReviewedAt = &reviewed.Time
+	}
+	if notFound.Valid {
+		_ = json.Unmarshal([]byte(notFound.String), &out.NotFoundSources)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT source,entry_id,entry_url,source_title,original_name,aliases,confirmer,confirmer_user_id,credential_id,reason,confirmed_at FROM series_identifications WHERE series_id=? ORDER BY source`, seriesID)
 	if err != nil {

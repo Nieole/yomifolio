@@ -33,6 +33,9 @@ var listingCapability = map[string]string{
 	"library_enrich_metadata_batch":   delegated.MetadataWrite,
 	"library_undo_metadata_operation": delegated.MetadataWrite,
 
+	"library_claim_identification_batch":     delegated.MetadataWrite,
+	"library_submit_identification_verdicts": delegated.MetadataWrite,
+
 	"library_start_scan": delegated.ScanControl,
 
 	"library_assess_match":        delegated.InternalLLM,

@@ -59,3 +59,20 @@ CREATE TABLE IF NOT EXISTS series_evidence_packets (
  fetched_at DATETIME NOT NULL,
  FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
 );
+-- A claim lease keeps a series away from other claims until expires_at (unix nanoseconds).
+CREATE TABLE IF NOT EXISTS series_identification_leases (
+ series_id INTEGER PRIMARY KEY,
+ credential_id TEXT NOT NULL,
+ user_id INTEGER NOT NULL,
+ expires_at INTEGER NOT NULL,
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);
+-- The stored result of one verdict submission, replayed for the same credential and request key.
+CREATE TABLE IF NOT EXISTS identification_submissions (
+ credential_id TEXT NOT NULL,
+ request_key TEXT NOT NULL,
+ request_hash TEXT NOT NULL,
+ result TEXT NOT NULL,
+ created_at DATETIME NOT NULL,
+ PRIMARY KEY(credential_id, request_key)
+);
