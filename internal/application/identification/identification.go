@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"yomifolio/internal/application/delegated"
+	"yomifolio/internal/application/enrichment"
+	"yomifolio/internal/metadata"
 )
 
 // ErrNotFound reports a series that does not exist.
@@ -51,6 +53,8 @@ type Conclusion struct {
 	CredentialID    string    `json:"credential_id"`
 	Reason          string    `json:"reason"`
 	ConfirmedAt     time.Time `json:"confirmed_at"`
+	// Metadata is the source entry's full metadata supplementation reads, when known.
+	Metadata *metadata.SeriesMetadata `json:"-"`
 }
 
 // ExcludedCandidate is a source entry a human vetoed for the series.
@@ -108,6 +112,17 @@ type Service struct {
 	packetMu sync.Mutex
 	// coverTransport carries candidate cover fetches; nil is the default network.
 	coverTransport http.RoundTripper
+	// enrichment supplements a series after its identification is confirmed; nil skips it.
+	enrichment *enrichment.Service
+	// priority is the configured source priority for supplementation.
+	priority func() []string
+}
+
+// WithEnrichment supplements series after confirmed identifications, taking text fields by the
+// source priority priority returns.
+func (s *Service) WithEnrichment(e *enrichment.Service, priority func() []string) *Service {
+	s.enrichment, s.priority = e, priority
+	return s
 }
 
 // New builds the module. now is the module's only clock; nil means the real clock.

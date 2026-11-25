@@ -164,7 +164,9 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 				continue
 			}
 			out.Fields = append(out.Fields, field)
-			if seriesmeta.EnrichmentLocked(current, field.Field) || !same(before, original.After, field.Field) || (field.Field == "cover" && (before.Cover == nil || before.Cover.Locked)) {
+			// A replaced scan placeholder title is restored under the lock it kept.
+			placeholder := field.Field == "title" && original.Before.Title != nil && *original.Before.Title == current.Name
+			if (seriesmeta.EnrichmentLocked(current, field.Field) && !placeholder) || !same(before, original.After, field.Field) || (field.Field == "cover" && (before.Cover == nil || before.Cover.Locked)) {
 				out.Outcome = "conflict"
 				out.Reason = "current field or lock differs from operation after-state"
 			}
