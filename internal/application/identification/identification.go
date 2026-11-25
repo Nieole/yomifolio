@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"yomifolio/internal/application/delegated"
@@ -101,6 +102,8 @@ type Service struct {
 	now       func() time.Time
 	prefetch  *PrefetchAccess
 	throttle  *throttle
+	// researchMu serializes read-modify-write merges of custom searches into packets.
+	researchMu sync.Mutex
 }
 
 // New builds the module. now is the module's only clock; nil means the real clock.

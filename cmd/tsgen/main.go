@@ -39,6 +39,7 @@ var targets = []reflect.Type{
 	reflect.TypeOf(identification.Conclusion{}),
 	reflect.TypeOf(identification.ExcludedCandidate{}),
 	reflect.TypeOf(identification.SeriesIdentification{}),
+	reflect.TypeOf(identification.ResearchStarted{}),
 	reflect.TypeOf(metadata.FieldEvidence{}),
 	reflect.TypeOf(metadata.SourceFacts{}),
 	reflect.TypeOf(metadata.SiteRating{}),

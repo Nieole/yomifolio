@@ -1,6 +1,7 @@
 package bootstrap_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"reflect"
@@ -10,9 +11,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"yomifolio/internal/api"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/bootstrap"
 	"yomifolio/internal/database"
+	"yomifolio/internal/metadata"
 )
 
 // A listing advertises only the tools the credential's current capabilities cover, and every
@@ -33,7 +36,7 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 			"library_get_identification_progress")},
 		{capability: delegated.MetadataWrite, want: append(slices.Clone(runReads),
 			"library_enrich_metadata", "library_enrich_metadata_batch", "library_undo_metadata_operation",
-			"library_propose_match")},
+			"library_propose_match", "library_research_series")},
 		{capability: delegated.ScanControl, want: append(slices.Clone(runReads), "library_start_scan")},
 		{capability: delegated.InternalLLM, want: append(slices.Clone(runReads),
 			"library_assess_match", "library_get_model_operation")},
@@ -53,7 +56,9 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, err := bootstrap.Open(ctx, store, cfg, bootstrap.Options{})
+	// The research probe starts a search run; a source double keeps it off the network.
+	quiet := &recordingSources{queries: map[string][]string{}, search: func(context.Context, string, string) ([]*metadata.SeriesMetadata, int, error) { return nil, 0, nil }}
+	process, err := bootstrap.Open(ctx, store, cfg, bootstrap.Options{Sources: api.ExternalSources{Metadata: quiet.provider, Unthrottled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +169,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		"library_cancel_run":                  {"run_id": 1},
 		"library_list_runs":                   {},
 		"library_get_identification_progress": {"library_ids": []int64{libraryID}},
+		"library_research_series":             {"series_id": seriesID, "query": "Granted series"},
 	}
 	succeeded := 0
 	for _, tool := range listed.Tools {
@@ -179,7 +185,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		if err != nil {
 			t.Fatalf("%s protocol error: %v", tool.Name, err)
 		}
-		if tool.Name == "library_get_identification_progress" && out.IsError {
+		if (tool.Name == "library_get_identification_progress" || tool.Name == "library_research_series") && out.IsError {
 			t.Errorf("progress probe must succeed so its text copy is checked: %+v", out.Content)
 		}
 		if !out.IsError {

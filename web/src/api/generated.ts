@@ -135,6 +135,13 @@ export interface SeriesIdentification {
   excluded_candidates: ExcludedCandidate[];
 }
 
+export interface ResearchStarted {
+  run_id: number;
+  series_id: number;
+  query: string;
+  status: string;
+}
+
 export interface FieldEvidence {
   candidate_id: string;
   source: string;

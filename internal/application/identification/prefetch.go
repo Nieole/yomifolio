@@ -181,15 +181,37 @@ func (s *Service) runPrefetch(ctx context.Context, h *runhandle.Handle, libraryI
 // prefetchSeries builds and stores one packet; it stores nothing when every source failed, so
 // the series stays pending for the next run.
 func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, seriesID int64) (bool, error) {
-	local, libraryID, books, err := s.localClues(ctx, seriesID)
+	local, err := s.seriesClues(ctx, seriesID)
 	if err != nil {
 		return false, err
+	}
+	excluded, err := s.excluded(ctx, seriesID)
+	if err != nil {
+		return false, err
+	}
+	packet := EvidencePacket{SeriesID: seriesID, FetchedAt: s.now().UTC(), Queries: searchTerms(local), Local: local}
+	cfg := s.prefetch.Config()
+	for _, name := range delegated.CatalogSources(cfg) {
+		packet.Sources = append(packet.Sources, SourceEvidence{Source: name, Status: EvidenceUnavailable, Candidates: []EvidenceCandidate{}})
+	}
+	available, err := s.searchInto(ctx, h, cfg, &packet, packet.Queries, excluded, candidatesPerSource)
+	if err != nil || !available {
+		return false, err
+	}
+	return true, s.storePacket(ctx, packet)
+}
+
+// seriesClues reads the local clues of a series, including the first available ComicInfo.
+func (s *Service) seriesClues(ctx context.Context, seriesID int64) (LocalClues, error) {
+	local, libraryID, books, err := s.localClues(ctx, seriesID)
+	if err != nil {
+		return local, err
 	}
 	for _, book := range books {
 		clue, e := s.prefetch.ComicInfo(ctx, book, libraryID)
 		if e != nil {
 			if ctx.Err() != nil {
-				return false, ctx.Err()
+				return local, ctx.Err()
 			}
 			continue
 		}
@@ -198,20 +220,15 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 			break
 		}
 	}
-	excluded, err := s.excluded(ctx, seriesID)
-	if err != nil {
-		return false, err
-	}
-	packet := EvidencePacket{SeriesID: seriesID, FetchedAt: s.now().UTC(), Queries: searchTerms(local), Local: local}
-	cfg := s.prefetch.Config()
-	names := delegated.CatalogSources(cfg)
-	bySource := make(map[string]*SourceEvidence, len(names))
-	for _, name := range names {
-		packet.Sources = append(packet.Sources, SourceEvidence{Source: name, Status: EvidenceUnavailable, Candidates: []EvidenceCandidate{}})
-	}
-	for i := range packet.Sources {
-		bySource[packet.Sources[i].Source] = &packet.Sources[i]
-	}
+	return local, nil
+}
+
+// searchInto fans each query out over the catalog sources and merges the results into packet:
+// a source that answers becomes available, keeps its existing candidates, and gains at most
+// perSource new candidates that are neither excluded nor already present. A source missing
+// from the packet is added. It reports whether any source answered.
+func (s *Service) searchInto(ctx context.Context, h *runhandle.Handle, cfg config.Config, packet *EvidencePacket, queries []string, excluded map[string]bool, perSource int) (bool, error) {
+	added := map[string]int{}
 	source := s.prefetch.Source
 	if !s.prefetch.Unthrottled {
 		source = func(cfg config.Config, name string) metadata.Provider {
@@ -223,19 +240,20 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 		}
 	}
 	available := false
-	for _, query := range packet.Queries {
-		_, err = delegated.FanOutSources(ctx, cfg, source, delegated.SourceQuery{Text: query, Limit: searchPageSize}, h.Checkpoint, func(_, _ int, page delegated.SourcePage) delegated.SourcePage {
-			evidence := bySource[page.Source]
-			if page.Status != delegated.SourceAvailable || evidence == nil {
+	for _, query := range queries {
+		_, err := delegated.FanOutSources(ctx, cfg, source, delegated.SourceQuery{Text: query, Limit: searchPageSize}, h.Checkpoint, func(_, _ int, page delegated.SourcePage) delegated.SourcePage {
+			if page.Status != delegated.SourceAvailable {
 				return page
 			}
+			evidence := packet.source(page.Source)
 			evidence.Status, available = EvidenceAvailable, true
 			for _, c := range page.Candidates {
 				id := entryID(c.Metadata)
-				if len(evidence.Candidates) == candidatesPerSource || id == "" || excluded[page.Source+"\x00"+id] || hasEntry(evidence.Candidates, id) {
+				if added[page.Source] == perSource || id == "" || excluded[page.Source+"\x00"+id] || hasEntry(evidence.Candidates, id) {
 					continue
 				}
-				evidence.Candidates = append(evidence.Candidates, candidate(c.Metadata, local))
+				evidence.Candidates = append(evidence.Candidates, candidate(c.Metadata, packet.Local))
+				added[page.Source]++
 			}
 			return page
 		})
@@ -243,16 +261,28 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 			return false, err
 		}
 	}
-	if !available {
-		return false, nil
+	return available, nil
+}
+
+// source returns the packet's part for one catalog source, adding it when missing.
+func (p *EvidencePacket) source(name string) *SourceEvidence {
+	for i := range p.Sources {
+		if p.Sources[i].Source == name {
+			return &p.Sources[i]
+		}
 	}
+	p.Sources = append(p.Sources, SourceEvidence{Source: name, Status: EvidenceUnavailable, Candidates: []EvidenceCandidate{}})
+	return &p.Sources[len(p.Sources)-1]
+}
+
+func (s *Service) storePacket(ctx context.Context, packet EvidencePacket) error {
 	raw, err := json.Marshal(packet)
 	if err != nil {
-		return false, err
+		return err
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO series_evidence_packets(series_id,packet,fetched_at) VALUES(?,?,?)
-ON CONFLICT(series_id) DO UPDATE SET packet=excluded.packet, fetched_at=excluded.fetched_at`, seriesID, string(raw), packet.FetchedAt)
-	return err == nil, err
+ON CONFLICT(series_id) DO UPDATE SET packet=excluded.packet, fetched_at=excluded.fetched_at`, packet.SeriesID, string(raw), packet.FetchedAt)
+	return err
 }
 
 func hasEntry(candidates []EvidenceCandidate, id string) bool {
@@ -309,17 +339,9 @@ func (s *Service) excluded(ctx context.Context, seriesID int64) (map[string]bool
 
 // Evidence reads the stored evidence packet of one series for the owner.
 func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket, error) {
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return EvidencePacket{}, ErrNotFound
-	}
+	packet, err := s.storedPacket(ctx, seriesID)
 	if err != nil {
-		return EvidencePacket{}, err
-	}
-	var packet EvidencePacket
-	if err = json.Unmarshal([]byte(raw), &packet); err != nil {
-		return EvidencePacket{}, err
+		return packet, err
 	}
 	// Candidates excluded after the fetch leave the packet too.
 	excluded, err := s.excluded(ctx, seriesID)
@@ -334,6 +356,23 @@ func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket,
 			}
 		}
 		packet.Sources[i].Candidates = kept
+	}
+	return packet, nil
+}
+
+// storedPacket reads a stored packet as written; ErrNotFound when the series has none.
+func (s *Service) storedPacket(ctx context.Context, seriesID int64) (EvidencePacket, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return EvidencePacket{}, ErrNotFound
+	}
+	if err != nil {
+		return EvidencePacket{}, err
+	}
+	var packet EvidencePacket
+	if err = json.Unmarshal([]byte(raw), &packet); err != nil {
+		return EvidencePacket{}, err
 	}
 	return packet, nil
 }
