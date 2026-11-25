@@ -189,7 +189,7 @@ func newMCPHandler(service *delegated.Service, enrichmentService *enrichment.Ser
 				registerMCPCleanup(server, enrichmentService, subject, r.Context())
 			}
 			if identificationService != nil {
-				registerMCPIdentification(server, identificationService, subject)
+				registerMCPIdentification(server, identificationService, subject, r.Context())
 			}
 			registerMCPModelBudgets(server, service, subject)
 			return server

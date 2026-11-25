@@ -30,7 +30,7 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 			"library_get_enrichment_state", "library_get_metadata_operation", "library_list_metadata_operations",
 			"library_get_series_cover", "library_get_page_thumbnails",
 			"library_search_sources", "library_get_source_search", "library_get_match_proposal",
-			"library_get_identification_progress")},
+			"library_get_identification_progress", "library_get_identification_images")},
 		{capability: delegated.MetadataWrite, want: append(slices.Clone(runReads),
 			"library_enrich_metadata", "library_enrich_metadata_batch", "library_undo_metadata_operation",
 			"library_propose_match", "library_add_series_relation")},
@@ -165,6 +165,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		"library_cancel_run":                  {"run_id": 1},
 		"library_list_runs":                   {},
 		"library_get_identification_progress": {"library_ids": []int64{libraryID}},
+		"library_get_identification_images":   {"series_id": seriesID},
 	}
 	succeeded := 0
 	for _, tool := range listed.Tools {
@@ -180,8 +181,8 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		if err != nil {
 			t.Fatalf("%s protocol error: %v", tool.Name, err)
 		}
-		if tool.Name == "library_get_identification_progress" && out.IsError {
-			t.Errorf("progress probe must succeed so its text copy is checked: %+v", out.Content)
+		if (tool.Name == "library_get_identification_progress" || tool.Name == "library_get_identification_images") && out.IsError {
+			t.Errorf("%s probe must succeed so its text copy is checked: %+v", tool.Name, out.Content)
 		}
 		if !out.IsError {
 			succeeded++

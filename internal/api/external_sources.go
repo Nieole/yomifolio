@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/http"
+
 	"yomifolio/internal/config"
 	"yomifolio/internal/metadata"
 )
@@ -14,6 +16,9 @@ type ExternalSources struct {
 	AI func(provider, apiMode, baseURL, requestPath, model, apiKey string, timeout int) metadata.AIProvider
 	// Unthrottled turns off the server's per-source rate limit; only test assemblies set it.
 	Unthrottled bool
+	// CoverTransport replaces the network under candidate cover fetches; only test assemblies set
+	// it. The source cover-host check still runs on every URL and redirect before it is used.
+	CoverTransport http.RoundTripper
 }
 
 func (s ExternalSources) metadata(cfg config.Config, name string) metadata.Provider {
