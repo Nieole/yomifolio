@@ -92,15 +92,30 @@ var (
 		regexp.MustCompile(`(?i)\b(?:vol(?:ume)?|v|tome)\.?\s*\d+(?:\s*[-~～]\s*\d+)?\b`),
 		regexp.MustCompile(`第?\s*[\d一二三四五六七八九十百]+\s*(?:[-~～]\s*[\d一二三四五六七八九十百]+\s*)?[卷巻册冊话話集]`),
 		regexp.MustCompile(`全\s*\d+\s*[卷巻册冊话話集]?`),
-		regexp.MustCompile(`\s\d+(?:\s*[-~～]\s*\d+)?$`),
+		// A bare trailing number is a volume only when zero-padded or a range; "Mob Psycho 100" keeps it.
+		regexp.MustCompile(`\s(?:0\d*|\d+\s*[-~～]\s*\d+)$`),
 	}
 	spaces = regexp.MustCompile(`\s+`)
 )
 
 // cleanSearchTerm strips directory-name noise: bracketed tags such as scanlation groups and
-// formats, volume and chapter ranges, and separator debris.
+// formats, volume and chapter ranges, and separator debris. A name that is nothing but
+// brackets keeps its longest cleaned bracketed part instead.
 func cleanSearchTerm(name string) string {
-	s := bracketNoise.ReplaceAllString(name, " ")
+	if s := cleanUnbracketed(bracketNoise.ReplaceAllString(name, " ")); s != "" {
+		return s
+	}
+	best := ""
+	for _, group := range bracketNoise.FindAllString(name, -1) {
+		r := []rune(group)
+		if inner := cleanUnbracketed(string(r[1 : len(r)-1])); len([]rune(inner)) > len([]rune(best)) {
+			best = inner
+		}
+	}
+	return best
+}
+
+func cleanUnbracketed(s string) string {
 	s = strings.ReplaceAll(s, "_", " ")
 	for _, re := range volumeNoise {
 		s = re.ReplaceAllString(s, " ")

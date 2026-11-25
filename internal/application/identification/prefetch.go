@@ -93,18 +93,32 @@ const pendingSQL = `SELECT s.id FROM series s LEFT JOIN series_identification_de
 WHERE (?=0 OR s.library_id=?) AND (` + statusSQL + `)='unprocessed'
  AND NOT EXISTS(SELECT 1 FROM series_evidence_packets p WHERE p.series_id=s.id) ORDER BY s.id`
 
+// ErrLibraryNotFound reports a prefetch scope naming no library.
+var ErrLibraryNotFound = errors.New("library not found")
+
 // StartPrefetch launches one prefetch run over a library, or over every library when libraryID
 // is 0. It only fetches unprocessed series without an evidence packet, so a run started after an
-// interruption continues where the last one stopped.
+// interruption continues where the last one stopped; with nothing pending it launches no run.
 func (s *Service) StartPrefetch(ctx context.Context, libraryID int64, trigger task.Trigger) (task.Launched, error) {
 	if s.prefetch == nil {
 		return task.Launched{}, errors.New("evidence prefetch is not assembled")
 	}
+	scopeName := "全库"
+	if libraryID != 0 {
+		err := s.db.QueryRowContext(ctx, `SELECT name FROM libraries WHERE id=?`, libraryID).Scan(&scopeName)
+		if errors.Is(err, sql.ErrNoRows) {
+			return task.Launched{}, ErrLibraryNotFound
+		}
+		if err != nil {
+			return task.Launched{}, err
+		}
+	}
 	pending, err := s.pendingSeries(ctx, libraryID)
-	if err != nil {
+	if err != nil || len(pending) == 0 {
 		return task.Launched{}, err
 	}
-	spec := task.RunSpec{Identity: task.Identity{Type: PrefetchType, Scope: task.ScopeSystem}, LibraryIDs: []int64{task.AllLibraries}, Key: string(PrefetchType), Trigger: trigger, Total: len(pending), CanCancel: true, CanPause: true}
+	spec := task.RunSpec{Identity: task.Identity{Type: PrefetchType, Scope: task.ScopeSystem}, LibraryIDs: []int64{task.AllLibraries}, Key: string(PrefetchType), Trigger: trigger, Total: len(pending), CanCancel: true, CanPause: true,
+		ScopeName: scopeName, StartCode: "task.msg.identification_prefetch.start", CompleteCode: "task.msg.identification_prefetch.complete", CancelCode: "task.msg.identification_prefetch.cancelled", FailCode: "task.msg.identification_prefetch.failed"}
 	if libraryID != 0 {
 		spec.Identity = task.Identity{Type: PrefetchType, Scope: task.ScopeLibrary, ScopeID: libraryID}
 		spec.LibraryIDs = []int64{libraryID}
@@ -258,7 +272,7 @@ func (s *Service) localClues(ctx context.Context, seriesID int64) (LocalClues, i
 	if err := s.db.QueryRowContext(ctx, `SELECT name, library_id, (SELECT count(*) FROM books b WHERE b.series_id=s.id) FROM series s WHERE id=?`, seriesID).Scan(&local.DirectoryName, &libraryID, &local.BookCount); err != nil {
 		return local, 0, nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM books WHERE series_id=? ORDER BY volume, sort_number, name, id LIMIT ?`, seriesID, localFileNames)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM books WHERE series_id=? ORDER BY sort_number IS NULL, sort_number, name, id LIMIT ?`, seriesID, localFileNames)
 	if err != nil {
 		return local, 0, nil, err
 	}
@@ -304,7 +318,24 @@ func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket,
 		return EvidencePacket{}, err
 	}
 	var packet EvidencePacket
-	return packet, json.Unmarshal([]byte(raw), &packet)
+	if err = json.Unmarshal([]byte(raw), &packet); err != nil {
+		return EvidencePacket{}, err
+	}
+	// Candidates excluded after the fetch leave the packet too.
+	excluded, err := s.excluded(ctx, seriesID)
+	if err != nil {
+		return EvidencePacket{}, err
+	}
+	for i := range packet.Sources {
+		kept := packet.Sources[i].Candidates[:0]
+		for _, c := range packet.Sources[i].Candidates {
+			if !excluded[packet.Sources[i].Source+"\x00"+c.EntryID] {
+				kept = append(kept, c)
+			}
+		}
+		packet.Sources[i].Candidates = kept
+	}
+	return packet, nil
 }
 
 // prefetchCounts counts the unprocessed series of one library with and without a packet.

@@ -136,7 +136,8 @@ func TestPrefetchBuildsEvidencePacketsForUnprocessedSeries(t *testing.T) {
 		ids[name] = s.ID
 	}
 	target := ids["[某汉化组] Foo Bar Vol.01-05 [Digital]"]
-	info := `<?xml version="1.0"?><ComicInfo><Series>Foo Bar</Series><Writer>Ken Akamatsu</Writer><Year>2001</Year></ComicInfo>`
+	// A legacy encoding declaration is common in CJK archives; every ComicInfo field must survive it.
+	info := `<?xml version="1.0" encoding="GBK"?><ComicInfo><Series>Foo Bar</Series><Writer>Ken Akamatsu</Writer><Year>2001</Year></ComicInfo>`
 	for i, file := range []string{"Foo Bar v01.cbz", "Foo Bar v02.cbz"} {
 		path := filepath.Join(root, "[某汉化组] Foo Bar Vol.01-05 [Digital]", file)
 		content := ""
@@ -261,12 +262,60 @@ func TestPrefetchBuildsEvidencePacketsForUnprocessedSeries(t *testing.T) {
 		t.Fatalf("batch scrape still queues proposals: %s", reviews)
 	}
 
-	// Starting again finds nothing left to fetch: every unprocessed series has a packet.
+	// Starting again finds nothing left to fetch, so no run is created; an unknown library is 404.
 	before := len(sources.seen("bangumi"))
 	request("POST", "/system/batch-scrape", `{}`, 200)
-	waitPrefetchRuns(t, request, "completed", 2)
+	request("POST", "/libraries/999999/scrape", `{}`, 404)
+	if runs := prefetchRuns(t, request); len(runs) != 1 {
+		t.Fatalf("runs after nothing-pending start: %+v", runs)
+	}
 	if after := len(sources.seen("bangumi")); after != before {
 		t.Fatalf("re-run searched again: %d -> %d", before, after)
+	}
+}
+
+// Search terms come from the directory name with its noise removed; a name that is all
+// brackets falls back to its longest bracketed part, and a title's own trailing number stays.
+func TestPrefetchSearchTermsFromDirectoryNames(t *testing.T) {
+	ctx := t.Context()
+	store, cfg := fixture(t)
+	root := t.TempDir()
+	lib, err := store.CreateLibrary(ctx, database.CreateLibraryParams{Name: "Comics", Path: root, ScanMode: "none", ScanFormats: "cbz"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{
+		"[汉化组][Baz Qux][全5卷]":          "Baz Qux",
+		"Mob Psycho 100":               "Mob Psycho 100",
+		"Hunter x Hunter 01-12":        "Hunter x Hunter",
+		"進撃の巨人 第1-34巻 (完)":             "進撃の巨人",
+		"【某组】One_Piece v001 [Digital]": "One Piece",
+	}
+	for name := range names {
+		if _, err = store.CreateSeries(ctx, database.CreateSeriesParams{LibraryID: lib.ID, Name: name, Path: filepath.Join(root, name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sources := &recordingSources{queries: map[string][]string{}, search: func(context.Context, string, string) ([]*metadata.SeriesMetadata, int, error) {
+		return nil, 0, nil
+	}}
+	process, err := bootstrap.Open(ctx, store, cfg, bootstrap.Options{Sources: api.ExternalSources{Metadata: sources.provider, Unthrottled: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Close()
+	request := sourceHTTP(t, process)
+	request("POST", "/system/batch-scrape", `{}`, 200)
+	waitPrefetchRuns(t, request, "completed", 1)
+	got := sources.seen("bangumi")
+	slices.Sort(got)
+	var want []string
+	for _, q := range names {
+		want = append(want, q)
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("queries %q, want %q", got, want)
 	}
 }
 

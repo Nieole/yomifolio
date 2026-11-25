@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"yomifolio/internal/application/identification"
 	"yomifolio/internal/metadata"
 	"yomifolio/internal/proposal"
 	"yomifolio/internal/task"
@@ -317,12 +319,12 @@ func (c *providerHTTP) scrapeSeriesMetadata(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// batchScrapeAllSeries starts evidence prefetch over every library; it no longer queues proposals.
+// batchScrapeAllSeries starts evidence prefetch over every library.
 func (c *maintenanceHTTP) batchScrapeAllSeries(w http.ResponseWriter, r *http.Request) {
 	c.startPrefetch(w, r, 0)
 }
 
-// scrapeLibrary starts evidence prefetch over one library; it no longer queues proposals.
+// scrapeLibrary starts evidence prefetch over one library.
 func (c *maintenanceHTTP) scrapeLibrary(w http.ResponseWriter, r *http.Request) {
 	libraryID, err := parseID(r, "libraryId")
 	if err != nil {
@@ -338,6 +340,10 @@ func (c *maintenanceHTTP) startPrefetch(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	launched, err := c.prefetch.StartPrefetch(requestContextWithLocale(r), libraryID, task.TriggerManual)
+	if errors.Is(err, identification.ErrLibraryNotFound) {
+		jsonError(w, http.StatusNotFound, "Library not found")
+		return
+	}
 	if err != nil {
 		writeTaskLaunchError(w, err, "An evidence prefetch is already running", "Failed to start evidence prefetch")
 		return

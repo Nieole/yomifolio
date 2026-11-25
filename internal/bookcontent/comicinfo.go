@@ -2,7 +2,6 @@ package bookcontent
 
 import (
 	"context"
-	"encoding/xml"
 	"errors"
 
 	"yomifolio/internal/config"
@@ -81,10 +80,5 @@ func readComicInfo(ctx context.Context, path string) ComicInfoClue {
 	if err != nil {
 		return ComicInfoClue{Status: "corrupt"}
 	}
-	// Year is read on its own so the write-back model stays unchanged.
-	var dated struct {
-		Year parser.LenientInt `xml:"Year"`
-	}
-	_ = xml.Unmarshal(raw, &dated)
-	return ComicInfoClue{Status: "available", Title: info.Title, Series: info.Series, Number: info.Number, Volume: info.Volume, Writer: info.Writer, Penciller: info.Penciller, Publisher: info.Publisher, Year: int(dated.Year)}
+	return ComicInfoClue{Status: "available", Title: info.Title, Series: info.Series, Number: info.Number, Volume: info.Volume, Writer: info.Writer, Penciller: info.Penciller, Publisher: info.Publisher, Year: parser.ComicInfoYear(raw)}
 }

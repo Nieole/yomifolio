@@ -17,7 +17,6 @@ func (c *apiFixture) assembleIntelligenceUseCases() {
 	}}, c.PublishEvent)
 	if c.families.maintenance != nil {
 		c.families.maintenance.intelligence = c.intelligence
-		c.families.maintenance.getMetadataFetcher = c.providers.getMetadataFetcher
 	}
 	if c.runtime != nil {
 		c.runtime.Intelligence = c.intelligence

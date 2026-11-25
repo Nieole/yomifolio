@@ -80,6 +80,20 @@ func comicInfoCharsetReader(charset string, input io.Reader) (io.Reader, error) 
 
 // ParseComicInfo 从 XML 字节流中反序列化 ComicInfo。
 // 容忍编码声明与脏数值字段；校验完整文档到 EOF，非法内容不返回部分元数据。
+// ComicInfoYear reads only the Year element, decoding the document as ParseComicInfo does;
+// it is 0 when the year is absent or the document unreadable.
+func ComicInfoYear(data []byte) int {
+	var dated struct {
+		Year LenientInt `xml:"Year"`
+	}
+	dec := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})))
+	dec.CharsetReader = comicInfoCharsetReader
+	if dec.Decode(&dated) != nil {
+		return 0
+	}
+	return int(dated.Year)
+}
+
 func ParseComicInfo(data []byte) (*ComicInfo, error) {
 	// 剥掉 UTF-8 BOM：带 BOM 的文档会让 xml.Decoder 在根元素之前遇到非法字符而报错。
 	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
