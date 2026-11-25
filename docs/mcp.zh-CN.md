@@ -95,7 +95,8 @@ go build -o mcp-proxy ./cmd/mcp-proxy
 | --- | --- |
 | `read` 查询 | `library_get_series`、`library_find_series`、`library_list_books`、`library_get_book_clues`、`library_get_metadata_operation`、`library_list_metadata_operations`、`library_get_series_cover`、`library_get_page_thumbnails`、`library_get_identification_progress`、`library_get_identification_images`、`library_find_duplicate_series`、`library_get_tag_usage`、`library_report_series_issue` |
 | `metadata_write` 元数据写入 | `library_claim_identification_batch`、`library_submit_identification_verdicts`、`library_research_series`、`library_replace_identification`、`library_correct_series_field`、`library_correct_series_authors`、`library_improve_series_cover`、`library_add_series_relation`、`library_undo_metadata_operation` |
-| `scan_control` 扫描控制 | `library_start_scan`、`library_list_runs`、`library_get_run`、`library_wait_run`、`library_cancel_run` |
+| `scan_control` 扫描控制 | `library_start_scan` |
+| 任一能力 | `library_list_runs`、`library_get_run`、`library_wait_run`、`library_cancel_run` |
 | `cleanup` 清理 | `library_start_metadata_cleanup`、`library_get_metadata_cleanup`、`library_cleanup_metadata_operation` |
 
 证据包由服务端从外部来源站预取；`library_research_series` 与 `library_get_identification_images` 的候选封面也会访问来源站。其余工具只在本机工作。

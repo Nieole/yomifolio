@@ -95,7 +95,8 @@ A client only sees the tools its credential currently allows.
 | --- | --- |
 | `read` | `library_get_series`, `library_find_series`, `library_list_books`, `library_get_book_clues`, `library_get_metadata_operation`, `library_list_metadata_operations`, `library_get_series_cover`, `library_get_page_thumbnails`, `library_get_identification_progress`, `library_get_identification_images`, `library_find_duplicate_series`, `library_get_tag_usage`, `library_report_series_issue` |
 | `metadata_write` | `library_claim_identification_batch`, `library_submit_identification_verdicts`, `library_research_series`, `library_replace_identification`, `library_correct_series_field`, `library_correct_series_authors`, `library_improve_series_cover`, `library_add_series_relation`, `library_undo_metadata_operation` |
-| `scan_control` | `library_start_scan`, `library_list_runs`, `library_get_run`, `library_wait_run`, `library_cancel_run` |
+| `scan_control` | `library_start_scan` |
+| any capability | `library_list_runs`, `library_get_run`, `library_wait_run`, `library_cancel_run` |
 | `cleanup` | `library_start_metadata_cleanup`, `library_get_metadata_cleanup`, `library_cleanup_metadata_operation` |
 
 Evidence packets are prefetched from the external source sites by the server; `library_research_series` and the candidate covers of `library_get_identification_images` also contact them. Every other tool works locally.

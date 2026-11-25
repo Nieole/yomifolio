@@ -41,7 +41,7 @@ references: [mm-domain-language, mm-adr-0011, mm-adr-0016, mm-adr-0017]
 
 agent 的纠正走识别模块：撤换识别只限 agent 确认的结论，先由 `enrichment.Service.Withdraw` 撤回旧条目经识别收据补上、之后未改动的字段（期望值与锁校验同撤销，旧收据不动、另留一张可撤销收据），再经 `confirmIdentification` 确认新条目；改正字段由 `enrichment.Service.Correct` 执行，只接受当前值与来源记录一致、未锁定的字段，来源记录保留原值。人确认的识别只能以上报分类 `challenged_human_identification` 质疑，系列进入待复核、字段不动。
 
-上报分两类。识别类（`ambiguous_candidates`、`uncertain_edition`、`suspected_unlisted`）经提交裁决产生，系列进入待人工；非识别类（`suspected_misgrouping`、`suspected_duplicate`、`tag_problem`）经独立上报只挂备注、不改识别状态，只需 read。巡检原语（按规范化名称或同一来源条目查重、标签统计）只读凭据可读的资料库，发现问题以上报交给人；目录分组修复、重复合并与标签改名不归 agent。
+上报分两类。识别类（`ambiguous_candidates`、`uncertain_edition`、`suspected_unlisted`）经提交裁决产生，系列进入待人工；非识别类（`suspected_misgrouping`、`suspected_duplicate`、`tag_problem`）经独立上报只挂备注、不改识别状态，只需 read。`challenged_human_identification` 也经独立上报，只针对人确认的识别，系列进入待复核、字段不动。巡检原语（按规范化名称或同一来源条目查重、标签统计）只读凭据可读的资料库，发现问题以上报交给人；目录分组修复、重复合并与标签改名不归 agent。
 
 ## 人的决定
 
