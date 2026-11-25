@@ -270,7 +270,8 @@ func (s *Service) identify(ctx context.Context, tx *sql.Tx, subject delegated.Su
 		conclusions = append(conclusions, Conclusion{Source: id.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle, Aliases: []string{},
 			Confirmer: ConfirmedByAgent, ConfirmerUserID: subject.UserID, CredentialID: subject.CredentialID, Reason: reason, ConfirmedAt: now, Metadata: full})
 	}
-	return s.confirmIdentification(ctx, tx, subject, v.SeriesID, conclusions)
+	op, err := s.confirmIdentification(ctx, tx, subject, v.SeriesID, conclusions)
+	return op.Applied, err
 }
 
 // candidateMetadata reads the full source metadata kept beside the evidence packet, if any.
