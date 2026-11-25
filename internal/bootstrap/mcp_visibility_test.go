@@ -137,32 +137,33 @@ var retiringTools = map[string]bool{
 func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.ListToolsResult, seriesID, libraryID int64) {
 	t.Helper()
 	probes := map[string]map[string]any{
-		"library_get_series":                 {"series_id": seriesID},
-		"library_find_series":                {"library_ids": []int64{libraryID}},
-		"library_list_books":                 {"series_id": seriesID},
-		"library_get_book_clues":             {"book_id": 1},
-		"library_get_enrichment_state":       {"series_id": seriesID},
-		"library_get_metadata_operation":     {"operation_id": 1},
-		"library_list_metadata_operations":   {"series_id": seriesID},
-		"library_get_series_cover":           {"series_id": seriesID},
-		"library_get_page_thumbnails":        {"series_id": seriesID, "book_id": 1, "pages": []int{1}},
-		"library_search_sources":             {"series_id": seriesID},
-		"library_get_source_search":          {"search_id": 1},
-		"library_get_match_proposal":         {"proposal_id": 1},
-		"library_propose_match":              {"series_id": seriesID},
-		"library_enrich_metadata":            {"series_id": seriesID},
-		"library_enrich_metadata_batch":      {"series_ids": []int64{seriesID}},
-		"library_undo_metadata_operation":    {"operation_id": 1},
-		"library_start_scan":                 {"library_id": libraryID},
-		"library_assess_match":               {"series_id": seriesID},
-		"library_get_model_operation":        {"operation_id": 1},
-		"library_start_metadata_cleanup":     {"series_ids": []int64{seriesID}},
-		"library_get_metadata_cleanup":       {"cleanup_id": 1},
-		"library_cleanup_metadata_operation": {"operation_id": 1},
-		"library_get_run":                    {"run_id": 1},
-		"library_wait_run":                   {"run_id": 1},
-		"library_cancel_run":                 {"run_id": 1},
-		"library_list_runs":                  {},
+		"library_get_series":                  {"series_id": seriesID},
+		"library_find_series":                 {"library_ids": []int64{libraryID}},
+		"library_list_books":                  {"series_id": seriesID},
+		"library_get_book_clues":              {"book_id": 1},
+		"library_get_enrichment_state":        {"series_id": seriesID},
+		"library_get_metadata_operation":      {"operation_id": 1},
+		"library_list_metadata_operations":    {"series_id": seriesID},
+		"library_get_series_cover":            {"series_id": seriesID},
+		"library_get_page_thumbnails":         {"series_id": seriesID, "book_id": 1, "pages": []int{1}},
+		"library_search_sources":              {"series_id": seriesID},
+		"library_get_source_search":           {"search_id": 1},
+		"library_get_match_proposal":          {"proposal_id": 1},
+		"library_propose_match":               {"series_id": seriesID},
+		"library_enrich_metadata":             {"series_id": seriesID},
+		"library_enrich_metadata_batch":       {"series_ids": []int64{seriesID}},
+		"library_undo_metadata_operation":     {"operation_id": 1},
+		"library_start_scan":                  {"library_id": libraryID},
+		"library_assess_match":                {"series_id": seriesID},
+		"library_get_model_operation":         {"operation_id": 1},
+		"library_start_metadata_cleanup":      {"series_ids": []int64{seriesID}},
+		"library_get_metadata_cleanup":        {"cleanup_id": 1},
+		"library_cleanup_metadata_operation":  {"operation_id": 1},
+		"library_get_run":                     {"run_id": 1},
+		"library_wait_run":                    {"run_id": 1},
+		"library_cancel_run":                  {"run_id": 1},
+		"library_list_runs":                   {},
+		"library_get_identification_progress": {"library_ids": []int64{libraryID}},
 	}
 	succeeded := 0
 	for _, tool := range listed.Tools {
@@ -177,6 +178,9 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		out, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool.Name, Arguments: args})
 		if err != nil {
 			t.Fatalf("%s protocol error: %v", tool.Name, err)
+		}
+		if tool.Name == "library_get_identification_progress" && out.IsError {
+			t.Errorf("progress probe must succeed so its text copy is checked: %+v", out.Content)
 		}
 		if !out.IsError {
 			succeeded++
