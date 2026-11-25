@@ -93,8 +93,8 @@ func listOnlyGranted(server *mcp.Server, tools grantedTools) {
 	})
 }
 
-// retiredTools were withdrawn with the fine-grained identification chain and the internal model.
-// They are refused alike, pointing at the loop that replaced them.
+// retiredTools are names outside the tool surface that clients may still call. They are
+// refused alike, pointing at the identification loop.
 var retiredTools = []string{
 	"library_search_sources", "library_get_source_search", "library_propose_match",
 	"library_get_match_proposal", "library_get_enrichment_state", "library_enrich_metadata",

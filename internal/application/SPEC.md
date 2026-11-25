@@ -66,7 +66,7 @@ run_id 标识一次已接纳执行，不是系列变更的 operation_id，也不
 
 ### 多来源检索
 
-`FanOutSources` 是证据包预取与重搜共用的多来源检索：可用来源是 Bangumi、AniList、MangaDex，以及当前配置具有对应凭据的 MyAnimeList、ComicVine；不调用任何 LLM 别名。每个来源前后检查权限和取消；单源失败不隐藏其他可用结果。agent 不再直接搜索来源或构建提案，识别经领取与提交裁决完成（`mm-adr-0017`）。
+`FanOutSources` 是证据包预取与重搜共用的多来源检索：可用来源是 Bangumi、AniList、MangaDex，以及当前配置具有对应凭据的 MyAnimeList、ComicVine；不调用任何 LLM 别名。每个来源前后检查权限和取消；单源失败不隐藏其他可用结果。agent 不直接搜索来源或构建提案，识别经领取与提交裁决完成（`mm-adr-0017`）。
 
 ### 安全补充与持久撤销
 

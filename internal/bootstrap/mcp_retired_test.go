@@ -63,7 +63,7 @@ func TestMCPRetiredToolsAndInternalLLM(t *testing.T) {
 	}
 	issue("model", `["read","internal_llm"]`, 400)
 
-	// A credential issued before the retirement still carries the capability.
+	// A stored credential may still carry the capability.
 	legacy := issue("legacy", `["read","metadata_write"]`, 200)
 	if _, err = store.DB().ExecContext(ctx, `UPDATE mcp_credentials SET capabilities='["read","metadata_write","internal_llm"]' WHERE id=?`, legacy.ID); err != nil {
 		t.Fatal(err)
