@@ -223,6 +223,7 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 		}
 	}
 	available := false
+	full := map[[2]string]metadata.SeriesMetadata{}
 	for _, query := range packet.Queries {
 		_, err = delegated.FanOutSources(ctx, cfg, source, delegated.SourceQuery{Text: query, Limit: searchPageSize}, h.Checkpoint, func(_, _ int, page delegated.SourcePage) delegated.SourcePage {
 			evidence := bySource[page.Source]
@@ -236,6 +237,7 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 					continue
 				}
 				evidence.Candidates = append(evidence.Candidates, candidate(c.Metadata, local))
+				full[[2]string{page.Source, id}] = c.Metadata
 			}
 			return page
 		})
@@ -250,9 +252,36 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 	if err != nil {
 		return false, err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO series_evidence_packets(series_id,packet,fetched_at) VALUES(?,?,?)
-ON CONFLICT(series_id) DO UPDATE SET packet=excluded.packet, fetched_at=excluded.fetched_at`, seriesID, string(raw), packet.FetchedAt)
-	return err == nil, err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO series_evidence_packets(series_id,packet,fetched_at) VALUES(?,?,?)
+ON CONFLICT(series_id) DO UPDATE SET packet=excluded.packet, fetched_at=excluded.fetched_at`, seriesID, string(raw), packet.FetchedAt); err != nil {
+		return false, err
+	}
+	if err = storeSourceMetadata(ctx, tx, seriesID, full); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// storeSourceMetadata replaces the full source metadata kept beside a series' evidence packet.
+func storeSourceMetadata(ctx context.Context, tx *sql.Tx, seriesID int64, full map[[2]string]metadata.SeriesMetadata) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM series_evidence_sources WHERE series_id=?`, seriesID); err != nil {
+		return err
+	}
+	for key, m := range full {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO series_evidence_sources(series_id,source,entry_id,metadata) VALUES(?,?,?,?)`, seriesID, key[0], key[1], string(raw)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func hasEntry(candidates []EvidenceCandidate, id string) bool {

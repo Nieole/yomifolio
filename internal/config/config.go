@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -193,6 +194,9 @@ type Config struct {
 	Scrapers struct {
 		MALClientID     string `yaml:"mal_client_id" json:"mal_client_id"`
 		ComicVineAPIKey string `yaml:"comicvine_api_key" json:"comicvine_api_key"`
+		// SourcePriority orders the catalog sources whose values fill text fields after an
+		// identification; see SourcePriority for the default and how unknown names are treated.
+		SourcePriority []string `yaml:"source_priority,omitempty" json:"source_priority,omitempty"`
 	} `yaml:"scrapers" json:"scrapers"`
 	Protocols struct {
 		OPDS struct {
@@ -604,4 +608,20 @@ func BuildLLMEndpoint(cfg *Config) string {
 		return ""
 	}
 	return LLMEndpoint(LLMConnection{Provider: cfg.LLM.Provider, APIMode: cfg.LLM.APIMode, BaseURL: cfg.LLM.BaseURL, RequestPath: cfg.LLM.RequestPath})
+}
+
+// DefaultSourcePriority is the source priority when none is configured.
+var DefaultSourcePriority = []string{"bangumi", "anilist", "mangadex", "myanimelist", "comicvine"}
+
+// SourcePriority returns the configured catalog source priority: known names in their configured
+// order, then every known source left out, in default order. Unknown names are ignored.
+func SourcePriority(cfg Config) []string {
+	out := make([]string, 0, len(DefaultSourcePriority))
+	for _, name := range append(slices.Clone(cfg.Scrapers.SourcePriority), DefaultSourcePriority...) {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if slices.Contains(DefaultSourcePriority, name) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }

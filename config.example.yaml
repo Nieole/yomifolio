@@ -92,6 +92,8 @@ scrapers:
     # MyAnimeList 需要 Client ID，Comic Vine 需要 API Key；留空则对应刮削源不可用。
     mal_client_id: ""       # 切勿把真实凭据提交到版本库 / never commit a real credential
     comicvine_api_key: ""   # 切勿把真实密钥提交到版本库 / never commit a real API key
+    # 识别确认后补充文本字段（标题、简介、出版社、状态）时的来源优先级；未列出的来源按默认顺序排在后面。
+    source_priority: [bangumi, anilist, mangadex, myanimelist, comicvine]
 protocols:
     opds:
         enabled: false
