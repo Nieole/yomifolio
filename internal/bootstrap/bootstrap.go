@@ -70,6 +70,7 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 		app.Close()
 		return nil, err
 	}
+	app.Scans.SetLibraryScanned(identificationService.ChainPrefetch)
 	app.Scanner.SetArrivalCallback(func(ctx context.Context, arrivals []scanner.BookArrival) {
 		for _, a := range arrivals {
 			if marked, err := identificationService.ReviewArrival(ctx, a.SeriesID, a.ComicInfoSeries); err != nil {
