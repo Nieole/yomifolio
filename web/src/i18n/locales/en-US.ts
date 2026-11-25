@@ -2188,7 +2188,7 @@ export const messages: MessageCatalog = {
     'task.msg.identification_prefetch.cancelled': 'Identification evidence prefetch cancelled',
     'task.msg.identification_prefetch.failed': 'Identification evidence prefetch failed',
     'task.msg.identification_research.start': 'Searching sources for identification candidates',
-    'task.msg.identification_research.complete': 'Identification research finished, {{added}} new candidates',
+    'task.msg.identification_research.complete': 'Identification research finished, new candidates: {{added}}',
     'task.msg.identification_research.cancelled': 'Identification research cancelled',
     'task.msg.identification_research.failed': 'Identification research failed',
     'task.msg.scrape.collecting_series': 'Collecting series to scrape',
