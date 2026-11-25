@@ -38,6 +38,7 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 		{capability: delegated.MetadataWrite, want: append(slices.Clone(runReads),
 			"library_enrich_metadata", "library_enrich_metadata_batch", "library_undo_metadata_operation",
 			"library_propose_match", "library_add_series_relation",
+			"library_correct_series_authors", "library_improve_series_cover",
 			"library_claim_identification_batch", "library_submit_identification_verdicts", "library_research_series")},
 		{capability: delegated.ScanControl, want: append(slices.Clone(runReads), "library_start_scan")},
 		{capability: delegated.InternalLLM, want: append(slices.Clone(runReads),
@@ -55,6 +56,11 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	series, err := store.CreateSeries(ctx, database.CreateSeriesParams{Name: "Granted series", LibraryID: lib.ID, Path: lib.Path + "/granted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A book lets the cover probe reach a persisted conflict instead of a rejection.
+	book, err := store.CreateBook(ctx, database.CreateBookParams{LibraryID: lib.ID, SeriesID: series.ID, Name: "granted", Path: lib.Path + "/granted/1.cbz", PageCount: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +118,7 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 	defer session.Close()
 	listed, err := session.ListTools(ctx, nil)
 	assertMCPToolDiscovery(t, listed, err)
-	assertToolContracts(t, session, listed, series.ID, lib.ID)
+	assertToolContracts(t, session, listed, series.ID, lib.ID, book.ID)
 	call, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "library_get_series", Arguments: map[string]any{"series_id": series.ID}})
 	if err != nil || call.IsError {
 		t.Fatalf("series %+v %v", call, err)
@@ -141,26 +147,32 @@ var retiringTools = map[string]bool{
 
 // assertToolContracts walks every registered tool: each needs a probe call here, every successful
 // result carries its JSON text copy, and retained tools keep a short description with an example.
-func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.ListToolsResult, seriesID, libraryID int64) {
+func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.ListToolsResult, seriesID, libraryID, bookID int64) {
 	t.Helper()
 	probes := map[string]map[string]any{
-		"library_get_series":                  {"series_id": seriesID},
-		"library_find_series":                 {"library_ids": []int64{libraryID}},
-		"library_list_books":                  {"series_id": seriesID},
-		"library_get_book_clues":              {"book_id": 1},
-		"library_get_enrichment_state":        {"series_id": seriesID},
-		"library_get_metadata_operation":      {"operation_id": 1},
-		"library_list_metadata_operations":    {"series_id": seriesID},
-		"library_get_series_cover":            {"series_id": seriesID},
-		"library_get_page_thumbnails":         {"series_id": seriesID, "book_id": 1, "pages": []int{1}},
-		"library_search_sources":              {"series_id": seriesID},
-		"library_get_source_search":           {"search_id": 1},
-		"library_get_match_proposal":          {"proposal_id": 1},
-		"library_propose_match":               {"series_id": seriesID},
-		"library_enrich_metadata":             {"series_id": seriesID},
-		"library_enrich_metadata_batch":       {"series_ids": []int64{seriesID}},
-		"library_undo_metadata_operation":     {"operation_id": 1},
-		"library_add_series_relation":         {"source_series_id": seriesID, "target_series_id": seriesID},
+		"library_get_series":               {"series_id": seriesID},
+		"library_find_series":              {"library_ids": []int64{libraryID}},
+		"library_list_books":               {"series_id": seriesID},
+		"library_get_book_clues":           {"book_id": 1},
+		"library_get_enrichment_state":     {"series_id": seriesID},
+		"library_get_metadata_operation":   {"operation_id": 1},
+		"library_list_metadata_operations": {"series_id": seriesID},
+		"library_get_series_cover":         {"series_id": seriesID},
+		"library_get_page_thumbnails":      {"series_id": seriesID, "book_id": 1, "pages": []int{1}},
+		"library_search_sources":           {"series_id": seriesID},
+		"library_get_source_search":        {"search_id": 1},
+		"library_get_match_proposal":       {"proposal_id": 1},
+		"library_propose_match":            {"series_id": seriesID},
+		"library_enrich_metadata":          {"series_id": seriesID},
+		"library_enrich_metadata_batch":    {"series_ids": []int64{seriesID}},
+		"library_undo_metadata_operation":  {"operation_id": 1},
+		"library_add_series_relation":      {"source_series_id": seriesID, "target_series_id": seriesID},
+		"library_correct_series_authors": {"request_key": "probe-authors", "series_id": seriesID,
+			"expected_authors": []any{map[string]string{"name": "Absent", "role": "Writer"}},
+			"corrections":      []any{map[string]any{"from": map[string]string{"name": "Absent", "role": "Writer"}, "to": map[string]string{"name": "Other", "role": "Writer"}, "reason": "probe"}}},
+		"library_improve_series_cover": {"request_key": "probe-cover", "series_id": seriesID,
+			"expected_cover": map[string]any{"book_id": bookID, "path": "probe.png", "locked": false, "automatic": true},
+			"cover":          map[string]any{"book_id": bookID, "page": 1, "quality_compared": true, "reason": "probe"}},
 		"library_start_scan":                  {"library_id": libraryID},
 		"library_assess_match":                {"series_id": seriesID},
 		"library_get_model_operation":         {"operation_id": 1},
@@ -212,6 +224,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 var mustSucceed = map[string]bool{
 	"library_get_identification_progress": true, "library_get_identification_images": true,
 	"library_claim_identification_batch": true, "library_submit_identification_verdicts": true,
+	"library_correct_series_authors": true, "library_improve_series_cover": true,
 	"library_find_duplicate_series": true, "library_get_tag_usage": true, "library_report_series_issue": true,
 	"library_research_series": true,
 }

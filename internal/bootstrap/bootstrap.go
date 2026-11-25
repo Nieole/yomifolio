@@ -65,6 +65,7 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 	enrichmentService := enrichment.New(store.DB(), delegatedService, func() { effects.InvalidateStats("metadata_enrichment"); effects.Publish("refresh") }).WithCovers(enrichment.CoverAccess{Images: delegatedService, Config: cfg.Snapshot}).WithCleanup(enrichment.CleanupAccess{Delegated: delegatedService, Start: app.Runs.Start}).WithRelations(app.Relations.ScheduleRebuild)
 	identificationService := identification.New(store.DB(), delegatedService, options.Now).WithCoverTransport(options.Sources.CoverTransport).WithPrefetch(identification.PrefetchAccess{Config: cfg.Snapshot, Source: options.Sources.MetadataProvider, Start: app.Runs.Start, ComicInfo: delegatedService.BookComicInfo, Unthrottled: options.Sources.Unthrottled}).
 		WithEnrichment(enrichmentService, func() []string { return config.SourcePriority(cfg.Snapshot()) })
+	enrichmentService.WithIdentifiedAuthors(identificationService.IdentifiedAuthors)
 	if err := identificationService.DeriveHistory(ctx); err != nil {
 		app.Close()
 		return nil, err

@@ -270,6 +270,8 @@ func assertMCPToolDiscovery(t *testing.T, result *mcp.ListToolsResult, err error
 		"library_get_metadata_operation": true, "library_list_metadata_operations": true,
 		"library_undo_metadata_operation":    false,
 		"library_add_series_relation":        false,
+		"library_correct_series_authors":     false,
+		"library_improve_series_cover":       false,
 		"library_cleanup_metadata_operation": false,
 		"library_start_metadata_cleanup":     false,
 		"library_get_metadata_cleanup":       true,

@@ -168,7 +168,16 @@
 - **选项：** A 如上（推荐，加法式不破坏包形状，且能区分服务端词与人/agent 的词）｜ B 把自定义词追加进 `queries`。
 - **不处理会怎样：** 无行为风险；只是 `queries` 不含自定义词，读者要看 `researches`。
 - **归谁裁：** 下一次结算
-- **状态：** open
+
+## D121 · 票 10 · 作者校正的「来源支持」只比对姓名，角色由调用方给
+
+- **问：** 证据包候选的 `Authors` 只存姓名（`internal/application/identification/evidence.go` 的 `candidate`），角色在抓取时丢了；`enrichment.Service.CorrectAuthors` 无从按「姓名+角色」比对替换后的作者。
+- **已做：** 取识别结论的每个来源 × 条目，在存储的证据包里找到该候选，用其姓名表作支持（`identification.Service.IdentifiedAuthors`）；`to.name` 须逐字等于其中一个姓名，`to.role` 由调用方给（非空、≤100）。证据包里找不到已识别条目时该来源不提供支持。
+- **选项：** A 如上（推荐，因为角色是本地分类，来源角色体系各异，姓名才是可核对的事实）｜ B 证据包候选改存带角色的作者，校正要求角色也一致（要改包格式并重抓）。
+- **不处理会怎样：** agent 可以给被支持的姓名配任意角色；收据里写明了理由与来源，可撤销。
+- **归谁裁：** 工头
+- **裁定：** 工头，2026-11-25：按 spec「沿用现有的系列内作者校正规则」，姓名+角色整体核对，不放宽。
+- **状态：** settled（`identification.Service.IdentifiedAuthors` 改读票 07 的 `series_evidence_sources` 中已识别来源 × 条目的完整作者（含角色）；`enrichment` 的 `creditedCorrection` 交 `correctAuthors` 按原规则核对；`TestMCPAuthorAndCoverPrimitives` 断言角色不符被拒）
 
 ## D111 · 票 07 · 旧审核页的裁决经数据库触发器写识别侧，而不是经 `confirmIdentification`
 
@@ -187,3 +196,13 @@
 - **不处理会怎样：** 先识别了一个只有作者没有作画的来源，后到来源的作画不会补进来，需要人或作者校正原语补。
 - **归谁裁：** 用户
 - **状态：** open
+
+## D122 · 票 10 · 旧集成测试只部分迁到新原语
+
+- **问：** `mcp_authors_test.go`、`mcp_covers_test.go`、`mcp_cover_cancel_test.go` 大量断言的是「文字 + 封面 / 作者在同一次 `library_enrich_metadata` 中一起生效」与提案裁决，新原语按票只做单一类改动，没有对应入口。
+- **已做：** 新增 `internal/bootstrap/mcp_author_cover_primitives_test.go`，在新原语上用等价断言覆盖：系列内校正、共享记录不动、被替换者须属当前组、替换者须有已识别来源支持（未识别候选与杜撰均拒）、整组期望值冲突、锁冲突、重放与同键异参拒绝、收据可查可列、撤销；封面的同系列归档书、页码越界、未比较拒绝、成功、撤销、人工封面冲突。旧测试原样保留，继续守旧工具（票 19 才下线）。`ImproveCover` 内部走 `Apply` 的同一条封面路径，故旧测试里的封面准入、取消、清理断言对新原语同样成立。
+- **选项：** A 如上，旧测试随票 19 下线旧工具时删改（推荐，因为在旧工具仍在时改写它们只会丢覆盖）｜ B 现在就把旧测试逐条改写到新原语，组合文字+封面的场景删掉。
+- **不处理会怎样：** 两套测试并存到票 19。
+- **归谁裁：** 票 19
+- **裁定：** 工头，2026-11-25：取消与清理两类断言现在就在新原语上跑。
+- **状态：** settled（`internal/bootstrap/mcp_author_cover_primitives_cleanup_test.go` 的 `verifyPrimitiveCoverCleanup` / `verifyPrimitiveCoverCancellation`，由 `TestMCPAuthorAndCoverPrimitives` 调用；旧测试留守旧工具，票 19 删）
