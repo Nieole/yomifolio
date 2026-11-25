@@ -94,6 +94,12 @@ scrapers:
     comicvine_api_key: ""   # 切勿把真实密钥提交到版本库 / never commit a real API key
     # 识别确认后补充文本字段（标题、简介、出版社、状态）时的来源优先级；未列出的来源按默认顺序排在后面。
     source_priority: [bangumi, anilist, mangadex, myanimelist, comicvine]
+    # 识别确认后追加标签：各来源标签取并集，依次经投票数阈值、黑名单、每系列追加上限过滤，只追加不删除。
+    # 阈值只作用于给出投票数的来源（目前是 Bangumi）；没有投票数的来源及旧数据跳过阈值，仍过黑名单与上限。
+    tag_min_votes: 10
+    # 黑名单不区分大小写；用 /.../ 包起来的项是正则。覆盖媒介、地区、年份、个人状态等噪声标签。
+    tag_blocklist: [漫画, 日漫, 国漫, 韩漫, 条漫, 单行本, 连载, 完结, 已完结, manga, manhwa, manhua, comic, comics, webtoon, one shot, 日本, 中国, 韩国, 美国, 台湾, 香港, japan, china, korea, japanese, chinese, korean, '/^[0-9]{4}年?$/', '/^[0-9]{4}年[0-9]{1,2}月$/', '/^[0-9]{2,4}年代$/', 已购, 已买, 已读, 未读, 想读, 在读, 已看, 未看, 收藏, 推荐, 神作, 补完, 弃, bangumi, anilist, mangadex, myanimelist, comicvine]
+    tag_max_added: 8
 protocols:
     opds:
         enabled: false

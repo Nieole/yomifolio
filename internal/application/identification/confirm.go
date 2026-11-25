@@ -11,6 +11,7 @@ import (
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/metadata"
+	"yomifolio/internal/seriesmeta"
 )
 
 // SupersededStatus closes a pending metadata proposal that an identification made moot; it is
@@ -76,7 +77,11 @@ ON CONFLICT(series_id,source) DO UPDATE SET entry_id=excluded.entry_id, metadata
 	if err != nil {
 		return op, err
 	}
-	op, err = s.enrichment.Identified(ctx, tx, actor, enrichment.IdentifiedInput{SeriesID: seriesID, Source: enrichment.EvidenceSource{Kind: enrichment.EvidenceIdentification, ID: first}, Reason: conclusions[0].Reason, Sources: sources})
+	var tags seriesmeta.TagPolicy
+	if s.tags != nil {
+		tags = s.tags()
+	}
+	op, err = s.enrichment.Identified(ctx, tx, actor, enrichment.IdentifiedInput{SeriesID: seriesID, Source: enrichment.EvidenceSource{Kind: enrichment.EvidenceIdentification, ID: first}, Reason: conclusions[0].Reason, Sources: sources, Tags: tags})
 	if err != nil {
 		return op, fmt.Errorf("supplement identified series: %w", err)
 	}

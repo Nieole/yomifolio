@@ -197,6 +197,11 @@ type Config struct {
 		// SourcePriority orders the catalog sources whose values fill text fields after an
 		// identification; see SourcePriority for the default and how unknown names are treated.
 		SourcePriority []string `yaml:"source_priority,omitempty" json:"source_priority,omitempty"`
+		// TagMinVotes, TagBlocklist and TagMaxAdded filter the tags an identification appends;
+		// see TagPolicy for the defaults.
+		TagMinVotes  *int     `yaml:"tag_min_votes,omitempty" json:"tag_min_votes,omitempty"`
+		TagBlocklist []string `yaml:"tag_blocklist,omitempty" json:"tag_blocklist,omitempty"`
+		TagMaxAdded  *int     `yaml:"tag_max_added,omitempty" json:"tag_max_added,omitempty"`
 	} `yaml:"scrapers" json:"scrapers"`
 	Protocols struct {
 		OPDS struct {
@@ -624,4 +629,35 @@ func SourcePriority(cfg Config) []string {
 		}
 	}
 	return out
+}
+
+// DefaultTagMinVotes, DefaultTagBlocklist and DefaultTagMaxAdded are the tag policy when none is
+// configured. The blocklist covers medium, region, year and personal-state labels; an entry
+// wrapped in slashes is a regular expression.
+var (
+	DefaultTagMinVotes  = 10
+	DefaultTagBlocklist = []string{
+		"漫画", "日漫", "国漫", "韩漫", "条漫", "单行本", "连载", "完结", "已完结", "manga", "manhwa", "manhua", "comic", "comics", "webtoon", "one shot",
+		"日本", "中国", "韩国", "美国", "台湾", "香港", "japan", "china", "korea", "japanese", "chinese", "korean",
+		"/^[0-9]{4}年?$/", "/^[0-9]{4}年[0-9]{1,2}月$/", "/^[0-9]{2,4}年代$/",
+		"已购", "已买", "已读", "未读", "想读", "在读", "已看", "未看", "收藏", "推荐", "神作", "补完", "弃",
+		"bangumi", "anilist", "mangadex", "myanimelist", "comicvine",
+	}
+	DefaultTagMaxAdded = 8
+)
+
+// TagPolicy returns the configured vote threshold, blocklist and per-series cap for tags an
+// identification appends. Unset values take the defaults; a negative number counts as zero.
+func TagPolicy(cfg Config) (minVotes int, blocklist []string, maxAdded int) {
+	minVotes, blocklist, maxAdded = DefaultTagMinVotes, slices.Clone(DefaultTagBlocklist), DefaultTagMaxAdded
+	if v := cfg.Scrapers.TagMinVotes; v != nil {
+		minVotes = max(*v, 0)
+	}
+	if cfg.Scrapers.TagBlocklist != nil {
+		blocklist = slices.Clone(cfg.Scrapers.TagBlocklist)
+	}
+	if v := cfg.Scrapers.TagMaxAdded; v != nil {
+		maxAdded = max(*v, 0)
+	}
+	return minVotes, blocklist, maxAdded
 }
