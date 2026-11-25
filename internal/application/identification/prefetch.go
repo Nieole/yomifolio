@@ -185,7 +185,7 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 	if err != nil {
 		return false, err
 	}
-	excluded, err := s.excluded(ctx, seriesID)
+	excluded, err := excludedCandidates(ctx, s.db, seriesID)
 	if err != nil {
 		return false, err
 	}
@@ -210,7 +210,7 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 func (s *Service) mergePacket(ctx context.Context, fresh, found EvidencePacket, research *ResearchRecord) (int, error) {
 	s.packetMu.Lock()
 	defer s.packetMu.Unlock()
-	packet, err := s.storedPacket(ctx, fresh.SeriesID)
+	packet, err := storedPacket(ctx, s.db, fresh.SeriesID)
 	if errors.Is(err, ErrNotFound) {
 		packet = fresh
 	} else if err != nil {
@@ -355,8 +355,14 @@ func (s *Service) localClues(ctx context.Context, seriesID int64) (LocalClues, i
 	return local, libraryID, books, rows.Err()
 }
 
-func (s *Service) excluded(ctx context.Context, seriesID int64) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT source, entry_id FROM series_excluded_candidates WHERE series_id=?`, seriesID)
+// queryer is a database or a transaction to read from.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func excludedCandidates(ctx context.Context, q queryer, seriesID int64) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT source, entry_id FROM series_excluded_candidates WHERE series_id=?`, seriesID)
 	if err != nil {
 		return nil, err
 	}
@@ -374,12 +380,17 @@ func (s *Service) excluded(ctx context.Context, seriesID int64) (map[string]bool
 
 // Evidence reads the stored evidence packet of one series for the owner.
 func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket, error) {
-	packet, err := s.storedPacket(ctx, seriesID)
+	return storedEvidence(ctx, s.db, seriesID)
+}
+
+// storedEvidence reads a stored packet without the candidates excluded since it was fetched.
+func storedEvidence(ctx context.Context, q queryer, seriesID int64) (EvidencePacket, error) {
+	packet, err := storedPacket(ctx, q, seriesID)
 	if err != nil {
 		return packet, err
 	}
 	// Candidates excluded after the fetch leave the packet too.
-	excluded, err := s.excluded(ctx, seriesID)
+	excluded, err := excludedCandidates(ctx, q, seriesID)
 	if err != nil {
 		return EvidencePacket{}, err
 	}
@@ -396,9 +407,9 @@ func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket,
 }
 
 // storedPacket reads a stored packet as written; ErrNotFound when the series has none.
-func (s *Service) storedPacket(ctx context.Context, seriesID int64) (EvidencePacket, error) {
+func storedPacket(ctx context.Context, q queryer, seriesID int64) (EvidencePacket, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
+	err := q.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvidencePacket{}, ErrNotFound
 	}

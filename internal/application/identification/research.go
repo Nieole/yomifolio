@@ -140,14 +140,14 @@ func (s *Service) runResearch(ctx context.Context, h *runhandle.Handle, seriesID
 	if err != nil {
 		return task.Result{}, err
 	}
-	excluded, err := s.excluded(ctx, seriesID)
+	excluded, err := excludedCandidates(ctx, s.db, seriesID)
 	if err != nil {
 		return task.Result{}, err
 	}
 	// The search happens on a scratch packet so a slow source never holds the merge lock.
 	// It starts from the stored candidates, so entries already present do not use up the
 	// per-source allowance of new ones.
-	scratch, err := s.storedPacket(ctx, seriesID)
+	scratch, err := storedPacket(ctx, s.db, seriesID)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return task.Result{}, err
 	}

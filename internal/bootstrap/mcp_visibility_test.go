@@ -33,10 +33,11 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 			"library_get_enrichment_state", "library_get_metadata_operation", "library_list_metadata_operations",
 			"library_get_series_cover", "library_get_page_thumbnails",
 			"library_search_sources", "library_get_source_search", "library_get_match_proposal",
-			"library_get_identification_progress")},
+			"library_get_identification_progress", "library_get_identification_images")},
 		{capability: delegated.MetadataWrite, want: append(slices.Clone(runReads),
 			"library_enrich_metadata", "library_enrich_metadata_batch", "library_undo_metadata_operation",
-			"library_propose_match", "library_add_series_relation", "library_research_series")},
+			"library_propose_match", "library_add_series_relation",
+			"library_claim_identification_batch", "library_submit_identification_verdicts", "library_research_series")},
 		{capability: delegated.ScanControl, want: append(slices.Clone(runReads), "library_start_scan")},
 		{capability: delegated.InternalLLM, want: append(slices.Clone(runReads),
 			"library_assess_match", "library_get_model_operation")},
@@ -170,7 +171,11 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		"library_cancel_run":                  {"run_id": 1},
 		"library_list_runs":                   {},
 		"library_get_identification_progress": {"library_ids": []int64{libraryID}},
-		"library_research_series":             {"series_id": seriesID, "query": "Granted series"},
+		"library_get_identification_images":   {"series_id": seriesID},
+		"library_claim_identification_batch":  {"library_ids": []int64{libraryID}},
+		"library_submit_identification_verdicts": {"request_key": "probe", "verdicts": []map[string]any{
+			{"series_id": seriesID, "verdict": "report", "category": "tag_problem", "reason": "probe"}}},
+		"library_research_series": {"series_id": seriesID, "query": "Granted series"},
 	}
 	succeeded := 0
 	for _, tool := range listed.Tools {
@@ -186,8 +191,8 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		if err != nil {
 			t.Fatalf("%s protocol error: %v", tool.Name, err)
 		}
-		if (tool.Name == "library_get_identification_progress" || tool.Name == "library_research_series") && out.IsError {
-			t.Errorf("progress probe must succeed so its text copy is checked: %+v", out.Content)
+		if mustSucceed[tool.Name] && out.IsError {
+			t.Errorf("%s probe must succeed so its text copy is checked: %+v", tool.Name, out.Content)
 		}
 		if !out.IsError {
 			succeeded++
@@ -197,6 +202,13 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 	if succeeded == 0 {
 		t.Fatal("no tool succeeded, so no text copy was checked")
 	}
+}
+
+// mustSucceed names the tools whose probes reach a successful result.
+var mustSucceed = map[string]bool{
+	"library_get_identification_progress": true, "library_get_identification_images": true,
+	"library_claim_identification_batch": true, "library_submit_identification_verdicts": true,
+	"library_research_series": true,
 }
 
 // assertTextCopy requires a text block whose JSON equals the structured result.
