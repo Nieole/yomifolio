@@ -20,6 +20,8 @@ type CatalogueFilters struct {
 	MinProgress     *float64
 	MaxProgress     *float64
 	AddedWithinDays int
+	// Predicates are conditions other modules derive, such as identification status.
+	Predicates []database.SeriesPredicate
 }
 
 // CatalogueSearch selects a page of series; unusable cursors fall back to Offset.
@@ -50,7 +52,7 @@ func (q *CatalogueQueries) Search(ctx context.Context, subject Subject, input Ca
 	storedFilters := database.SeriesListFilters{
 		Keyword: filters.Keyword, Letter: filters.Letter, Status: filters.Status, Tags: filters.Tags, Authors: filters.Authors,
 		ReadState: filters.ReadState, MinRating: filters.MinRating, MaxRating: filters.MaxRating,
-		MinProgress: filters.MinProgress, MaxProgress: filters.MaxProgress, AddedWithinDays: filters.AddedWithinDays,
+		MinProgress: filters.MinProgress, MaxProgress: filters.MaxProgress, AddedWithinDays: filters.AddedWithinDays, Predicates: filters.Predicates,
 		UserID: subject.userID,
 	}
 	if input.Limit <= 0 {

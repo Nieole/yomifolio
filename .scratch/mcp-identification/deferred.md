@@ -210,7 +210,7 @@
 ## D111 · 票 07 · 旧审核页的裁决经数据库触发器写识别侧，而不是经 `confirmIdentification`
 
 - **问：** D41 裁定旧审核页应用 / 驳回要同步写识别结论 / 排除候选，派单说「经 `confirmIdentification`」。但审核页走 `proposal.Service.Apply/Reject`，事务由 `proposal.Store.ExecTx` 只交出 sqlc `Queries`，拿不到 `*sql.Tx`；在事务外补写则不原子。
-- **已做：** 在 `internal/database/schema_identification_triggers.sql` 加两个 `AFTER UPDATE OF status ON metadata_reviews` 触发器（pending→applied 写人工确认结论，pending→rejected 写排除候选），取法与 `DeriveHistory` 同；与 `confirmIdentification` 同为 INSERT OR IGNORE，不补充（提案应用已写过字段）。经 agent 旧裁决工具推进的 applied 同样记为 human（那批工具随本 effort 下线）。
+- **已做：** 在 `internal/database/schema_identification_triggers.sql` 加两个 `AFTER UPDATE OF status ON metadata_reviews` 触发器（pending→applied 写人工确认结论，pending→rejected 写排除候选），取法与 `DeriveHistory` 同；与 `confirmIdentification` 同为 INSERT OR IGNORE，不补充（提案应用已写过字段）。经 agent 旧裁决工具推进的 applied 同样记为 human（那批工具随本 effort 下线）。票 19 已下线这批工具（`library_enrich_metadata{,_batch}` 的 adjudication 不再有 agent 入口），此后不会再有经 agent 推进的 applied。
 - **选项：** A 触发器（推荐：与提案写事务天然原子、覆盖单条与批量入口、不改提案模块边界）｜ B 给 `proposal.Service` 加事务内回调并让 `ExecTx` 交出 `*sql.Tx`，回调里调 `confirmIdentification`。
 - **不处理会怎样：** 识别侧规则在 Go 与 SQL 各有一份（`history.go` 的常量与触发器），改取法要改两处。
 - **归谁裁：** 用户
@@ -251,4 +251,76 @@
 - **选项：** A 如上（推荐，因为不新增表，撤换与提交同属识别模块的重放语义）｜ B 新建专用表并且拒绝不留存，同键可在情况变化后重试。
 - **不处理会怎样：** 被拒后要换请求键才能重试撤换。
 - **归谁裁：** 下一次结算
+- **状态：** open
+
+## D151 · 票 08 · 没有投票数的标签过不过阈值
+
+- **问：** 投票数阈值只对 Bangumi 有意义；AniList 等来源不给投票数，07 时期存下的 Bangumi 来源元数据也没有。它们的标签该放行还是丢弃（`seriesmeta.IdentifiedTags`）。
+- **已做：** 来源整体没有投票数时跳过阈值，仍过黑名单与上限；给出投票数的来源里没列计数的标签按 0 票算。默认黑名单覆盖媒介、地区、年份、个人状态与来源名。
+- **选项：** A 如上（推荐：AniList 的 genre/tag 本身经过编辑，噪声主要靠黑名单挡；旧 Bangumi 数据量小，重新预取即带投票数）｜ B 没有投票数一律丢弃，只信 Bangumi 的投票标签。
+- **不处理会怎样：** 旧 Bangumi 数据里不在黑名单上的个人标签（如冷僻自造词）可能被追加，可经收据撤销。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D152 · 票 08 · 标签策略默认值
+
+- **问：** 票要求本票定阈值、黑名单、上限默认值，没有实测 Bangumi 投票分布。
+- **已做：** `config.DefaultTagMinVotes`=10、`DefaultTagMaxAdded`=8、`DefaultTagBlocklist` 一份中英混合清单（`/.../` 为正则），写进 `config.example.yaml`，并有测试守住模板与默认值一致。
+- **选项：** A 如上（推荐：10 票能滤掉 Bangumi 绝大多数个人标签，8 个够描述题材）｜ B 按全库实测分布调参后再定。
+- **不处理会怎样：** 默认值偏松或偏紧，只影响新识别的追加量，用户可在配置里即时改。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D181 · 票 13 · 人撤换识别只经手动搜索挑新条目，没有「只撤不换」
+
+- **问：** 票写「详情页撤换识别」，spec 只说「可以撤换识别」。撤换要有新条目；人若只想撤掉错误识别而暂无正确条目，票答不了。见 `internal/application/identification/owner.go` 的 `ConfirmByOwner`、`web/src/pages/series-detail/SeriesIdentificationPanel.tsx` 的「撤换」按钮。
+- **已做：** 详情页每条结论带「撤换」，以该来源打开现有的单系列手动搜索弹窗；挑中另一条目即撤换（旧条目记排除候选、撤回未改动字段、按新条目补充）。没有单独的「撤销识别」接口。
+- **选项：** A 如上（推荐：与 spec「撤换」字面一致，且人还可以设为已审定或上报）｜ B 另加「撤销识别」：记排除候选并撤回字段，系列回到未处理或剩余来源的已识别。
+- **不处理会怎样：** 找不到正确条目时，人只能设为已审定冻结该系列，错误识别带来的字段要手改。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D182 · 票 13 · 保存的资料库视图不含识别状态
+
+- **问：** 识别状态筛选加进了资料库的高级筛选与 URL（`ident`），但保存的智能视图（`SavedSmartFilter`，服务端 `smart filters` 存储）只有六个高级维度。见 `web/src/pages/library/hooks/smartFilterNormalize.ts` 的 `advancedFromSmartFilter`。
+- **已做：** 视图不存识别状态；应用视图时清掉这一维。识别状态是会随整理快速变化的工作条件，不改服务端视图结构。
+- **选项：** A 如上（推荐：票只要求浏览筛选可组合，改视图存储要动服务端结构与迁移）｜ B 视图也存识别状态。
+- **不处理会怎样：** 想把「待人工」存成常用视图的人做不到，只能用带 `ident` 的 URL。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D183 · 票 13 · 已审定的系列上手动挑条目仍会补充元数据
+
+- **问：** spec「已审定……识别流程也不为它补充元数据」。人在手动搜索里对已审定系列挑条目，票没说该不该补。见 `internal/application/identification/owner.go` 的 `ConfirmByOwner`。
+- **已做：** 照常记人工确认并补充；已审定标记不动。理由：这是人当场的明确动作，不是识别流程自发的补充。
+- **选项：** A 如上（推荐）｜ B 已审定时只记结论不补充，或拒绝并提示先撤回已审定。
+- **不处理会怎样：** 已审定系列被人挑条目后，空字段会被补上（不覆盖已有值）。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D184 · 票 13 · 历史推导的识别被撤换时，撤不回当年经提案写入的字段
+
+- **问：** `enrichment.Service.Withdraw` 只认识别补充收据里写入的字段；升级前经提案应用写入的字段，来源记录指向提案（`review_id`），撤换由历史推导出的识别时不会被撤回。见 `internal/application/enrichment/correction.go` 的 `Withdraw`。
+- **已做：** 只撤回识别补充写入的字段；提案写入的字段保留，新条目只补空值。
+- **选项：** A 如上（推荐：提案应用是人当时逐字段确认过的，撤销仍可走原提案收据）｜ B 撤换时也按来源名撤回提案写入且未改动的字段。
+- **不处理会怎样：** 撤换一个历史识别后，旧条目经提案写入的标题、简介等留在系列上，需要人手改或撤销旧提案。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D191 · 票 19 · 补充核心里只剩提案证据与 adjudication 分支没有调用方
+
+- **问：** 下线 `library_enrich_metadata{,_batch}` 后，`enrichment.Service.Apply` 的唯一调用方是 `ImproveCover`（只选 cover、不带提案）；`proposalEvidence`、`Input.Adjudication`、`adjudication.go` 与 digest 里的提案/裁决字段在生产中再无入口。票说「只为旧链服务的代码随之移除」，但又说「补充核心……不受影响」，且这些分支被冻结摘要测试（`digest_test.go`）与 `service_test.go` 的回放/撤销守卫用着。
+- **已做：** 删掉了 `Batch`；把 `Evidence` 接口改成 enrichment 自有的 `ConfirmedProposal`，装配根传 nil，于是任何 `proposal_ids` 都被拒绝（`ErrDenied`）。提案与裁决分支的代码留着，守卫测试照旧跑。
+- **选项：** A 保持现状（推荐：改动小，旧收据的摘要与撤销不受影响，生产已无入口）｜ B 再开一票，把 `Apply` 收成「cover 选择」专用，删掉提案证据、adjudication 与相关摘要字段，并把仍要守住的回放/撤销断言改用识别补充或封面原语表达。
+- **不处理会怎样：** `enrichment` 里留着约两百行生产不可达的提案裁决代码。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D192 · 票 19 · 下线读当前值的工具后，作者与封面原语的期望值从 `library_get_series` 取
+
+- **问：** spec 把 `library_get_enrichment_state` 列入下线，但留下的 `library_correct_series_authors`（`expected_authors`）与 `library_improve_series_cover`（`expected_cover`）都要求调用方给出当前值；证据包里没有作者分组与封面状态，下线后 agent 无处可读。
+- **已做：** `library_get_series` 的结果附带 `current`（即原 `enrichment.State`：各字段当前值、锁、作者与封面状态），两条原语的描述指向它；`internal/api/mcp.go` 的 `mcpSeries`。
+- **选项：** A 并入 `library_get_series`（推荐：不新增工具，读系列本就是 read）｜ B 把当前作者与封面状态放进证据包｜ C 保留一个更窄的只读工具。
+- **不处理会怎样：** 不处理就是 A。
+- **归谁裁：** 用户
 - **状态：** open

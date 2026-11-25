@@ -182,6 +182,7 @@ export function useLibraryFilters({ libId }: { libId: string | undefined }): Use
     setOrDelete(next, 'size', pageSize === DEFAULT_PAGE_SIZE ? null : String(pageSize));
     setOrDelete(next, 'page', page === 1 ? null : String(page));
     setOrDelete(next, 'read', advanced.readState);
+    setOrDelete(next, 'ident', advanced.identification);
     setOrDelete(next, 'rmin', advanced.minRating !== null ? String(advanced.minRating) : null);
     setOrDelete(next, 'rmax', advanced.maxRating !== null ? String(advanced.maxRating) : null);
     setOrDelete(next, 'pmin', advanced.minProgress !== null ? String(advanced.minProgress) : null);

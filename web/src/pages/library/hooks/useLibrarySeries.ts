@@ -109,6 +109,7 @@ export function useLibrarySeries({
       if (activeStatus) params.append('status', activeStatus);
       if (activeLetter) params.append('letter', activeLetter);
       if (advanced.readState) params.append('readState', advanced.readState);
+      if (advanced.identification) params.append('identification', advanced.identification);
       if (advanced.minRating !== null) params.append('minRating', String(advanced.minRating));
       if (advanced.maxRating !== null) params.append('maxRating', String(advanced.maxRating));
       if (advanced.minProgress !== null) params.append('minProgress', String(advanced.minProgress));

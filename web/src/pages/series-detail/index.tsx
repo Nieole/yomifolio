@@ -461,6 +461,8 @@ export default function SeriesDetailPage() {
         open={sidePanelOpen}
         onClose={() => setSidePanelOpen(false)}
         seriesId={Number(seriesId)}
+        identificationVersion={scrape.identificationVersion}
+        onReplaceIdentification={(source) => void scrape.handleScrape(source)}
         activeTab={sidePanelTab}
         onTabChange={setSidePanelTab}
         relations={ctx.relations}

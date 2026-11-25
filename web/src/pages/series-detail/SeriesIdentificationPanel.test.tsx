@@ -24,14 +24,16 @@ const identified: SeriesIdentification = {
   excluded_candidates: [],
 };
 
-function renderPanel() {
-  return render(
+function renderPanel(props: { version?: number; onReplace?: (source: string) => void } = {}) {
+  const tree = (version: number) => (
     <LocaleProvider>
       <ToastProvider>
-        <SeriesIdentificationPanel seriesId={7} />
+        <SeriesIdentificationPanel seriesId={7} version={version} onReplace={props.onReplace ?? (() => {})} />
       </ToastProvider>
-    </LocaleProvider>,
+    </LocaleProvider>
   );
+  const view = render(tree(props.version ?? 0));
+  return { ...view, rerenderWith: (version: number) => view.rerender(tree(version)) };
 }
 
 afterEach(() => {
@@ -59,5 +61,24 @@ describe('SeriesIdentificationPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '撤回已审定' }));
     await waitFor(() => expect(screen.getByTestId('identification-status').textContent).toMatch(/已识别/));
     expect(del).toHaveBeenCalledWith('/api/series/7/identification/owner-review');
+  });
+
+  it('replaces a conclusion through the manual search and rereads after a pick, listing the excluded entry', async () => {
+    const replaced: SeriesIdentification = {
+      ...identified,
+      identifications: [{ ...identified.identifications[0], entry_id: '5678', entry_url: 'https://bgm.tv/subject/5678' }],
+      excluded_candidates: [{ source: 'bangumi', entry_id: '1234', entry_url: 'https://bgm.tv/subject/1234', origin: 'owner_replaced', created_at: '2026-03-01T00:00:00Z' }],
+    };
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: identified }).mockResolvedValueOnce({ data: replaced });
+    const onReplace = vi.fn();
+    const { rerenderWith } = renderPanel({ onReplace });
+
+    fireEvent.click(await screen.findByRole('button', { name: '撤换' }));
+    expect(onReplace).toHaveBeenCalledWith('bangumi');
+
+    rerenderWith(1);
+    expect(await screen.findByRole('link', { name: /5678/ })).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('excluded-candidates').textContent).toMatch(/bangumi.*1234/);
   });
 });

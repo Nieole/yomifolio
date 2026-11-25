@@ -97,6 +97,12 @@ type CandidateSeries struct {
 	Summary string `json:"summary"`
 }
 
+// TagVote is a source tag with the number of users who voted for it.
+type TagVote struct {
+	Name  string
+	Count int
+}
+
 // SeriesAuthor 表示外部元数据中的作者条目（姓名 + 角色）
 type SeriesAuthor struct {
 	Name string
@@ -115,6 +121,7 @@ type SeriesMetadata struct {
 	SiteRating    *SiteRating `json:",omitempty"`
 	Rating        float64
 	Tags          []string
+	TagVotes      []TagVote      `json:",omitempty"` // 来源给出投票数的标签；没有投票数的来源留空
 	Authors       []SeriesAuthor // 作者/绘师等参与人员
 	SourceID      int            // 外部数据源条目 ID（如 Bangumi subject ID）
 	SourceURL     string
@@ -152,6 +159,7 @@ type SourceFacts struct {
 	SiteRating    *SiteRating `json:",omitempty"`
 	Rating        float64
 	Tags          []string
+	TagVotes      []TagVote      `json:",omitempty"` // 来源给出投票数的标签；没有投票数的来源留空
 	Authors       []SeriesAuthor // 作者/绘师等参与人员
 	SourceID      int            // 外部数据源条目 ID（如 Bangumi subject ID）
 	SourceURL     string

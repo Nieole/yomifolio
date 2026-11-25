@@ -2,9 +2,7 @@ package enrichment_test
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
-	"strings"
 	"testing"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
@@ -14,12 +12,12 @@ import (
 
 type evidence struct{ summary string }
 
-func (e evidence) GetMatchProposal(context.Context, delegated.Subject, int64, int64) (delegated.MatchProposal, error) {
+func (e evidence) GetMatchProposal(context.Context, delegated.Subject, int64, int64) (enrichment.ConfirmedProposal, error) {
 	summary := e.summary
 	if summary == "" {
 		summary = "Space journey"
 	}
-	return delegated.MatchProposal{Evidence: &metadata.MatchEvidence{IdentityConfirmed: true, EditionConfirmed: true, Summary: "Same identity and edition", Fields: map[string]metadata.FieldEvidence{"summary": {Source: "bangumi", Metadata: metadata.SourceFacts{Summary: summary, SourceURL: "https://bgm.tv/subject/1"}}}}}, nil
+	return enrichment.ConfirmedProposal{Evidence: &metadata.MatchEvidence{IdentityConfirmed: true, EditionConfirmed: true, Summary: "Same identity and edition", Fields: map[string]metadata.FieldEvidence{"summary": {Source: "bangumi", Metadata: metadata.SourceFacts{Summary: summary, SourceURL: "https://bgm.tv/subject/1"}}}}}, nil
 }
 func TestEnrichmentAtomicReplayAndPersistentUndo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "enrichment.db")
@@ -68,19 +66,6 @@ func TestEnrichmentAtomicReplayAndPersistentUndo(t *testing.T) {
 		t.Fatalf("%+v %v", saved, err)
 	}
 
-	// Full receipts are never silently lost to an oversized batch response.
-	svc = enrichment.New(store.DB(), evidence{summary: strings.Repeat("x", 30000)}, nil)
-	batch, err := svc.Batch(ctx, actor, []enrichment.Input{
-		{RequestKey: "large-first", SeriesID: series.ID, ProposalIDs: []int64{proposal.ID}, Fields: []string{"summary"}},
-		{RequestKey: "large-second", SeriesID: series.ID, ProposalIDs: []int64{proposal.ID}, Fields: []string{"summary"}},
-	})
-	if err != nil || len(batch.Operations) != 2 || batch.Operations[0].Outcome != "changed" || batch.Operations[1].Outcome != "unprocessed" {
-		t.Fatalf("batch budget: %+v %v", batch, err)
-	}
-	encoded, _ := json.Marshal(batch)
-	if len(encoded) > 240<<10 {
-		t.Fatalf("unbounded response: %d", len(encoded))
-	}
 	original, err := svc.Get(ctx, actor, out.ID)
 	if err != nil || original.UndoneBy != undo.ID {
 		t.Fatalf("%+v %v", original, err)

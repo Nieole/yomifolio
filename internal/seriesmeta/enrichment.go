@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"yomifolio/internal/database"
@@ -196,4 +197,98 @@ func ForgetEnrichmentProvenance(ctx context.Context, tx *sql.Tx, series int64, r
 		}
 	}
 	return nil
+}
+
+// TagPolicy filters the source tags an identification appends.
+type TagPolicy struct {
+	// MinVotes drops a tag whose source reported fewer votes. A tag from a source that reports no
+	// votes at all, such as AniList or metadata stored before votes were kept, skips this filter.
+	MinVotes int
+	// Blocklist drops a tag equal to an entry, ignoring case; an entry wrapped in slashes is a
+	// regular expression, and an invalid one matches nothing.
+	Blocklist []string
+	// MaxAdded caps how many tags one supplementation appends.
+	MaxAdded int
+}
+
+// IdentifiedTags returns the tags to append to a series holding existing: the union of every
+// source's tags in source order, without those already held (ignoring case), passed through the
+// vote threshold, the blocklist and the cap in that order, with the sources that offered them.
+// A tag several sources offer carries the most votes any of them reported.
+func IdentifiedTags(existing []string, sources []metadata.FieldEvidence, p TagPolicy) ([]string, []metadata.FieldEvidence) {
+	var exact []string
+	var patterns []*regexp.Regexp
+	for _, b := range p.Blocklist {
+		b = strings.TrimSpace(b)
+		if len(b) > 2 && strings.HasPrefix(b, "/") && strings.HasSuffix(b, "/") {
+			if re, err := regexp.Compile("(?i)" + b[1:len(b)-1]); err == nil {
+				patterns = append(patterns, re)
+			}
+		} else if b != "" {
+			exact = append(exact, strings.ToLower(b))
+		}
+	}
+	blocked := func(tag string) bool {
+		if slices.Contains(exact, strings.ToLower(tag)) {
+			return true
+		}
+		return slices.ContainsFunc(patterns, func(re *regexp.Regexp) bool { return re.MatchString(tag) })
+	}
+	held := map[string]bool{}
+	for _, t := range existing {
+		held[strings.ToLower(strings.TrimSpace(t))] = true
+	}
+	// Union first: each tag once, in first-seen source order, with the most votes any source
+	// reported for it; voted is false only when no source reporting it gives votes.
+	type candidate struct {
+		name   string
+		votes  int
+		voted  bool
+		source []int
+	}
+	var union []*candidate
+	byKey := map[string]*candidate{}
+	for i, e := range sources {
+		votes := map[string]int{}
+		for _, v := range e.Metadata.TagVotes {
+			votes[strings.TrimSpace(v.Name)] = v.Count
+		}
+		for _, tag := range e.Metadata.Tags {
+			tag = strings.TrimSpace(tag)
+			key := strings.ToLower(tag)
+			if tag == "" || held[key] {
+				continue
+			}
+			c := byKey[key]
+			if c == nil {
+				c = &candidate{name: tag}
+				byKey[key] = c
+				union = append(union, c)
+			}
+			if !slices.Contains(c.source, i) {
+				c.source = append(c.source, i)
+			}
+			if len(votes) > 0 {
+				c.votes, c.voted = max(c.votes, votes[tag]), true
+			}
+		}
+	}
+	var added []string
+	contributed := map[int]bool{}
+	for _, c := range union {
+		if (c.voted && c.votes < p.MinVotes) || blocked(c.name) || len(added) >= p.MaxAdded {
+			continue
+		}
+		added = append(added, c.name)
+		for _, i := range c.source {
+			contributed[i] = true
+		}
+	}
+	var used []metadata.FieldEvidence
+	for i, e := range sources {
+		if contributed[i] {
+			used = append(used, e)
+		}
+	}
+	return added, used
 }

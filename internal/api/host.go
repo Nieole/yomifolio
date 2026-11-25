@@ -198,7 +198,7 @@ func (t *Transport) Bind(d HostDependencies) *Host {
 	}
 	t.effects = transportEffects{stats: d.Reading.Statistics, recommendations: d.Reading.Recommendations, store: d.Reading.StatisticsQueries, background: d.Lifecycle.Go}
 	t.media = &contentHTTP{store: d.Reading.ContentQueries, content: d.Reading.Content, imageCache: d.Reading.ImageCache, currentConfig: snapshot, engine: e.engine}
-	providers := &providerHTTP{providerClients: t.clients, store: d.Organization.Series, proposals: d.Organization.ProposalQueue}
+	providers := &providerHTTP{providerClients: t.clients, store: d.Organization.Series, proposals: d.Organization.ProposalQueue, identification: d.Administration.Identification}
 	admin := newAdministration(d.Administration, t.auth, &t.warning)
 	admin.sources = t.clients.sources
 	organization := newOrganizationHTTP(d.Organization)
