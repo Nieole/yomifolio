@@ -75,6 +75,7 @@ type Operation struct {
 	CleanedBy        string              `json:"cleaned_by,omitempty"`
 	Adjudication     *AdjudicationResult `json:"adjudication,omitempty"`
 	Evidence         *EvidenceSource     `json:"evidence,omitempty"`
+	Relation         *RelationChange     `json:"relation,omitempty"`
 	CoverSelection   *CoverSelection     `json:"cover_selection,omitempty"`
 	OldCoverMaterial string              `json:"old_cover_material,omitempty"`
 	NewCoverMaterial string              `json:"new_cover_material,omitempty"`
@@ -112,6 +113,7 @@ type Service struct {
 	publish  func()
 	cleanup  *CleanupAccess
 	covers   *CoverAccess
+	rebuild  func()
 }
 
 func New(db *sql.DB, evidence Evidence, publish func()) *Service {
