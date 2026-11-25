@@ -217,8 +217,9 @@ func TestAgentCorrectsItsOwnIdentification(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("locked publisher", correct("c4", "Alpha", "publisher", "x"))
-	if res, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "library_correct_series_field", Arguments: map[string]any{"request_key": "c5", "series_id": ids["Alpha"], "field": "cover", "value": "x", "reason": "r"}}); e != nil || !res.IsError {
-		t.Fatalf("cover correction accepted %+v %v", res, e)
+	refused("cover", correct("c5", "Alpha", "cover", "x"))
+	if got := replace("replace-missing", "Alpha", "999"); got.Outcome != "rejected" {
+		t.Fatalf("candidate outside the packet accepted %+v", got)
 	}
 	if a := read("Alpha").Series; a.Status.String != "finished by hand" || a.Publisher.String != "Pub 2" || a.Title.String != "Alpha 2" {
 		t.Fatalf("refusals changed alpha %+v", a)

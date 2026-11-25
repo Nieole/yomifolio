@@ -42,6 +42,10 @@ type CorrectionInput struct {
 func (s *Service) Correct(ctx context.Context, actor delegated.Subject, in CorrectionInput) (Operation, error) {
 	reason := strings.TrimSpace(in.Reason)
 	value := strings.TrimSpace(in.Value)
+	// Covers, tags, authors and links are never source-backed scalars an agent may overwrite.
+	if slices.Contains([]string{"cover", "tags", "authors", "source_links"}, in.Field) {
+		return Operation{}, ErrNotCorrectable
+	}
 	if !validKey(in.RequestKey) || in.SeriesID <= 0 || !slices.Contains(CorrectableFields, in.Field) || reason == "" || utf8.RuneCountInString(reason) > 300 || value == "" {
 		return Operation{}, delegated.ErrInvalid
 	}
