@@ -283,7 +283,7 @@ export const messages: MessageCatalog = {
     'identificationPending.noEvidence': 'No evidence packet yet',
     'identificationPending.sourceUnavailable': 'Source unavailable',
     'identificationPending.noCandidates': 'No candidates',
-    'identificationPending.localClues': 'Directory: {{name}} · {{books}} books',
+    'identificationPending.localClues': 'Directory: {{name}} · Books: {{books}}',
     'identificationPending.signals': 'Title matches: {{title}} · Author: {{author}} · Source volumes {{volumes}} / local {{books}}',
     'identificationPending.yes': 'yes',
     'identificationPending.no': 'no',
