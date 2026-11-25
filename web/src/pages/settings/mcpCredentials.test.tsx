@@ -46,3 +46,16 @@ it('keeps existing restrictions on conflict', async () => {
  fireEvent.click(screen.getByLabelText('Cleanup')); fireEvent.click(screen.getByRole('button', { name: 'Save restrictions' }));
  await screen.findByRole('alert'); expect(screen.getByRole('button', { name: 'Save restrictions' })).toBeTruthy();
 });
+it('offers no internal LLM capability and drops it from a legacy credential when narrowing', async () => {
+ const legacy = { ...row, capabilities: ['read', 'internal_llm'] };
+ mocks.get.mockImplementation((path: string) => Promise.resolve(path === '/api/system/config'
+   ? { data: { config, validation: { valid: true, issues: [] }, capabilities: {} }, headers: { etag: '"one"' } }
+   : { data: path === '/api/users' ? [{ id: 1, username: 'owner' }] : path === '/api/libraries' ? [{ id: 7, name: 'Comics' }] : [legacy], headers: {} }));
+ mocks.patch.mockResolvedValue({ data: { ...row, capabilities: ['read'] } }); setup();
+ await screen.findByText('Catalogue');
+ expect(screen.queryByText(/Internal LLM|internal_llm/)).toBeNull();
+ fireEvent.click(screen.getByRole('button', { name: 'Narrow restrictions' }));
+ expect(screen.queryByLabelText('Internal LLM')).toBeNull();
+ fireEvent.click(screen.getByRole('button', { name: 'Save restrictions' }));
+ await waitFor(() => expect(mocks.patch).toHaveBeenCalledWith('/api/mcp/credentials/credential', expect.objectContaining({ capabilities: ['read'] })));
+});

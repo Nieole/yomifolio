@@ -162,7 +162,7 @@ func verifyCoverCleanup(t *testing.T, store database.Store, cfg *config.Manager,
 		t.Fatal("retired cover resurrected")
 	}
 	// Cleanup authority alone cannot perform enrichment, nor query another scope.
-	denied, e := client.CallTool(ctx, &mcp.CallToolParams{Name: "library_get_enrichment_state", Arguments: map[string]any{"series_id": original["series_id"]}})
+	denied, e := client.CallTool(ctx, &mcp.CallToolParams{Name: "library_get_series", Arguments: map[string]any{"series_id": original["series_id"]}})
 	if e != nil || !denied.IsError {
 		t.Fatal(denied, e)
 	}
@@ -179,7 +179,8 @@ func verifyCoverCleanup(t *testing.T, store database.Store, cfg *config.Manager,
 	makeCover := func(key string) map[string]any {
 		cfg.Replace(&previous)
 		defer cfg.Replace(&snapshot)
-		return call("library_enrich_metadata", map[string]any{"request_key": key, "series_id": original["series_id"], "fields": []string{"cover"}, "proposal_ids": []int64{}, "expected": call("library_get_enrichment_state", map[string]any{"series_id": original["series_id"]}), "cover": original["cover_selection"]})
+		current := call("library_get_series", map[string]any{"series_id": original["series_id"]})["current"].(map[string]any)
+		return call("library_improve_series_cover", map[string]any{"request_key": key, "series_id": original["series_id"], "expected_cover": current["cover"], "cover": original["cover_selection"]})
 	}
 	failedOp := makeCover("cleanup13-filefail-source")
 	badKey := failedOp["old_cover_material"].(string)

@@ -131,6 +131,34 @@ func mcpRequestAllowed(r *http.Request, cfg config.Config) bool {
 	return privateMCPHost(peer)
 }
 
+// mcpSeries is a series' identity with the current field values that expected-value checks
+// compare against.
+type mcpSeries struct {
+	delegated.Series
+	Current *enrichment.State `json:"current,omitempty"`
+}
+
+// mcpInstructions is the initialization guidance: the identification loop first, then one line
+// per primitive outside it.
+const mcpInstructions = `Identify the library's series in a loop:
+1. library_claim_identification_batch claims up to 20 unprocessed series with their evidence packets.
+2. Judge each packet, then library_submit_identification_verdicts: identify (one or more source entries), not_found, or report when the choice is too hard to make (several plausible candidates, unsure edition, source silent but the work likely exists).
+3. Claim again until empty_reason is all_processed.
+Granted capabilities are the owner's consent: write directly, without asking a human first. Undo exists for every write.
+Other tools:
+- library_research_series: search the sources again for one series with your own query; results join its evidence packet.
+- library_get_identification_progress: counts of series per identification state and prefetch progress.
+- library_get_identification_images: local cover, chosen page thumbnails and candidate covers to compare.
+- library_get_series, library_find_series, library_list_books, library_get_book_clues: read a series, its books and file clues.
+- library_correct_series_authors: swap wrong author credits on one identified series.
+- library_improve_series_cover: replace an archive-generated cover with a better page of the same series.
+- library_add_series_relation: record a franchise relation between two series.
+- library_undo_metadata_operation, library_get_metadata_operation, library_list_metadata_operations: undo and read receipts.
+- library_find_duplicate_series, library_get_tag_usage: find duplicate series and inspect tag use.
+- library_report_series_issue: flag a misgrouped folder, a duplicate or a tag problem without changing identification.
+- library_start_metadata_cleanup, library_get_metadata_cleanup, library_cleanup_metadata_operation: reclaim old receipts' material (cleanup capability).
+- library_start_scan and the run tools: start a scan and follow, wait on or cancel runs.`
+
 func newMCPHandler(service *delegated.Service, enrichmentService *enrichment.Service, identificationService *identification.Service, manager *config.Manager) http.Handler {
 	if service == nil {
 		return nil
@@ -167,23 +195,31 @@ func newMCPHandler(service *delegated.Service, enrichmentService *enrichment.Ser
 		// The strict canonical authority check above replaces SDK localhost-only Host
 		// protection, permitting explicitly configured HTTPS reverse proxies.
 		handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-			server := mcp.NewServer(&mcp.Implementation{Name: "yomifolio-library", Version: "1"}, nil)
+			server := mcp.NewServer(&mcp.Implementation{Name: "yomifolio-library", Version: "1"}, &mcp.ServerOptions{Instructions: mcpInstructions})
+			refuseRetired(server)
 			listOnlyGranted(server, newGrantedTools(capabilities))
 			copyStructuredAsText(server)
 			type input struct {
 				SeriesID int64 `json:"series_id" jsonschema:"positive series identifier"`
 			}
-			mcp.AddTool(server, &mcp.Tool{Name: "library_get_series", Description: `Read the identity of one authorized series. Unknown and unauthorized IDs are denied alike. Example: {"series_id":12}`, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in input) (*mcp.CallToolResult, delegated.Series, error) {
+			mcp.AddTool(server, &mcp.Tool{Name: "library_get_series", Description: `Read the identity of one authorized series and its current field values; current.authors and current.cover are the expected values for author and cover primitives. Unknown and unauthorized IDs are denied alike. Example: {"series_id":12}`, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in input) (*mcp.CallToolResult, mcpSeries, error) {
 				out, err := service.GetSeries(ctx, subject, in.SeriesID)
 				if err != nil {
-					return nil, delegated.Series{}, errMCPDenied
+					return nil, mcpSeries{}, errMCPDenied
 				}
-				return nil, out, nil
+				view := mcpSeries{Series: out}
+				if enrichmentService != nil {
+					state, e := enrichmentService.State(ctx, subject, in.SeriesID)
+					if e != nil {
+						return nil, mcpSeries{}, publicMCPToolError(e, "invalid series", "series unavailable")
+					}
+					view.Current = &state
+				}
+				return nil, view, nil
 			})
 			registerDiscoveryTools(server, service, subject, r.Context())
 			registerMCPImages(server, service, subject, r.Context())
 			registerMCPRuns(server, service, subject)
-			registerMCPMatching(server, service, subject)
 			if enrichmentService != nil {
 				registerMCPEnrichment(server, enrichmentService, subject, r.Context())
 				registerMCPCleanup(server, enrichmentService, subject, r.Context())
@@ -191,7 +227,6 @@ func newMCPHandler(service *delegated.Service, enrichmentService *enrichment.Ser
 			if identificationService != nil {
 				registerMCPIdentification(server, identificationService, subject, r.Context())
 			}
-			registerMCPModelBudgets(server, service, subject)
 			return server
 		}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)

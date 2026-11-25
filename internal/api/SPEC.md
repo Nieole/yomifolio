@@ -55,7 +55,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-catalogsearc
 
 ## MCP 与凭据管理
 
-生产 `Host.SetupRoutes` 在 Cookie 子树外挂载 `/mcp`，显式消费装配根注入的 `delegated.Service`；不把 POST 等同于管理员写入，不读取数据库或创建运行时。采用官方 Go SDK 的 stateless Streamable HTTP / JSON 响应，支持 initialize、tools/list、`library_get_series(series_id)`、`library_find_series`、`library_list_books`、`library_get_book_clues`、`library_get_series_cover`、`library_get_page_thumbnails` 及 `library_search_sources`、`library_get_source_search`、`library_propose_match`、`library_get_match_proposal`、`library_get_enrichment_state`、`library_enrich_metadata`、`library_enrich_metadata_batch`、`library_get_metadata_operation`、`library_list_metadata_operations`、`library_undo_metadata_operation`、`library_assess_match`、`library_get_model_operation`、`library_start_scan`、`library_get_run`、`library_list_runs`、`library_wait_run`、`library_cancel_run`；GET/DELETE 不建立持久会话，无事件恢复或服务器主动请求。工具 schema 与控制提示由 SDK 提供；权限裁决、运行归属、受限等待与断线语义仍由应用用例执行（`mm-application`）。静态 Bearer 凭据不是 OAuth，未提供 OAuth 发现、授权服务或交互登录。
+生产 `Host.SetupRoutes` 在 Cookie 子树外挂载 `/mcp`，显式消费装配根注入的 `delegated.Service`；不把 POST 等同于管理员写入，不读取数据库或创建运行时。采用官方 Go SDK 的 stateless Streamable HTTP / JSON 响应，支持 initialize、tools/list、`library_get_series(series_id)`、`library_find_series`、`library_list_books`、`library_get_book_clues`、`library_get_series_cover`、`library_get_page_thumbnails` 、识别主循环与原语、`library_get_metadata_operation`、`library_list_metadata_operations`、`library_undo_metadata_operation`、`library_start_scan`、`library_get_run`、`library_list_runs`、`library_wait_run`、`library_cancel_run`；GET/DELETE 不建立持久会话，无事件恢复或服务器主动请求。工具 schema 与控制提示由 SDK 提供；权限裁决、运行归属、受限等待与断线语义仍由应用用例执行（`mm-application`）。静态 Bearer 凭据不是 OAuth，未提供 OAuth 发现、授权服务或交互登录。
 
 每个 HTTP 请求都重新认证 Bearer，工具调用还按实际对象重查能力；不接受 Cookie、查询参数、重复 Authorization 或客户端指定的 Subject。当前工具不暴露凭据管理。`/api/mcp/credentials` 的 GET/POST 与 `/{credentialId}` 的 PATCH/DELETE 属管理员网页管理树，保留 Cookie、CSRF、当前角色及强制改密守卫。列表和命令结果均 no-store，不回显摘要或历史密钥；签发结果的密钥不可记录在日志中。错误为通用信息，不带凭据或底层 SQL。
 
@@ -85,7 +85,7 @@ MCP 的 enrichment state、单项/批量补充、操作查询/按系列分页与
 
 补充命令的 expected schema 来自独立 `enrichment.ExpectedState`，authors 可省略（含批量嵌套输入）；不因响应 State 增加字段而要求旧客户端补送新字段。持久摘要版本与兼容规则归 `mm-application`。
 
-已有提案读取须当前 read + metadata_write，返回原确认依据、当前剩余字段、status 与 accepted；不把旧提案缺证据当已确认。`library_enrich_metadata{,_batch}` 可携带显式 adjudication 命令，模式和原子裁决规则归 mm-application。操作收据的 adjudication.status/accepted 区分全部拒绝、部分接受仍 pending、supplemented_closed；reject 命令在此前有接受时不能呈现为全部拒绝。新命令沿用相同同步 transport 取消上下文及脱敏错误路径，不增加数据库或模型入口。
+细粒度识别链（来源搜索、提案、`library_get_enrichment_state`、`library_enrich_metadata{,_batch}`）与内部模型工具不在工具面上：不在清单中，调用统一得到同一条带下一步提示的拒绝结果。`library_get_series` 附带 `current` 当前字段值，供作者校正与封面改善的期望值核对。
 
 ## 撤销材料清理入口
 

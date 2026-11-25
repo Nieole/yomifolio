@@ -10,7 +10,9 @@ import { McpServerSettings } from './McpServerSettings';
 import { McpSetupGuide } from './McpSetupGuide';
 import { SettingsPageIntro, inputClassName, sectionClassName } from './shared';
 
-const capabilities = ['read', 'metadata_write', 'scan_control', 'internal_llm', 'cleanup'];
+const capabilities = ['read', 'metadata_write', 'scan_control', 'cleanup'];
+// A credential may still store a retired capability; it grants nothing, so it is neither shown nor kept.
+const granted = (stored: string[]) => stored.filter((cap) => capabilities.includes(cap));
 const buttonClass = 'rounded-lg border border-gray-700 px-4 py-2 text-sm text-white hover:bg-gray-800 disabled:opacity-50';
 type Choice = { id: number; name: string };
 
@@ -114,9 +116,9 @@ function CredentialManager() {
         <h4 className="font-semibold break-words">{row.name}</h4>
         <p className="text-sm text-gray-400">{users.find((u) => u.id === row.user_id)?.name || row.user_id}</p>
         <p className="text-sm">{t('mcp.libraries')}: {row.library_ids.map((id) => libraries.find((lib) => lib.id === id)?.name || id).join(', ') || t('mcp.none')}</p>
-        <p className="text-sm">{t('mcp.capabilities')}: {row.capabilities.map((cap) => t(`mcp.${cap}`)).join(', ') || t('mcp.none')}</p>
+        <p className="text-sm">{t('mcp.capabilities')}: {granted(row.capabilities).map((cap) => t(`mcp.${cap}`)).join(', ') || t('mcp.none')}</p>
         {row.revoked ? <p className="text-red-300">{t('mcp.revoked')}</p> : <div className="flex flex-wrap gap-2">
-          <button className={buttonClass} disabled={busy || !!editing} onClick={() => { setSecret(''); setEditing(row); setForm({ user_id: row.user_id, name: row.name, library_ids: [...row.library_ids], capabilities: [...row.capabilities] }); }}>{t('mcp.narrow')}</button>
+          <button className={buttonClass} disabled={busy || !!editing} onClick={() => { setSecret(''); setEditing(row); setForm({ user_id: row.user_id, name: row.name, library_ids: [...row.library_ids], capabilities: granted(row.capabilities) }); }}>{t('mcp.narrow')}</button>
           <button className={buttonClass} disabled={busy || !!editing} onClick={() => setRevoke(row)}>{t('mcp.revoke')}</button>
         </div>}
       </article>)}

@@ -36,9 +36,9 @@ mcp:
 **设置 → MCP 访问 → 签发凭据**，填写关联用户、名称、资料库与能力。
 
 - **资料库不选不等于全部**：空选择没有访问权。
-- 五项能力互不蕴含：`查询`(read)、`元数据写入`(metadata_write)、`扫描控制`(scan_control)、`内部 LLM`(internal_llm)、`清理`(cleanup)。
+- 四项能力互不蕴含：`查询`(read)、`元数据写入`(metadata_write)、`扫描控制`(scan_control)、`清理`(cleanup)。
 - 密钥**只在签发时显示一次**，请立即保存；之后只能重新签发。
-- 签发时可选任意用户；凭据照该用户当前权限与限制工作，普通用户不会因此获得管理或付费模型权限。
+- 签发时可选任意用户；凭据照该用户当前权限与限制工作，普通用户不会因此获得管理权限，只有 `read` 生效。
 - 修改或重置该用户密码会撤销其全部 MCP 凭据。撤销后队列中的工作不再派发，运行中的工作在安全点停止，**已提交的修改不回滚**。
 - 收紧能力或资料库同样即时生效：客户端下一次列工具时就看不到被收回的工具。清单只公开凭据当前可用的工具；调用清单里没有的工具仍会被同一句统一拒绝挡住——每个工具都自己鉴权，清单不是访问边界。
 
@@ -93,13 +93,14 @@ go build -o mcp-proxy ./cmd/mcp-proxy
 
 | 能力 | 工具 |
 | --- | --- |
-| `read` 查询 | `library_get_series`、`library_find_series`、`library_list_books`、`library_get_book_clues`、`library_get_enrichment_state`、`library_get_metadata_operation`、`library_list_metadata_operations`、`library_get_series_cover`、`library_get_page_thumbnails`、`library_search_sources`、`library_get_source_search`、`library_get_match_proposal` |
-| `metadata_write` 元数据写入 | `library_enrich_metadata`、`library_enrich_metadata_batch`、`library_undo_metadata_operation`、`library_propose_match` |
+| `read` 查询 | `library_get_series`、`library_find_series`、`library_list_books`、`library_get_book_clues`、`library_get_metadata_operation`、`library_list_metadata_operations`、`library_get_series_cover`、`library_get_page_thumbnails`、`library_get_identification_progress`、`library_get_identification_images`、`library_find_duplicate_series`、`library_get_tag_usage`、`library_report_series_issue` |
+| `metadata_write` 元数据写入 | `library_claim_identification_batch`、`library_submit_identification_verdicts`、`library_research_series`、`library_correct_series_authors`、`library_improve_series_cover`、`library_add_series_relation`、`library_undo_metadata_operation` |
 | `scan_control` 扫描控制 | `library_start_scan`、`library_list_runs`、`library_get_run`、`library_wait_run`、`library_cancel_run` |
-| `internal_llm` 内部 LLM | `library_assess_match`、`library_get_model_operation` |
 | `cleanup` 清理 | `library_start_metadata_cleanup`、`library_get_metadata_cleanup`、`library_cleanup_metadata_operation` |
 
-搜索来源需要出网，因此 `library_search_sources` 与 `library_get_source_search` 会访问外部来源站；其余工具只在本机工作。
+证据包由服务端从外部来源站预取；`library_research_series` 与 `library_get_identification_images` 的候选封面也会访问来源站。其余工具只在本机工作。
+
+连接时，初始化结果的 `instructions` 写明主循环：领取一批 → 逐系列提交裁决 → 难判时上报。凭据授予的能力就是所有者的同意，agent 直接写入、无需请示。
 
 运行类工具只作用于本凭据自己的运行，并按该运行所属能力重新鉴权。任何一项能力都会产生运行，因此 `library_get_run`、`library_wait_run`、`library_cancel_run` 随任一能力列出；`library_list_runs` 仍要有 `scan_control`、`read`、`cleanup` 之一。
 
@@ -117,7 +118,6 @@ go build -o mcp-proxy ./cmd/mcp-proxy
 
 - 等待类工具最长 30 秒；超时或断线**不取消**已接纳的工作，取消要用 `library_cancel_run`。
 - `library_start_scan` 不是幂等的：排队中的扫描可能合并，否则会接受新的一次运行。
-- `internal_llm` 的额度是「agent 转述的预算」，准入计数在请求前原子取用、失败不退款；它不是货币意义上的硬上限。
 - 服务重启保留中断历史，但不会自动重放已派发的工作。
 - 已实测的是官方 Go SDK v1.8.0 客户端与 protocol `2025-11-25`；其他客户端与协议版本不作兼容承诺。
 - 若 `public_url` 走 HTTPS 反向代理：保留 Host、清除客户端转发头、正确设置协议与真实客户端 IP，且只把代理地址加进 `server.trusted_proxies`。不要在 URL、代理日志或调试抓包里记录密钥。

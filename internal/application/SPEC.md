@@ -31,7 +31,7 @@ references: [mm-adr-0001, mm-adr-0005, mm-adr-0013, mm-adr-0014]
 
 ## 受限委托访问
 
-`delegated.Service` 拥有独立凭据管理及受限系列读取；`delegated.SQLStore` 是由装配根创建的持久端口实现，不向协议适配器交出 SQL。管理用例在事务内重新检查当前管理员及目标用户，签发绑定真实用户、显式资料库集合与五项独立能力（read、metadata_write、scan_control、internal_llm、cleanup）的凭据。空集合不表示全部；已有凭据只能移除资料库或能力，不能换用户、改名、恢复已撤销项或扩权，扩权须另签发。原始 256-bit 随机 Bearer 密钥只在签发结果出现一次，库内仅保留 SHA-256 摘要；撤销状态持久保留，密码变更的事务失效规则归 `mm-database`。
+`delegated.Service` 拥有独立凭据管理及受限系列读取；`delegated.SQLStore` 是由装配根创建的持久端口实现，不向协议适配器交出 SQL。管理用例在事务内重新检查当前管理员及目标用户，签发绑定真实用户、显式资料库集合与四项独立能力（read、metadata_write、scan_control、cleanup）的凭据。空集合不表示全部；已有凭据只能移除资料库或能力，不能换用户、改名、恢复已撤销项或扩权，扩权须另签发。原始 256-bit 随机 Bearer 密钥只在签发结果出现一次，库内仅保留 SHA-256 摘要；撤销状态持久保留，密码变更的事务失效规则归 `mm-database`。
 
 `delegated.Subject` 只携带 user_id 与 credential_id，供后续运行与操作持久归属；它不是授权快照，不应接受 agent 自报的身份。`Authenticate` 从密钥解析当前主语；`Authorize` 每次查询当前凭据、用户存在性、改密要求与角色，求当前账号许可、凭据资料库及能力的交集。当前账户模型没有额外的用户资料库 ACL，普通用户已有全库目录读权限，但委托只读凭据仍受所选资料库限制；非 read 能力一律还要求当前管理员身份，普通用户不获得管理或付费权限。
 
@@ -64,20 +64,9 @@ run_id 标识一次已接纳执行，不是系列变更的 operation_id，也不
 
 供后续来源、写入、模型及撤销用例复用的边界是 `PrepareRun`（准入/归属）、`Checkpoint`（外部请求前及可中断单元间）和 `AuthorizeTx`（在实际写入的同一 SQLite 事务内读取当前权限）。权限查询不是权限快照；事务冲突必须整笔中止，重试须开新事务并重新鉴权。禁止把事务外 Authorize 当作写入 fencing，也不得把数据库授权检查宣传为可追回网络请求。受限补充及撤销归下述 enrichment；提案裁决复用下述受保护补充；清理独立授权规则见下述显式清理契约。
 
-### 多来源匹配与确认提案
+### 多来源检索
 
-`SearchSources`、`GetSourceSearch`、`ProposeMatch`、`GetMatchProposal` 归 `delegated.Service`，协议不接触数据库，也不借网页刮削路由绕过委托。搜索与搜索结果读取映射 read；已有提案读取须在同一读事务重查实际库的 read 与 metadata_write，按当前值/锁投影，返回历史 accepted 标记。**构建持久提案也是写入**，须 metadata_write 及当前管理员权限，普通账号即使凭据含写能力也不能创建。直接读取提案还须核对请求系列及提案所属系列，不接受书 ID、来源 ID 或源 URL 代替目标授权。
-
-搜索通过同一 `Runs.Start`、`PrepareRun` 和当前权限检查点异步执行。可用来源是 Bangumi、AniList、MangaDex，以及当前配置具有对应凭据的 MyAnimeList、ComicVine；不调用任何 LLM 别名，不产生模型费用。工厂沿用装配根外部来源接缝，配置在执行时读取。每个来源前后检查权限和取消；单源失败不隐藏其他可用结果，全失败运行失败，部分可用明确 partial。取消后不能从该搜索创建提案；客户端断线不取消运行。列表允许 read 或 scan_control 进入，但每条运行仍须其自身原声明能力。
-
-搜索输入只接受已授权系列、最多 256 字节查询、每源 1–10 个候选（默认 5），offset 为 0–1000 且为 limit 整数倍。每源返回来源 total、可提交的 next_offset 与独立状态；next_offset 仅在来源仍有结果、当前页非空且 offset+limit 不超过 1000 时返回，始终沿用同一 limit 的整数倍，不钳制成不对齐的 1000。非空来源页仍有后续但下一页超出 offset 上限时，省略 next_offset 并返回 truncated=true；这是有界搜索停止，不表示来源已无后续，也不额外抓取或扩大单页预算。来源 total 尾页不标记 truncated。每个候选最多 32 KiB，标签/作者各最多 100 项，来源 ID/册数非负，来源适配器的十分制评分须在 0–10 内（0 表示未提供），非有限数值拒绝；来源不得携带匹配决策记录，整体沿用 240 KiB 结果上限。非法或超大源结果整源标记不可用，不静默截断字段。候选详情使用现有搜索适配器返回的完整已建模身份/版本、日期、册数、描述、作者等数据快照；不调用按标题取首项的 FetchSeriesMetadata 伪装成指定候选详情。所有来源 URL/封面链接仅为数据，任何候选 ID、URL 都不成为任意网络获取参数。
-
-临时搜索快照按凭据和实际系列绑定，最多同时保留 64 次，30 分钟后或进程重启失效；运行归属与历史仍按运行契约持久保留，不能把历史运行号当作已持久化候选。快照不会建立未定提案积压。每次读取重查当前实际资料库；创建时还在实际 SQLite 提案事务内 `AuthorizeTx` 并重读系列所属库、当前字段值与锁。事务冲突整笔失败，不带旧授权重试。
-
-agent 必须显式确认所选候选属于同一系列及相同版本，并提交最多 1000 字节的可核查短摘要；无法确认时仅返回候选和疑点，不持久化探索结论或内部推理。字段选择把 title、summary、publisher、status、rating、tags、authors 各映射到本次搜索返回的 candidate_id，允许跨来源组合；不开放 cover/source_links 等未支持提案字段。confidence 保持来源质量信号，不包装为身份匹配概率，不自动确认首项。
-
-确认结果交给 `proposal.Queue`，保留 queued、reused_existing、no_changes、all_fields_locked、rejected_before 的区别，`metadata_written` 恒 false；复用时返回原提案及其原证据，不谎称本次摘要已存入。确认响应的 accepted 与 GetMatchProposal 共用 proposal.Accepted，投影在实际入队、当前授权事务内完成；新建或没有提案的结果不表示接受，复用 pending 可已有接受事实。新建提案 raw_payload 保存 `MatchEvidence`（真实用户/凭据归属、查询、身份及版本确认、短摘要、每字段选定来源的完整已建模数据快照），字段行同时保存各自 source/source_url。证据随提案持久化，重开服务仍可按系列和提案读取；这不是元数据变更审计或可撤销操作历史，后续写入需另建前后状态及审计记录。链接和封面出现在证据内不代表可裁决。读取当前字段值/锁复用 `proposal.Get`，不展示入队快照为当前事实。
-
+`FanOutSources` 是证据包预取与重搜共用的多来源检索：可用来源是 Bangumi、AniList、MangaDex，以及当前配置具有对应凭据的 MyAnimeList、ComicVine；不调用任何 LLM 别名。每个来源前后检查权限和取消；单源失败不隐藏其他可用结果。agent 不再直接搜索来源或构建提案，识别经领取与提交裁决完成（`mm-adr-0017`）。
 
 ### 安全补充与持久撤销
 
@@ -103,24 +92,13 @@ agent 必须显式确认所选候选属于同一系列及相同版本，并提�
 
 撤销写入的常规存储错误在同一已授权事务的 savepoint 内整体回滚，再提交 `kind=undo`、`outcome=failed` 收据；保留原操作关联、真实身份、请求键及意图摘要，before/after 均为本次尝试前状态，所有 changed/applied 为 false，不标记原操作 undone。结果理由不保存 SQL、触发器诊断、路径或密钥。同键同意图重放此失败收据而不再写入，换意图拒绝；不同键仍可合法撤销。失败记录不另开事务，不在回滚与记录之间让并发成功被旧失败遮盖；授权拒绝不进入尝试审计。savepoint、日志插入或提交自身失败时返回不可用错误，不承诺收据已持久化，也不宣称元数据已变更。
 
-### 内部模型次数额度
+### 内部模型额度记录
 
-`AssessMatch` 将一个已完成/部分完成的来源搜索的**全部候选快照**绑定为一个不可变模型操作，不接受客户端自选候选子集、任意提示词或来源 URL。`search_id` 由服务端产生；同凭据同搜索永久对应同一个 `model-budget:` 命名空间的 operation_id，type 为 match_assessment。操作持久绑定真实 user_id、credential_id、实际资料库/系列及最初明确转述的 allowance（1–50 次）；重复声明仅返回原操作，额度不同即拒绝，不新建运行、不重置计数。新的服务端搜索是新的操作，须再次明确声明本次额度；按 `mm-adr-0016` 的委托边界，这不是独立证明用户同意，也不对恶意 agent 伪造新的用户指令作保证。凭据独立 internal_llm 能力、当前管理员权限和实际资料库范围不可被声明扩大；read 同时用于实际系列/证据访问。普通用户即使凭据带模型能力仍被拒绝。未声明额度及普通查询绝不调用模型；07 来源搜索默认行为不变。
-
-操作独占一次共享引擎运行；不注册付费重试/恢复配方。运行 Args 原子保留委托归属和 model_operation_id，操作先持久化，再准入运行；运行体在 run_id 经当前权限事务关联成功前不得发请求。HTTP/stdio 断开不取消已准入运行；关联阶段不继承请求取消。若准入/关联故障或崩溃，操作可停留 not_started/未知结果，不自动修复为重发；重复请求只读取原操作。外部效果和运行准入不与额度声明构成分布式原子事务，不能宣称 exactly-once 成功。
-
-`CallBudgetedModel` 是供后续可信应用调用者复用的深边界：对冻结候选的 item 索引，在同一 SQLite 事务内 `AuthorizeTx` 检查当前模型/read 权限和系列实际归属，以 used<allowance 及唯一 (operation_id,item) 原子预留并增加 used。并发、跨请求、断线重连和进程重启都不能重复消费同一 item 或增加 allowance；数据库 busy/snapshot 冲突整笔中止，无带旧授权的自动重试。used 表示**准入即消耗**，并非确认上游已收费的次数：失败、超时、解析错误、取消、预留后未发送及进程崩溃均不退款。上游是否收到请求无法确认时 outcome 保留 unknown；未预留项为 unprocessed。remaining=allowance-used 仅是未消耗的额度，不允许为同一操作自动续跑或重试。重启只沿用持久记录和运行 interrupted 语义，绝不恢复发送付费请求。计数不承诺货币费用上限。
-
-每个可中断单元及调用前执行 `taskcontrol.Wait` / `Checkpoint`、重读当前授权；生产模型来源还在实际 HTTP 请求前再次执行当前权限守卫，禁用该次调用的重定向、请求体重放配方及重复 HTTP 请求（含 HTTP/2 透明重试）；不改变普通模型用例的默认传输行为。取消按共享引擎/06 的协作语义；撤权停止后续请求和结果写入，但数据库事务与网络发送不是一把可回溯锁，检查后撤销与已发请求/费用不能追回。所有新操作、run_id 关联、额度及结果写入均在实际事务内重新鉴权；撤权导致结果无法落库时保留已消耗的 unknown，不为了收尾绕权写入。
-
-`GetModelOperation` 只向同用户且同凭据、当前仍获模型/read 权限的调用方提供持久投影；未知及跨凭据/用户 ID 拒绝。额度与逐项状态来自同一数据库读快照，返回 used、remaining、所有候选 outcome 和 unprocessed 列表及 run_id；运行历史存在时沿现有归属/当前授权检查返回实际运行状态；未关联运行报告 not_started。预算操作的归属及当前模型/read/系列资料库授权独立于可裁剪的运行历史：仅底层明确 ErrRunNotFound 时报告 status=history_unavailable，仍返回原 run_id、allowance、used、remaining 和逐项 outcome/unprocessed，不伪造完成/失败/中断终态；存储错误或实际拒权不得降级为历史缺失。正常 history retention 不删除预算记录、不为预算永久保留运行；裁剪后及重开服务后，同搜索同额度声明仍只读同一操作，不新建、不重置、不重发。模型失败不隐藏尚可执行的非模型检索、读取或显式确认提案工作。
-
-模型仅提供 consistent/different/uncertain 三类辅助标签；非法返回报告 invalid_response，调用失败报告 failed，不存原始输出、内部推理、技术错误或模型分数。不保存模型结论为系列事实、不自动确认身份/版本、不创建或裁决提案、不参与站点综合评分。仍须通过07的独立显式确认与字段来源证据才能创建提案。额度表不是元数据变更审计；enrichment 可通过独立命名空间 ID 关联，12不实现元数据写入、撤销、封面或清理。
-
+凭据能力中没有 `internal_llm`：签发与收窄都拒绝它，凭据里存留的这项值不授予任何工具。`mcp_model_operations` 与 `mcp_model_calls` 中的历史额度记录保留不删，不提供查询入口。
 
 ### 归档自动封面与文字一起生效
 
-`enrichment.Apply`/`Batch` 的 `cover` 字段接受显式 `CoverSelection`：本系列已授权归档的 book_id、一基 page、quality_compared=true 与最多 1000 字节的质量比较短理由。不接受 URL、任意宿主路径或上传字节；不下载来源候选的 CoverURL，不增加远程取图/SSRF 边界。封面单独操作允许空 proposal_ids；同时涉及文字仍要求已确认提案。质量优劣由 agent 比较和显式选中，服务端不伪称布尔声明就是客观质量证明，也不以分辨率自动替换。
+`enrichment.Apply` 的 `cover` 字段接受显式 `CoverSelection`：本系列已授权归档的 book_id、一基 page、quality_compared=true 与最多 1000 字节的质量比较短理由。不接受 URL、任意宿主路径或上传字节；不下载来源候选的 CoverURL，不增加远程取图/SSRF 边界。封面单独操作允许空 proposal_ids；同时涉及文字仍要求已确认提案。质量优劣由 agent 比较和显式选中，服务端不伪称布尔声明就是客观质量证明，也不以分辨率自动替换。
 
 目标是目录按 sort_number/name/id 选中的首个现有封面书，不是任意书或缺封面的补图入口。`State.cover` 保存 book_id/path/locked/automatic；初始仅认可扫描器 path/mtime/size 自动键，或本能力保留的归档封面材料键。内容寻址的人工手选/上传键即使后来解除锁也不合格；当前 book.cover_locked 或系列 cover 锁均保护。准备后在实际写事务内重读系列/库、源书归属、当前目标封面与所选文字、锁和当前 user ∩ credential ∩ library ∩ metadata_write；预期值不符整项 conflict，无关字段不阻止。 准备前先检查当前授权、源书身份及页码，再比较所选字段/封面状态、锁和自动来源；已发现的业务冲突不读取或准备无用图片，交由最终当前授权事务保存永久 conflict 收据，即使其间状态恢复也不执行该请求。缩略图读取后、材料准备前再次检查；准备后的事务检查仍为最终权威。非法命令/页码、越界源书及权限拒绝不是可查询 conflict；同键重放已提交冲突，换意图仍拒绝。
 

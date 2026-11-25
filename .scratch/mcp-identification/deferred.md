@@ -182,7 +182,7 @@
 ## D111 · 票 07 · 旧审核页的裁决经数据库触发器写识别侧，而不是经 `confirmIdentification`
 
 - **问：** D41 裁定旧审核页应用 / 驳回要同步写识别结论 / 排除候选，派单说「经 `confirmIdentification`」。但审核页走 `proposal.Service.Apply/Reject`，事务由 `proposal.Store.ExecTx` 只交出 sqlc `Queries`，拿不到 `*sql.Tx`；在事务外补写则不原子。
-- **已做：** 在 `internal/database/schema_identification_triggers.sql` 加两个 `AFTER UPDATE OF status ON metadata_reviews` 触发器（pending→applied 写人工确认结论，pending→rejected 写排除候选），取法与 `DeriveHistory` 同；与 `confirmIdentification` 同为 INSERT OR IGNORE，不补充（提案应用已写过字段）。经 agent 旧裁决工具推进的 applied 同样记为 human（那批工具随本 effort 下线）。
+- **已做：** 在 `internal/database/schema_identification_triggers.sql` 加两个 `AFTER UPDATE OF status ON metadata_reviews` 触发器（pending→applied 写人工确认结论，pending→rejected 写排除候选），取法与 `DeriveHistory` 同；与 `confirmIdentification` 同为 INSERT OR IGNORE，不补充（提案应用已写过字段）。经 agent 旧裁决工具推进的 applied 同样记为 human（那批工具随本 effort 下线）。票 19 已下线这批工具（`library_enrich_metadata{,_batch}` 的 adjudication 不再有 agent 入口），此后不会再有经 agent 推进的 applied。
 - **选项：** A 触发器（推荐：与提案写事务天然原子、覆盖单条与批量入口、不改提案模块边界）｜ B 给 `proposal.Service` 加事务内回调并让 `ExecTx` 交出 `*sql.Tx`，回调里调 `confirmIdentification`。
 - **不处理会怎样：** 识别侧规则在 Go 与 SQL 各有一份（`history.go` 的常量与触发器），改取法要改两处。
 - **归谁裁：** 用户
@@ -206,3 +206,22 @@
 - **归谁裁：** 票 19
 - **裁定：** 工头，2026-11-25：取消与清理两类断言现在就在新原语上跑。
 - **状态：** settled（`internal/bootstrap/mcp_author_cover_primitives_cleanup_test.go` 的 `verifyPrimitiveCoverCleanup` / `verifyPrimitiveCoverCancellation`，由 `TestMCPAuthorAndCoverPrimitives` 调用；旧测试留守旧工具，票 19 删）
+
+## D191 · 票 19 · 补充核心里只剩提案证据与 adjudication 分支没有调用方
+
+- **问：** 下线 `library_enrich_metadata{,_batch}` 后，`enrichment.Service.Apply` 的唯一调用方是 `ImproveCover`（只选 cover、不带提案）；`proposalEvidence`、`Input.Adjudication`、`adjudication.go` 与 digest 里的提案/裁决字段在生产中再无入口。票说「只为旧链服务的代码随之移除」，但又说「补充核心……不受影响」，且这些分支被冻结摘要测试（`digest_test.go`）与 `service_test.go` 的回放/撤销守卫用着。
+- **已做：** 删掉了 `Batch`；把 `Evidence` 接口改成 enrichment 自有的 `ConfirmedProposal`，装配根传 nil，于是任何 `proposal_ids` 都被拒绝（`ErrDenied`）。提案与裁决分支的代码留着，守卫测试照旧跑。
+- **选项：** A 保持现状（推荐：改动小，旧收据的摘要与撤销不受影响，生产已无入口）｜ B 再开一票，把 `Apply` 收成「cover 选择」专用，删掉提案证据、adjudication 与相关摘要字段，并把仍要守住的回放/撤销断言改用识别补充或封面原语表达。
+- **不处理会怎样：** `enrichment` 里留着约两百行生产不可达的提案裁决代码。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D192 · 票 19 · 下线读当前值的工具后，作者与封面原语的期望值从 `library_get_series` 取
+
+- **问：** spec 把 `library_get_enrichment_state` 列入下线，但留下的 `library_correct_series_authors`（`expected_authors`）与 `library_improve_series_cover`（`expected_cover`）都要求调用方给出当前值；证据包里没有作者分组与封面状态，下线后 agent 无处可读。
+- **已做：** `library_get_series` 的结果附带 `current`（即原 `enrichment.State`：各字段当前值、锁、作者与封面状态），两条原语的描述指向它；`internal/api/mcp.go` 的 `mcpSeries`。
+- **选项：** A 并入 `library_get_series`（推荐：不新增工具，读系列本就是 read）｜ B 把当前作者与封面状态放进证据包｜ C 保留一个更窄的只读工具。
+- **不处理会怎样：** 不处理就是 A。
+- **归谁裁：** 用户
+- **状态：** open
+

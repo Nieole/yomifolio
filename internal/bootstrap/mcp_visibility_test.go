@@ -30,19 +30,15 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 	}{
 		{capability: delegated.Read, want: append(slices.Clone(runReads),
 			"library_get_series", "library_find_series", "library_list_books", "library_get_book_clues",
-			"library_get_enrichment_state", "library_get_metadata_operation", "library_list_metadata_operations",
+			"library_get_metadata_operation", "library_list_metadata_operations",
 			"library_get_series_cover", "library_get_page_thumbnails",
-			"library_search_sources", "library_get_source_search", "library_get_match_proposal",
 			"library_get_identification_progress", "library_get_identification_images",
 			"library_find_duplicate_series", "library_get_tag_usage", "library_report_series_issue")},
 		{capability: delegated.MetadataWrite, want: append(slices.Clone(runReads),
-			"library_enrich_metadata", "library_enrich_metadata_batch", "library_undo_metadata_operation",
-			"library_propose_match", "library_add_series_relation",
+			"library_undo_metadata_operation", "library_add_series_relation",
 			"library_correct_series_authors", "library_improve_series_cover",
 			"library_claim_identification_batch", "library_submit_identification_verdicts", "library_research_series")},
 		{capability: delegated.ScanControl, want: append(slices.Clone(runReads), "library_start_scan")},
-		{capability: delegated.InternalLLM, want: append(slices.Clone(runReads),
-			"library_assess_match", "library_get_model_operation")},
 		{capability: delegated.Cleanup, want: append(slices.Clone(runReads),
 			"library_start_metadata_cleanup", "library_get_metadata_cleanup",
 			"library_cleanup_metadata_operation")},
@@ -114,7 +110,7 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 			}
 		})
 	}
-	session := connect([]string{delegated.Read, delegated.MetadataWrite, delegated.ScanControl, delegated.InternalLLM, delegated.Cleanup}, "all")
+	session := connect([]string{delegated.Read, delegated.MetadataWrite, delegated.ScanControl, delegated.Cleanup}, "all")
 	defer session.Close()
 	listed, err := session.ListTools(ctx, nil)
 	assertMCPToolDiscovery(t, listed, err)
@@ -138,15 +134,8 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 	}
 }
 
-// retiringTools are replaced later in this effort, so their descriptions keep the old shape.
-var retiringTools = map[string]bool{
-	"library_search_sources": true, "library_get_source_search": true, "library_propose_match": true,
-	"library_get_match_proposal": true, "library_get_enrichment_state": true, "library_enrich_metadata": true,
-	"library_enrich_metadata_batch": true, "library_assess_match": true, "library_get_model_operation": true,
-}
-
 // assertToolContracts walks every registered tool: each needs a probe call here, every successful
-// result carries its JSON text copy, and retained tools keep a short description with an example.
+// result carries its JSON text copy, and every tool keeps a short description with an example.
 func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.ListToolsResult, seriesID, libraryID, bookID int64) {
 	t.Helper()
 	probes := map[string]map[string]any{
@@ -154,17 +143,10 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		"library_find_series":              {"library_ids": []int64{libraryID}},
 		"library_list_books":               {"series_id": seriesID},
 		"library_get_book_clues":           {"book_id": 1},
-		"library_get_enrichment_state":     {"series_id": seriesID},
 		"library_get_metadata_operation":   {"operation_id": 1},
 		"library_list_metadata_operations": {"series_id": seriesID},
 		"library_get_series_cover":         {"series_id": seriesID},
 		"library_get_page_thumbnails":      {"series_id": seriesID, "book_id": 1, "pages": []int{1}},
-		"library_search_sources":           {"series_id": seriesID},
-		"library_get_source_search":        {"search_id": 1},
-		"library_get_match_proposal":       {"proposal_id": 1},
-		"library_propose_match":            {"series_id": seriesID},
-		"library_enrich_metadata":          {"series_id": seriesID},
-		"library_enrich_metadata_batch":    {"series_ids": []int64{seriesID}},
 		"library_undo_metadata_operation":  {"operation_id": 1},
 		"library_add_series_relation":      {"source_series_id": seriesID, "target_series_id": seriesID},
 		"library_correct_series_authors": {"request_key": "probe-authors", "series_id": seriesID,
@@ -174,8 +156,6 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 			"expected_cover": map[string]any{"book_id": bookID, "path": "probe.png", "locked": false, "automatic": true},
 			"cover":          map[string]any{"book_id": bookID, "page": 1, "quality_compared": true, "reason": "probe"}},
 		"library_start_scan":                  {"library_id": libraryID},
-		"library_assess_match":                {"series_id": seriesID},
-		"library_get_model_operation":         {"operation_id": 1},
 		"library_start_metadata_cleanup":      {"series_ids": []int64{seriesID}},
 		"library_get_metadata_cleanup":        {"cleanup_id": 1},
 		"library_cleanup_metadata_operation":  {"operation_id": 1},
@@ -200,7 +180,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 			t.Errorf("tool %s has no contract probe; add one so its text copy is exercised", tool.Name)
 			continue
 		}
-		if !retiringTools[tool.Name] && (len(tool.Description) > 400 || !strings.Contains(tool.Description, "Example:")) {
+		if len(tool.Description) > 400 || !strings.Contains(tool.Description, "Example:") {
 			t.Errorf("tool %s description needs <=400 characters and an Example: (%d) %q", tool.Name, len(tool.Description), tool.Description)
 		}
 		out, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool.Name, Arguments: args})
@@ -222,7 +202,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 
 // mustSucceed names the tools whose probes reach a successful result.
 var mustSucceed = map[string]bool{
-	"library_get_identification_progress": true, "library_get_identification_images": true,
+	"library_get_series": true, "library_get_identification_progress": true, "library_get_identification_images": true,
 	"library_claim_identification_batch": true, "library_submit_identification_verdicts": true,
 	"library_correct_series_authors": true, "library_improve_series_cover": true,
 	"library_find_duplicate_series": true, "library_get_tag_usage": true, "library_report_series_issue": true,
