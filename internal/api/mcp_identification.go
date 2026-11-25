@@ -29,12 +29,12 @@ func registerMCPIdentification(server *mcp.Server, service *identification.Servi
 	})
 }
 
-// identificationImagesResult carries its own JSON text copy so the budget check measures the
-// result exactly as sent.
+// identificationImagesResult carries its own JSON text copy so the one budget check measures the
+// result exactly as sent; an over-budget result is refused whole.
 func identificationImagesResult(out identification.IdentificationImages, err error) (*mcp.CallToolResult, any, error) {
 	const budget = "identification images exceed the 256 KiB result budget; request fewer pages or candidates"
 	switch {
-	case errors.Is(err, identification.ErrImageBudget), errors.Is(err, bookcontent.ErrEvidenceLimit):
+	case errors.Is(err, bookcontent.ErrEvidenceLimit):
 		return nil, nil, errors.New(budget)
 	case errors.Is(err, bookcontent.ErrPageNotFound):
 		return nil, nil, errors.New("page outside current book; pages are one-based")

@@ -181,7 +181,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 			t.Fatalf("%s protocol error: %v", tool.Name, err)
 		}
 		if (tool.Name == "library_get_identification_progress" || tool.Name == "library_get_identification_images") && out.IsError {
-			t.Errorf("progress probe must succeed so its text copy is checked: %+v", out.Content)
+			t.Errorf("%s probe must succeed so its text copy is checked: %+v", tool.Name, out.Content)
 		}
 		if !out.IsError {
 			succeeded++

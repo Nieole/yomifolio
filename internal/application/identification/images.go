@@ -3,8 +3,6 @@ package identification
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,9 +27,6 @@ const maxCandidateCovers = 3
 
 // coverFetchTimeout bounds one candidate cover fetch, redirects included.
 const coverFetchTimeout = 15 * time.Second
-
-// ErrImageBudget reports a result that would exceed delegated.MaxImageResultBytes; nothing is cut.
-var ErrImageBudget = errors.New("identification images exceed result budget")
 
 // coverSlots bounds concurrently held candidate cover bodies and decodes.
 var coverSlots = make(chan struct{}, 2)
@@ -129,24 +124,7 @@ func (s *Service) Images(ctx context.Context, subject delegated.Subject, in Imag
 			out.Images = append(out.Images, img)
 		}
 	}
-	if !withinImageBudget(out) {
-		return IdentificationImages{}, ErrImageBudget
-	}
 	return out, nil
-}
-
-// withinImageBudget measures the complete result surrogate: base64 image blocks, the structured
-// result, its JSON text copy, and a fixed 4 KiB reserve for protocol framing.
-func withinImageBudget(out IdentificationImages) bool {
-	structured, err := json.Marshal(out)
-	if err != nil {
-		return false
-	}
-	size := 2*len(structured) + 4096
-	for _, img := range out.Images {
-		size += base64.StdEncoding.EncodedLen(len(img.Data)) + 64
-	}
-	return size <= delegated.MaxImageResultBytes
 }
 
 func (s *Service) candidateCover(ctx context.Context, packet EvidencePacket, ref CandidateRef) (IdentificationImage, string) {
@@ -158,6 +136,7 @@ func (s *Service) candidateCover(ctx context.Context, packet EvidencePacket, ref
 		for _, c := range src.Candidates {
 			if c.EntryID == ref.EntryID {
 				coverURL, found = c.CoverURL, true
+				break
 			}
 		}
 	}
