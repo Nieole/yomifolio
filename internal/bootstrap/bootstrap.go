@@ -70,10 +70,12 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 			minVotes, blocklist, maxAdded := config.TagPolicy(cfg.Snapshot())
 			return seriesmeta.TagPolicy{MinVotes: minVotes, Blocklist: blocklist, MaxAdded: maxAdded}
 		})
+	enrichmentService.WithIdentifiedAuthors(identificationService.IdentifiedAuthors)
 	if err := identificationService.DeriveHistory(ctx); err != nil {
 		app.Close()
 		return nil, err
 	}
+	app.Scans.SetLibraryScanned(identificationService.ChainPrefetch)
 	app.Scanner.SetArrivalCallback(func(ctx context.Context, arrivals []scanner.BookArrival) {
 		for _, a := range arrivals {
 			if marked, err := identificationService.ReviewArrival(ctx, a.SeriesID, a.ComicInfoSeries); err != nil {

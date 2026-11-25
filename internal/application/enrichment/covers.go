@@ -138,3 +138,18 @@ func writeState(ctx context.Context, tx *sql.Tx, q *database.Queries, current da
 	}
 	return seriesmeta.WriteEnrichmentState(ctx, q, current, state, fields)
 }
+
+// CoverInput improves one series' archive-generated cover from one of its own archive pages.
+type CoverInput struct {
+	RequestKey    string                 `json:"request_key"`
+	SeriesID      int64                  `json:"series_id"`
+	ExpectedCover *seriesmeta.CoverState `json:"expected_cover"`
+	Cover         CoverSelection         `json:"cover"`
+}
+
+// ImproveCover is the cover-only enrichment: the same admission, lock and manual-cover
+// protection, receipt and undo as a cover selected through Apply, with no proposal.
+func (s *Service) ImproveCover(ctx context.Context, actor delegated.Subject, in CoverInput) (Operation, error) {
+	cover := in.Cover
+	return s.Apply(ctx, actor, Input{RequestKey: in.RequestKey, SeriesID: in.SeriesID, ProposalIDs: []int64{}, Fields: []string{"cover"}, Expected: ExpectedState{Cover: in.ExpectedCover}, Cover: &cover})
+}
