@@ -39,3 +39,12 @@
 ## Open
 
 <!-- 往下追加，不重排、不删除 -->
+
+## D21 · 票 03 · 历史提案里哪些能成为识别结论、条目标识取什么
+
+- **问：** 存量推导要把已应用 / 驳回的提案转成「来源 × 条目」，但 `metadata_reviews` 里还有 LLM 提供者的提案，且条目只靠 `source_id`（多为 Bangumi）或 `source_url` 标识。见 `internal/application/identification/history.go` 的 `DeriveHistory`。
+- **已做：** 只收五个元数据来源（provider 名小写去空格后为 bangumi/anilist/mangadex/myanimelist/comicvine）；条目标识取 `source_id>0` 的十进制，否则取 `source_url`；两者皆空的提案跳过；同系列同来源多条已应用时取最近一条。LLM 提案不产生结论。
+- **选项：** A 如上（推荐，因为 LLM 不是来源，识别只回答「是哪个来源的哪个条目」）｜ B LLM 提案也按其 `source_url` 记成结论。
+- **不处理会怎样：** 历史上只经 LLM 应用的系列在升级后仍是未处理，会重新进入识别流程（补充只填空值，不丢内容）。
+- **归谁裁：** 用户
+- **状态：** open

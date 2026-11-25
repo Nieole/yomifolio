@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { SeriesRelationsPanel } from './SeriesRelationsPanel';
 import { SeriesMetadataReviewPanel } from './SeriesMetadataReviewPanel';
+import { SeriesIdentificationPanel } from './SeriesIdentificationPanel';
 import { SeriesReviewPanel } from './SeriesReviewPanel';
 
 export type SeriesSidePanelTab = 'relations' | 'metadata' | 'failed' | 'review';
@@ -180,6 +181,7 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
                 onDeleteRelation={props.onDeleteRelation}
               />
             )}
+            {props.activeTab === 'metadata' && isAdmin && <SeriesIdentificationPanel seriesId={props.seriesId} />}
             {props.activeTab === 'metadata' && (
               props.metadataReviews.length === 0 && props.metadataProvenance.length === 0 ? (
                 <div className="text-center py-10 text-sm text-gray-500">
