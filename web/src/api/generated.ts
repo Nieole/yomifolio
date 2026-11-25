@@ -99,6 +99,36 @@ export interface Subject {
   credential_id: string;
 }
 
+export interface Conclusion {
+  source: string;
+  entry_id: string;
+  entry_url: string;
+  source_title: string;
+  original_name: string;
+  aliases: string[];
+  confirmer: string;
+  confirmer_user_id: number;
+  credential_id: string;
+  reason: string;
+  confirmed_at: string;
+}
+
+export interface ExcludedCandidate {
+  source: string;
+  entry_id: string;
+  entry_url: string;
+  origin: string;
+  created_at: string;
+}
+
+export interface SeriesIdentification {
+  series_id: number;
+  status: string;
+  owner_reviewed_at?: string;
+  identifications: Conclusion[];
+  excluded_candidates: ExcludedCandidate[];
+}
+
 export interface FieldEvidence {
   candidate_id: string;
   source: string;

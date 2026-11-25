@@ -266,3 +266,13 @@ func (s *Service) GetSeries(ctx context.Context, subject Subject, id int64) (Ser
 	}
 	return series, bounded(series)
 }
+
+// Credential returns the credential's current restrictions, denying a revoked credential or an
+// account that must change its password.
+func (s *Service) Credential(ctx context.Context, subject Subject) (Credential, error) {
+	authority, err := s.store.Authority(ctx, subject)
+	if err != nil || authority.Credential.Revoked || authority.MustChangePassword {
+		return Credential{}, ErrDenied
+	}
+	return authority.Credential, nil
+}

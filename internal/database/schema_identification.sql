@@ -1,0 +1,55 @@
+-- Series identification: durable conclusions per series and source, and the facts the
+-- identification status is derived from. Hand-written SQL only (internal/application/identification).
+CREATE TABLE IF NOT EXISTS series_identifications (
+ series_id INTEGER NOT NULL,
+ source TEXT NOT NULL,
+ entry_id TEXT NOT NULL,
+ entry_url TEXT NOT NULL DEFAULT '',
+ source_title TEXT NOT NULL DEFAULT '',
+ original_name TEXT NOT NULL DEFAULT '',
+ aliases TEXT NOT NULL DEFAULT '[]',
+ confirmer TEXT NOT NULL,
+ confirmer_user_id INTEGER NOT NULL DEFAULT 0,
+ credential_id TEXT NOT NULL DEFAULT '',
+ reason TEXT NOT NULL DEFAULT '',
+ confirmed_at DATETIME NOT NULL,
+ PRIMARY KEY(series_id, source),
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS series_excluded_candidates (
+ series_id INTEGER NOT NULL,
+ source TEXT NOT NULL,
+ entry_id TEXT NOT NULL,
+ entry_url TEXT NOT NULL DEFAULT '',
+ origin TEXT NOT NULL,
+ created_at DATETIME NOT NULL,
+ PRIMARY KEY(series_id, source, entry_id),
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS series_identification_reports (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ series_id INTEGER NOT NULL,
+ category TEXT NOT NULL,
+ blocks_identification BOOLEAN NOT NULL,
+ reason TEXT NOT NULL DEFAULT '',
+ reporter_user_id INTEGER NOT NULL DEFAULT 0,
+ credential_id TEXT NOT NULL DEFAULT '',
+ created_at DATETIME NOT NULL,
+ closed_at DATETIME,
+ resolution TEXT NOT NULL DEFAULT '',
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_series_identification_reports_open ON series_identification_reports(series_id) WHERE closed_at IS NULL;
+CREATE TABLE IF NOT EXISTS series_identification_decisions (
+ series_id INTEGER PRIMARY KEY,
+ owner_reviewed_at DATETIME,
+ recheck_at DATETIME,
+ recheck_reason TEXT NOT NULL DEFAULT '',
+ not_found_at DATETIME,
+ not_found_sources TEXT NOT NULL DEFAULT '[]',
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS identification_history_derivations (
+ name TEXT PRIMARY KEY,
+ derived_at DATETIME NOT NULL
+);
