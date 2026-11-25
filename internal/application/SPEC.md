@@ -79,6 +79,8 @@ run_id 标识一次已接纳执行，不是系列变更的 operation_id，也不
 
 agent 的纠正走识别模块：撤换识别只限 agent 确认的结论，先由 `enrichment.Service.Withdraw` 撤回旧条目经识别收据补上、之后未改动的字段（期望值与锁校验同撤销，旧收据不动、另留一张可撤销收据），再经 `confirmIdentification` 确认新条目；改正字段由 `enrichment.Service.Correct` 执行，只接受当前值与来源记录一致、未锁定的字段，来源记录保留原值。人确认的识别只能以上报分类 `challenged_human_identification` 质疑，系列进入待复核、字段不动。
 
+人在单系列手动搜索里挑中识别来源的条目，由 `identification.Service.ConfirmByOwner` 记为人工确认并经同一落点补充，不再生成提案（LLM 不是识别来源，仍生成提案）。该来源已识别为另一条目时（无论谁确认）即撤换：旧条目记为排除候选（origin `owner_replaced`），再经与 agent 撤换共用的 `swapIdentification`（`enrichment.Service.Withdraw` 撤回旧条目带来且未改动的字段，再按新条目补充）完成。资料库浏览的识别状态筛选用 `identification.StatusPredicate`，同样从 `statusSQL` 推导。
+
 扫描每提交一批入库，就把本批**新增**（不含改名重连）且带 ComicInfo 系列名的书交给 `ReviewArrival`，在入库事务之外、只读本地事实地比对：系列名与该系列目录名、各来源结论的来源标题、原名和别名逐一按 NFKC、忽略大小写并只保留字母数字归一后比较，与任一相等或互相包含即为一致；全部不一致才算矛盾，此时只写入待复核时间与理由（`comicinfo_series:` 加原线索），结论与系列字段一个不动。没有线索、未识别、已审定或已待复核的系列不变；比对出错只记日志，不影响扫描结果。
 
 `enrichment.Service` 是网页管理与 MCP 共用的同步应用能力，读取 07 已持久化且明确确认身份、版本的提案证据；不接受调用者自由填写文字事实，不涉及 LLM；普通补充不消费字段，但在最终写事务也尊重提案终态；封面选择归下述归档封面契约。`State` 提供按字段预期值。每个系列独立事务内重读实际资料库、当前值与锁，并调用 `AuthorizeTx`（网页主语检查当前管理员及非强制改密状态）；实际元数据、统计和完整操作收据一起提交，失败回滚，不带旧授权自动重试。协议不参与 SQL。

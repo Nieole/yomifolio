@@ -5,7 +5,8 @@ import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series
 import type { Series } from '../types';
 
 interface UseSeriesScrapingParams {
-  onSuccess: (seriesId: number) => void;
+  /** outcome 为 identified 时挑中已记为人工确认的识别；queued 时进了审核队列。 */
+  onSuccess: (seriesId: number, outcome: 'identified' | 'queued') => void;
   onError: (msg: string) => void;
 }
 
@@ -147,9 +148,11 @@ export function useSeriesScraping({ onSuccess, onError }: UseSeriesScrapingParam
           } else {
             onError('series.toast.scrapeDuplicate');
           }
+        } else if (res.data?.outcome === 'identified') {
+          onSuccess(scrapingSeries.id, 'identified');
         } else {
           if (res.data?.queued || res.data?.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
-          onSuccess(scrapingSeries.id);
+          onSuccess(scrapingSeries.id, 'queued');
         }
         closeScrapeModal();
       } catch (err) {

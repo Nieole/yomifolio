@@ -177,17 +177,8 @@ func (s *Service) replace(ctx context.Context, tx *sql.Tx, subject delegated.Sub
 	if err != nil {
 		return err
 	}
-	withdrawal, err := s.enrichment.Withdraw(ctx, tx, subject, enrichment.Withdrawal{SeriesID: in.SeriesID, Source: in.Source, EntryID: oldEntry, Reason: reason})
-	if err != nil {
-		return err
-	}
-	for _, table := range []string{"series_identifications", "series_identification_sources"} {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE series_id=? AND source=?`, in.SeriesID, in.Source); err != nil {
-			return err
-		}
-	}
-	supplement, err := s.confirmIdentification(ctx, tx, subject, in.SeriesID, []Conclusion{{Source: in.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle, Aliases: []string{},
-		Confirmer: ConfirmedByAgent, ConfirmerUserID: subject.UserID, CredentialID: subject.CredentialID, Reason: reason, ConfirmedAt: s.now().UTC(), Metadata: full}})
+	withdrawal, supplement, err := s.swapIdentification(ctx, tx, subject, in.SeriesID, oldEntry, Conclusion{Source: in.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle, Aliases: []string{},
+		Confirmer: ConfirmedByAgent, ConfirmerUserID: subject.UserID, CredentialID: subject.CredentialID, Reason: reason, ConfirmedAt: s.now().UTC(), Metadata: full})
 	if err != nil {
 		return err
 	}
@@ -209,4 +200,21 @@ func (s *Service) CorrectField(ctx context.Context, subject delegated.Subject, i
 		return CorrectionResult{}, err
 	}
 	return CorrectionResult{SeriesID: in.SeriesID, Outcome: CorrectionAccepted, Operation: &op}, nil
+}
+
+// swapIdentification replaces the conclusion of next.Source, now naming oldEntry, inside the
+// caller's transaction: it withdraws the fields oldEntry brought and nobody changed since, drops
+// the old conclusion with its stored metadata, and confirms next, which supplements. Who may
+// replace what, and whether oldEntry becomes an excluded candidate, is the caller's decision.
+func (s *Service) swapIdentification(ctx context.Context, tx *sql.Tx, actor delegated.Subject, seriesID int64, oldEntry string, next Conclusion) (withdrawal, supplement enrichment.Operation, err error) {
+	if withdrawal, err = s.enrichment.Withdraw(ctx, tx, actor, enrichment.Withdrawal{SeriesID: seriesID, Source: next.Source, EntryID: oldEntry, Reason: next.Reason}); err != nil {
+		return
+	}
+	for _, table := range []string{"series_identifications", "series_identification_sources"} {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE series_id=? AND source=?`, seriesID, next.Source); err != nil {
+			return
+		}
+	}
+	supplement, err = s.confirmIdentification(ctx, tx, actor, seriesID, []Conclusion{next})
+	return
 }

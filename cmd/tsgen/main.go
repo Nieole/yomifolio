@@ -51,6 +51,7 @@ var targets = []reflect.Type{
 	reflect.TypeOf(delegated.Restrictions{}),
 	reflect.TypeOf(delegated.Credential{}),
 	reflect.TypeOf(delegated.IssuedCredential{}),
+	reflect.TypeOf(api.ScrapeApplyIdentified{}),
 	reflect.TypeOf(api.SearchResult{}),
 	reflect.TypeOf(api.SearchHit{}),
 	reflect.TypeOf(api.SearchHitFields{}),

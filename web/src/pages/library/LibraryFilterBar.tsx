@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { normalizeSeriesStatus } from '../../i18n/status';
 import type { NamedOption } from './types';
 import type { AdvancedFilters } from './hooks/useLibraryFilters';
+import { IDENTIFICATION_STATUSES } from './hooks/libraryFilterParams';
 
 const READ_STATES = ['unread', 'reading', 'completed'] as const;
 const ADDED_WITHIN_PRESETS = [7, 30, 90] as const;
@@ -123,6 +124,12 @@ export function LibraryFilterBar({
         key: `read-${advanced.readState}`,
         label: t(`library.filters.readState.${advanced.readState}`),
         onClear: () => onAdvancedChange({ readState: null }),
+      });
+    if (advanced.identification)
+      chips.push({
+        key: `ident-${advanced.identification}`,
+        label: t('library.filters.identificationChip', { status: t(`seriesIdentification.status.${advanced.identification}`) }),
+        onClear: () => onAdvancedChange({ identification: null }),
       });
     if (advanced.minRating !== null || advanced.maxRating !== null)
       chips.push({
@@ -378,6 +385,38 @@ export function LibraryFilterBar({
                   }`}
                 >
                   {t(`library.filters.readState.${state}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 识别状态 */}
+          <div className="flex flex-col lg:flex-row gap-3 py-5 border-t border-gray-800/30">
+            <div className="flex items-center lg:w-32 shrink-0 h-9">
+              <span className="text-gray-400 font-medium text-sm">{t('library.filters.identificationLabel')}</span>
+            </div>
+            <div data-testid="identification-filter" className="flex-1 flex flex-wrap gap-1.5 items-center">
+              <button
+                onClick={() => onAdvancedChange({ identification: null })}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all border ${
+                  advanced.identification === null
+                    ? 'bg-komgaPrimary border-komgaPrimary text-white shadow-xs'
+                    : 'bg-transparent border-transparent text-gray-400 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {t('home.filters.all')}
+              </button>
+              {IDENTIFICATION_STATUSES.map((status) => (
+                <button
+                  key={status}
+                  onClick={() => onAdvancedChange({ identification: advanced.identification === status ? null : status })}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all border ${
+                    advanced.identification === status
+                      ? 'bg-komgaPrimary border-komgaPrimary text-white shadow-xs'
+                      : 'bg-transparent border-transparent text-gray-400 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {t(`seriesIdentification.status.${status}`)}
                 </button>
               ))}
             </div>

@@ -60,6 +60,8 @@ export function advancedFromSmartFilter(filter: SavedSmartFilter): AdvancedFilte
     minProgress: filter.minProgress ?? null,
     maxProgress: filter.maxProgress ?? null,
     addedWithinDays: filter.addedWithinDays ?? null,
+    // 保存的视图不含识别状态；应用视图即清掉这一维。
+    identification: null,
   };
 }
 
