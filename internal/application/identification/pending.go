@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"yomifolio/internal/application/delegated"
+	"yomifolio/internal/metadata"
 )
 
 // ErrConflict wraps an owner action the series' current state no longer allows; the message says why.
@@ -211,12 +213,10 @@ func (s *Service) ownerTx(ctx context.Context, seriesID int64) (*sql.Tx, Status,
 
 func conflict(reason string) error { return fmt.Errorf("%w: %s", ErrConflict, reason) }
 
-// ConfirmByHuman records the owner's pick of an evidence-packet candidate as a human
-// identification through confirmIdentification, which supplements the series at once. It closes
-// the series' open identification reports and clears a recheck. Picking the entry the source is
-// already identified as only resolves them; a different entry, an excluded candidate, a candidate
-// missing from the packet, or an owner-reviewed series is ErrConflict.
-func (s *Service) ConfirmByHuman(ctx context.Context, actor delegated.Subject, seriesID int64, ref CandidateRef, reason string) error {
+// ConfirmPendingCandidate confirms the owner's pick of an evidence-packet candidate through
+// ConfirmByOwner, with the full source metadata kept beside the packet. A candidate missing from
+// the packet, an excluded one included, or an owner-reviewed series is ErrConflict.
+func (s *Service) ConfirmPendingCandidate(ctx context.Context, userID, seriesID int64, ref CandidateRef) error {
 	tx, status, err := s.ownerTx(ctx, seriesID)
 	if err != nil {
 		return err
@@ -236,37 +236,20 @@ func (s *Service) ConfirmByHuman(ctx context.Context, actor delegated.Subject, s
 	if !ok {
 		return conflict(fmt.Sprintf("candidate %s/%s is not in the evidence packet; it may have been excluded", ref.Source, ref.EntryID))
 	}
-	var current string
-	err = tx.QueryRowContext(ctx, `SELECT entry_id FROM series_identifications WHERE series_id=? AND source=?`, seriesID, ref.Source).Scan(&current)
-	if err == nil && current != ref.EntryID {
-		return conflict(fmt.Sprintf("the series is already identified on %s as %s; replace it on the series page", ref.Source, current))
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	full, err := candidateMetadata(ctx, tx, seriesID, VerdictIdentification(ref))
+	picked, err := candidateMetadata(ctx, tx, seriesID, VerdictIdentification(ref))
 	if err != nil {
 		return err
 	}
-	now := s.now().UTC()
-	op, err := s.confirmIdentification(ctx, tx, actor, seriesID, []Conclusion{{Source: ref.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle,
-		Aliases: []string{}, Confirmer: ConfirmedByHuman, ConfirmerUserID: actor.UserID, Reason: reason, ConfirmedAt: now, Metadata: full}})
-	if err != nil {
-		return err
+	if picked == nil {
+		// Packet entry ids are the source id when numeric, else the entry URL (see entryID).
+		picked = &metadata.SeriesMetadata{Title: c.Title, OriginalTitle: c.OriginalTitle, SourceURL: c.EntryURL}
+		if id, e := strconv.Atoi(c.EntryID); e == nil {
+			picked.SourceID = id
+		}
 	}
-	if err = s.closeIdentificationReports(ctx, tx, seriesID, resolutionIdentified); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE series_identification_decisions SET recheck_at=NULL, recheck_reason='' WHERE series_id=?`, seriesID); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	if op.Applied {
-		s.enrichment.Published()
-	}
-	return nil
+	_ = tx.Rollback()
+	_, err = s.ConfirmByOwner(ctx, userID, seriesID, ref.Source, picked)
+	return err
 }
 
 // ExcludeCandidate records the owner's veto of a candidate; it leaves the evidence packet and

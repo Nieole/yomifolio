@@ -105,9 +105,6 @@ func (c *administrationHTTP) respondIdentification(w http.ResponseWriter, r *htt
 	}
 }
 
-// pendingReason is the reason recorded with an identification the owner picked on the pending page.
-const pendingReason = "picked by the owner on the pending page"
-
 // listPendingIdentification lists one page of the owner's pending series.
 func (c *administrationHTTP) listPendingIdentification(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -135,7 +132,7 @@ func (c *administrationHTTP) confirmPendingCandidate(w http.ResponseWriter, r *h
 		if !ok {
 			return errors.New("no signed-in user")
 		}
-		return c.identification.ConfirmByHuman(r.Context(), delegated.Subject{UserID: user.ID}, id, ref, pendingReason)
+		return c.identification.ConfirmPendingCandidate(r.Context(), user.ID, id, ref)
 	})
 }
 func (c *administrationHTTP) excludePendingCandidate(w http.ResponseWriter, r *http.Request) {

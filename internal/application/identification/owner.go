@@ -30,7 +30,8 @@ func SourceKey(provider string) (string, bool) {
 // ConfirmByOwner records the entry the owner picked for one source as a human identification
 // and supplements the series. A different entry already identified on that source, by anyone,
 // is replaced: it becomes an excluded candidate, the fields it brought and nobody changed since
-// are withdrawn (the same swap an agent replacement makes), and the picked entry supplements. Picking the identified entry again changes nothing.
+// are withdrawn (the same swap an agent replacement makes), and the picked entry supplements. Picking the identified entry again changes no
+// conclusion. Either way the series' identification reports, challenges and recheck close.
 func (s *Service) ConfirmByOwner(ctx context.Context, userID int64, seriesID int64, provider string, picked *metadata.SeriesMetadata) (SeriesIdentification, error) {
 	source, ok := SourceKey(provider)
 	if !ok {
@@ -71,8 +72,18 @@ func (s *Service) ConfirmByOwner(ctx context.Context, userID int64, seriesID int
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SeriesIdentification{}, err
 	}
+	// The owner's decision resolves the series' identification reports, challenges and recheck,
+	// also when it picks the entry already identified.
+	if err = s.closeIdentificationReports(ctx, tx, seriesID, resolutionIdentified); err != nil {
+		return SeriesIdentification{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE series_identification_decisions SET recheck_at=NULL, recheck_reason='' WHERE series_id=?`, seriesID); err != nil {
+		return SeriesIdentification{}, err
+	}
 	if oldEntry == entry {
-		_ = tx.Rollback()
+		if err = tx.Commit(); err != nil {
+			return SeriesIdentification{}, err
+		}
 		return s.Get(ctx, seriesID)
 	}
 	// A human pick lifts an earlier veto of the same entry.
