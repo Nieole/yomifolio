@@ -4,7 +4,7 @@
 
 **Blocked by:** 01–19
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 把本 effort 的长期契约写入架构规格的 MCP 节、application 模块规格和 api 模块规格。新增的规格节点用 draft 状态。
 - [x] ADR 0016 中额度委托的部分标为 deprecated，并链接 ADR 0017；清理自主权部分保留。ADR 0017 的状态由用户审阅后决定。
