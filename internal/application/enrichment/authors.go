@@ -100,10 +100,7 @@ func (s *Service) CorrectAuthors(ctx context.Context, actor delegated.Subject, i
 	}
 	credited := []metadata.FieldEvidence{}
 	for _, source := range identified {
-		names := source.Metadata.Authors
-		if slices.ContainsFunc(in.Corrections, func(c AuthorCorrection) bool {
-			return slices.ContainsFunc(names, func(a metadata.SeriesAuthor) bool { return strings.TrimSpace(a.Name) == c.To.Name })
-		}) {
+		if slices.ContainsFunc(in.Corrections, func(c AuthorCorrection) bool { return credits(source, c.To.Name) }) {
 			credited = append(credited, source)
 		}
 	}
@@ -184,16 +181,15 @@ func validCredit(a seriesmeta.Author) bool {
 func creditedCorrection(expected []seriesmeta.Author, credited []metadata.FieldEvidence, corrections []AuthorCorrection) ([]seriesmeta.Author, error) {
 	supplied := []metadata.FieldEvidence{}
 	for _, c := range corrections {
-		found := false
-		for _, source := range credited {
-			for _, a := range source.Metadata.Authors {
-				found = found || strings.TrimSpace(a.Name) == c.To.Name
-			}
-		}
-		if !found {
+		if !slices.ContainsFunc(credited, func(source metadata.FieldEvidence) bool { return credits(source, c.To.Name) }) {
 			return nil, delegated.ErrInvalid
 		}
 		supplied = append(supplied, metadata.FieldEvidence{Metadata: metadata.SourceFacts{Authors: []metadata.SeriesAuthor{{Name: c.To.Name, Role: c.To.Role}}}})
 	}
 	return correctAuthors(expected, supplied, corrections)
+}
+
+// credits reports whether a source entry names the credit exactly.
+func credits(source metadata.FieldEvidence, name string) bool {
+	return slices.ContainsFunc(source.Metadata.Authors, func(a metadata.SeriesAuthor) bool { return strings.TrimSpace(a.Name) == name })
 }
