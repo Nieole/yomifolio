@@ -4,6 +4,7 @@ package bootstrap
 
 import (
 	"context"
+	"log/slog"
 	"time"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
@@ -67,6 +68,15 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 		app.Close()
 		return nil, err
 	}
+	app.Scanner.SetArrivalCallback(func(ctx context.Context, arrivals []scanner.BookArrival) {
+		for _, a := range arrivals {
+			if marked, err := identificationService.ReviewArrival(ctx, a.SeriesID, a.ComicInfoSeries); err != nil {
+				slog.WarnContext(ctx, "Identification recheck of new book failed", "series_id", a.SeriesID, "error", err)
+			} else if marked {
+				slog.InfoContext(ctx, "New book contradicts series identification; marked for recheck", "series_id", a.SeriesID, "comicinfo_series", a.ComicInfoSeries)
+			}
+		}
+	})
 	host := transport.Bind(api.HostDependencies{
 		Catalogue: store, CoverQueries: store,
 		Reading: api.ReadingDependencies{ContentQueries: store, StatisticsQueries: store, Capabilities: reader, Content: content, ImageCache: memory, Statistics: stats, Recommendations: recommendation.New(24 * time.Hour)},
