@@ -39,7 +39,11 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(series_id,source) DO NOTHING`,
 		if err != nil {
 			return false, err
 		}
-		if n, e := res.RowsAffected(); e != nil || n == 0 {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		if n == 0 {
 			continue
 		}
 		if first == 0 {
