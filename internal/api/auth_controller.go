@@ -432,6 +432,9 @@ func isAdminOnlyPath(p string) bool {
 	if strings.HasPrefix(p, "/api/series/") && (strings.HasSuffix(p, "/identification") || strings.HasSuffix(p, "/identification/owner-review") || strings.HasSuffix(p, "/identification/evidence")) {
 		return true
 	}
+	if strings.HasPrefix(p, "/api/identification/") {
+		return true
+	}
 	if strings.HasPrefix(p, "/api/relocation-plans/") || strings.HasPrefix(p, "/api/relocation-operations/") || (strings.HasPrefix(p, "/api/libraries/") && (strings.Contains(p, "/relocation-restoration") || strings.Contains(p, "/relocation-plans") || strings.HasSuffix(p, "/relocation-source-roots"))) {
 		return true
 	}

@@ -1,14 +1,15 @@
 import { useCallback, useState, useEffect, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GitCompareArrows, Layers3, Loader2, ShieldCheck } from 'lucide-react';
+import { Fingerprint, GitCompareArrows, Layers3, Loader2, ShieldCheck } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
 import { apiClient } from '../api/client';
 
 const MetadataReviews = lazy(() => import('./MetadataReviews'));
 const AIGroupingReviews = lazy(() => import('./AIGroupingReviews'));
+const IdentificationPending = lazy(() => import('./IdentificationPending'));
 
-type TabKey = 'metadata' | 'ai-grouping';
+type TabKey = 'metadata' | 'ai-grouping' | 'identification';
 
 export default function ReviewCenter() {
   const { t } = useI18n();
@@ -42,6 +43,7 @@ export default function ReviewCenter() {
   const tabs: { key: TabKey; label: string; icon: typeof GitCompareArrows; count: number }[] = [
     { key: 'metadata', label: t('reviewCenter.tab.metadata'), icon: GitCompareArrows, count: metadataCount },
     { key: 'ai-grouping', label: t('reviewCenter.tab.aiGrouping'), icon: Layers3, count: aiGroupingCount },
+    { key: 'identification', label: t('reviewCenter.tab.identification'), icon: Fingerprint, count: 0 },
   ];
 
   return (
@@ -93,7 +95,9 @@ export default function ReviewCenter() {
           </div>
         }
       >
-        {activeTab === 'metadata' ? <MetadataReviews embedded onReviewChange={refreshCounts} /> : <AIGroupingReviews embedded onReviewChange={refreshCounts} />}
+        {activeTab === 'metadata' ? <MetadataReviews embedded onReviewChange={refreshCounts} />
+          : activeTab === 'identification' ? <IdentificationPending />
+          : <AIGroupingReviews embedded onReviewChange={refreshCounts} />}
       </Suspense>
     </PageShell>
   );
