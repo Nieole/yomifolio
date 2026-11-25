@@ -72,7 +72,8 @@
 ## D42 · 工头（抽检票 04、合并 02） · 两个并发用例在负载下偶发红，基线就有
 
 - **问：** `TestAIGroupingConcurrentSingleAndBatchCreateEachIdentityOnce/batch`（`internal/organize/ai_grouping_test.go`）在机器负载高时偶发红：同一批身份并发建两次后，列表里只看到一条且 `SeriesCount` 与期望不符。票 04 在合并后的头上 `-count=20` 红 4 次；工头在与 main@81a8807f 相同的 organize/database 代码上 `-count=20` 红 1 次。本 effort 没有动过 `internal/organize`。另一处是 `internal/api` 的 `TestRestorationConsentExpiresWithRelevantFacts`：合并 02 后的门禁红在 `/root`、`/interval`（`409 relocation_plan_not_ready`）；工头在基线代码上 `-count=10` 红 2 次，每次红的子用例不同（`anomaly_disappears`、`formats`、`generation`、`root`……），异步复查与放行之间有时序假设。本 effort 没有动过迁移与恢复相关代码。
-- **已做：** 两处都记入基线红名单（只认这两个用例、且单独重跑通过），本 effort 不修。
+另有两处只在全量并行跑时出现（合并 14、04 后的门禁）：`internal/api` 的 `TestPausedTimeStaysOutOfTheRateDenominator/恢复之后照常在跑`（按墙钟算速率，负载下多走约 10 秒即越过 ±1 容差）、`internal/application/scanning` 的 `TestCoverRestartReplaysBackfillIndependentlyOfTrigger/resumed`（在不含任何扫描改动的票 05 分支上也红过）；两处单独 `-count=20/40` 全过。
+- **已做：** 四处都记入基线红名单（只认这两个用例、且单独重跑通过），本 effort 不修。
 - **选项：** A 另开票逐个查清是测试的时序假设还是真竞态（推荐，因为它们守的是并发不变量——「每个身份只建一次」「过期的同意不能放行恢复」——不能长期靠重跑放过）｜ B 维持现状，只在门禁里当旧红放过。
 - **不处理会怎样：** 门禁在高负载机器上会间歇性红，每次都要人工判一遍旧红。
 - **归谁裁：** 用户
