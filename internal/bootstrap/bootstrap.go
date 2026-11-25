@@ -62,8 +62,8 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 	}
 	stats := dashboard.New()
 	reader := api.NewReaderCapabilities(store, app.Relations, app.Proposals, app.Engine, func() { stats.InvalidateVolatile("reading") })
-	delegatedService := delegated.NewWithDiscoveryAndRuns(delegated.NewSQLStore(store.DB()), content, app.Engine, delegated.RunAccess{Engine: app.Engine, Scans: app.Scans, Libraries: store}).WithMatching(&delegated.MatchingAccess{Store: store, Config: cfg.Snapshot, Source: options.Sources.MetadataProvider, Start: app.Runs.Start}).WithModelBudgets(&delegated.ModelBudgetAccess{DB: store.DB(), Config: cfg.Snapshot, AI: options.Sources.ConfiguredAI, Start: app.Runs.Start})
-	enrichmentService := enrichment.New(store.DB(), delegatedService, func() { effects.InvalidateStats("metadata_enrichment"); effects.Publish("refresh") }).WithCovers(enrichment.CoverAccess{Images: delegatedService, Config: cfg.Snapshot}).WithCleanup(enrichment.CleanupAccess{Delegated: delegatedService, Start: app.Runs.Start}).WithRelations(app.Relations.ScheduleRebuild)
+	delegatedService := delegated.NewWithDiscoveryAndRuns(delegated.NewSQLStore(store.DB()), content, app.Engine, delegated.RunAccess{Engine: app.Engine, Scans: app.Scans, Libraries: store})
+	enrichmentService := enrichment.New(store.DB(), nil, func() { effects.InvalidateStats("metadata_enrichment"); effects.Publish("refresh") }).WithCovers(enrichment.CoverAccess{Images: delegatedService, Config: cfg.Snapshot}).WithCleanup(enrichment.CleanupAccess{Delegated: delegatedService, Start: app.Runs.Start}).WithRelations(app.Relations.ScheduleRebuild)
 	identificationService := identification.New(store.DB(), delegatedService, options.Now).WithCoverTransport(options.Sources.CoverTransport).WithPrefetch(identification.PrefetchAccess{Config: cfg.Snapshot, Source: options.Sources.MetadataProvider, Start: app.Runs.Start, ComicInfo: delegatedService.BookComicInfo, Unthrottled: options.Sources.Unthrottled}).
 		WithEnrichment(enrichmentService, func() []string { return config.SourcePriority(cfg.Snapshot()) }).
 		WithTagPolicy(func() seriesmeta.TagPolicy {

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -115,8 +116,14 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 			t.Fatalf("%s accepted: %s", name, why)
 		}
 	}
+	// library_get_series carries the current values the expected checks compare against.
+	current := func(series int64) map[string]any {
+		t.Helper()
+		out, _ := call("library_get_series", map[string]any{"series_id": series})["current"].(map[string]any)
+		return out
+	}
 	authorsOf := func(series int64) string {
-		raw, _ := json.Marshal(call("library_get_enrichment_state", map[string]any{"series_id": series})["authors"])
+		raw, _ := json.Marshal(current(series)["authors"])
 		return string(raw)
 	}
 	alias := map[string]string{"name": "Alias", "role": "Artist"}
@@ -165,6 +172,16 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 	receipt := call("library_get_metadata_operation", map[string]any{"operation_id": applied["id"]})
 	if raw, _ := json.Marshal(receipt); !strings.Contains(string(raw), "canonical pen name") || !strings.Contains(string(raw), "bangumi") {
 		t.Fatalf("receipt lacks reason or source: %s", raw)
+	}
+	// A later human credit makes the undo a conflict instead of overwriting it.
+	if _, err = store.DB().Exec(`INSERT INTO authors(name,role) VALUES('Later','Writer'); INSERT INTO series_authors SELECT ?,id FROM authors WHERE name='Later'`, alpha); err != nil {
+		t.Fatal(err)
+	}
+	if out := call("library_undo_metadata_operation", map[string]any{"request_key": "authors-undo-conflict", "operation_id": applied["id"]}); out["outcome"] != "conflict" {
+		t.Fatalf("undo over a later credit %+v", out)
+	}
+	if _, err = store.DB().Exec(`DELETE FROM series_authors WHERE series_id=? AND author_id IN (SELECT id FROM authors WHERE name='Later')`, alpha); err != nil {
+		t.Fatal(err)
 	}
 	if undone := call("library_undo_metadata_operation", map[string]any{"request_key": "authors-undo", "operation_id": applied["id"]}); undone["outcome"] != "changed" || authorsOf(alpha) != `[{"name":"Alias","role":"Artist"}]` {
 		t.Fatalf("undo %+v %s", undone, authorsOf(alpha))
@@ -227,8 +244,7 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 	alphaBook, oldCover := makeBook(alpha, "alpha")
 	betaBook, _ := makeBook(beta, "beta")
 	improve := func(key string, series, book int64, page int) map[string]any {
-		state := call("library_get_enrichment_state", map[string]any{"series_id": series})
-		return map[string]any{"request_key": key, "series_id": series, "expected_cover": state["cover"],
+		return map[string]any{"request_key": key, "series_id": series, "expected_cover": current(series)["cover"],
 			"cover": map[string]any{"book_id": book, "page": page, "quality_compared": true, "reason": "Page 2 is complete artwork; page 1 is an advertisement"}}
 	}
 	rejected("library_improve_series_cover", improve("foreign", alpha, betaBook, 2), "another series' book")
@@ -237,9 +253,19 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 	uncompared["cover"].(map[string]any)["quality_compared"] = false
 	rejected("library_improve_series_cover", uncompared, "no comparison")
 	cover := call("library_improve_series_cover", improve("cover", alpha, alphaBook, 2))
-	state := call("library_get_enrichment_state", map[string]any{"series_id": alpha})
+	state := current(alpha)
 	if cover["outcome"] != "changed" || state["cover"].(map[string]any)["path"] == oldCover {
 		t.Fatalf("cover %+v %+v", cover, state)
+	}
+	// A cover locked after the change makes its undo a conflict.
+	if _, err = store.DB().Exec(`UPDATE books SET cover_locked=1 WHERE id=?`, alphaBook); err != nil {
+		t.Fatal(err)
+	}
+	if out := call("library_undo_metadata_operation", map[string]any{"request_key": "cover-undo-locked", "operation_id": cover["id"]}); out["outcome"] != "conflict" {
+		t.Fatalf("undo over a locked cover %+v", out)
+	}
+	if _, err = store.DB().Exec(`UPDATE books SET cover_locked=0 WHERE id=?`, alphaBook); err != nil {
+		t.Fatal(err)
 	}
 	undone := call("library_undo_metadata_operation", map[string]any{"request_key": "cover-undo", "operation_id": cover["id"]})
 	if undone["outcome"] != "changed" {
@@ -247,7 +273,7 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 	}
 	verifyPrimitiveCoverCleanup(t, store, cfg, lib.ID, server, request, cover, undone)
 	verifyPrimitiveCoverCancellation(t, process, cfg, server, issued.Token, filepath.Join(root, "alpha.cbz"), lib.ID, improve("cancelled", alpha, alphaBook, 2), func() any {
-		return call("library_get_enrichment_state", map[string]any{"series_id": alpha})
+		return current(alpha)
 	})
 	// A manual cover is protected: the series is a conflict, never rewritten.
 	if _, err = store.DB().Exec(`UPDATE books SET cover_path='manual/upload.jpg' WHERE id=?`, betaBook); err != nil {
@@ -262,4 +288,10 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 	if raw, _ := json.Marshal(ops); !strings.Contains(string(raw), cover["id"].(string)) || !strings.Contains(string(raw), applied["id"].(string)) {
 		t.Fatalf("receipts not listed: %s", raw)
 	}
+}
+
+// automaticCoverPath matches the scanner's archive-derived cover key.
+func automaticCoverPath(path string, modified time.Time, size int64) string {
+	h := fmt.Sprintf("%x", sha1.Sum([]byte(fmt.Sprintf("%s|%d|%d", path, modified.Unix(), size))))
+	return h[:2] + "/" + h + ".png"
 }

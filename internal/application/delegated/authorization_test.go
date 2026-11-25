@@ -36,7 +36,7 @@ func TestCurrentAuthorityIntersectsEveryIndependentCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := delegated.New(delegated.NewSQLStore(store.DB()))
-	caps := []string{delegated.Read, delegated.MetadataWrite, delegated.ScanControl, delegated.InternalLLM, delegated.Cleanup}
+	caps := []string{delegated.Read, delegated.MetadataWrite, delegated.ScanControl, delegated.Cleanup}
 	for _, user := range []database.User{owner, reader} {
 		for _, granted := range caps {
 			credential, err := service.Issue(ctx, owner.ID, delegated.Restrictions{UserID: user.ID, Name: "Independent", LibraryIDs: []int64{lib.ID}, Capabilities: []string{granted}})

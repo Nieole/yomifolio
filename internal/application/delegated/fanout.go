@@ -18,6 +18,23 @@ const (
 	SourceTooLarge        = "too_large"
 )
 
+// SourceCandidate is one result of a source page, named source:index.
+type SourceCandidate struct {
+	ID       string                  `json:"candidate_id"`
+	Metadata metadata.SeriesMetadata `json:"metadata"`
+}
+
+// SourcePage is one source's answer to a fan-out page request.
+type SourcePage struct {
+	Source     string            `json:"source"`
+	Status     string            `json:"status"`
+	Total      int               `json:"total"`
+	NextOffset *int              `json:"next_offset,omitempty"`
+	Candidates []SourceCandidate `json:"candidates"`
+	// Truncated means the offset bound prevents continuation, not source exhaustion.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
 // SourceQuery is one page request sent to every catalog source.
 type SourceQuery struct {
 	Text   string

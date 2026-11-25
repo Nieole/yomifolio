@@ -36,9 +36,9 @@ mcp:
 **Settings → MCP access → Issue credential**: pick the account, name, libraries and capabilities.
 
 - **An empty library selection is not "all libraries"**: it grants no access.
-- The five capabilities are independent: `read`, `metadata_write`, `scan_control`, `internal_llm`, `cleanup`.
+- The four capabilities are independent: `read`, `metadata_write`, `scan_control`, `cleanup`.
 - The secret is shown **once at issuance**; save it then, otherwise issue a new one.
-- Any account can be delegated; the credential works under that account's current permissions and restrictions, and a regular user gains neither management nor paid-model rights.
+- Any account can be delegated; the credential works under that account's current permissions and restrictions, and a regular user gains no management rights: only `read` takes effect.
 - Changing or resetting that account's password revokes all of its MCP credentials. Revocation stops queued work before dispatch and running work at a safe checkpoint, and **does not undo committed changes**.
 - Narrowing capabilities or libraries also applies immediately: the next tool listing no longer shows the withdrawn tools. The listing only discloses what the credential may use; a call to a tool it omits is still refused with the same uniform denial, because every tool authorizes its own operation.
 
@@ -93,13 +93,14 @@ A client only sees the tools its credential currently allows.
 
 | Capability | Tools |
 | --- | --- |
-| `read` | `library_get_series`, `library_find_series`, `library_list_books`, `library_get_book_clues`, `library_get_enrichment_state`, `library_get_metadata_operation`, `library_list_metadata_operations`, `library_get_series_cover`, `library_get_page_thumbnails`, `library_search_sources`, `library_get_source_search`, `library_get_match_proposal` |
-| `metadata_write` | `library_enrich_metadata`, `library_enrich_metadata_batch`, `library_undo_metadata_operation`, `library_propose_match` |
+| `read` | `library_get_series`, `library_find_series`, `library_list_books`, `library_get_book_clues`, `library_get_metadata_operation`, `library_list_metadata_operations`, `library_get_series_cover`, `library_get_page_thumbnails`, `library_get_identification_progress`, `library_get_identification_images`, `library_find_duplicate_series`, `library_get_tag_usage`, `library_report_series_issue` |
+| `metadata_write` | `library_claim_identification_batch`, `library_submit_identification_verdicts`, `library_research_series`, `library_replace_identification`, `library_correct_series_field`, `library_correct_series_authors`, `library_improve_series_cover`, `library_add_series_relation`, `library_undo_metadata_operation` |
 | `scan_control` | `library_start_scan`, `library_list_runs`, `library_get_run`, `library_wait_run`, `library_cancel_run` |
-| `internal_llm` | `library_assess_match`, `library_get_model_operation` |
 | `cleanup` | `library_start_metadata_cleanup`, `library_get_metadata_cleanup`, `library_cleanup_metadata_operation` |
 
-Source search leaves the machine: `library_search_sources` and `library_get_source_search` contact external source sites; every other tool works locally.
+Evidence packets are prefetched from the external source sites by the server; `library_research_series` and the candidate covers of `library_get_identification_images` also contact them. Every other tool works locally.
+
+On connect, the initialization `instructions` describe the loop: claim a batch, submit one verdict per series, report what is too hard to judge. Granted capabilities are the owner's consent, so the agent writes directly.
 
 Run tools only reach this credential's own runs and re-authorize against the capability that run belongs to. Every capability can create runs, so `library_get_run`, `library_wait_run` and `library_cancel_run` are listed with any of them, while `library_list_runs` needs one of `scan_control`, `read` or `cleanup`.
 
@@ -117,7 +118,6 @@ Every tool description stays short and ends with a call example. Every successfu
 
 - Wait tools are capped at 30 seconds; a timeout or disconnect **does not cancel** accepted work — use `library_cancel_run`.
 - `library_start_scan` is not idempotent: a queued scan may coalesce, otherwise another run is accepted.
-- `internal_llm` allowance is a **user-relayed budget**: admissions are consumed atomically before the request and are not refunded on failure, and it is not a hard monetary cap.
 - Restarting the service retains interrupted history but does not replay dispatched work.
 - Exercised combinations are the official Go SDK v1.8.0 client with protocol `2025-11-25`; other clients and protocol versions are not compatibility guarantees.
 - Behind an HTTPS reverse proxy: preserve Host, strip client forwarding headers, set accurate protocol and real client IP, and list only the proxy address in `server.trusted_proxies`. Never log credentials in URLs, proxy logs or debug captures.

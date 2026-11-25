@@ -10,11 +10,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"yomifolio/internal/application/delegated"
+	"yomifolio/internal/bootstrap"
 	"yomifolio/internal/config"
+	"yomifolio/internal/database"
 	"yomifolio/internal/parser"
 	"yomifolio/internal/storageio"
 	"yomifolio/internal/task"
@@ -129,5 +134,66 @@ func assertClueTransportDisconnect(t *testing.T, cfg config.Config, server *http
 			}
 		}()
 		t.Logf("clue socket/EOF cancellation attempt %d released admission", attempt)
+	}
+}
+
+// A clue request abandoned by closing its socket or the stdio helper's stdin releases its
+// admission, IO wait and archive borrow.
+func TestMCPClueTransportDisconnect(t *testing.T) {
+	for _, stdio := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stdio=%v", stdio), func(t *testing.T) {
+			ctx := t.Context()
+			store, cfg := fixture(t)
+			lib, err := store.CreateLibrary(ctx, database.CreateLibraryParams{Name: "Clues", Path: t.TempDir(), ScanMode: "none"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			series, err := store.CreateSeries(ctx, database.CreateSeriesParams{Name: "Clues", LibraryID: lib.ID, Path: filepath.Join(lib.Path, "s")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rarPath := filepath.Join(lib.Path, "clues.cbr")
+			rarBytes, err := os.ReadFile("../parser/testdata/vol.cbr")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(rarPath, rarBytes, 0600); err != nil {
+				t.Fatal(err)
+			}
+			book, err := store.CreateBook(ctx, database.CreateBookParams{LibraryID: lib.ID, SeriesID: series.ID, Name: "clues.cbr", Path: rarPath, Size: int64(len(rarBytes)), FileModifiedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), PageCount: 4})
+			if err != nil {
+				t.Fatal(err)
+			}
+			process, err := bootstrap.Open(ctx, store, cfg, bootstrap.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer process.Close()
+			router := chi.NewRouter()
+			process.HTTP.SetupRoutes(router)
+			server := httptest.NewServer(router)
+			defer server.Close()
+			snapshot := cfg.Snapshot()
+			snapshot.MCP.PublicURL = server.URL
+			snapshot.MCP.AllowLANHTTP = true
+			// One archive opener per volume, so a held reader lease makes the clue wait.
+			snapshot.Library.IOPolicy.ArchiveOpenConcurrency = 1
+			cfg.Replace(&snapshot)
+			if _, err = store.CreateUser(ctx, database.CreateUserParams{Username: "admin", PasswordHash: "unused", Role: "admin"}); err != nil {
+				t.Fatal(err)
+			}
+			issued, err := delegated.New(delegated.NewSQLStore(store.DB())).Issue(ctx, 1, delegated.Restrictions{UserID: 1, Name: "clues", LibraryIDs: []int64{lib.ID}, Capabilities: []string{delegated.Read}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			binary := ""
+			if stdio {
+				binary = filepath.Join(t.TempDir(), "mcp-proxy.exe")
+				if out, e := exec.CommandContext(ctx, "go", "build", "-o", binary, "../../cmd/mcp-proxy").CombinedOutput(); e != nil {
+					t.Fatalf("%v %s", e, out)
+				}
+			}
+			assertClueTransportDisconnect(t, cfg.Snapshot(), server, binary, issued.Token, process.Application.Engine, rarPath, lib.ID, book.ID, stdio)
+		})
 	}
 }

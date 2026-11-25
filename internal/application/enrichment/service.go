@@ -22,9 +22,16 @@ import (
 	"yomifolio/internal/seriesmeta"
 )
 
-// Evidence supplies persisted, explicitly confirmed matching decisions for the target.
+// ConfirmedProposal is a persisted proposal's matching evidence.
+type ConfirmedProposal struct {
+	Evidence *metadata.MatchEvidence
+}
+
+// Evidence supplies persisted, explicitly confirmed matching decisions for the target. The
+// production graph supplies none: no agent tool names proposals any more, so proposal_ids
+// are denied.
 type Evidence interface {
-	GetMatchProposal(context.Context, delegated.Subject, int64, int64) (delegated.MatchProposal, error)
+	GetMatchProposal(context.Context, delegated.Subject, int64, int64) (ConfirmedProposal, error)
 }
 
 // State is the source-specific metadata snapshot used for expected-value checks.
@@ -100,9 +107,6 @@ type Operation struct {
 type Page struct {
 	Operations []Operation `json:"operations"`
 	NextBefore int64       `json:"next_before,omitempty"`
-}
-type BatchResult struct {
-	Operations []Operation `json:"operations"`
 }
 
 // Service is synchronous; one series and its receipt commit together. No batch transaction,
@@ -529,35 +533,6 @@ func (s *Service) existing(ctx context.Context, actor delegated.Subject, series 
 	return retry(ctx, database.MetadataJournal{Tx: tx}, actor, key, digest)
 }
 
-// Batch reports independent series results, never whole-batch atomicity.
-func (s *Service) Batch(ctx context.Context, actor delegated.Subject, inputs []Input) (BatchResult, error) {
-	if len(inputs) < 1 || len(inputs) > 20 {
-		return BatchResult{}, delegated.ErrInvalid
-	}
-	out := BatchResult{Operations: []Operation{}}
-	size := 0
-	for _, in := range inputs {
-		reportKey := in.RequestKey
-		if !validKey(reportKey) {
-			reportKey = ""
-		}
-		// Reserve one maximum 200 KiB receipt plus framing and all remaining
-		// unprocessed entries before starting another independently committed unit.
-		if ctx.Err() != nil || size > 24<<10 {
-			out.Operations = append(out.Operations, Operation{RequestKey: reportKey, SeriesID: in.SeriesID, Outcome: "unprocessed", Reason: "request cancelled or response budget exhausted"})
-			continue
-		}
-		op, err := s.Apply(ctx, actor, in)
-		if err != nil {
-			op = Operation{RequestKey: reportKey, SeriesID: in.SeriesID, Outcome: "failed", Reason: "operation rejected or unavailable; no metadata committed"}
-		}
-		out.Operations = append(out.Operations, op)
-		encoded, _ := json.Marshal(op)
-		size += len(encoded)
-	}
-	return out, nil
-}
-
 func changedFields(fields []FieldAudit) []string {
 	out := []string{}
 	for _, f := range fields {
@@ -590,6 +565,9 @@ func (s *Service) proposalEvidence(ctx context.Context, actor delegated.Subject,
 	for _, id := range in.ProposalIDs {
 		if in.Adjudication != nil && in.Adjudication.Mode == "reject" {
 			break
+		}
+		if s.evidence == nil {
+			return out, delegated.ErrDenied
 		}
 		proposal, err := s.evidence.GetMatchProposal(ctx, actor, in.SeriesID, id)
 		if err != nil {
