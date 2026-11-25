@@ -258,6 +258,7 @@ func TestOwnerPendingPage(t *testing.T) {
 		t.Fatalf("page after handling %+v", v)
 	}
 	act("POST", fmt.Sprintf("/identification/pending/%d/confirm", ids["Alpha"]), `{"source":"bangumi","entry_id":"101"}`, 409)
+	act("POST", fmt.Sprintf("/identification/pending/%d/exclude", ids["Alpha"]), `{"source":"bangumi","entry_id":"101"}`, 409)
 
 	// Every pending-page route is the administrator's.
 	admin, err := store.GetUserByUsername(ctx, "admin")

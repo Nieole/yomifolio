@@ -131,7 +131,10 @@ func (c *administrationHTTP) listPendingIdentification(w http.ResponseWriter, r 
 
 func (c *administrationHTTP) confirmPendingCandidate(w http.ResponseWriter, r *http.Request) {
 	c.pendingCandidateAction(w, r, func(id int64, ref identification.CandidateRef) error {
-		user, _ := userFromContext(r.Context())
+		user, ok := userFromContext(r.Context())
+		if !ok {
+			return errors.New("no signed-in user")
+		}
 		return c.identification.ConfirmByHuman(r.Context(), delegated.Subject{UserID: user.ID}, id, ref, pendingReason)
 	})
 }

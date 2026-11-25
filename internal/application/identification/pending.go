@@ -270,13 +270,17 @@ func (s *Service) ConfirmByHuman(ctx context.Context, actor delegated.Subject, s
 }
 
 // ExcludeCandidate records the owner's veto of a candidate; it leaves the evidence packet and
-// can no longer be identified. Vetoing a candidate the source is identified as is ErrConflict.
+// can no longer be identified. Vetoing a candidate the source is identified as, or on an
+// owner-reviewed series, is ErrConflict.
 func (s *Service) ExcludeCandidate(ctx context.Context, seriesID int64, ref CandidateRef) error {
-	tx, _, err := s.ownerTx(ctx, seriesID)
+	tx, status, err := s.ownerTx(ctx, seriesID)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if status == OwnerReviewed {
+		return conflict("the series is owner-reviewed; withdraw the review first")
+	}
 	excluded, err := excludedCandidates(ctx, tx, seriesID)
 	if err != nil {
 		return err
