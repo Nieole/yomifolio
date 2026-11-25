@@ -151,6 +151,90 @@ export interface ResearchStarted {
   status: string;
 }
 
+export interface LocalClues {
+  directory_name: string;
+  book_count: number;
+  file_names: string[];
+  comicinfo_series?: string;
+  comicinfo_writer?: string;
+  comicinfo_year?: number;
+}
+
+export interface CandidateSignals {
+  title_matches: boolean;
+  author_match: string;
+  source_volumes: number;
+  local_books: number;
+}
+
+export interface EvidenceCandidate {
+  entry_id: string;
+  entry_url?: string;
+  cover_url?: string;
+  title: string;
+  original_title?: string;
+  authors: string[];
+  year?: number;
+  volumes?: number;
+  summary?: string;
+  signals: CandidateSignals;
+}
+
+export interface SourceEvidence {
+  source: string;
+  status: string;
+  candidates: EvidenceCandidate[];
+}
+
+export interface ResearchRecord {
+  query: string;
+  at: string;
+}
+
+export interface EvidencePacket {
+  series_id: number;
+  fetched_at: string;
+  queries: string[];
+  local: LocalClues;
+  sources: SourceEvidence[];
+  researches?: ResearchRecord[];
+}
+
+export interface PendingReport {
+  id: number;
+  category: string;
+  blocks_identification: boolean;
+  reason: string;
+  reporter_user_id: number;
+  credential_id: string;
+  created_at: string;
+}
+
+export interface PendingItem {
+  series_id: number;
+  library_id: number;
+  name: string;
+  title: string;
+  status: string;
+  recheck_reason?: string;
+  reports: PendingReport[];
+  identifications: Conclusion[];
+  evidence?: EvidencePacket;
+}
+
+export interface PendingPage {
+  items: PendingItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface PendingOutcome {
+  series_id: number;
+  status: string;
+  item?: PendingItem;
+}
+
 export interface FieldEvidence {
   candidate_id: string;
   source: string;
