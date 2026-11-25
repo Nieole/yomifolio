@@ -53,7 +53,11 @@ func registerMCPEnrichment(server *mcp.Server, service *enrichment.Service, subj
 		out, err := service.List(ctx, subject, in.SeriesID, in.Before, in.Limit)
 		return nil, out, publicMCPToolError(err, "invalid operation page", "metadata operations unavailable")
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "library_undo_metadata_operation", Description: `Atomically reverse the fields one enrichment actually changed, after rechecking authorization and exact after-values; unrelated later edits survive. request_key shares the enrichment retry namespace; replays never report a new change. Example: {"operation_id":"op-123","request_key":"undo-op-123"}`, Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.UndoInput) (*mcp.CallToolResult, enrichment.Operation, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "library_add_series_relation", Description: `Add ONE franchise relation source->target; both series authorized. Types: sequel prequel spinoff side_story parent_story adaptation remake same_universe alternative_version alternate_story crossover one_shot anthology doujinshi. Existing pairs stay. Undo: library_undo_metadata_operation. Example: {"request_key":"r1","source_series_id":1,"target_series_id":2,"relation_type":"sequel","reason":"v2"}`, Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.RelationInput) (*mcp.CallToolResult, enrichment.Operation, error) {
+		out, err := service.AddRelation(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid relation request or reused key", "relation operation unavailable")
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_undo_metadata_operation", Description: `Atomically reverse the fields one enrichment actually changed, or remove the relation a relation operation added while unchanged, after rechecking authorization and exact after-values; unrelated later edits survive. request_key shares the enrichment retry namespace; replays never report a new change. Example: {"operation_id":"op-123","request_key":"undo-op-123"}`, Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.UndoInput) (*mcp.CallToolResult, enrichment.Operation, error) {
 		out, err := service.Undo(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid undo request or reused key", "metadata undo unavailable")
 	})
