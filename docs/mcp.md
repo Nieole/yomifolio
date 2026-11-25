@@ -95,12 +95,23 @@ A client only sees the tools its credential currently allows.
 | --- | --- |
 | `read` | `library_get_series`, `library_find_series`, `library_list_books`, `library_get_book_clues`, `library_get_metadata_operation`, `library_list_metadata_operations`, `library_get_series_cover`, `library_get_page_thumbnails`, `library_get_identification_progress`, `library_get_identification_images`, `library_find_duplicate_series`, `library_get_tag_usage`, `library_report_series_issue` |
 | `metadata_write` | `library_claim_identification_batch`, `library_submit_identification_verdicts`, `library_research_series`, `library_replace_identification`, `library_correct_series_field`, `library_correct_series_authors`, `library_improve_series_cover`, `library_add_series_relation`, `library_undo_metadata_operation` |
-| `scan_control` | `library_start_scan`, `library_list_runs`, `library_get_run`, `library_wait_run`, `library_cancel_run` |
+| `scan_control` | `library_start_scan` |
+| any capability | `library_list_runs`, `library_get_run`, `library_wait_run`, `library_cancel_run` |
 | `cleanup` | `library_start_metadata_cleanup`, `library_get_metadata_cleanup`, `library_cleanup_metadata_operation` |
 
 Evidence packets are prefetched from the external source sites by the server; `library_research_series` and the candidate covers of `library_get_identification_images` also contact them. Every other tool works locally.
 
 On connect, the initialization `instructions` describe the loop: claim a batch, submit one verdict per series, report what is too hard to judge. Granted capabilities are the owner's consent, so the agent writes directly.
+
+### The identification loop
+
+Before an agent can claim anything, the server needs evidence packets: start a prefetch from the library's (or the whole collection's) batch-scrape button. Afterwards, every completed library scan prefetches its new series by itself.
+
+1. `library_claim_identification_batch` hands out up to 20 series with their evidence packets (local clues plus up to 3 candidates per source) under a 30-minute lease. Parallel claims never overlap.
+2. `library_submit_identification_verdicts` takes one verdict per series with a one-sentence reason: `identify` (one candidate per source, several sources allowed), `not_found`, or `report` with a category (`ambiguous_candidates`, `uncertain_edition`, `suspected_unlisted`). Results come back per series; the same `request_key` replays.
+3. Claim again. An empty claim says why: `all_processed`, `prefetch_pending` (packets still being fetched — wait and retry) or `all_claimed` (other agents hold the rest).
+
+Once a series is identified the server fills empty fields, appends filtered tags and source links, and leaves an undoable receipt; covers are not replaced. Reported series land on the owner's **Pending** page. The other tools are primitives for when a packet is not enough or a past verdict was wrong.
 
 Run tools only reach this credential's own runs and re-authorize against the capability that run belongs to. Every capability can create runs, so `library_get_run`, `library_wait_run` and `library_cancel_run` are listed with any of them, while `library_list_runs` needs one of `scan_control`, `read` or `cleanup`.
 
@@ -120,4 +131,8 @@ Every tool description stays short and ends with a call example. Every successfu
 - `library_start_scan` is not idempotent: a queued scan may coalesce, otherwise another run is accepted.
 - Restarting the service retains interrupted history but does not replay dispatched work.
 - Exercised combinations are the official Go SDK v1.8.0 client with protocol `2025-11-25`; other clients and protocol versions are not compatibility guarantees.
+- An agent can only replace identifications an agent made; a human-confirmed identification can only be challenged with `library_report_series_issue` (`challenged_human_identification`), which puts the series up for recheck.
+- Series the owner marked as reviewed are never handed out, and excluded candidates (vetoed by the owner) never appear in a packet.
+- Evidence packets older than 30 days are refreshed in the background before they are handed out again; a not-found series is reopened only when a new source is enabled.
+- Misgrouped folders, duplicate series and tag cleanup are report-only: agents cannot regroup, merge or rename.
 - Behind an HTTPS reverse proxy: preserve Host, strip client forwarding headers, set accurate protocol and real client IP, and list only the proxy address in `server.trusted_proxies`. Never log credentials in URLs, proxy logs or debug captures.

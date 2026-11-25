@@ -95,12 +95,23 @@ go build -o mcp-proxy ./cmd/mcp-proxy
 | --- | --- |
 | `read` 查询 | `library_get_series`、`library_find_series`、`library_list_books`、`library_get_book_clues`、`library_get_metadata_operation`、`library_list_metadata_operations`、`library_get_series_cover`、`library_get_page_thumbnails`、`library_get_identification_progress`、`library_get_identification_images`、`library_find_duplicate_series`、`library_get_tag_usage`、`library_report_series_issue` |
 | `metadata_write` 元数据写入 | `library_claim_identification_batch`、`library_submit_identification_verdicts`、`library_research_series`、`library_replace_identification`、`library_correct_series_field`、`library_correct_series_authors`、`library_improve_series_cover`、`library_add_series_relation`、`library_undo_metadata_operation` |
-| `scan_control` 扫描控制 | `library_start_scan`、`library_list_runs`、`library_get_run`、`library_wait_run`、`library_cancel_run` |
+| `scan_control` 扫描控制 | `library_start_scan` |
+| 任一能力 | `library_list_runs`、`library_get_run`、`library_wait_run`、`library_cancel_run` |
 | `cleanup` 清理 | `library_start_metadata_cleanup`、`library_get_metadata_cleanup`、`library_cleanup_metadata_operation` |
 
 证据包由服务端从外部来源站预取；`library_research_series` 与 `library_get_identification_images` 的候选封面也会访问来源站。其余工具只在本机工作。
 
 连接时，初始化结果的 `instructions` 写明主循环：领取一批 → 逐系列提交裁决 → 难判时上报。凭据授予的能力就是所有者的同意，agent 直接写入、无需请示。
+
+### 识别主循环
+
+agent 领取之前，服务端要先备好证据包：在资料库（或全库）的批量刮削按钮上启动一次预取。此后每次资料库扫描完成都会自动为新系列预取。
+
+1. `library_claim_identification_batch` 一次发放最多 20 个系列及其证据包（本地线索，加每个来源最多 3 条候选），租约 30 分钟；并发领取互不重叠。
+2. `library_submit_identification_verdicts` 每个系列一条裁决，附一句理由：`identify`（每个来源指一条候选，可多来源）、`not_found`，或带分类的 `report`（`ambiguous_candidates`、`uncertain_edition`、`suspected_unlisted`）。结果逐系列返回；同一 `request_key` 重放原结果。
+3. 再领取。领空时会说明原因：`all_processed`（全部处理完）、`prefetch_pending`（证据包还在抓取，稍后再领）或 `all_claimed`（余下的在别的 agent 手里）。
+
+系列一经识别，服务端就补空字段、追加过滤后的标签与来源链接，并留下可撤销的收据；封面不替换。被上报的系列进入所有者的**待人工**页。其余工具是原语，用于证据包不够用或之前的裁决有误时。
 
 运行类工具只作用于本凭据自己的运行，并按该运行所属能力重新鉴权。任何一项能力都会产生运行，因此 `library_get_run`、`library_wait_run`、`library_cancel_run` 随任一能力列出；`library_list_runs` 仍要有 `scan_control`、`read`、`cleanup` 之一。
 
@@ -120,4 +131,8 @@ go build -o mcp-proxy ./cmd/mcp-proxy
 - `library_start_scan` 不是幂等的：排队中的扫描可能合并，否则会接受新的一次运行。
 - 服务重启保留中断历史，但不会自动重放已派发的工作。
 - 已实测的是官方 Go SDK v1.8.0 客户端与 protocol `2025-11-25`；其他客户端与协议版本不作兼容承诺。
+- agent 只能撤换 agent 做出的识别；人确认的识别只能用 `library_report_series_issue`（`challenged_human_identification`）质疑，系列随之进入待复核。
+- 所有者设为已审定的系列从不发放；所有者否决过的排除候选不会出现在证据包里。
+- 超过 30 天的证据包在再次发放前于后台刷新；查无此作的系列只在启用新来源时重开。
+- 目录分组错误、重复系列和标签整理只能上报：agent 不能重新分组、合并或改名。
 - 若 `public_url` 走 HTTPS 反向代理：保留 Host、清除客户端转发头、正确设置协议与真实客户端 IP，且只把代理地址加进 `server.trusted_proxies`。不要在 URL、代理日志或调试抓包里记录密钥。

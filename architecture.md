@@ -4,7 +4,7 @@ type: architecture-design
 status: active
 title: 系统架构与依赖边界
 parent: manga-manager
-references: [mm-domain-language, mm-adr-0001, mm-adr-0003, mm-adr-0004, mm-adr-0005, mm-adr-0006, mm-adr-0007, mm-adr-0008, mm-adr-0009, mm-adr-0010, mm-adr-0011, mm-adr-0012, mm-adr-0013, mm-adr-0014, mm-adr-0015]
+references: [mm-domain-language, mm-adr-0001, mm-adr-0003, mm-adr-0004, mm-adr-0005, mm-adr-0006, mm-adr-0007, mm-adr-0008, mm-adr-0009, mm-adr-0010, mm-adr-0011, mm-adr-0012, mm-adr-0013, mm-adr-0014, mm-adr-0015, mm-adr-0016, mm-adr-0017]
 ---
 
 ## 系统形状
@@ -60,14 +60,13 @@ Yomifolio 的 Go 模块为 `yomifolio`。单进程 Go 服务使用 chi 接收 HT
 
 ## MCP 委托访问边界
 
-`bootstrap → application/delegated → database/sql` 组装独立凭据与当前授权用例，`application/delegated → bookcontent` 组合按稳定书 ID 的受限本地证据读取；`api → application/delegated` 适配管理员网页和 Streamable HTTP；协议层不获得数据库入口，也不复制应用运行时。统一迁移安装凭据 DDL，账号密码事务共同撤销浏览器会话与委托凭据。现有网页、OPDS、Mihon 与 KOReader 的认证入口不复用 MCP Bearer，也不因委托资料库限制改变网页目录读取。主语、能力交集及扩展约束归 `mm-application`，协议与安全代理约束归 `mm-api`；ADR 0016 仍为 draft，不将静态凭据或额度声明解释为已实现的 OAuth/人工审批。
+`bootstrap → application/delegated → database/sql` 组装独立凭据与当前授权用例，`application/delegated → bookcontent` 组合按稳定书 ID 的受限本地证据读取；`api → application/delegated` 适配管理员网页和 Streamable HTTP；协议层不获得数据库入口，也不复制应用运行时。统一迁移安装凭据 DDL，账号密码事务共同撤销浏览器会话与委托凭据。现有网页、OPDS、Mihon 与 KOReader 的认证入口不复用 MCP Bearer，也不因委托资料库限制改变网页目录读取。主语、能力交集及扩展约束归 `mm-application`，协议与安全代理约束归 `mm-api`；静态凭据不是 OAuth，授予的能力即所有者对 agent 自主写入与清理的同意（`mm-adr-0016`），不是逐次人工审批。
 
 
 `cmd/mcp-proxy → 已运行服务的 /mcp` 只代理 stdio JSON-RPC，不加载服务器配置、不访问数据库或藏书、不组装第二个 Runtime；HTTP 与 stdio 的授权及完整用例均归同一生产应用。传输断连不等于取消已接纳运行，服务重开也不等于自动恢复外部请求。代理的上游及兼容限制归 `mm-mcp-stdio`。
 
-`bootstrap → application/enrichment → delegated、seriesmeta、database` 组合确认提案证据、来源补充策略、实际事务授权和持久收据；`api → application/enrichment` 为网页及 MCP 提供相同补充/查询/撤销用例。撤销材料与最新来源沿革分离；不启动第二个 Runtime，不改普通手工、扫描或提案写入规则，具体契约归 `mm-application`。
+`bootstrap → application/enrichment → delegated、seriesmeta、database` 组合识别结论或已确认提案的证据、来源补充策略、实际事务授权和持久收据；`api → application/enrichment` 为网页及 MCP 提供相同补充/查询/撤销用例。撤销材料与最新来源沿革分离；不启动第二个 Runtime，不改普通手工、扫描或提案写入规则，具体契约归 `mm-application`。
 
-`application/delegated → metadata` 的模型辅助复用生产 AI 工厂与同一 Runs；统一数据库迁移安装独立次数额度表，不与 enrichment 收据共用操作命名空间。当前授权、原子预留和不恢复付费请求的用例契约归 `mm-application`，实际 HTTP 单请求守卫归 `mm-metadata`。
-
+`bootstrap → application/identification → delegated、enrichment、metadata、seriesmeta、database` 组合系列识别：复用 delegated 的当前授权、运行归属、本地线索与多来源检索，复用 enrichment 的补充、撤回、改正与收据，经 metadata 来源取证据包；`api → application/identification` 为 MCP 与管理员网页提供同一组用例。扫描经装配根注入的两个出口与识别交接——资料库扫描完成后串联预取、新书入库后比对待复核——扫描实现不导入识别模块。agent 按识别状态拉取，服务端不推送；识别不调用 LLM，MCP 不再提供模型辅助，历史额度表只保留数据。契约归 `mm-identification`，取舍归 `mm-adr-0017`。
 
 委托归档封面改善由 enrichment 编排：复用 delegated 的有界本地归档图片资格、seriesmeta 的受限封面写入和 MetadataJournal；covermaterial 准备/读取不可变私有资源，并只在应用已持久隔离后有限回收。API 原图片路由依据数据库当前/保留引用解析虚拟键，普通文件限制在普通缓存根；SQLite 引用是公开切换点，非单库事务对任意文件写入的原子承诺。持久材料引用及显式清理互斥边界归 mm-application/mm-database，不由扫描缓存清理接管。
