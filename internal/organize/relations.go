@@ -115,6 +115,21 @@ func (s *Relations) Delete(ctx context.Context, id int64) error {
 	s.rebuilder.schedule()
 	return nil
 }
+
+// ScheduleRebuild asks for the coalesced franchise rebuild after a caller changed relations
+// and marked the rebuild pending in its own transaction.
+func (s *Relations) ScheduleRebuild() { s.rebuilder.schedule() }
+
+// IsRelationType reports whether kind is one of the franchise relation types.
+func IsRelationType(kind string) bool {
+	switch kind {
+	case "sequel", "prequel", "spinoff", "side_story", "adaptation", "remake", "same_universe", "parent_story",
+		"alternative_version", "alternate_story", "crossover", "one_shot", "anthology", "doujinshi":
+		return true
+	}
+	return false
+}
+
 func (s *Relations) Graph(ctx context.Context, id int64) ([]database.GetConnectedSeriesRelationsRow, error) {
 	return s.store.GetConnectedSeriesRelations(ctx, id)
 }

@@ -53,6 +53,10 @@ func registerMCPEnrichment(server *mcp.Server, service *enrichment.Service, subj
 		out, err := service.List(ctx, subject, in.SeriesID, in.Before, in.Limit)
 		return nil, out, publicMCPToolError(err, "invalid operation page", "metadata operations unavailable")
 	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_add_series_relation", Description: "Add ONE franchise relation from source to target series (types: sequel, prequel, spinoff, side_story, parent_story, adaptation, remake, same_universe, alternative_version, alternate_story, crossover, one_shot, anthology, doujinshi). Both series must be authorized. Never replaces an existing pair. Leaves a receipt; undo via library_undo_metadata_operation. Example: {\"request_key\":\"r1\",\"source_series_id\":1,\"target_series_id\":2,\"relation_type\":\"sequel\",\"reason\":\"vol 2\"}", Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.RelationInput) (*mcp.CallToolResult, enrichment.Operation, error) {
+		out, err := service.AddRelation(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid relation request or reused key", "relation operation unavailable")
+	})
 	mcp.AddTool(server, &mcp.Tool{Name: "library_undo_metadata_operation", Description: "Atomically reverse the actual changed fields of one enrichment. Rechecks current authorization, locks and exact after-values; whole author/tag/link changes conflict, unrelated edits survive. request_key uses the same persistent retry namespace as enrichment. Replayed undo never reports a new change. Already reversed operations are no-change.", Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.UndoInput) (*mcp.CallToolResult, enrichment.Operation, error) {
 		out, err := service.Undo(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid undo request or reused key", "metadata undo unavailable")
