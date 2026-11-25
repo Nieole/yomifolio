@@ -234,3 +234,21 @@
 - **归谁裁：** 票 19
 - **裁定：** 工头，2026-11-25：取消与清理两类断言现在就在新原语上跑。
 - **状态：** settled（`internal/bootstrap/mcp_author_cover_primitives_cleanup_test.go` 的 `verifyPrimitiveCoverCleanup` / `verifyPrimitiveCoverCancellation`，由 `TestMCPAuthorAndCoverPrimitives` 调用；旧测试留守旧工具，票 19 删）
+
+## D161 · 票 11 · 改正后的值是否仍算「有来源记录」
+
+- **问：** 改正字段（`internal/application/enrichment/correction.go` 的 `Service.Correct`）写入新值后，来源记录怎么处理，票与 spec 没说。它决定 agent 能否接着再改正自己的改正。
+- **已做：** 来源记录原样保留（仍存来源当时写入的值）。改正后的值与记录不一致，因此不能再被改正，也不会被撤换识别撤回；撤销改正后值回到与记录一致，又可改正。
+- **选项：** A 如上（推荐，因为 agent 写的值不冒充来源值，撤销即可回到可改正状态，无需第二套来源语义）｜ B 改正时把来源记录改成新值并标为「改正」，允许连续改正，但撤销时要同步还原记录。
+- **不处理会怎样：** agent 想改第二次必须先撤销上一次改正。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D162 · 票 11 · 撤换识别的重放键与拒绝结果的留存
+
+- **问：** 撤换识别（`internal/application/identification/correction.go` 的 `Service.Replace`）需要请求键重放，spec 没定存放处与被拒结果是否留存。
+- **已做：** 复用 `identification_submissions` 表，键加内部前缀与提交裁决分开；被拒结果也按键留存（同键重放得到同一拒绝）。改正字段沿用补充模块收据的请求键，被拒不留收据。
+- **选项：** A 如上（推荐，因为不新增表，撤换与提交同属识别模块的重放语义）｜ B 新建专用表并且拒绝不留存，同键可在情况变化后重试。
+- **不处理会怎样：** 被拒后要换请求键才能重试撤换。
+- **归谁裁：** 下一次结算
+- **状态：** open

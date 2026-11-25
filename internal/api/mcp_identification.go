@@ -7,6 +7,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"yomifolio/internal/application/delegated"
+	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/application/identification"
 	"yomifolio/internal/bookcontent"
 )
@@ -25,7 +26,11 @@ const duplicatesDescription = `Find suspected duplicate series across the librar
 
 const tagUsageDescription = `Count series per tag in the libraries this credential may read, ordered by tag name; after_name exclusive, limit 1..200 (default 100). Use it to spot near-duplicate or misused tags, then report with library_report_series_issue. Example: {"limit":100}`
 
-const reportIssueDescription = `Report a non-identification problem of one series as a note for the owner: suspected_misgrouping, suspected_duplicate or tag_problem, with a one-sentence reason. Changes nothing and leaves the identification status alone. Example: {"series_id":12,"category":"suspected_duplicate","reason":"same work as series 40"}`
+const reportIssueDescription = `Report a problem of one series to the owner with a one-sentence reason: suspected_misgrouping, suspected_duplicate or tag_problem leave a note; challenged_human_identification disputes a human-confirmed identification and puts the series up for recheck. Changes no field. Example: {"series_id":12,"category":"suspected_duplicate","reason":"same work as series 40"}`
+
+const replaceIdentificationDescription = `Replace an identification you (an agent) confirmed with another evidence-packet candidate of the same source. Unchanged fields from the old entry are withdrawn, then the new entry supplements; both leave receipts. Human-confirmed ones are refused: report them instead. Example: {"request_key":"r1","series_id":12,"source":"bangumi","entry_id":"202","reason":"volume count matches"}`
+
+const correctFieldDescription = `Correct one field (title, summary, publisher, status, rating 0..10) whose current value is still what its source wrote. Needs a reason; returns an undoable receipt (library_undo_metadata_operation). Values changed by hand, imported, locked or already corrected are refused: report them. Example: {"request_key":"c1","series_id":12,"field":"publisher","value":"Kodansha","reason":"source typo"}`
 
 func registerMCPIdentification(server *mcp.Server, service *identification.Service, subject delegated.Subject, transportCtx context.Context) {
 	annotations := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}
@@ -53,7 +58,7 @@ func registerMCPIdentification(server *mcp.Server, service *identification.Servi
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "library_report_series_issue", Description: reportIssueDescription, Annotations: &mcp.ToolAnnotations{OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.IssueInput) (*mcp.CallToolResult, identification.IssueReceipt, error) {
 		out, err := service.ReportIssue(ctx, subject, in)
-		return nil, out, publicMCPToolError(err, "invalid report; category must be suspected_misgrouping, suspected_duplicate or tag_problem with a reason of at most 300 characters; identification reports go through library_submit_identification_verdicts", "report unavailable; retry later")
+		return nil, out, publicMCPToolError(err, "invalid report; category must be suspected_misgrouping, suspected_duplicate, tag_problem or challenged_human_identification (series with a human-confirmed identification only) with a reason of at most 300 characters; identification reports go through library_submit_identification_verdicts", "report unavailable; retry later")
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "library_claim_identification_batch", Description: claimDescription, Annotations: &mcp.ToolAnnotations{OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ClaimInput) (*mcp.CallToolResult, identification.ClaimResult, error) {
 		out, err := service.Claim(ctx, subject, in)
@@ -62,6 +67,14 @@ func registerMCPIdentification(server *mcp.Server, service *identification.Servi
 	mcp.AddTool(server, &mcp.Tool{Name: "library_submit_identification_verdicts", Description: submitDescription, Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.SubmitInput) (*mcp.CallToolResult, identification.SubmitResult, error) {
 		out, err := service.Submit(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid submission; pass a request_key of at most 128 bytes not used for a different submission, and 1-20 verdicts", "submission unavailable; retry later")
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_replace_identification", Description: replaceIdentificationDescription, Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ReplaceInput) (*mcp.CallToolResult, identification.ReplaceResult, error) {
+		out, err := service.Replace(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid replacement; pass request_key (at most 128 bytes, not reused for a different request), series_id, source, entry_id and a reason of at most 300 characters", "replacement unavailable; retry with the same request_key")
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_correct_series_field", Description: correctFieldDescription, Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.CorrectionInput) (*mcp.CallToolResult, identification.CorrectionResult, error) {
+		out, err := service.CorrectField(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid correction; field must be title, summary, publisher, status or rating (0..10), with a non-empty value, a reason of at most 300 characters and a request_key of 1-80 printable ASCII not reused for a different request", "correction unavailable; retry with the same request_key")
 	})
 }
 
