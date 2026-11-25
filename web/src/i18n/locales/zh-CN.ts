@@ -1227,7 +1227,7 @@ export const messages: MessageCatalog = {
     'series.searchModal.next': '将应用',
     'series.searchModal.lockHint': '提示：当前系列中被手动锁定的字段不会被这次应用覆盖。建议先预览差异，再把真正想保留的字段单独锁定。',
     'series.searchModal.compareHint': '点击左侧其他条目可即时比较不同来源。',
-    'series.searchModal.apply': '加入审核队列',
+    'series.searchModal.apply': '确认为此条目',
     'series.searchModal.pickCandidate': '请先从左侧选择一个候选条目，右侧会显示字段级差异预览。',
     'series.metadataReview.title': '元数据审核队列',
     'series.metadataReview.description': '刮削和 AI 生成的字段会先进入这里，确认后才会写入系列，并记录来源与置信度。',

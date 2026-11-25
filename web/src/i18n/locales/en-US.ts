@@ -1227,7 +1227,7 @@ export const messages: MessageCatalog = {
     'series.searchModal.next': 'Will apply',
     'series.searchModal.lockHint': 'Tip: fields manually locked in the current series will not be overwritten by this apply action. Review the diff first, then lock only what you want to keep.',
     'series.searchModal.compareHint': 'Click another entry on the left to compare sources instantly.',
-    'series.searchModal.apply': 'Queue for review',
+    'series.searchModal.apply': 'Confirm this entry',
     'series.searchModal.pickCandidate': 'Select a candidate from the left first. The right side will show a field-level diff preview.',
     'series.metadataReview.title': 'Metadata review queue',
     'series.metadataReview.description': 'Scraped and AI-generated fields land here first. Apply them explicitly to update the series and record provenance.',
