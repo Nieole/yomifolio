@@ -16,6 +16,7 @@ import (
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
+	"yomifolio/internal/application/identification"
 	"yomifolio/internal/config"
 	"yomifolio/internal/metadata"
 	"yomifolio/internal/seriesmeta"
@@ -34,6 +35,9 @@ var targets = []reflect.Type{
 	reflect.TypeOf(enrichment.State{}),
 	reflect.TypeOf(enrichment.FieldAudit{}),
 	reflect.TypeOf(delegated.Subject{}),
+	reflect.TypeOf(identification.Conclusion{}),
+	reflect.TypeOf(identification.ExcludedCandidate{}),
+	reflect.TypeOf(identification.SeriesIdentification{}),
 	reflect.TypeOf(metadata.FieldEvidence{}),
 	reflect.TypeOf(metadata.SourceFacts{}),
 	reflect.TypeOf(metadata.SiteRating{}),
