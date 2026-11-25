@@ -123,14 +123,14 @@ type Service struct {
 
 // WithEnrichment supplements series after confirmed identifications, taking text fields by the
 // source priority priority returns.
-// WithTagPolicy makes supplementation filter appended tags by the policy tags returns at each confirmation.
-func (s *Service) WithTagPolicy(tags func() seriesmeta.TagPolicy) *Service {
-	s.tags = tags
+func (s *Service) WithEnrichment(e *enrichment.Service, priority func() []string) *Service {
+	s.enrichment, s.priority = e, priority
 	return s
 }
 
-func (s *Service) WithEnrichment(e *enrichment.Service, priority func() []string) *Service {
-	s.enrichment, s.priority = e, priority
+// WithTagPolicy makes supplementation filter appended tags by the policy tags returns at each confirmation.
+func (s *Service) WithTagPolicy(tags func() seriesmeta.TagPolicy) *Service {
+	s.tags = tags
 	return s
 }
 

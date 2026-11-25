@@ -24,6 +24,9 @@ func TestIdentifiedTags(t *testing.T) {
 		{"legacy bangumi without votes", nil, []metadata.FieldEvidence{src("bangumi", []string{"冷门", "2010年", "manga"})}, []string{"冷门"}, []string{"bangumi"}},
 		// A source that reports votes treats a tag it reported without a count as zero votes.
 		{"unvoted tag of a voting source", nil, []metadata.FieldEvidence{src("bangumi", []string{"动作", "冷门"}, metadata.TagVote{Name: "动作", Count: 12})}, []string{"动作"}, []string{"bangumi"}},
+		// Union before filtering: a tag one source voted below the threshold stays out even when a
+		// source without votes repeats it.
+		{"union keeps the reported votes", nil, []metadata.FieldEvidence{src("bangumi", []string{"冷门"}, metadata.TagVote{Name: "冷门", Count: 3}), src("anilist", []string{"冷门", "Drama"})}, []string{"Drama"}, []string{"anilist"}},
 		{"existing tags ignore case and contribute nothing", []string{"action"}, []metadata.FieldEvidence{src("anilist", []string{"Action"}), src("mal", []string{"Drama"})}, []string{"Drama"}, []string{"mal"}},
 		{"cap counts only appended tags", []string{"x"}, []metadata.FieldEvidence{src("anilist", []string{"a", "b", "c", "d", "e", "f"})}, []string{"a", "b", "c", "d", "e"}, []string{"anilist"}},
 	} {
