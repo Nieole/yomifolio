@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 以下规则只在一处定义：来源范围（Bangumi、AniList、MangaDex，以及配置了凭据的 MyAnimeList、Comic Vine；不含 LLM）、每个来源的状态（可用、失败、无效响应、过大）、结果快照的校验规则。
-- [ ] 扇出过程中，每访问一个来源前后仍调用当前授权检查点；取消与授权撤销的行为不变。
-- [ ] 现有来源搜索工具的结果、分页、截断与 30 分钟过期行为不变；现有 MCP 匹配与分页集成测试不改断言即通过。
-- [ ] 后端门禁（完整 `go test`、`gofmt -l` 为空、`golangci-lint` 0 issues）通过。
+- [x] 以下规则只在一处定义：来源范围（Bangumi、AniList、MangaDex，以及配置了凭据的 MyAnimeList、Comic Vine；不含 LLM）、每个来源的状态（可用、失败、无效响应、过大）、结果快照的校验规则。
+- [x] 扇出过程中，每访问一个来源前后仍调用当前授权检查点；取消与授权撤销的行为不变。
+- [x] 现有来源搜索工具的结果、分页、截断与 30 分钟过期行为不变；现有 MCP 匹配与分页集成测试不改断言即通过。
+- [x] 后端门禁（完整 `go test`、`gofmt -l` 为空、`golangci-lint` 0 issues）通过。
