@@ -235,6 +235,40 @@
 - **裁定：** 工头，2026-11-25：取消与清理两类断言现在就在新原语上跑。
 - **状态：** settled（`internal/bootstrap/mcp_author_cover_primitives_cleanup_test.go` 的 `verifyPrimitiveCoverCleanup` / `verifyPrimitiveCoverCancellation`，由 `TestMCPAuthorAndCoverPrimitives` 调用；旧测试留守旧工具，票 19 删）
 
+## D161 · 票 11 · 改正后的值是否仍算「有来源记录」
+
+- **问：** 改正字段（`internal/application/enrichment/correction.go` 的 `Service.Correct`）写入新值后，来源记录怎么处理，票与 spec 没说。它决定 agent 能否接着再改正自己的改正。
+- **已做：** 来源记录原样保留（仍存来源当时写入的值）。改正后的值与记录不一致，因此不能再被改正，也不会被撤换识别撤回；撤销改正后值回到与记录一致，又可改正。
+- **选项：** A 如上（推荐，因为 agent 写的值不冒充来源值，撤销即可回到可改正状态，无需第二套来源语义）｜ B 改正时把来源记录改成新值并标为「改正」，允许连续改正，但撤销时要同步还原记录。
+- **不处理会怎样：** agent 想改第二次必须先撤销上一次改正。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D162 · 票 11 · 撤换识别的重放键与拒绝结果的留存
+
+- **问：** 撤换识别（`internal/application/identification/correction.go` 的 `Service.Replace`）需要请求键重放，spec 没定存放处与被拒结果是否留存。
+- **已做：** 复用 `identification_submissions` 表，键加内部前缀与提交裁决分开；被拒结果也按键留存（同键重放得到同一拒绝）。改正字段沿用补充模块收据的请求键，被拒不留收据。
+- **选项：** A 如上（推荐，因为不新增表，撤换与提交同属识别模块的重放语义）｜ B 新建专用表并且拒绝不留存，同键可在情况变化后重试。
+- **不处理会怎样：** 被拒后要换请求键才能重试撤换。
+- **归谁裁：** 下一次结算
+- **状态：** open
+
+## D151 · 票 08 · 没有投票数的标签过不过阈值
+
+- **问：** 投票数阈值只对 Bangumi 有意义；AniList 等来源不给投票数，07 时期存下的 Bangumi 来源元数据也没有。它们的标签该放行还是丢弃（`seriesmeta.IdentifiedTags`）。
+- **已做：** 来源整体没有投票数时跳过阈值，仍过黑名单与上限；给出投票数的来源里没列计数的标签按 0 票算。默认黑名单覆盖媒介、地区、年份、个人状态与来源名。
+- **选项：** A 如上（推荐：AniList 的 genre/tag 本身经过编辑，噪声主要靠黑名单挡；旧 Bangumi 数据量小，重新预取即带投票数）｜ B 没有投票数一律丢弃，只信 Bangumi 的投票标签。
+- **不处理会怎样：** 旧 Bangumi 数据里不在黑名单上的个人标签（如冷僻自造词）可能被追加，可经收据撤销。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D152 · 票 08 · 标签策略默认值
+
+- **问：** 票要求本票定阈值、黑名单、上限默认值，没有实测 Bangumi 投票分布。
+- **已做：** `config.DefaultTagMinVotes`=10、`DefaultTagMaxAdded`=8、`DefaultTagBlocklist` 一份中英混合清单（`/.../` 为正则），写进 `config.example.yaml`，并有测试守住模板与默认值一致。
+- **选项：** A 如上（推荐：10 票能滤掉 Bangumi 绝大多数个人标签，8 个够描述题材）｜ B 按全库实测分布调参后再定。
+- **不处理会怎样：** 默认值偏松或偏紧，只影响新识别的追加量，用户可在配置里即时改。
+
 ## D181 · 票 13 · 人撤换识别只经手动搜索挑新条目，没有「只撤不换」
 
 - **问：** 票写「详情页撤换识别」，spec 只说「可以撤换识别」。撤换要有新条目；人若只想撤掉错误识别而暂无正确条目，票答不了。见 `internal/application/identification/owner.go` 的 `ConfirmByOwner`、`web/src/pages/series-detail/SeriesIdentificationPanel.tsx` 的「撤换」按钮。
@@ -264,7 +298,7 @@
 
 ## D184 · 票 13 · 历史推导的识别被撤换时，撤不回当年经提案写入的字段
 
-- **问：** `enrichment.Service.Retract` 只认字段来源记录里证据种类为 identification 的字段；升级前经提案应用写入的字段，来源记录指向提案（`review_id`），撤换由历史推导出的识别时不会被撤回。见 `internal/application/enrichment/retract.go`。
+- **问：** `enrichment.Service.Withdraw` 只认识别补充收据里写入的字段；升级前经提案应用写入的字段，来源记录指向提案（`review_id`），撤换由历史推导出的识别时不会被撤回。见 `internal/application/enrichment/correction.go` 的 `Withdraw`。
 - **已做：** 只撤回识别补充写入的字段；提案写入的字段保留，新条目只补空值。
 - **选项：** A 如上（推荐：提案应用是人当时逐字段确认过的，撤销仍可走原提案收据）｜ B 撤换时也按来源名撤回提案写入且未改动的字段。
 - **不处理会怎样：** 撤换一个历史识别后，旧条目经提案写入的标题、简介等留在系列上，需要人手改或撤销旧提案。

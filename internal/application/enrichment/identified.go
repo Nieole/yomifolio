@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
+	"sort"
 	"strings"
 
 	"yomifolio/internal/application/delegated"
@@ -25,6 +27,7 @@ type IdentifiedInput struct {
 	Source   EvidenceSource
 	Reason   string
 	Sources  []metadata.FieldEvidence
+	Tags     seriesmeta.TagPolicy
 }
 
 // Identified supplements one series by the fixed identification policy inside the caller's
@@ -32,7 +35,8 @@ type IdentifiedInput struct {
 // with a value; a title equal to the directory name is a scan placeholder and is replaced even
 // though locked, keeping the lock; a missing rating, or one the formula produced and nobody
 // changed since, becomes the equal-weight mean; links are the union; empty authors come from the
-// first source with authors and the others only add missing roles. Tags and covers stay.
+// first source with authors and the others only add missing roles; tags are only appended, by
+// seriesmeta.IdentifiedTags under in.Tags. Covers stay.
 // The caller publishes after commit when the operation applied.
 func (s *Service) Identified(ctx context.Context, tx *sql.Tx, actor delegated.Subject, in IdentifiedInput) (Operation, error) {
 	if in.SeriesID <= 0 || in.Source.Kind != EvidenceIdentification || in.Source.ID <= 0 || strings.TrimSpace(in.Reason) == "" {
@@ -57,7 +61,7 @@ func (s *Service) Identified(ctx context.Context, tx *sql.Tx, actor delegated.Su
 	if err != nil {
 		return Operation{}, err
 	}
-	for _, f := range []string{"title", "summary", "publisher", "status", "rating", "source_links", "authors"} {
+	for _, f := range []string{"title", "summary", "publisher", "status", "rating", "tags", "source_links", "authors"} {
 		placeholder := f == "title" && before.Title != nil && *before.Title == current.Name
 		if seriesmeta.EnrichmentLocked(current, f) && !placeholder {
 			continue
@@ -69,6 +73,11 @@ func (s *Service) Identified(ctx context.Context, tx *sql.Tx, actor delegated.Su
 			if r != nil && (before.Rating == nil || formula) {
 				out.After.Rating, audit.Sources, audit.Formula = r, valid, text
 			}
+		case "tags":
+			var added []string
+			added, audit.Sources = seriesmeta.IdentifiedTags(before.Tags, in.Sources, in.Tags)
+			out.After.Tags = append(slices.Clone(before.Tags), added...)
+			sort.Strings(out.After.Tags)
 		case "source_links":
 			audit.Sources = unionLinks(&out.After, in.Sources)
 		case "authors":

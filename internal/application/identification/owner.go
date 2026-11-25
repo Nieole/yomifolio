@@ -30,7 +30,7 @@ func SourceKey(provider string) (string, bool) {
 // ConfirmByOwner records the entry the owner picked for one source as a human identification
 // and supplements the series. A different entry already identified on that source, by anyone,
 // is replaced: it becomes an excluded candidate, the fields it brought and nobody changed since
-// are withdrawn, and the picked entry supplements. Picking the identified entry again changes nothing.
+// are withdrawn (the same swap an agent replacement makes), and the picked entry supplements. Picking the identified entry again changes nothing.
 func (s *Service) ConfirmByOwner(ctx context.Context, userID int64, seriesID int64, provider string, picked *metadata.SeriesMetadata) (SeriesIdentification, error) {
 	source, ok := SourceKey(provider)
 	if !ok {
@@ -55,52 +55,47 @@ func (s *Service) ConfirmByOwner(ctx context.Context, userID int64, seriesID int
 	} else if err != nil {
 		return SeriesIdentification{}, err
 	}
+	if s.enrichment == nil {
+		return SeriesIdentification{}, errors.New("owner identification needs supplementation")
+	}
 	now := s.now().UTC()
-	changed := false
-	var oldRow int64
-	var oldEntry, oldURL string
-	err = tx.QueryRowContext(ctx, `SELECT rowid, entry_id, entry_url FROM series_identifications WHERE series_id=? AND source=?`, seriesID, source).Scan(&oldRow, &oldEntry, &oldURL)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
-		return SeriesIdentification{}, err
-	case oldEntry == entry:
-		_ = tx.Rollback()
-		return s.Get(ctx, seriesID)
-	default:
-		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO series_excluded_candidates(series_id,source,entry_id,entry_url,origin,created_at) VALUES(?,?,?,?,?,?)`,
-			seriesID, source, oldEntry, oldURL, OriginOwnerReplaced, now); err != nil {
-			return SeriesIdentification{}, err
-		}
-		if s.enrichment != nil {
-			op, e := s.enrichment.Retract(ctx, tx, actor, enrichment.RetractInput{SeriesID: seriesID, Source: source, Conclusion: oldRow, Reason: "owner replaced the identification"})
-			if e != nil {
-				return SeriesIdentification{}, e
-			}
-			changed = op.Applied
-		}
-		if _, err = tx.ExecContext(ctx, `DELETE FROM series_identifications WHERE series_id=? AND source=?`, seriesID, source); err != nil {
-			return SeriesIdentification{}, err
-		}
-	}
-	// A human pick lifts an earlier veto of the same entry.
-	if _, err = tx.ExecContext(ctx, `DELETE FROM series_excluded_candidates WHERE series_id=? AND source=? AND entry_id=?`, seriesID, source, entry); err != nil {
-		return SeriesIdentification{}, err
-	}
 	aliases := []string{}
 	if picked.OriginalTitle != "" {
 		aliases = append(aliases, picked.OriginalTitle)
 	}
 	full := *picked
-	supplemented, err := s.confirmIdentification(ctx, tx, actor, seriesID, []Conclusion{{Source: source, EntryID: entry, EntryURL: picked.SourceURL, SourceTitle: picked.Title, OriginalName: picked.OriginalTitle,
-		Aliases: aliases, Confirmer: ConfirmedByHuman, ConfirmerUserID: userID, Reason: ownerPickReason, ConfirmedAt: now, Metadata: &full}})
+	next := Conclusion{Source: source, EntryID: entry, EntryURL: picked.SourceURL, SourceTitle: picked.Title, OriginalName: picked.OriginalTitle,
+		Aliases: aliases, Confirmer: ConfirmedByHuman, ConfirmerUserID: userID, Reason: ownerPickReason, ConfirmedAt: now, Metadata: &full}
+	var oldEntry, oldURL string
+	err = tx.QueryRowContext(ctx, `SELECT entry_id, entry_url FROM series_identifications WHERE series_id=? AND source=?`, seriesID, source).Scan(&oldEntry, &oldURL)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return SeriesIdentification{}, err
+	}
+	if oldEntry == entry {
+		_ = tx.Rollback()
+		return s.Get(ctx, seriesID)
+	}
+	// A human pick lifts an earlier veto of the same entry.
+	if _, err = tx.ExecContext(ctx, `DELETE FROM series_excluded_candidates WHERE series_id=? AND source=? AND entry_id=?`, seriesID, source, entry); err != nil {
+		return SeriesIdentification{}, err
+	}
+	var withdrawal, supplement enrichment.Operation
+	if oldEntry == "" {
+		supplement, err = s.confirmIdentification(ctx, tx, actor, seriesID, []Conclusion{next})
+	} else {
+		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO series_excluded_candidates(series_id,source,entry_id,entry_url,origin,created_at) VALUES(?,?,?,?,?,?)`,
+			seriesID, source, oldEntry, oldURL, OriginOwnerReplaced, now); err != nil {
+			return SeriesIdentification{}, err
+		}
+		withdrawal, supplement, err = s.swapIdentification(ctx, tx, actor, seriesID, oldEntry, next)
+	}
 	if err != nil {
 		return SeriesIdentification{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return SeriesIdentification{}, err
 	}
-	if (changed || supplemented) && s.enrichment != nil {
+	if withdrawal.Applied || supplement.Applied {
 		s.enrichment.Published()
 	}
 	return s.Get(ctx, seriesID)

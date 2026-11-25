@@ -167,6 +167,7 @@ export interface SourceFacts {
   SiteRating?: SiteRating;
   Rating: number;
   Tags: string[];
+  TagVotes?: TagVote[];
   Authors: SeriesAuthor[];
   SourceID: number;
   SourceURL: string;
@@ -184,6 +185,11 @@ export interface SiteRating {
 export interface SeriesAuthor {
   Name: string;
   Role: string;
+}
+
+export interface TagVote {
+  Name: string;
+  Count: number;
 }
 
 export interface Link {

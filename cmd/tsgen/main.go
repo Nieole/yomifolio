@@ -45,6 +45,7 @@ var targets = []reflect.Type{
 	reflect.TypeOf(metadata.SourceFacts{}),
 	reflect.TypeOf(metadata.SiteRating{}),
 	reflect.TypeOf(metadata.SeriesAuthor{}),
+	reflect.TypeOf(metadata.TagVote{}),
 	reflect.TypeOf(seriesmeta.Link{}),
 	reflect.TypeOf(seriesmeta.Author{}),
 	reflect.TypeOf(delegated.Restrictions{}),
