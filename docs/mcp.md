@@ -109,7 +109,9 @@ Run tools only reach this credential's own runs and re-authorize against the cap
 2. A wrong credential → **401**; public HTTP against a private-network setup → **403**.
 3. List tools through the client: only the tools for the granted capabilities should appear, and they should disappear as soon as you narrow the credential.
 4. Call `library_get_series` with `{"series_id": 1}`: it returns identity fields from an authorized library.
-5. Try an unauthorized library → a uniform "delegated access denied", deliberately not distinguishing "missing" from "not allowed", so existence does not leak.
+5. Try an unauthorized library → a uniform "delegated access denied" plus one next-step hint (IDs must come from this credential's own query, list or claim results), deliberately not distinguishing "missing" from "not allowed", so existence does not leak.
+
+Every tool description stays short and ends with a call example. Every successful result carries structuredContent plus the same payload as JSON text, so clients that read only text content still work. `library_find_series` `missing_fields` matches a series when ANY listed field is missing.
 
 ## 6. Known limits
 

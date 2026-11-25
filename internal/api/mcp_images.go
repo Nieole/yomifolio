@@ -12,17 +12,16 @@ import (
 
 func registerMCPImages(server *mcp.Server, service *delegated.Service, subject delegated.Subject, transportCtx context.Context) {
 	annotations := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}
-	const limits = " JPEG thumbnails only, max 384 pixels per edge (no upscale), max 96 KiB per image and 256 KiB whole result including base64/JSON. No original files, cursor or archive download."
 	type coverInput struct {
 		SeriesID int64 `json:"series_id"`
 	}
-	mcp.AddTool(server, &mcp.Tool{Name: "library_get_series_cover", Description: "Read the current persisted cover of one authorized series." + limits, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in coverInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "library_get_series_cover", Description: `Read the current cover of one authorized series as a JPEG thumbnail (max 384 px per edge, 96 KiB per image, 256 KiB per result). No original files. Example: {"series_id":12}`, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in coverInput) (*mcp.CallToolResult, any, error) {
 		ctx, cancel := imageRequestContext(ctx, transportCtx)
 		defer cancel()
 		out, err := service.SeriesCover(ctx, subject, in.SeriesID)
 		return imageEvidenceResult(out, err)
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "library_get_page_thumbnails", Description: "Read 1..3 distinct user-selected one-based pages of one book belonging to series_id. Invalid pages fail the whole request; no pagination." + limits, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in delegated.PageThumbnailsInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "library_get_page_thumbnails", Description: `Read 1..3 distinct one-based pages of one book in series_id as JPEG thumbnails (max 384 px per edge, 96 KiB per image, 256 KiB per result). Invalid pages fail the whole request. Example: {"series_id":12,"book_id":345,"pages":[1,2]}`, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in delegated.PageThumbnailsInput) (*mcp.CallToolResult, any, error) {
 		ctx, cancel := imageRequestContext(ctx, transportCtx)
 		defer cancel()
 		out, err := service.PageThumbnails(ctx, subject, in)
