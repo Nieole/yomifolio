@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"yomifolio/internal/application/delegated"
+	"yomifolio/internal/metadata"
 )
 
 // Verdict kinds.
@@ -179,9 +180,10 @@ func (s *Service) judge(ctx context.Context, subject delegated.Subject, v Verdic
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
+	supplemented := false
 	switch v.Verdict {
 	case VerdictIdentify:
-		err = s.identify(ctx, tx, subject, v, reason)
+		supplemented, err = s.identify(ctx, tx, subject, v, reason)
 	case VerdictNotFound:
 		err = s.notFound(ctx, tx, v.SeriesID)
 	case VerdictReport:
@@ -201,64 +203,91 @@ func (s *Service) judge(ctx context.Context, subject delegated.Subject, v Verdic
 	if err = tx.QueryRowContext(ctx, `SELECT `+statusSQL+` FROM series s LEFT JOIN series_identification_decisions d ON d.series_id=s.id WHERE s.id=?`, v.SeriesID).Scan(&status); err != nil {
 		return "", err
 	}
-	return status, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	if supplemented {
+		s.enrichment.Published()
+	}
+	return status, nil
 }
 
 // identify checks each named candidate against the series' evidence packet and confirms them.
-func (s *Service) identify(ctx context.Context, tx *sql.Tx, subject delegated.Subject, v Verdict, reason string) error {
+func (s *Service) identify(ctx context.Context, tx *sql.Tx, subject delegated.Subject, v Verdict, reason string) (bool, error) {
 	if len(v.Identifications) == 0 {
-		return rejection("identify needs identifications: one {source, entry_id} per source from the evidence packet")
+		return false, rejection("identify needs identifications: one {source, entry_id} per source from the evidence packet")
 	}
 	packet, err := storedEvidence(ctx, tx, v.SeriesID)
 	if errors.Is(err, ErrNotFound) {
-		return rejection("this series has no evidence packet yet; claim it once prefetch is ready")
+		return false, rejection("this series has no evidence packet yet; claim it once prefetch is ready")
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	excluded, err := excludedCandidates(ctx, tx, v.SeriesID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	current := map[string]string{}
 	rows, err := tx.QueryContext(ctx, `SELECT source, entry_id FROM series_identifications WHERE series_id=?`, v.SeriesID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for rows.Next() {
 		var source, entry string
 		if err = rows.Scan(&source, &entry); err != nil {
 			rows.Close()
-			return err
+			return false, err
 		}
 		current[source] = entry
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return err
+		return false, err
 	}
 	now := s.now().UTC()
 	var conclusions []Conclusion
 	seen := map[string]bool{}
 	for _, id := range v.Identifications {
 		if seen[id.Source] {
-			return rejection(fmt.Sprintf("source %s named twice; give one candidate per source", id.Source))
+			return false, rejection(fmt.Sprintf("source %s named twice; give one candidate per source", id.Source))
 		}
 		seen[id.Source] = true
 		if excluded[id.Source+"\x00"+id.EntryID] {
-			return rejection(fmt.Sprintf("candidate %s/%s was excluded by a human; pick another or report", id.Source, id.EntryID))
+			return false, rejection(fmt.Sprintf("candidate %s/%s was excluded by a human; pick another or report", id.Source, id.EntryID))
 		}
 		c, ok := packetCandidate(packet, id)
 		if !ok {
-			return rejection(fmt.Sprintf("candidate %s/%s is not in this series' evidence packet", id.Source, id.EntryID))
+			return false, rejection(fmt.Sprintf("candidate %s/%s is not in this series' evidence packet", id.Source, id.EntryID))
 		}
 		if entry, identified := current[id.Source]; identified && entry != id.EntryID {
-			return rejection(fmt.Sprintf("series is already identified on %s as %s; report it instead", id.Source, entry))
+			return false, rejection(fmt.Sprintf("series is already identified on %s as %s; report it instead", id.Source, entry))
+		}
+		full, err := candidateMetadata(ctx, tx, v.SeriesID, id)
+		if err != nil {
+			return false, err
 		}
 		conclusions = append(conclusions, Conclusion{Source: id.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle, Aliases: []string{},
-			Confirmer: ConfirmedByAgent, ConfirmerUserID: subject.UserID, CredentialID: subject.CredentialID, Reason: reason, ConfirmedAt: now})
+			Confirmer: ConfirmedByAgent, ConfirmerUserID: subject.UserID, CredentialID: subject.CredentialID, Reason: reason, ConfirmedAt: now, Metadata: full})
 	}
-	return s.confirmIdentification(ctx, tx, v.SeriesID, conclusions)
+	return s.confirmIdentification(ctx, tx, subject, v.SeriesID, conclusions)
+}
+
+// candidateMetadata reads the full source metadata kept beside the evidence packet, if any.
+func candidateMetadata(ctx context.Context, tx *sql.Tx, seriesID int64, id VerdictIdentification) (*metadata.SeriesMetadata, error) {
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT metadata FROM series_evidence_sources WHERE series_id=? AND source=? AND entry_id=?`, seriesID, id.Source, id.EntryID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m metadata.SeriesMetadata
+	if err = json.Unmarshal([]byte(raw), &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
 }
 
 func packetCandidate(packet EvidencePacket, id VerdictIdentification) (EvidenceCandidate, bool) {

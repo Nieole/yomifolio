@@ -79,3 +79,21 @@ CREATE TABLE IF NOT EXISTS identification_submissions (
  created_at DATETIME NOT NULL,
  PRIMARY KEY(credential_id, request_key)
 );
+-- The full source metadata behind each evidence-packet candidate, kept out of the agent-facing packet.
+CREATE TABLE IF NOT EXISTS series_evidence_sources (
+ series_id INTEGER NOT NULL,
+ source TEXT NOT NULL,
+ entry_id TEXT NOT NULL,
+ metadata TEXT NOT NULL,
+ PRIMARY KEY(series_id, source, entry_id),
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);
+-- The source metadata a conclusion was confirmed with. Supplementation reads every identified source from here.
+CREATE TABLE IF NOT EXISTS series_identification_sources (
+ series_id INTEGER NOT NULL,
+ source TEXT NOT NULL,
+ entry_id TEXT NOT NULL,
+ metadata TEXT NOT NULL,
+ PRIMARY KEY(series_id, source),
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);

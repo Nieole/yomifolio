@@ -32,7 +32,7 @@ var fieldScopes = map[string]string{
 	"ollama.endpoint":            "compatibility", "ollama.model": "compatibility",
 	"llm.provider": "next_operation", "llm.api_mode": "next_operation", "llm.base_url": "next_operation", "llm.request_path": "next_operation",
 	"llm.endpoint": "compatibility", "llm.model": "next_operation", "llm.api_key": "next_operation", "llm.timeout": "next_operation",
-	"scrapers.mal_client_id": "next_operation", "scrapers.comicvine_api_key": "next_operation",
+	"scrapers.mal_client_id": "next_operation", "scrapers.comicvine_api_key": "next_operation", "scrapers.source_priority": "next_operation",
 	"protocols.opds.enabled": "immediate", "protocols.mihon.enabled": "immediate",
 	"koreader.enabled": "immediate", "koreader.base_path": "immediate", "koreader.allow_registration": "immediate",
 	"koreader.match_mode": "next_operation", "koreader.path_ignore_extension": "next_operation",
