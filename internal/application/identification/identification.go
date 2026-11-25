@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"yomifolio/internal/application/delegated"
@@ -103,6 +104,8 @@ type Service struct {
 	now       func() time.Time
 	prefetch  *PrefetchAccess
 	throttle  *throttle
+	// packetMu serializes the read-modify-write of evidence packets (see mergePacket).
+	packetMu sync.Mutex
 	// coverTransport carries candidate cover fetches; nil is the default network.
 	coverTransport http.RoundTripper
 }

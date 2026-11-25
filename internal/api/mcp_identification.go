@@ -13,6 +13,8 @@ import (
 
 const identificationProgressDescription = `Count series per identification status (unprocessed, identified, needs_human, needs_recheck, not_found, owner_reviewed) in the libraries this credential may read. Use it to see how far identification has come. Example: {"library_ids":[1]} or {} for all granted libraries.`
 
+const researchSeriesDescription = `Search the catalog sources again for one series with your own term (1..100 chars) and merge the results into its evidence packet; earlier candidates stay. Returns run_id at once; read or cancel it with library_get_run / library_cancel_run, disconnect does not cancel. Example: {"series_id":7,"query":"Foo Bar Ken Akamatsu"}`
+
 const identificationImagesDescription = `JPEG thumbnails (max 384 px, 96 KiB each, 256 KiB per result) of one series: its local cover, 1..3 pages of book_id, and covers of up to 3 evidence-packet candidates. Candidate covers come only from the packet; unavailable ones are listed with a reason. Example: {"series_id":12,"book_id":345,"pages":[1],"candidates":[{"source":"bangumi","entry_id":"1234"}]}`
 
 const claimDescription = `Claim up to 20 unprocessed series with their evidence packets under a 30-minute lease; parallel claims never overlap. Judge each, then call library_submit_identification_verdicts. With no series, empty_reason is all_processed, prefetch_pending or all_claimed. Example: {"library_ids":[1],"limit":20}`
@@ -30,6 +32,10 @@ func registerMCPIdentification(server *mcp.Server, service *identification.Servi
 	mcp.AddTool(server, &mcp.Tool{Name: "library_get_identification_progress", Description: identificationProgressDescription, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ProgressInput) (*mcp.CallToolResult, identification.Progress, error) {
 		out, err := service.Progress(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid library_ids; pass at most 256 positive IDs of granted libraries, or {} for all", "identification progress unavailable; retry later")
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_research_series", Description: researchSeriesDescription, Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(true)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ResearchInput) (*mcp.CallToolResult, delegated.Run, error) {
+		out, err := service.ResearchForCredential(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid query; pass 1..100 characters with a letter or digit and no control characters", "research unavailable; retry later")
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "library_get_identification_images", Description: identificationImagesDescription, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ImagesInput) (*mcp.CallToolResult, any, error) {
 		ctx, cancel := imageRequestContext(ctx, transportCtx)
