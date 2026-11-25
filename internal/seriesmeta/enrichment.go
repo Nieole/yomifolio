@@ -158,18 +158,40 @@ func WriteEnrichmentState(ctx context.Context, q EnrichmentQueries, current data
 	return q.RefreshSeriesStats(ctx, current.ID)
 }
 
-// RecordEnrichmentProvenance links an actual supplemented field to its proposal.
+// EvidenceRef names what justified a supplemented field: a proposal, or any
+// other durable evidence source identified by kind and id.
+type EvidenceRef struct {
+	Kind string `json:"kind"`
+	ID   int64  `json:"id"`
+}
+
+// EvidenceProposal is the kind stored through review_id rather than evidence columns.
+const EvidenceProposal = "proposal"
+
+// RecordEnrichmentProvenance links an actual supplemented field to its evidence.
 // The receipt retains full evidence; this remains only the latest field origin.
-func RecordEnrichmentProvenance(ctx context.Context, q *database.Queries, series, proposalID int64, field, stored string, source metadata.FieldEvidence) error {
-	_, err := q.UpsertSeriesMetadataProvenance(ctx, database.UpsertSeriesMetadataProvenanceParams{SeriesID: series, FieldName: field, Value: stored, Source: source.Source, SourceUrl: source.Metadata.SourceURL, ReviewID: sql.NullInt64{Int64: proposalID, Valid: true}})
+func RecordEnrichmentProvenance(ctx context.Context, q *database.Queries, series int64, ref EvidenceRef, field, stored string, source metadata.FieldEvidence) error {
+	params := database.UpsertSeriesMetadataProvenanceParams{SeriesID: series, FieldName: field, Value: stored, Source: source.Source, SourceUrl: source.Metadata.SourceURL}
+	if ref.Kind == EvidenceProposal {
+		params.ReviewID = sql.NullInt64{Int64: ref.ID, Valid: true}
+	} else {
+		params.EvidenceKind, params.EvidenceID = ref.Kind, ref.ID
+	}
+	_, err := q.UpsertSeriesMetadataProvenance(ctx, params)
 	return err
 }
 
 // ForgetEnrichmentProvenance clears only the undone operation's latest origins.
 // Prior origins are unknown, not reconstructed from a proposal or stale diff.
-func ForgetEnrichmentProvenance(ctx context.Context, tx *sql.Tx, series, proposalID int64, fields []string) error {
+func ForgetEnrichmentProvenance(ctx context.Context, tx *sql.Tx, series int64, ref EvidenceRef, fields []string) error {
+	where := `review_id=?`
+	args := []any{ref.ID}
+	if ref.Kind != EvidenceProposal {
+		where = `review_id IS NULL AND evidence_kind=? AND evidence_id=?`
+		args = []any{ref.Kind, ref.ID}
+	}
 	for _, field := range fields {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM series_metadata_provenance WHERE series_id=? AND review_id=? AND field_name=?`, series, proposalID, field); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM series_metadata_provenance WHERE series_id=? AND field_name=? AND `+where, append([]any{series, field}, args...)...); err != nil {
 			return err
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
+	"yomifolio/internal/metadata"
 	"yomifolio/internal/seriesmeta"
 )
 
@@ -70,19 +71,7 @@ type undoCommandV1 struct {
 }
 
 func applyDigest(in Input) string {
-	expected := expectedV1{Title: in.Expected.Title, Summary: in.Expected.Summary, Publisher: in.Expected.Publisher, Status: in.Expected.Status, Rating: in.Expected.Rating, Tags: in.Expected.Tags}
-	// Preserve base08's nil versus empty link representation, as for tags above.
-	if in.Expected.Links != nil {
-		expected.Links = make([]linkV1, 0, len(in.Expected.Links))
-	}
-	for _, link := range in.Expected.Links {
-		expected.Links = append(expected.Links, linkV1{Name: link.Name, URL: link.Url})
-	}
-	// Authors are a set: nil/empty are equivalent and encode no V1 extension.
-	// Nonempty identities and every explicit correction remain part of the intent.
-	for _, a := range seriesmeta.AuthorSet(in.Expected.Authors) {
-		expected.Authors = append(expected.Authors, authorV1{Name: a.Name, Role: a.Role})
-	}
+	expected := expectedCommand(in.Expected)
 	var corrections []correctionV1
 	for _, c := range in.AuthorCorrections {
 		corrections = append(corrections, correctionV1{From: authorV1{Name: c.From.Name, Role: c.From.Role}, To: authorV1{Name: c.To.Name, Role: c.To.Role}, Reason: c.Reason})
@@ -91,14 +80,30 @@ func applyDigest(in Input) string {
 	if c := in.Cover; c != nil {
 		cover = &coverSelectionV1{BookID: c.BookID, Page: c.Page, QualityCompared: c.QualityCompared, Reason: c.Reason}
 	}
-	if c := in.Expected.Cover; c != nil {
-		expected.Cover = &coverExpectedV1{BookID: c.BookID, Path: c.Path, Locked: c.Locked, Automatic: c.Automatic}
-	}
 	var adjudication *adjudicationV1
 	if a := in.Adjudication; a != nil {
 		adjudication = &adjudicationV1{Mode: a.Mode, Reason: a.Reason}
 	}
 	return commandHash(applyCommandV1{Adjudication: adjudication, RequestKey: in.RequestKey, SeriesID: in.SeriesID, ProposalIDs: in.ProposalIDs, Fields: in.Fields, Expected: expected, AuthorCorrections: corrections, Cover: cover})
+}
+func expectedCommand(e ExpectedState) expectedV1 {
+	expected := expectedV1{Title: e.Title, Summary: e.Summary, Publisher: e.Publisher, Status: e.Status, Rating: e.Rating, Tags: e.Tags}
+	// Preserve base08's nil versus empty link representation, as for tags above.
+	if e.Links != nil {
+		expected.Links = make([]linkV1, 0, len(e.Links))
+	}
+	for _, link := range e.Links {
+		expected.Links = append(expected.Links, linkV1{Name: link.Name, URL: link.Url})
+	}
+	// Authors are a set: nil/empty are equivalent and encode no V1 extension.
+	// Nonempty identities and every explicit correction remain part of the intent.
+	for _, a := range seriesmeta.AuthorSet(e.Authors) {
+		expected.Authors = append(expected.Authors, authorV1{Name: a.Name, Role: a.Role})
+	}
+	if c := e.Cover; c != nil {
+		expected.Cover = &coverExpectedV1{BookID: c.BookID, Path: c.Path, Locked: c.Locked, Automatic: c.Automatic}
+	}
+	return expected
 }
 func undoDigest(in UndoInput) string {
 	return commandHash(undoCommandV1{RequestKey: in.RequestKey, OperationID: in.OperationID})
@@ -107,4 +112,20 @@ func commandHash(command any) string {
 	b, _ := json.Marshal(command)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// evidenceCommandV1 carries a discriminator so it never collides with applyCommandV1.
+type evidenceCommandV1 struct {
+	Command    string                              `json:"command"`
+	RequestKey string                              `json:"request_key"`
+	SeriesID   int64                               `json:"series_id"`
+	Fields     []string                            `json:"fields"`
+	Expected   expectedV1                          `json:"expected"`
+	Source     seriesmeta.EvidenceRef              `json:"source"`
+	Reason     string                              `json:"reason"`
+	Evidence   map[string][]metadata.FieldEvidence `json:"evidence"`
+}
+
+func evidenceDigest(in EvidenceInput) string {
+	return commandHash(evidenceCommandV1{Command: "evidence", RequestKey: in.RequestKey, SeriesID: in.SeriesID, Fields: in.Fields, Expected: expectedCommand(in.Expected), Source: in.Source, Reason: in.Reason, Evidence: in.Evidence})
 }

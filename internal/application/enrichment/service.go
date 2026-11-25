@@ -74,6 +74,7 @@ type Operation struct {
 	UndoUnavailable  bool                `json:"undo_unavailable,omitempty"`
 	CleanedBy        string              `json:"cleaned_by,omitempty"`
 	Adjudication     *AdjudicationResult `json:"adjudication,omitempty"`
+	Evidence         *EvidenceSource     `json:"evidence,omitempty"`
 	CoverSelection   *CoverSelection     `json:"cover_selection,omitempty"`
 	OldCoverMaterial string              `json:"old_cover_material,omitempty"`
 	NewCoverMaterial string              `json:"new_cover_material,omitempty"`
@@ -368,41 +369,13 @@ func (s *Service) Apply(ctx context.Context, actor delegated.Subject, in Input) 
 	if out, found, err := s.existing(ctx, actor, in.SeriesID, in.RequestKey, applyDigest(in)); err != nil || found {
 		return out, err
 	}
-	evidence := map[string][]metadata.FieldEvidence{}
-	reason := ""
-	for _, id := range in.ProposalIDs {
-		if in.Adjudication != nil && in.Adjudication.Mode == "reject" {
-			break
-		}
-		proposal, err := s.evidence.GetMatchProposal(ctx, actor, in.SeriesID, id)
-		if err != nil {
-			return Operation{}, err
-		}
-		e := proposal.Evidence
-		if e == nil || !e.IdentityConfirmed || !e.EditionConfirmed || strings.TrimSpace(e.Summary) == "" {
-			return Operation{}, delegated.ErrInvalid
-		}
-		if reason == "" {
-			reason = e.Summary
-		}
-		keys := make([]string, 0, len(e.Fields))
-		for f := range e.Fields {
-			keys = append(keys, f)
-		}
-		sort.Strings(keys)
-		for _, f := range keys {
-			evidence[f] = append(evidence[f], e.Fields[f])
-			source := e.Fields[f]
-			if !slices.ContainsFunc(evidence["source_links"], func(existing metadata.FieldEvidence) bool {
-				return existing.Source == source.Source && existing.Metadata.SourceURL == source.Metadata.SourceURL
-			}) {
-				evidence["source_links"] = append(evidence["source_links"], source)
-			}
-		}
+	collected, err := s.proposalEvidence(ctx, actor, in)
+	if err != nil {
+		return Operation{}, err
 	}
+	evidence := collected.byField
 	var prepared *preparedCover
 	if in.Cover != nil {
-		var err error
 		prepared, err = s.prepareCover(ctx, actor, in)
 		if err != nil {
 			return Operation{}, err
@@ -485,105 +458,8 @@ func (s *Service) Apply(ctx context.Context, actor delegated.Subject, in Input) 
 		out.OldCoverMaterial = prepared.old
 		out.NewCoverMaterial = prepared.new
 	}
-	for _, f := range in.Fields {
-		if seriesmeta.EnrichmentLocked(current, f) || !same(before, in.Expected.state(), f) || (f == "cover" && !eligibleCover(before.Cover)) {
-			out.Outcome = "conflict"
-			out.Reason = "current field or lock differs"
-		}
-		if f == "cover" {
-			if before.Cover != nil && prepared != nil {
-				out.After.Cover = &seriesmeta.CoverState{BookID: before.Cover.BookID, Path: prepared.new, Automatic: true}
-			}
-			out.Fields = append(out.Fields, FieldAudit{Field: f, Changed: true, Reason: in.Cover.Reason, Sources: []metadata.FieldEvidence{}})
-			continue
-		}
-		sources := evidence[f]
-		if len(sources) == 0 {
-			return Operation{}, delegated.ErrInvalid
-		}
-		audit := FieldAudit{Field: f, Reason: reason, Sources: sources}
-		switch f {
-		case "authors":
-			var e error
-			out.After.Authors, e = correctAuthors(in.Expected.Authors, sources, in.AuthorCorrections)
-			if e != nil {
-				return Operation{}, e
-			}
-			for _, correction := range in.AuthorCorrections {
-				audit.Reason += "; " + correction.Reason
-			}
-		case "rating":
-			r, valid, formula := seriesmeta.EnrichmentRating(sources)
-			audit.Sources = valid
-			audit.Formula = formula
-			if before.Rating == nil {
-				out.After.Rating = r
-			}
-		case "tags":
-			out.After.Tags = slices.Clone(before.Tags)
-			for _, source := range sources {
-				for _, tag := range seriesmeta.ContentTags(source.Metadata.Tags) {
-					if !slices.Contains(out.After.Tags, tag) {
-						out.After.Tags = append(out.After.Tags, tag)
-					}
-				}
-			}
-			sort.Strings(out.After.Tags)
-		case "source_links":
-			out.After.Links = slices.Clone(before.Links)
-			for _, source := range sources {
-				u, e := url.Parse(source.Metadata.SourceURL)
-				if e != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-					continue
-				}
-				exists := false
-				for _, l := range out.After.Links {
-					if l.Name == source.Source || l.Url == u.String() {
-						exists = true
-					}
-				}
-				if !exists {
-					out.After.Links = append(out.After.Links, seriesmeta.Link{Name: source.Source, Url: u.String()})
-				}
-			}
-		default:
-			target := scalar(&out.After, f)
-			if *target == nil || strings.TrimSpace(**target) == "" {
-				facts := sources[0].Metadata
-				v := ""
-				switch f {
-				case "title":
-					v = facts.Title
-				case "summary":
-					v = facts.Summary
-				case "publisher":
-					v = facts.Publisher
-				case "status":
-					v = facts.Status
-				}
-				if strings.TrimSpace(v) != "" {
-					*target = &v
-				}
-			}
-		}
-		audit.Changed = !same(before, out.After, f)
-		if !audit.Changed {
-			audit.Reason = "preserved existing value or no eligible source change: " + reason
-		}
-		out.Fields = append(out.Fields, audit)
-	}
-	if out.Outcome == "conflict" {
-		out.After = before
-		for i := range out.Fields {
-			out.Fields[i].Changed = false
-		}
-	} else {
-		for _, f := range out.Fields {
-			if f.Changed {
-				out.Outcome = "changed"
-				out.Applied = true
-			}
-		}
+	if err = deriveFields(&out, current, before, fieldPlan{fields: in.Fields, expected: in.Expected, evidence: collected, corrections: in.AuthorCorrections, cover: in.Cover}, prepared); err != nil {
+		return Operation{}, err
 	}
 	if in.Cover != nil {
 		source, e := q.GetBook(ctx, in.Cover.BookID)
@@ -686,4 +562,163 @@ func changedFields(fields []FieldAudit) []string {
 		}
 	}
 	return out
+}
+
+// fieldEvidence is the per-field source evidence for one operation, independent of
+// where it was confirmed (proposals today, other durable conclusions later).
+type fieldEvidence struct {
+	byField map[string][]metadata.FieldEvidence
+	reason  string
+}
+
+// fieldPlan is what deriveFields applies to one series.
+type fieldPlan struct {
+	fields      []string
+	expected    ExpectedState
+	evidence    fieldEvidence
+	corrections []AuthorCorrection
+	cover       *CoverSelection
+}
+
+// proposalEvidence collects field evidence from explicitly confirmed proposals.
+func (s *Service) proposalEvidence(ctx context.Context, actor delegated.Subject, in Input) (fieldEvidence, error) {
+	out := fieldEvidence{byField: map[string][]metadata.FieldEvidence{}}
+	for _, id := range in.ProposalIDs {
+		if in.Adjudication != nil && in.Adjudication.Mode == "reject" {
+			break
+		}
+		proposal, err := s.evidence.GetMatchProposal(ctx, actor, in.SeriesID, id)
+		if err != nil {
+			return out, err
+		}
+		e := proposal.Evidence
+		if e == nil || !e.IdentityConfirmed || !e.EditionConfirmed || strings.TrimSpace(e.Summary) == "" {
+			return out, delegated.ErrInvalid
+		}
+		if out.reason == "" {
+			out.reason = e.Summary
+		}
+		keys := make([]string, 0, len(e.Fields))
+		for f := range e.Fields {
+			keys = append(keys, f)
+		}
+		sort.Strings(keys)
+		for _, f := range keys {
+			out.byField[f] = append(out.byField[f], e.Fields[f])
+			source := e.Fields[f]
+			if !slices.ContainsFunc(out.byField["source_links"], func(existing metadata.FieldEvidence) bool {
+				return existing.Source == source.Source && existing.Metadata.SourceURL == source.Metadata.SourceURL
+			}) {
+				out.byField["source_links"] = append(out.byField["source_links"], source)
+			}
+		}
+	}
+	return out, nil
+}
+
+// deriveFields checks expected values and locks, computes the after-state and
+// per-field audits, and settles the outcome. It assumes nothing about where the
+// evidence came from; a conflict leaves the after-state equal to before.
+func deriveFields(out *Operation, current database.Series, before State, p fieldPlan, prepared *preparedCover) error {
+	for _, f := range p.fields {
+		if seriesmeta.EnrichmentLocked(current, f) || !same(before, p.expected.state(), f) || (f == "cover" && !eligibleCover(before.Cover)) {
+			out.Outcome = "conflict"
+			out.Reason = "current field or lock differs"
+		}
+		if f == "cover" {
+			if before.Cover != nil && prepared != nil {
+				out.After.Cover = &seriesmeta.CoverState{BookID: before.Cover.BookID, Path: prepared.new, Automatic: true}
+			}
+			out.Fields = append(out.Fields, FieldAudit{Field: f, Changed: true, Reason: p.cover.Reason, Sources: []metadata.FieldEvidence{}})
+			continue
+		}
+		sources := p.evidence.byField[f]
+		if len(sources) == 0 {
+			return delegated.ErrInvalid
+		}
+		audit := FieldAudit{Field: f, Reason: p.evidence.reason, Sources: sources}
+		switch f {
+		case "authors":
+			var e error
+			out.After.Authors, e = correctAuthors(p.expected.Authors, sources, p.corrections)
+			if e != nil {
+				return e
+			}
+			for _, correction := range p.corrections {
+				audit.Reason += "; " + correction.Reason
+			}
+		case "rating":
+			r, valid, formula := seriesmeta.EnrichmentRating(sources)
+			audit.Sources = valid
+			audit.Formula = formula
+			if before.Rating == nil {
+				out.After.Rating = r
+			}
+		case "tags":
+			out.After.Tags = slices.Clone(before.Tags)
+			for _, source := range sources {
+				for _, tag := range seriesmeta.ContentTags(source.Metadata.Tags) {
+					if !slices.Contains(out.After.Tags, tag) {
+						out.After.Tags = append(out.After.Tags, tag)
+					}
+				}
+			}
+			sort.Strings(out.After.Tags)
+		case "source_links":
+			out.After.Links = slices.Clone(before.Links)
+			for _, source := range sources {
+				u, e := url.Parse(source.Metadata.SourceURL)
+				if e != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+					continue
+				}
+				exists := false
+				for _, l := range out.After.Links {
+					if l.Name == source.Source || l.Url == u.String() {
+						exists = true
+					}
+				}
+				if !exists {
+					out.After.Links = append(out.After.Links, seriesmeta.Link{Name: source.Source, Url: u.String()})
+				}
+			}
+		default:
+			target := scalar(&out.After, f)
+			if *target == nil || strings.TrimSpace(**target) == "" {
+				facts := sources[0].Metadata
+				v := ""
+				switch f {
+				case "title":
+					v = facts.Title
+				case "summary":
+					v = facts.Summary
+				case "publisher":
+					v = facts.Publisher
+				case "status":
+					v = facts.Status
+				}
+				if strings.TrimSpace(v) != "" {
+					*target = &v
+				}
+			}
+		}
+		audit.Changed = !same(before, out.After, f)
+		if !audit.Changed {
+			audit.Reason = "preserved existing value or no eligible source change: " + p.evidence.reason
+		}
+		out.Fields = append(out.Fields, audit)
+	}
+	if out.Outcome == "conflict" {
+		out.After = before
+		for i := range out.Fields {
+			out.Fields[i].Changed = false
+		}
+	} else {
+		for _, f := range out.Fields {
+			if f.Changed {
+				out.Outcome = "changed"
+				out.Applied = true
+			}
+		}
+	}
+	return nil
 }
