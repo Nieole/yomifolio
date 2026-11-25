@@ -21,6 +21,7 @@ const TASK_TYPE_OPTIONS = [
   'rebuild_file_identities',
   'scrape',
   'identification_prefetch',
+  'identification_research',
   'ai_grouping',
   'rebuild_book_hashes',
   'reconcile_koreader_progress',

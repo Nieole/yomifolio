@@ -84,6 +84,8 @@ type EvidencePacket struct {
 	Queries   []string         `json:"queries"`
 	Local     LocalClues       `json:"local"`
 	Sources   []SourceEvidence `json:"sources"`
+	// Researches lists the custom searches merged in after the fetch, oldest first.
+	Researches []ResearchRecord `json:"researches,omitempty"`
 }
 
 var (

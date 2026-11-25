@@ -181,15 +181,72 @@ func (s *Service) runPrefetch(ctx context.Context, h *runhandle.Handle, libraryI
 // prefetchSeries builds and stores one packet; it stores nothing when every source failed, so
 // the series stays pending for the next run.
 func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, seriesID int64) (bool, error) {
-	local, libraryID, books, err := s.localClues(ctx, seriesID)
+	local, err := s.seriesClues(ctx, seriesID)
 	if err != nil {
 		return false, err
+	}
+	excluded, err := excludedCandidates(ctx, s.db, seriesID)
+	if err != nil {
+		return false, err
+	}
+	packet := EvidencePacket{SeriesID: seriesID, FetchedAt: s.now().UTC(), Queries: searchTerms(local), Local: local}
+	cfg := s.prefetch.Config()
+	for _, name := range delegated.CatalogSources(cfg) {
+		packet.Sources = append(packet.Sources, SourceEvidence{Source: name, Status: EvidenceUnavailable, Candidates: []EvidenceCandidate{}})
+	}
+	available, err := s.searchInto(ctx, h, cfg, &packet, packet.Queries, excluded, candidatesPerSource)
+	if err != nil || !available {
+		return false, err
+	}
+	_, err = s.mergePacket(ctx, packet, packet, nil)
+	return err == nil, err
+}
+
+// mergePacket is the only writer of evidence packets. It stores fresh when the series has no
+// packet yet; otherwise it folds the available sources of found into the stored packet: every
+// stored candidate stays (excluded ones are hidden when read), new entries are appended, and
+// research is recorded. Writers are serialized so a research and a prefetch never overwrite
+// each other. It returns how many candidates were appended to a stored packet.
+func (s *Service) mergePacket(ctx context.Context, fresh, found EvidencePacket, research *ResearchRecord) (int, error) {
+	s.packetMu.Lock()
+	defer s.packetMu.Unlock()
+	packet, err := storedPacket(ctx, s.db, fresh.SeriesID)
+	if errors.Is(err, ErrNotFound) {
+		packet = fresh
+	} else if err != nil {
+		return 0, err
+	}
+	added := 0
+	for _, src := range found.Sources {
+		if src.Status != EvidenceAvailable {
+			continue
+		}
+		into := packet.source(src.Source)
+		into.Status = EvidenceAvailable
+		for _, c := range src.Candidates {
+			if !hasEntry(into.Candidates, c.EntryID) {
+				into.Candidates = append(into.Candidates, c)
+				added++
+			}
+		}
+	}
+	if research != nil {
+		packet.Researches = append(packet.Researches, *research)
+	}
+	return added, s.storePacket(ctx, packet)
+}
+
+// seriesClues reads the local clues of a series, including the first available ComicInfo.
+func (s *Service) seriesClues(ctx context.Context, seriesID int64) (LocalClues, error) {
+	local, libraryID, books, err := s.localClues(ctx, seriesID)
+	if err != nil {
+		return local, err
 	}
 	for _, book := range books {
 		clue, e := s.prefetch.ComicInfo(ctx, book, libraryID)
 		if e != nil {
 			if ctx.Err() != nil {
-				return false, ctx.Err()
+				return local, ctx.Err()
 			}
 			continue
 		}
@@ -198,20 +255,15 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 			break
 		}
 	}
-	excluded, err := excludedCandidates(ctx, s.db, seriesID)
-	if err != nil {
-		return false, err
-	}
-	packet := EvidencePacket{SeriesID: seriesID, FetchedAt: s.now().UTC(), Queries: searchTerms(local), Local: local}
-	cfg := s.prefetch.Config()
-	names := delegated.CatalogSources(cfg)
-	bySource := make(map[string]*SourceEvidence, len(names))
-	for _, name := range names {
-		packet.Sources = append(packet.Sources, SourceEvidence{Source: name, Status: EvidenceUnavailable, Candidates: []EvidenceCandidate{}})
-	}
-	for i := range packet.Sources {
-		bySource[packet.Sources[i].Source] = &packet.Sources[i]
-	}
+	return local, nil
+}
+
+// searchInto fans each query out over the catalog sources and merges the results into packet:
+// a source that answers becomes available, keeps its existing candidates, and gains at most
+// perSource new candidates that are neither excluded nor already present. A source missing
+// from the packet is added. It reports whether any source answered.
+func (s *Service) searchInto(ctx context.Context, h *runhandle.Handle, cfg config.Config, packet *EvidencePacket, queries []string, excluded map[string]bool, perSource int) (bool, error) {
+	added := map[string]int{}
 	source := s.prefetch.Source
 	if !s.prefetch.Unthrottled {
 		source = func(cfg config.Config, name string) metadata.Provider {
@@ -224,19 +276,20 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 	}
 	available := false
 	full := map[[2]string]metadata.SeriesMetadata{}
-	for _, query := range packet.Queries {
-		_, err = delegated.FanOutSources(ctx, cfg, source, delegated.SourceQuery{Text: query, Limit: searchPageSize}, h.Checkpoint, func(_, _ int, page delegated.SourcePage) delegated.SourcePage {
-			evidence := bySource[page.Source]
-			if page.Status != delegated.SourceAvailable || evidence == nil {
+	for _, query := range queries {
+		_, err := delegated.FanOutSources(ctx, cfg, source, delegated.SourceQuery{Text: query, Limit: searchPageSize}, h.Checkpoint, func(_, _ int, page delegated.SourcePage) delegated.SourcePage {
+			if page.Status != delegated.SourceAvailable {
 				return page
 			}
+			evidence := packet.source(page.Source)
 			evidence.Status, available = EvidenceAvailable, true
 			for _, c := range page.Candidates {
 				id := entryID(c.Metadata)
-				if len(evidence.Candidates) == candidatesPerSource || id == "" || excluded[page.Source+"\x00"+id] || hasEntry(evidence.Candidates, id) {
+				if added[page.Source] == perSource || id == "" || excluded[page.Source+"\x00"+id] || hasEntry(evidence.Candidates, id) {
 					continue
 				}
-				evidence.Candidates = append(evidence.Candidates, candidate(c.Metadata, local))
+				evidence.Candidates = append(evidence.Candidates, candidate(c.Metadata, packet.Local))
+				added[page.Source]++
 				full[[2]string{page.Source, id}] = c.Metadata
 			}
 			return page
@@ -245,43 +298,44 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 			return false, err
 		}
 	}
-	if !available {
-		return false, nil
-	}
-	raw, err := json.Marshal(packet)
-	if err != nil {
-		return false, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO series_evidence_packets(series_id,packet,fetched_at) VALUES(?,?,?)
-ON CONFLICT(series_id) DO UPDATE SET packet=excluded.packet, fetched_at=excluded.fetched_at`, seriesID, string(raw), packet.FetchedAt); err != nil {
-		return false, err
-	}
-	if err = storeSourceMetadata(ctx, tx, seriesID, full); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
+	return available, s.storeSourceMetadata(ctx, packet.SeriesID, full)
 }
 
-// storeSourceMetadata replaces the full source metadata kept beside a series' evidence packet.
-func storeSourceMetadata(ctx context.Context, tx *sql.Tx, seriesID int64, full map[[2]string]metadata.SeriesMetadata) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM series_evidence_sources WHERE series_id=?`, seriesID); err != nil {
-		return err
-	}
+// storeSourceMetadata keeps the full source metadata of newly found candidates beside the
+// evidence packet, for supplementation once one of them is confirmed.
+func (s *Service) storeSourceMetadata(ctx context.Context, seriesID int64, full map[[2]string]metadata.SeriesMetadata) error {
 	for key, m := range full {
 		raw, err := json.Marshal(m)
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO series_evidence_sources(series_id,source,entry_id,metadata) VALUES(?,?,?,?)`, seriesID, key[0], key[1], string(raw)); err != nil {
+		if _, err = s.db.ExecContext(ctx, `INSERT INTO series_evidence_sources(series_id,source,entry_id,metadata) VALUES(?,?,?,?)
+ON CONFLICT(series_id,source,entry_id) DO UPDATE SET metadata=excluded.metadata`, seriesID, key[0], key[1], string(raw)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// source returns the packet's part for one catalog source, adding it when missing.
+func (p *EvidencePacket) source(name string) *SourceEvidence {
+	for i := range p.Sources {
+		if p.Sources[i].Source == name {
+			return &p.Sources[i]
+		}
+	}
+	p.Sources = append(p.Sources, SourceEvidence{Source: name, Status: EvidenceUnavailable, Candidates: []EvidenceCandidate{}})
+	return &p.Sources[len(p.Sources)-1]
+}
+
+func (s *Service) storePacket(ctx context.Context, packet EvidencePacket) error {
+	raw, err := json.Marshal(packet)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO series_evidence_packets(series_id,packet,fetched_at) VALUES(?,?,?)
+ON CONFLICT(series_id) DO UPDATE SET packet=excluded.packet, fetched_at=excluded.fetched_at`, packet.SeriesID, string(raw), packet.FetchedAt)
+	return err
 }
 
 func hasEntry(candidates []EvidenceCandidate, id string) bool {
@@ -349,17 +403,9 @@ func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket,
 
 // storedEvidence reads a stored packet without the candidates excluded since it was fetched.
 func storedEvidence(ctx context.Context, q queryer, seriesID int64) (EvidencePacket, error) {
-	var raw string
-	err := q.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return EvidencePacket{}, ErrNotFound
-	}
+	packet, err := storedPacket(ctx, q, seriesID)
 	if err != nil {
-		return EvidencePacket{}, err
-	}
-	var packet EvidencePacket
-	if err = json.Unmarshal([]byte(raw), &packet); err != nil {
-		return EvidencePacket{}, err
+		return packet, err
 	}
 	// Candidates excluded after the fetch leave the packet too.
 	excluded, err := excludedCandidates(ctx, q, seriesID)
@@ -374,6 +420,23 @@ func storedEvidence(ctx context.Context, q queryer, seriesID int64) (EvidencePac
 			}
 		}
 		packet.Sources[i].Candidates = kept
+	}
+	return packet, nil
+}
+
+// storedPacket reads a stored packet as written; ErrNotFound when the series has none.
+func storedPacket(ctx context.Context, q queryer, seriesID int64) (EvidencePacket, error) {
+	var raw string
+	err := q.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return EvidencePacket{}, ErrNotFound
+	}
+	if err != nil {
+		return EvidencePacket{}, err
+	}
+	var packet EvidencePacket
+	if err = json.Unmarshal([]byte(raw), &packet); err != nil {
+		return EvidencePacket{}, err
 	}
 	return packet, nil
 }
