@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"yomifolio/internal/database"
@@ -196,4 +197,69 @@ func ForgetEnrichmentProvenance(ctx context.Context, tx *sql.Tx, series int64, r
 		}
 	}
 	return nil
+}
+
+// TagPolicy filters the source tags an identification appends.
+type TagPolicy struct {
+	// MinVotes drops a tag whose source reported fewer votes. A tag from a source that reports no
+	// votes at all, such as AniList or metadata stored before votes were kept, skips this filter.
+	MinVotes int
+	// Blocklist drops a tag equal to an entry, ignoring case; an entry wrapped in slashes is a
+	// regular expression, and an invalid one matches nothing.
+	Blocklist []string
+	// MaxAdded caps how many tags one supplementation appends.
+	MaxAdded int
+}
+
+// IdentifiedTags returns the tags to append to a series holding existing: the union of every
+// source's tags in source order, without those already held (ignoring case), passed through the
+// vote threshold, the blocklist and the cap in that order, with the sources that contributed.
+func IdentifiedTags(existing []string, sources []metadata.FieldEvidence, p TagPolicy) ([]string, []metadata.FieldEvidence) {
+	var exact []string
+	var patterns []*regexp.Regexp
+	for _, b := range p.Blocklist {
+		b = strings.TrimSpace(b)
+		if len(b) > 2 && strings.HasPrefix(b, "/") && strings.HasSuffix(b, "/") {
+			if re, err := regexp.Compile("(?i)" + b[1:len(b)-1]); err == nil {
+				patterns = append(patterns, re)
+			}
+		} else if b != "" {
+			exact = append(exact, strings.ToLower(b))
+		}
+	}
+	blocked := func(tag string) bool {
+		if slices.Contains(exact, strings.ToLower(tag)) {
+			return true
+		}
+		return slices.ContainsFunc(patterns, func(re *regexp.Regexp) bool { return re.MatchString(tag) })
+	}
+	seen := map[string]bool{}
+	for _, t := range existing {
+		seen[strings.ToLower(strings.TrimSpace(t))] = true
+	}
+	var added []string
+	var used []metadata.FieldEvidence
+	for _, e := range sources {
+		votes := map[string]int{}
+		for _, v := range e.Metadata.TagVotes {
+			votes[strings.TrimSpace(v.Name)] = v.Count
+		}
+		contributed := false
+		for _, tag := range e.Metadata.Tags {
+			tag = strings.TrimSpace(tag)
+			key := strings.ToLower(tag)
+			if tag == "" || seen[key] || len(added) >= p.MaxAdded {
+				continue
+			}
+			if (len(votes) > 0 && votes[tag] < p.MinVotes) || blocked(tag) {
+				continue
+			}
+			seen[key] = true
+			added, contributed = append(added, tag), true
+		}
+		if contributed {
+			used = append(used, e)
+		}
+	}
+	return added, used
 }

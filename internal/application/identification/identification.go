@@ -16,6 +16,7 @@ import (
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/metadata"
+	"yomifolio/internal/seriesmeta"
 )
 
 // ErrNotFound reports a series that does not exist.
@@ -116,10 +117,18 @@ type Service struct {
 	enrichment *enrichment.Service
 	// priority is the configured source priority for supplementation.
 	priority func() []string
+	// tags is the configured tag policy for supplementation.
+	tags func() seriesmeta.TagPolicy
 }
 
 // WithEnrichment supplements series after confirmed identifications, taking text fields by the
 // source priority priority returns.
+// WithTagPolicy makes supplementation filter appended tags by the policy tags returns at each confirmation.
+func (s *Service) WithTagPolicy(tags func() seriesmeta.TagPolicy) *Service {
+	s.tags = tags
+	return s
+}
+
 func (s *Service) WithEnrichment(e *enrichment.Service, priority func() []string) *Service {
 	s.enrichment, s.priority = e, priority
 	return s
