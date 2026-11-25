@@ -7,8 +7,7 @@ import (
 )
 
 // confirmIdentification records confirmed conclusions inside the caller's transaction. It is the
-// one landing point of a confirmed identification, for agents and humans alike, so enrichment
-// after identification joins here within the same series operation. A source that already holds
+// one landing point of a confirmed identification, for agents and humans alike. A source that already holds
 // a conclusion keeps it; the caller has rejected a different entry for that source.
 func (s *Service) confirmIdentification(ctx context.Context, tx *sql.Tx, seriesID int64, conclusions []Conclusion) error {
 	for _, c := range conclusions {

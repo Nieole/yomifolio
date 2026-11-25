@@ -21,11 +21,13 @@ const (
 
 // Reasons a claim hands out nothing.
 const (
-	EmptyAllProcessed   = "all_processed"
-	EmptyPrefetch       = "prefetch_pending"
-	EmptyAllClaimed     = "all_claimed"
-	maxLibraryArguments = 256
+	EmptyAllProcessed = "all_processed"
+	EmptyPrefetch     = "prefetch_pending"
+	EmptyAllClaimed   = "all_claimed"
 )
+
+// maxLibraryArguments bounds the library filter of one claim.
+const maxLibraryArguments = 256
 
 // ClaimInput narrows a claim to some of the credential's libraries and a smaller batch.
 type ClaimInput struct {

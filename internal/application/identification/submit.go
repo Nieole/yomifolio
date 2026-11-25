@@ -101,6 +101,7 @@ func (s *Service) Submit(ctx context.Context, subject delegated.Subject, in Subm
 		return SubmitResult{}, err
 	}
 	out := SubmitResult{RequestKey: in.RequestKey, Results: make([]VerdictResult, 0, len(in.Verdicts))}
+	failed := false
 	for _, v := range in.Verdicts {
 		result := VerdictResult{SeriesID: v.SeriesID, Outcome: OutcomeAccepted}
 		status, e := s.judge(ctx, subject, v)
@@ -113,11 +114,16 @@ func (s *Service) Submit(ctx context.Context, subject delegated.Subject, in Subm
 				return SubmitResult{}, ctx.Err()
 			}
 			slog.WarnContext(ctx, "Identification verdict failed", "series_id", v.SeriesID, "error", e)
-			result.Outcome, result.Reason = OutcomeRejected, "not recorded; retry with a new request_key"
+			failed = true
+			result.Outcome, result.Reason = OutcomeRejected, "not recorded; retry with the same request_key"
 		default:
 			result.Status = status
 		}
 		out.Results = append(out.Results, result)
+	}
+	// A transient failure is not stored, so the same key retries it.
+	if failed {
+		return out, nil
 	}
 	raw, err = json.Marshal(out)
 	if err != nil {
@@ -127,7 +133,12 @@ func (s *Service) Submit(ctx context.Context, subject delegated.Subject, in Subm
 		subject.CredentialID, in.RequestKey, hash, string(raw), s.now().UTC()); err != nil {
 		return SubmitResult{}, err
 	}
-	return out, nil
+	// A concurrent submission under the same key may have stored first; every caller returns that one.
+	if err = s.db.QueryRowContext(ctx, `SELECT result FROM identification_submissions WHERE credential_id=? AND request_key=?`, subject.CredentialID, in.RequestKey).Scan(&stored); err != nil {
+		return SubmitResult{}, err
+	}
+	out = SubmitResult{}
+	return out, json.Unmarshal([]byte(stored), &out)
 }
 
 // judge records one verdict and returns the series' status afterwards, or a rejection.
