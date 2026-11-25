@@ -77,21 +77,8 @@ func adjudicationGuard(ctx context.Context, q *database.Queries, in Input, evide
 	return row, true, nil
 }
 func finishAdjudication(ctx context.Context, tx *sql.Tx, q *database.Queries, row database.MetadataReview, in Input, out *Operation) error {
-	for _, f := range out.Fields {
-		if !f.Changed {
-			continue
-		}
-		stored, err := json.Marshal(value(out.After, f.Field))
-		if err != nil {
-			return err
-		}
-		text := string(stored)
-		if v, ok := value(out.After, f.Field).(*string); ok && v != nil {
-			text = *v
-		}
-		if err = seriesmeta.RecordEnrichmentProvenance(ctx, q, row.SeriesID, row.ID, f.Field, text, f.Sources[0]); err != nil {
-			return err
-		}
+	if err := recordProvenance(ctx, q, row.SeriesID, seriesmeta.EvidenceRef{Kind: seriesmeta.EvidenceProposal, ID: row.ID}, out); err != nil {
+		return err
 	}
 	status, err := proposal.ConsumeAdjudication(ctx, tx, q, row, changedFields(out.Fields), in.Adjudication.Mode != "partial")
 	if err != nil {

@@ -8,6 +8,7 @@ export interface Operation {
   undo_unavailable?: boolean;
   cleaned_by?: string;
   adjudication?: AdjudicationResult;
+  evidence?: EvidenceRef;
   cover_selection?: CoverSelection;
   old_cover_material?: string;
   new_cover_material?: string;
@@ -67,6 +68,11 @@ export interface CoverState {
   path: string;
   locked: boolean;
   automatic: boolean;
+}
+
+export interface EvidenceRef {
+  kind: string;
+  id: number;
 }
 
 export interface Page {

@@ -193,8 +193,8 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 			if err := writeState(ctx, tx, q, current, out.After, changedFields(out.Fields)); err != nil {
 				return err
 			}
-			if original.Adjudication != nil {
-				return seriesmeta.ForgetEnrichmentProvenance(ctx, tx, current.ID, original.Adjudication.ProposalID, changedFields(out.Fields))
+			if ref, ok := original.provenanceRef(); ok {
+				return seriesmeta.ForgetEnrichmentProvenance(ctx, tx, current.ID, ref, changedFields(out.Fields))
 			}
 			return nil
 		})

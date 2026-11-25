@@ -104,6 +104,9 @@ func Migrate(dbPath string) error {
 		// 存量行留空串：下一次重建会按新键建出正确的行，旧的无键行由
 		// DeleteStaleFranchiseCollections 一并清掉（它把 source_key='' 也算作过期）。
 		{table: "collections", name: "source_key", definition: "TEXT NOT NULL DEFAULT ''"},
+		// 非提案证据来源（种类 + id）；提案来源仍走 review_id，存量行两列留空。
+		{table: "series_metadata_provenance", name: "evidence_kind", definition: "TEXT NOT NULL DEFAULT ''"},
+		{table: "series_metadata_provenance", name: "evidence_id", definition: "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		if err := ensureColumn(db, column.table, column.name, column.definition); err != nil {
 			return err
