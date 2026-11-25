@@ -57,6 +57,16 @@ func registerMCPEnrichment(server *mcp.Server, service *enrichment.Service, subj
 		out, err := service.AddRelation(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid relation request or reused key", "relation operation unavailable")
 	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_correct_series_authors", Description: `Swap author credits on ONE series; shared records kept. from is in expected_authors (whole current group); to's name is credited by the identified source entry. Stale group/lock: conflict. Undoable. Example: {"request_key":"a1","series_id":12,"expected_authors":[{"name":"A","role":"Artist"}],"corrections":[{"from":{"name":"A","role":"Artist"},"to":{"name":"B","role":"Writer"},"reason":"alias"}]}`, Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.AuthorsInput) (*mcp.CallToolResult, enrichment.Operation, error) {
+		out, err := service.CorrectAuthors(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid author correction, uncredited replacement or reused key", "metadata operation unavailable")
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_improve_series_cover", Description: `Replace ONE series' unlocked archive-generated cover with a compared page of its own archive book. Manual cover/lock: conflict. expected_cover from library_get_enrichment_state. Undoable. Example: {"request_key":"c1","series_id":12,"expected_cover":{"book_id":3,"path":"ab/x.png","automatic":true},"cover":{"book_id":3,"page":2,"quality_compared":true,"reason":"p1 is an ad"}}`, Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.CoverInput) (*mcp.CallToolResult, enrichment.Operation, error) {
+		ctx, cancel := imageRequestContext(ctx, transportCtx)
+		defer cancel()
+		out, err := service.ImproveCover(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid cover selection or reused key", "metadata operation unavailable")
+	})
 	mcp.AddTool(server, &mcp.Tool{Name: "library_undo_metadata_operation", Description: `Atomically reverse the fields one enrichment actually changed, or remove the relation a relation operation added while unchanged, after rechecking authorization and exact after-values; unrelated later edits survive. request_key shares the enrichment retry namespace; replays never report a new change. Example: {"operation_id":"op-123","request_key":"undo-op-123"}`, Annotations: write}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.UndoInput) (*mcp.CallToolResult, enrichment.Operation, error) {
 		out, err := service.Undo(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid undo request or reused key", "metadata undo unavailable")

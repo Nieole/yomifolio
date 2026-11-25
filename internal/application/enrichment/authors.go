@@ -1,9 +1,11 @@
 package enrichment
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"yomifolio/internal/application/delegated"
+	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
 	"yomifolio/internal/seriesmeta"
 )
@@ -54,4 +56,144 @@ func correctAuthors(before []seriesmeta.Author, sources []metadata.FieldEvidence
 		}
 	}
 	return seriesmeta.AuthorSet(out), nil
+}
+
+// IdentifiedAuthors reads, per identified source of a series, the credits its identified
+// entry carries. Entries without credits are omitted; none identified yields none.
+type IdentifiedAuthors func(ctx context.Context, seriesID int64) ([]metadata.FieldEvidence, error)
+
+// WithIdentifiedAuthors enables CorrectAuthors.
+func (s *Service) WithIdentifiedAuthors(read IdentifiedAuthors) *Service {
+	s.identified = read
+	return s
+}
+
+// AuthorsInput is one series-local author correction, fenced by the whole expected group.
+type AuthorsInput struct {
+	RequestKey      string              `json:"request_key"`
+	SeriesID        int64               `json:"series_id"`
+	ExpectedAuthors []seriesmeta.Author `json:"expected_authors"`
+	Corrections     []AuthorCorrection  `json:"corrections"`
+}
+
+// CorrectAuthors replaces members of one series' author group. From must be in the expected
+// group; To's name must be credited by an identified source entry of that series (the packet
+// carries names only, so To's role is the caller's). Shared author records are never edited.
+// A stale group or a lock is a persisted conflict; identical retries replay.
+func (s *Service) CorrectAuthors(ctx context.Context, actor delegated.Subject, in AuthorsInput) (Operation, error) {
+	if !validKey(in.RequestKey) || in.SeriesID <= 0 || len(in.Corrections) < 1 || len(in.Corrections) > 50 || len(in.ExpectedAuthors) > 200 || s.identified == nil {
+		return Operation{}, delegated.ErrInvalid
+	}
+	expected := seriesmeta.AuthorSet(in.ExpectedAuthors)
+	for _, c := range in.Corrections {
+		if !validCredit(c.To) || !slices.Contains(expected, c.From) {
+			return Operation{}, delegated.ErrInvalid
+		}
+	}
+	digest := authorsDigest(in)
+	if out, found, err := s.existing(ctx, actor, in.SeriesID, in.RequestKey, digest); err != nil || found {
+		return out, err
+	}
+	identified, err := s.identified(ctx, in.SeriesID)
+	if err != nil {
+		return Operation{}, err
+	}
+	credited := []metadata.FieldEvidence{}
+	for _, source := range identified {
+		names := source.Metadata.Authors
+		if slices.ContainsFunc(in.Corrections, func(c AuthorCorrection) bool {
+			return slices.ContainsFunc(names, func(a metadata.SeriesAuthor) bool { return strings.TrimSpace(a.Name) == c.To.Name })
+		}) {
+			credited = append(credited, source)
+		}
+	}
+	// Every replacement must be credited; the role is the caller's choice. A stale group is
+	// a conflict before it is a support question.
+	after, unsupported := creditedCorrection(expected, credited, in.Corrections)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Operation{}, err
+	}
+	defer tx.Rollback()
+	q := database.New(tx)
+	j := database.MetadataJournal{Tx: tx}
+	current, before, err := readState(ctx, q, in.SeriesID)
+	if err != nil {
+		return Operation{}, delegated.ErrDenied
+	}
+	if err = authorize(ctx, tx, actor, current.LibraryID, true); err != nil {
+		return Operation{}, err
+	}
+	if out, found, e := retry(ctx, j, actor, in.RequestKey, digest); e != nil || found {
+		return out, e
+	}
+	out := operation(actor, in.RequestKey, current.ID, current.LibraryID, "enrich")
+	out.Before = before
+	out.After = before
+	reasons := make([]string, 0, len(in.Corrections))
+	for _, c := range in.Corrections {
+		reasons = append(reasons, c.Reason)
+	}
+	audit := FieldAudit{Field: "authors", Reason: strings.Join(reasons, "; "), Sources: credited}
+	if seriesmeta.EnrichmentLocked(current, "authors") || !same(before, State{Authors: expected}, "authors") {
+		out.Outcome = "conflict"
+		out.Reason = "current field or lock differs"
+	} else if unsupported != nil {
+		return Operation{}, unsupported
+	} else {
+		out.After.Authors = after
+		audit.Changed = !same(before, out.After, "authors")
+		if audit.Changed {
+			out.Outcome = "changed"
+			out.Applied = true
+		}
+	}
+	out.Fields = append(out.Fields, audit)
+	if out.Applied {
+		failed, e := j.TryChange(ctx, func() error {
+			return writeState(ctx, tx, q, current, out.After, changedFields(out.Fields))
+		})
+		if e != nil {
+			return Operation{}, e
+		}
+		if failed {
+			out.Applied = false
+			out.Outcome = "failed"
+			out.Reason = "metadata write failed; nothing changed"
+			out.After = out.Before
+			out.Fields[0].Changed = false
+		}
+	}
+	if err = save(ctx, j, out, digest); err != nil {
+		return Operation{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Operation{}, err
+	}
+	if out.Applied && s.publish != nil {
+		s.publish()
+	}
+	return out, nil
+}
+
+func validCredit(a seriesmeta.Author) bool {
+	return strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Role) != "" && len(a.Name) <= 500 && len(a.Role) <= 100
+}
+
+// creditedCorrection applies corrections whose replacements the credited sources name.
+func creditedCorrection(expected []seriesmeta.Author, credited []metadata.FieldEvidence, corrections []AuthorCorrection) ([]seriesmeta.Author, error) {
+	supplied := []metadata.FieldEvidence{}
+	for _, c := range corrections {
+		found := false
+		for _, source := range credited {
+			for _, a := range source.Metadata.Authors {
+				found = found || strings.TrimSpace(a.Name) == c.To.Name
+			}
+		}
+		if !found {
+			return nil, delegated.ErrInvalid
+		}
+		supplied = append(supplied, metadata.FieldEvidence{Metadata: metadata.SourceFacts{Authors: []metadata.SeriesAuthor{{Name: c.To.Name, Role: c.To.Role}}}})
+	}
+	return correctAuthors(expected, supplied, corrections)
 }

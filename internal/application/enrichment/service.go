@@ -114,6 +114,8 @@ type Service struct {
 	cleanup  *CleanupAccess
 	covers   *CoverAccess
 	rebuild  func()
+
+	identified IdentifiedAuthors
 }
 
 func New(db *sql.DB, evidence Evidence, publish func()) *Service {
