@@ -144,6 +144,18 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 	if original.UndoUnavailable {
 		out.Outcome = "unavailable"
 		out.Reason = "rollback material explicitly cleaned; recovery unavailable"
+	} else if original.Kind == "relation" && original.Relation != nil && undone == "" {
+		if err = undoRelation(ctx, tx, q, actor, original, &out); err != nil {
+			return Operation{}, err
+		}
+		if err = save(ctx, j, out, digest); err != nil {
+			return Operation{}, err
+		}
+		if err = tx.Commit(); err != nil {
+			return Operation{}, err
+		}
+		s.relationsChanged(out.Applied)
+		return out, nil
 	} else if original.Kind != "enrich" || original.Outcome != "changed" || undone != "" {
 		out.Reason = "operation has no remaining reversible change"
 	} else {
