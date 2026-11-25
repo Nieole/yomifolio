@@ -85,6 +85,8 @@ type Progress struct {
 	LibraryIDs []int64      `json:"library_ids"`
 	Counts     StatusCounts `json:"counts"`
 	Total      int          `json:"total"`
+	// Prefetch splits the unprocessed series by whether their evidence packet is ready.
+	Prefetch PrefetchProgress `json:"prefetch"`
 }
 
 // ProgressInput narrows progress to some of the credential's libraries.
@@ -97,6 +99,8 @@ type Service struct {
 	db        *sql.DB
 	delegated *delegated.Service
 	now       func() time.Time
+	prefetch  *PrefetchAccess
+	throttle  *throttle
 }
 
 // New builds the module. now is the module's only clock; nil means the real clock.
@@ -236,6 +240,12 @@ func (s *Service) Progress(ctx context.Context, subject delegated.Subject, in Pr
 		if err != nil {
 			return Progress{}, err
 		}
+		prefetch, err := s.prefetchCounts(ctx, id)
+		if err != nil {
+			return Progress{}, err
+		}
+		out.Prefetch.Ready += prefetch.Ready
+		out.Prefetch.Pending += prefetch.Pending
 	}
 	return out, nil
 }

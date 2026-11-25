@@ -190,6 +190,15 @@ func (s *Service) ListBooks(ctx context.Context, subject Subject, in BooksInput)
 	return out, bounded(out)
 }
 
+// BookComicInfo reads one book's ComicInfo clue for server-side work such as evidence
+// prefetch; it authorizes no subject, so callers must not expose it to a credential.
+func (s *Service) BookComicInfo(ctx context.Context, bookID, libraryID int64) (bookcontent.ComicInfoClue, error) {
+	if s.content == nil || s.access == nil {
+		return bookcontent.ComicInfoClue{Status: "unavailable"}, nil
+	}
+	return s.content.ComicInfo(ctx, bookID, libraryID, s.access)
+}
+
 type BookClues struct {
 	Book      Book                      `json:"book"`
 	ComicInfo bookcontent.ComicInfoClue `json:"comic_info"`

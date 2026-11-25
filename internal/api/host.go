@@ -72,10 +72,12 @@ type LibraryDependencies struct {
 	Moves        *relocating.Service
 	Disk         *diskjobs.Service
 	Intelligence *intelligence.Service
-	External     *external.Manager
-	Relocation   *relocation.Service
-	Scanner      *scanner.Scanner
-	Runs         RunDependencies
+	// Prefetch serves the two batch-scrape entries, which start evidence prefetch.
+	Prefetch   EvidencePrefetch
+	External   *external.Manager
+	Relocation *relocation.Service
+	Scanner    *scanner.Scanner
+	Runs       RunDependencies
 }
 
 // AdministrationDependencies supplies configuration publication, not a Runtime.

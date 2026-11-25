@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"yomifolio/internal/application/identification"
 	"yomifolio/internal/metadata"
 	"yomifolio/internal/proposal"
 	"yomifolio/internal/task"
@@ -317,50 +319,38 @@ func (c *providerHTTP) scrapeSeriesMetadata(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// batchScrapeAllSeries starts evidence prefetch over every library.
 func (c *maintenanceHTTP) batchScrapeAllSeries(w http.ResponseWriter, r *http.Request) {
-	ctx := requestContextWithLocale(r)
-
-	var reqBody struct {
-		Provider string `json:"provider"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&reqBody)
-
-	if _, err := c.intelligence.ScrapeAll(ctx, reqBody.Provider, task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A batch scrape task is already running", "Failed to list libraries")
-		return
-	}
-
-	provider := c.getMetadataFetcher(reqBody.Provider)
-
-	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"message":  fmt.Sprintf("批量刮削(%s)已异步启动，任务已加入后台队列", provider.Name()),
-		"provider": provider.Name(),
-	})
+	c.startPrefetch(w, r, 0)
 }
 
+// scrapeLibrary starts evidence prefetch over one library.
 func (c *maintenanceHTTP) scrapeLibrary(w http.ResponseWriter, r *http.Request) {
-	ctx := requestContextWithLocale(r)
 	libraryID, err := parseID(r, "libraryId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid library ID")
 		return
 	}
+	c.startPrefetch(w, r, libraryID)
+}
 
-	var reqBody struct {
-		Provider string `json:"provider"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&reqBody)
-
-	if _, err := c.intelligence.ScrapeLibrary(ctx, libraryID, reqBody.Provider, task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A library scrape task is already running", "Failed to list series in library")
+func (c *maintenanceHTTP) startPrefetch(w http.ResponseWriter, r *http.Request, libraryID int64) {
+	if c.prefetch == nil {
+		http.NotFound(w, r)
 		return
 	}
-
-	provider := c.getMetadataFetcher(reqBody.Provider)
-
+	launched, err := c.prefetch.StartPrefetch(requestContextWithLocale(r), libraryID, task.TriggerManual)
+	if errors.Is(err, identification.ErrLibraryNotFound) {
+		jsonError(w, http.StatusNotFound, "Library not found")
+		return
+	}
+	if err != nil {
+		writeTaskLaunchError(w, err, "An evidence prefetch is already running", "Failed to start evidence prefetch")
+		return
+	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"message":  fmt.Sprintf("资源库批量刮削(%s)已异步启动，任务已加入后台队列", provider.Name()),
-		"provider": provider.Name(),
+		"message": "识别证据预取已异步启动，任务已加入后台队列",
+		"run_id":  launched.Run.ID,
 	})
 }
 
