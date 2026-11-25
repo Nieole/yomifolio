@@ -36,6 +36,8 @@ var listingCapability = map[string]string{
 
 	"library_claim_identification_batch":     delegated.MetadataWrite,
 	"library_submit_identification_verdicts": delegated.MetadataWrite,
+	"library_replace_identification":         delegated.MetadataWrite,
+	"library_correct_series_field":           delegated.MetadataWrite,
 
 	"library_start_scan": delegated.ScanControl,
 

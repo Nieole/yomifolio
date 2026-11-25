@@ -98,7 +98,7 @@ func TestMCPRetiredToolsAndInternalLLM(t *testing.T) {
 	instructions := session.InitializeResult().Instructions
 	for _, want := range []string{"library_claim_identification_batch", "library_submit_identification_verdicts", "report", "without asking",
 		"library_research_series", "library_get_identification_progress", "library_get_identification_images", "library_correct_series_authors",
-		"library_improve_series_cover", "library_add_series_relation", "library_undo_metadata_operation", "library_find_duplicate_series",
+		"library_improve_series_cover", "library_replace_identification", "library_correct_series_field", "library_add_series_relation", "library_undo_metadata_operation", "library_find_duplicate_series",
 		"library_get_tag_usage", "library_report_series_issue", "library_start_metadata_cleanup"} {
 		if !strings.Contains(instructions, want) {
 			t.Errorf("instructions lack %q: %s", want, instructions)

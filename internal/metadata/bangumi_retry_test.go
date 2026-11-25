@@ -151,7 +151,7 @@ func TestBangumiConvertTitleAndConfidence(t *testing.T) {
 		Summary: "草帽一伙的冒险",
 		Date:    "1997-07-22",
 		Volumes: 105,
-		Tags:    []bangumiTag{{Name: "冒险"}},
+		Tags:    []bangumiTag{{Name: "冒险", Count: 37}},
 		Infobox: []interface{}{map[string]interface{}{"key": "出版社", "value": "集英社"}},
 	}
 	m := b.convertToSeriesMetadata(full, 0)
@@ -165,6 +165,9 @@ func TestBangumiConvertTitleAndConfidence(t *testing.T) {
 		t.Errorf("Publisher = %q", m.Publisher)
 	}
 	assertMetaFloat(t, "Confidence(full)", m.Confidence, 0.92)
+	if len(m.TagVotes) != 1 || m.TagVotes[0] != (TagVote{Name: "冒险", Count: 37}) {
+		t.Errorf("TagVotes = %+v, want the vote count kept", m.TagVotes)
+	}
 
 	// 缺简介/出版社/标签（rank0）→ 0.92 - 0.08 - 0.03 - 0.03 = 0.78。
 	sparse := bangumiSubjectResult{ID: 2, Name: "Solo"}

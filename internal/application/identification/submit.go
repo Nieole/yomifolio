@@ -270,7 +270,8 @@ func (s *Service) identify(ctx context.Context, tx *sql.Tx, subject delegated.Su
 		conclusions = append(conclusions, Conclusion{Source: id.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle, Aliases: []string{},
 			Confirmer: ConfirmedByAgent, ConfirmerUserID: subject.UserID, CredentialID: subject.CredentialID, Reason: reason, ConfirmedAt: now, Metadata: full})
 	}
-	return s.confirmIdentification(ctx, tx, subject, v.SeriesID, conclusions)
+	op, err := s.confirmIdentification(ctx, tx, subject, v.SeriesID, conclusions)
+	return op.Applied, err
 }
 
 // candidateMetadata reads the full source metadata kept beside the evidence packet, if any.
@@ -304,7 +305,8 @@ func packetCandidate(packet EvidencePacket, id VerdictIdentification) (EvidenceC
 	return EvidenceCandidate{}, false
 }
 
-// notFound records the verdict with the sources the evidence packet searched successfully.
+// notFound records the verdict with the sources the evidence packet searched successfully and
+// every source it listed, each added to an earlier verdict's when a new source reopened the series.
 func (s *Service) notFound(ctx context.Context, tx *sql.Tx, seriesID int64) error {
 	packet, err := storedEvidence(ctx, tx, seriesID)
 	if errors.Is(err, ErrNotFound) {
@@ -313,18 +315,34 @@ func (s *Service) notFound(ctx context.Context, tx *sql.Tx, seriesID int64) erro
 	if err != nil {
 		return err
 	}
-	searched := []string{}
+	searched, covered, err := notFoundSources(ctx, tx, seriesID)
+	if err != nil {
+		return err
+	}
+	searched = slices.Clone(searched)
 	for _, source := range packet.Sources {
+		covered = append(covered, source.Source)
 		if source.Status == EvidenceAvailable {
 			searched = append(searched, source.Source)
 		}
 	}
-	slices.Sort(searched)
-	raw, err := json.Marshal(searched)
+	rawSearched, err := sortedJSON(searched)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO series_identification_decisions(series_id,not_found_at,not_found_sources) VALUES(?,?,?)
-ON CONFLICT(series_id) DO UPDATE SET not_found_at=excluded.not_found_at, not_found_sources=excluded.not_found_sources`, seriesID, s.now().UTC(), string(raw))
+	rawCovered, err := sortedJSON(covered)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO series_identification_decisions(series_id,not_found_at,not_found_sources,not_found_considered) VALUES(?,?,?,?)
+ON CONFLICT(series_id) DO UPDATE SET not_found_at=excluded.not_found_at, not_found_sources=excluded.not_found_sources, not_found_considered=excluded.not_found_considered`, seriesID, s.now().UTC(), rawSearched, rawCovered)
 	return err
+}
+
+// sortedJSON encodes a set of source names as a sorted, duplicate-free JSON array.
+func sortedJSON(names []string) (string, error) {
+	out := append([]string{}, names...)
+	slices.Sort(out)
+	raw, err := json.Marshal(slices.Compact(out))
+	return string(raw), err
 }

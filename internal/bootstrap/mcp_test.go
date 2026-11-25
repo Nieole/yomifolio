@@ -274,7 +274,7 @@ func assertMCPToolDiscovery(t *testing.T, result *mcp.ListToolsResult, err error
 		"library_get_metadata_cleanup":       true,
 		"library_start_scan":                 false, "library_get_run": true,
 		"library_list_runs": true, "library_wait_run": true, "library_cancel_run": false,
-		"library_research_series": false,
+		"library_research_series": false, "library_replace_identification": false, "library_correct_series_field": false,
 	}
 	seen := map[string]bool{}
 	for _, tool := range result.Tools {

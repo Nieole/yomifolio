@@ -69,7 +69,7 @@ type TagUsagePage struct {
 // IssueInput is a non-identification report of one series.
 type IssueInput struct {
 	SeriesID int64          `json:"series_id"`
-	Category ReportCategory `json:"category" jsonschema:"suspected_misgrouping, suspected_duplicate or tag_problem"`
+	Category ReportCategory `json:"category" jsonschema:"suspected_misgrouping, suspected_duplicate, tag_problem or challenged_human_identification"`
 	Reason   string         `json:"reason" jsonschema:"one sentence, at most 300 characters"`
 }
 
@@ -234,8 +234,8 @@ WHERE s.library_id IN (`+marks+`) AND t.name>? GROUP BY t.id ORDER BY t.name LIM
 	return out, rows.Err()
 }
 
-// ReportIssue files a non-identification report as a note. It needs only read on the series'
-// library and leaves the identification status alone.
+// ReportIssue files a report that does not put the series before a human. It needs only read on
+// the series' library; only a challenge of a human identification changes the status, to recheck.
 func (s *Service) ReportIssue(ctx context.Context, subject delegated.Subject, in IssueInput) (IssueReceipt, error) {
 	reason := strings.TrimSpace(in.Reason)
 	if !in.Category.Valid() || in.Category.BlocksIdentification() || reason == "" || utf8.RuneCountInString(reason) > maxReasonRunes {
@@ -256,6 +256,9 @@ func (s *Service) ReportIssue(ctx context.Context, subject delegated.Subject, in
 		return IssueReceipt{}, err
 	}
 	if err = s.fileReport(ctx, tx, Report{SeriesID: in.SeriesID, Category: in.Category, Reason: reason, Reporter: subject}); err != nil {
+		if errors.As(err, new(rejection)) {
+			return IssueReceipt{}, delegated.ErrInvalid
+		}
 		return IssueReceipt{}, err
 	}
 	if err = tx.Commit(); err != nil {

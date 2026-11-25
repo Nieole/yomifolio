@@ -9,6 +9,7 @@ import (
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/application/identification"
+	"yomifolio/internal/seriesmeta"
 
 	"yomifolio/internal/api"
 	"yomifolio/internal/application/runtime"
@@ -64,12 +65,17 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 	delegatedService := delegated.NewWithDiscoveryAndRuns(delegated.NewSQLStore(store.DB()), content, app.Engine, delegated.RunAccess{Engine: app.Engine, Scans: app.Scans, Libraries: store})
 	enrichmentService := enrichment.New(store.DB(), nil, func() { effects.InvalidateStats("metadata_enrichment"); effects.Publish("refresh") }).WithCovers(enrichment.CoverAccess{Images: delegatedService, Config: cfg.Snapshot}).WithCleanup(enrichment.CleanupAccess{Delegated: delegatedService, Start: app.Runs.Start}).WithRelations(app.Relations.ScheduleRebuild)
 	identificationService := identification.New(store.DB(), delegatedService, options.Now).WithCoverTransport(options.Sources.CoverTransport).WithPrefetch(identification.PrefetchAccess{Config: cfg.Snapshot, Source: options.Sources.MetadataProvider, Start: app.Runs.Start, ComicInfo: delegatedService.BookComicInfo, Unthrottled: options.Sources.Unthrottled}).
-		WithEnrichment(enrichmentService, func() []string { return config.SourcePriority(cfg.Snapshot()) })
+		WithEnrichment(enrichmentService, func() []string { return config.SourcePriority(cfg.Snapshot()) }).
+		WithTagPolicy(func() seriesmeta.TagPolicy {
+			minVotes, blocklist, maxAdded := config.TagPolicy(cfg.Snapshot())
+			return seriesmeta.TagPolicy{MinVotes: minVotes, Blocklist: blocklist, MaxAdded: maxAdded}
+		})
 	enrichmentService.WithIdentifiedAuthors(identificationService.IdentifiedAuthors)
 	if err := identificationService.DeriveHistory(ctx); err != nil {
 		app.Close()
 		return nil, err
 	}
+	app.Scans.SetLibraryScanned(identificationService.ChainPrefetch)
 	app.Scanner.SetArrivalCallback(func(ctx context.Context, arrivals []scanner.BookArrival) {
 		for _, a := range arrivals {
 			if marked, err := identificationService.ReviewArrival(ctx, a.SeriesID, a.ComicInfoSeries); err != nil {

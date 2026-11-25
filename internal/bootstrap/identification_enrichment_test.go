@@ -199,11 +199,11 @@ func TestIdentificationEnrichesSeries(t *testing.T) {
 	waitPrefetchRuns(t, request, "completed", 1)
 
 	// Alpha on Bangumi: the placeholder title becomes the Chinese name and stays locked; empty
-	// fields fill from the only source; no tags and no cover follow the identification.
+	// fields fill from the only source; its tag, reported without votes, is appended; no cover follows.
 	identify("alpha-1", "Alpha", "bangumi")
 	alpha := read("Alpha")
 	if alpha.Series.Title.String != "Alpha 中文" || !strings.Contains(alpha.Series.LockedFields.String, "title") || alpha.Series.Publisher.String != "BGM Pub" ||
-		alpha.Series.Summary.String != "" || !alpha.Series.Rating.Valid || alpha.Series.Rating.Float64 != 8 || len(alpha.Tags) != 0 {
+		alpha.Series.Summary.String != "" || !alpha.Series.Rating.Valid || alpha.Series.Rating.Float64 != 8 || len(alpha.Tags) != 1 || alpha.Tags[0].Name != "动作" {
 		t.Fatalf("alpha after bangumi %+v", alpha)
 	}
 	if got := authors(alpha); !slices.Equal(got, []string{"Author A/作者"}) {

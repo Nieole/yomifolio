@@ -11,6 +11,7 @@ import (
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/metadata"
+	"yomifolio/internal/seriesmeta"
 )
 
 // SupersededStatus closes a pending metadata proposal that an identification made moot; it is
@@ -21,8 +22,8 @@ const SupersededStatus = "superseded"
 // one landing point of a confirmed identification, for agents and humans alike. A source that already holds
 // a conclusion keeps it; the caller has rejected a different entry for that source. When a
 // conclusion is new, the series' pending proposals close as superseded and the series is
-// supplemented in the same transaction; applied reports whether the caller must publish after commit.
-func (s *Service) confirmIdentification(ctx context.Context, tx *sql.Tx, actor delegated.Subject, seriesID int64, conclusions []Conclusion) (applied bool, err error) {
+// supplemented in the same transaction; the caller publishes after commit when op applied.
+func (s *Service) confirmIdentification(ctx context.Context, tx *sql.Tx, actor delegated.Subject, seriesID int64, conclusions []Conclusion) (op enrichment.Operation, err error) {
 	var first int64
 	for _, c := range conclusions {
 		aliases := c.Aliases
@@ -31,56 +32,60 @@ func (s *Service) confirmIdentification(ctx context.Context, tx *sql.Tx, actor d
 		}
 		raw, err := json.Marshal(aliases)
 		if err != nil {
-			return false, err
+			return op, err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO series_identifications(series_id,source,entry_id,entry_url,source_title,original_name,aliases,confirmer,confirmer_user_id,credential_id,reason,confirmed_at)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(series_id,source) DO NOTHING`,
 			seriesID, c.Source, c.EntryID, c.EntryURL, c.SourceTitle, c.OriginalName, string(raw), c.Confirmer, c.ConfirmerUserID, c.CredentialID, c.Reason, c.ConfirmedAt)
 		if err != nil {
-			return false, err
+			return op, err
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
-			return false, err
+			return op, err
 		}
 		if n == 0 {
 			continue
 		}
 		if first == 0 {
 			if first, err = res.LastInsertId(); err != nil {
-				return false, err
+				return op, err
 			}
 		}
 		if c.Metadata != nil {
 			full, e := json.Marshal(c.Metadata)
 			if e != nil {
-				return false, e
+				return op, e
 			}
 			if _, err = tx.ExecContext(ctx, `INSERT INTO series_identification_sources(series_id,source,entry_id,metadata) VALUES(?,?,?,?)
 ON CONFLICT(series_id,source) DO UPDATE SET entry_id=excluded.entry_id, metadata=excluded.metadata`, seriesID, c.Source, c.EntryID, string(full)); err != nil {
-				return false, err
+				return op, err
 			}
 		}
 	}
 	if first == 0 {
-		return false, nil
+		return op, nil
 	}
 	// The status guard sits in this write transaction: a proposal decided meanwhile stays as decided.
 	if _, err = tx.ExecContext(ctx, `UPDATE metadata_reviews SET status=?, updated_at=CURRENT_TIMESTAMP WHERE series_id=? AND lower(trim(status))='pending'`, SupersededStatus, seriesID); err != nil {
-		return false, err
+		return op, err
 	}
 	if s.enrichment == nil {
-		return false, nil
+		return op, nil
 	}
 	sources, err := s.identifiedSources(ctx, tx, seriesID)
 	if err != nil {
-		return false, err
+		return op, err
 	}
-	op, err := s.enrichment.Identified(ctx, tx, actor, enrichment.IdentifiedInput{SeriesID: seriesID, Source: enrichment.EvidenceSource{Kind: enrichment.EvidenceIdentification, ID: first}, Reason: conclusions[0].Reason, Sources: sources})
+	var tags seriesmeta.TagPolicy
+	if s.tags != nil {
+		tags = s.tags()
+	}
+	op, err = s.enrichment.Identified(ctx, tx, actor, enrichment.IdentifiedInput{SeriesID: seriesID, Source: enrichment.EvidenceSource{Kind: enrichment.EvidenceIdentification, ID: first}, Reason: conclusions[0].Reason, Sources: sources, Tags: tags})
 	if err != nil {
-		return false, fmt.Errorf("supplement identified series: %w", err)
+		return op, fmt.Errorf("supplement identified series: %w", err)
 	}
-	return op.Applied, nil
+	return op, nil
 }
 
 // identifiedSources reads every identified source of a series as field evidence, highest priority
