@@ -33,7 +33,8 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 			"library_get_identification_progress", "library_get_identification_images")},
 		{capability: delegated.MetadataWrite, want: append(slices.Clone(runReads),
 			"library_enrich_metadata", "library_enrich_metadata_batch", "library_undo_metadata_operation",
-			"library_propose_match", "library_add_series_relation")},
+			"library_propose_match", "library_add_series_relation",
+			"library_claim_identification_batch", "library_submit_identification_verdicts")},
 		{capability: delegated.ScanControl, want: append(slices.Clone(runReads), "library_start_scan")},
 		{capability: delegated.InternalLLM, want: append(slices.Clone(runReads),
 			"library_assess_match", "library_get_model_operation")},
@@ -166,6 +167,9 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		"library_list_runs":                   {},
 		"library_get_identification_progress": {"library_ids": []int64{libraryID}},
 		"library_get_identification_images":   {"series_id": seriesID},
+		"library_claim_identification_batch":  {"library_ids": []int64{libraryID}},
+		"library_submit_identification_verdicts": {"request_key": "probe", "verdicts": []map[string]any{
+			{"series_id": seriesID, "verdict": "report", "category": "tag_problem", "reason": "probe"}}},
 	}
 	succeeded := 0
 	for _, tool := range listed.Tools {
@@ -181,7 +185,7 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		if err != nil {
 			t.Fatalf("%s protocol error: %v", tool.Name, err)
 		}
-		if (tool.Name == "library_get_identification_progress" || tool.Name == "library_get_identification_images") && out.IsError {
+		if mustSucceed[tool.Name] && out.IsError {
 			t.Errorf("%s probe must succeed so its text copy is checked: %+v", tool.Name, out.Content)
 		}
 		if !out.IsError {
@@ -192,6 +196,12 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 	if succeeded == 0 {
 		t.Fatal("no tool succeeded, so no text copy was checked")
 	}
+}
+
+// mustSucceed names the tools whose probes reach a successful result.
+var mustSucceed = map[string]bool{
+	"library_get_identification_progress": true, "library_get_identification_images": true,
+	"library_claim_identification_batch": true, "library_submit_identification_verdicts": true,
 }
 
 // assertTextCopy requires a text block whose JSON equals the structured result.

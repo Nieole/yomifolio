@@ -17,9 +17,10 @@ import (
 )
 
 type identificationView struct {
-	SeriesID        int64  `json:"series_id"`
-	Status          string `json:"status"`
-	OwnerReviewedAt string `json:"owner_reviewed_at"`
+	SeriesID        int64    `json:"series_id"`
+	Status          string   `json:"status"`
+	OwnerReviewedAt string   `json:"owner_reviewed_at"`
+	NotFoundSources []string `json:"not_found_sources"`
 	Identifications []struct {
 		Source       string   `json:"source"`
 		EntryID      string   `json:"entry_id"`

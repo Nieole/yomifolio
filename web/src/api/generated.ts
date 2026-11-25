@@ -139,6 +139,7 @@ export interface SeriesIdentification {
   series_id: number;
   status: string;
   owner_reviewed_at?: string;
+  not_found_sources?: string[];
   identifications: Conclusion[];
   excluded_candidates: ExcludedCandidate[];
 }

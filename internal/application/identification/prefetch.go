@@ -198,7 +198,7 @@ func (s *Service) prefetchSeries(ctx context.Context, h *runhandle.Handle, serie
 			break
 		}
 	}
-	excluded, err := s.excluded(ctx, seriesID)
+	excluded, err := excludedCandidates(ctx, s.db, seriesID)
 	if err != nil {
 		return false, err
 	}
@@ -290,8 +290,14 @@ func (s *Service) localClues(ctx context.Context, seriesID int64) (LocalClues, i
 	return local, libraryID, books, rows.Err()
 }
 
-func (s *Service) excluded(ctx context.Context, seriesID int64) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT source, entry_id FROM series_excluded_candidates WHERE series_id=?`, seriesID)
+// queryer is a database or a transaction to read from.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func excludedCandidates(ctx context.Context, q queryer, seriesID int64) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT source, entry_id FROM series_excluded_candidates WHERE series_id=?`, seriesID)
 	if err != nil {
 		return nil, err
 	}
@@ -309,8 +315,13 @@ func (s *Service) excluded(ctx context.Context, seriesID int64) (map[string]bool
 
 // Evidence reads the stored evidence packet of one series for the owner.
 func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket, error) {
+	return storedEvidence(ctx, s.db, seriesID)
+}
+
+// storedEvidence reads a stored packet without the candidates excluded since it was fetched.
+func storedEvidence(ctx context.Context, q queryer, seriesID int64) (EvidencePacket, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
+	err := q.QueryRowContext(ctx, `SELECT packet FROM series_evidence_packets WHERE series_id=?`, seriesID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvidencePacket{}, ErrNotFound
 	}
@@ -322,7 +333,7 @@ func (s *Service) Evidence(ctx context.Context, seriesID int64) (EvidencePacket,
 		return EvidencePacket{}, err
 	}
 	// Candidates excluded after the fetch leave the packet too.
-	excluded, err := s.excluded(ctx, seriesID)
+	excluded, err := excludedCandidates(ctx, q, seriesID)
 	if err != nil {
 		return EvidencePacket{}, err
 	}
