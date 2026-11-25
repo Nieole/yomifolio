@@ -76,9 +76,9 @@ type AuthorsInput struct {
 	Corrections     []AuthorCorrection  `json:"corrections"`
 }
 
-// CorrectAuthors replaces members of one series' author group. From must be in the expected
-// group; To's name must be credited by an identified source entry of that series (the packet
-// carries names only, so To's role is the caller's). Shared author records are never edited.
+// CorrectAuthors replaces members of one series' author group under the series-local
+// correction rule: From must be in the expected group and To (name and role) must be credited
+// by an identified source entry of that series. Shared author records are never edited.
 // A stale group or a lock is a persisted conflict; identical retries replay.
 func (s *Service) CorrectAuthors(ctx context.Context, actor delegated.Subject, in AuthorsInput) (Operation, error) {
 	if !validKey(in.RequestKey) || in.SeriesID <= 0 || len(in.Corrections) < 1 || len(in.Corrections) > 50 || len(in.ExpectedAuthors) > 200 || s.identified == nil {
@@ -100,7 +100,7 @@ func (s *Service) CorrectAuthors(ctx context.Context, actor delegated.Subject, i
 	}
 	credited := []metadata.FieldEvidence{}
 	for _, source := range identified {
-		if slices.ContainsFunc(in.Corrections, func(c AuthorCorrection) bool { return credits(source, c.To.Name) }) {
+		if slices.ContainsFunc(in.Corrections, func(c AuthorCorrection) bool { return credits(source, c.To) }) {
 			credited = append(credited, source)
 		}
 	}
@@ -177,19 +177,24 @@ func validCredit(a seriesmeta.Author) bool {
 	return strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Role) != "" && len(a.Name) <= 500 && len(a.Role) <= 100
 }
 
-// creditedCorrection applies corrections whose replacements the credited sources name.
+// creditedCorrection applies corrections under the original rule: the credited sources
+// supply the identities, and correctAuthors requires every To among them.
 func creditedCorrection(expected []seriesmeta.Author, credited []metadata.FieldEvidence, corrections []AuthorCorrection) ([]seriesmeta.Author, error) {
 	supplied := []metadata.FieldEvidence{}
-	for _, c := range corrections {
-		if !slices.ContainsFunc(credited, func(source metadata.FieldEvidence) bool { return credits(source, c.To.Name) }) {
-			return nil, delegated.ErrInvalid
+	for _, source := range credited {
+		facts := source.Metadata
+		facts.Authors = nil
+		for _, a := range source.Metadata.Authors {
+			if slices.ContainsFunc(corrections, func(c AuthorCorrection) bool { return c.To == seriesmeta.Author{Name: a.Name, Role: a.Role} }) {
+				facts.Authors = append(facts.Authors, a)
+			}
 		}
-		supplied = append(supplied, metadata.FieldEvidence{Metadata: metadata.SourceFacts{Authors: []metadata.SeriesAuthor{{Name: c.To.Name, Role: c.To.Role}}}})
+		supplied = append(supplied, metadata.FieldEvidence{Metadata: facts})
 	}
 	return correctAuthors(expected, supplied, corrections)
 }
 
-// credits reports whether a source entry names the credit exactly.
-func credits(source metadata.FieldEvidence, name string) bool {
-	return slices.ContainsFunc(source.Metadata.Authors, func(a metadata.SeriesAuthor) bool { return strings.TrimSpace(a.Name) == name })
+// credits reports whether a source entry credits exactly this identity.
+func credits(source metadata.FieldEvidence, to seriesmeta.Author) bool {
+	return slices.ContainsFunc(source.Metadata.Authors, func(a metadata.SeriesAuthor) bool { return a.Name == to.Name && a.Role == to.Role })
 }

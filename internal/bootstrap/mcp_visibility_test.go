@@ -33,7 +33,8 @@ func TestMCPListingFollowsGrantedCapabilities(t *testing.T) {
 			"library_get_enrichment_state", "library_get_metadata_operation", "library_list_metadata_operations",
 			"library_get_series_cover", "library_get_page_thumbnails",
 			"library_search_sources", "library_get_source_search", "library_get_match_proposal",
-			"library_get_identification_progress", "library_get_identification_images")},
+			"library_get_identification_progress", "library_get_identification_images",
+			"library_find_duplicate_series", "library_get_tag_usage", "library_report_series_issue")},
 		{capability: delegated.MetadataWrite, want: append(slices.Clone(runReads),
 			"library_enrich_metadata", "library_enrich_metadata_batch", "library_undo_metadata_operation",
 			"library_propose_match", "library_add_series_relation",
@@ -185,6 +186,9 @@ func assertToolContracts(t *testing.T, session *mcp.ClientSession, listed *mcp.L
 		"library_get_identification_progress": {"library_ids": []int64{libraryID}},
 		"library_get_identification_images":   {"series_id": seriesID},
 		"library_claim_identification_batch":  {"library_ids": []int64{libraryID}},
+		"library_find_duplicate_series":       {"library_ids": []int64{libraryID}},
+		"library_get_tag_usage":               {"library_ids": []int64{libraryID}},
+		"library_report_series_issue":         {"series_id": seriesID, "category": "tag_problem", "reason": "probe"},
 		"library_submit_identification_verdicts": {"request_key": "probe", "verdicts": []map[string]any{
 			{"series_id": seriesID, "verdict": "report", "category": "tag_problem", "reason": "probe"}}},
 		"library_research_series": {"series_id": seriesID, "query": "Granted series"},
@@ -221,6 +225,7 @@ var mustSucceed = map[string]bool{
 	"library_get_identification_progress": true, "library_get_identification_images": true,
 	"library_claim_identification_batch": true, "library_submit_identification_verdicts": true,
 	"library_correct_series_authors": true, "library_improve_series_cover": true,
+	"library_find_duplicate_series": true, "library_get_tag_usage": true, "library_report_series_issue": true,
 	"library_research_series": true,
 }
 

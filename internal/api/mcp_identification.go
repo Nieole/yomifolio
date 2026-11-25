@@ -21,6 +21,12 @@ const claimDescription = `Claim up to 20 unprocessed series with their evidence 
 
 const submitDescription = `Submit one verdict per claimed series with a one-sentence reason: identify (packet candidates, several sources ok), not_found, or report with a category. Results are per series, not atomic; the same request_key replays. Example: {"request_key":"b1","verdicts":[{"series_id":12,"verdict":"identify","identifications":[{"source":"bangumi","entry_id":"101"}],"reason":"title matches"}]}`
 
+const duplicatesDescription = `Find suspected duplicate series across the libraries this credential may read: same normalized directory name or title (reason same_name), or identified as the same source entry (same_source_entry). Groups are ordered by key; after_key exclusive, limit 1..50. Report findings with library_report_series_issue. Example: {"limit":20}`
+
+const tagUsageDescription = `Count series per tag in the libraries this credential may read, ordered by tag name; after_name exclusive, limit 1..200 (default 100). Use it to spot near-duplicate or misused tags, then report with library_report_series_issue. Example: {"limit":100}`
+
+const reportIssueDescription = `Report a non-identification problem of one series as a note for the owner: suspected_misgrouping, suspected_duplicate or tag_problem, with a one-sentence reason. Changes nothing and leaves the identification status alone. Example: {"series_id":12,"category":"suspected_duplicate","reason":"same work as series 40"}`
+
 func registerMCPIdentification(server *mcp.Server, service *identification.Service, subject delegated.Subject, transportCtx context.Context) {
 	annotations := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}
 	mcp.AddTool(server, &mcp.Tool{Name: "library_get_identification_progress", Description: identificationProgressDescription, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ProgressInput) (*mcp.CallToolResult, identification.Progress, error) {
@@ -36,6 +42,18 @@ func registerMCPIdentification(server *mcp.Server, service *identification.Servi
 		defer cancel()
 		out, err := service.Images(ctx, subject, in)
 		return identificationImagesResult(out, err)
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_find_duplicate_series", Description: duplicatesDescription, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.DuplicatesInput) (*mcp.CallToolResult, identification.DuplicatesPage, error) {
+		out, err := service.FindDuplicates(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid duplicate search; pass limit 1..50 and positive IDs of granted libraries, or {}", "duplicate search unavailable; retry later")
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_get_tag_usage", Description: tagUsageDescription, Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.TagUsageInput) (*mcp.CallToolResult, identification.TagUsagePage, error) {
+		out, err := service.TagUsage(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid tag usage request; pass limit 1..200 and positive IDs of granted libraries, or {}", "tag usage unavailable; retry later")
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "library_report_series_issue", Description: reportIssueDescription, Annotations: &mcp.ToolAnnotations{OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.IssueInput) (*mcp.CallToolResult, identification.IssueReceipt, error) {
+		out, err := service.ReportIssue(ctx, subject, in)
+		return nil, out, publicMCPToolError(err, "invalid report; category must be suspected_misgrouping, suspected_duplicate or tag_problem with a reason of at most 300 characters; identification reports go through library_submit_identification_verdicts", "report unavailable; retry later")
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "library_claim_identification_batch", Description: claimDescription, Annotations: &mcp.ToolAnnotations{OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in identification.ClaimInput) (*mcp.CallToolResult, identification.ClaimResult, error) {
 		out, err := service.Claim(ctx, subject, in)

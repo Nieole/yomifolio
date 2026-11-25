@@ -58,7 +58,7 @@
 - **不处理会怎样：** 积压的 700 多条提案里，升级后由人驳回的条目仍可能被 agent 识别回来。
 - **归谁裁：** 用户
 - **裁定：** A（此后的提案裁决同步写识别侧：应用 → 人工确认识别；驳回 → 排除候选），用户，2026-11-25。活随票 07 落地，07 合并时翻为 settled。
-- **状态：** decided
+- **状态：** settled（落在票 07：`internal/database/schema_identification_triggers.sql` 的两个 `metadata_reviews` 触发器，见 D111）
 
 ## D11 · 票 02 · 非提案来源记录的撤销粒度是「来源 + 字段」，不是「本次操作」
 
@@ -67,7 +67,8 @@
 - **选项：** A 保持（推荐：与提案路径一致，较晚那次覆盖同字段时较早操作的撤销本就会冲突）｜ B 来源记录加 operation_id 列，撤销按操作删。
 - **不处理会怎样：** 极端顺序下可能多删一条最新来源记录，字段值不受影响。
 - **归谁裁：** 票 07
-- **状态：** open
+- **裁定：** A（保持「来源 + 字段」粒度），票 07。识别补充的证据 id 是每条新结论自己的 rowid，同一字段被第二次识别重写（评分重算、链接并集）时来源记录换成新 id，撤销较早那次按旧 id 删不到新记录，不会误删；撤销还要求当前值等于原 after，重写过的字段先冲突。
+- **状态：** settled
 
 ## D42 · 工头（抽检票 04、合并 02） · 两个并发用例在负载下偶发红，基线就有
 
@@ -174,6 +175,25 @@
 - **已做：** 取识别结论的每个来源 × 条目，在存储的证据包里找到该候选，用其姓名表作支持（`identification.Service.IdentifiedAuthors`）；`to.name` 须逐字等于其中一个姓名，`to.role` 由调用方给（非空、≤100）。证据包里找不到已识别条目时该来源不提供支持。
 - **选项：** A 如上（推荐，因为角色是本地分类，来源角色体系各异，姓名才是可核对的事实）｜ B 证据包候选改存带角色的作者，校正要求角色也一致（要改包格式并重抓）。
 - **不处理会怎样：** agent 可以给被支持的姓名配任意角色；收据里写明了理由与来源，可撤销。
+- **归谁裁：** 工头
+- **裁定：** 工头，2026-11-25：按 spec「沿用现有的系列内作者校正规则」，姓名+角色整体核对，不放宽。
+- **状态：** settled（`identification.Service.IdentifiedAuthors` 改读票 07 的 `series_evidence_sources` 中已识别来源 × 条目的完整作者（含角色）；`enrichment` 的 `creditedCorrection` 交 `correctAuthors` 按原规则核对；`TestMCPAuthorAndCoverPrimitives` 断言角色不符被拒）
+
+## D111 · 票 07 · 旧审核页的裁决经数据库触发器写识别侧，而不是经 `confirmIdentification`
+
+- **问：** D41 裁定旧审核页应用 / 驳回要同步写识别结论 / 排除候选，派单说「经 `confirmIdentification`」。但审核页走 `proposal.Service.Apply/Reject`，事务由 `proposal.Store.ExecTx` 只交出 sqlc `Queries`，拿不到 `*sql.Tx`；在事务外补写则不原子。
+- **已做：** 在 `internal/database/schema_identification_triggers.sql` 加两个 `AFTER UPDATE OF status ON metadata_reviews` 触发器（pending→applied 写人工确认结论，pending→rejected 写排除候选），取法与 `DeriveHistory` 同；与 `confirmIdentification` 同为 INSERT OR IGNORE，不补充（提案应用已写过字段）。经 agent 旧裁决工具推进的 applied 同样记为 human（那批工具随本 effort 下线）。
+- **选项：** A 触发器（推荐：与提案写事务天然原子、覆盖单条与批量入口、不改提案模块边界）｜ B 给 `proposal.Service` 加事务内回调并让 `ExecTx` 交出 `*sql.Tx`，回调里调 `confirmIdentification`。
+- **不处理会怎样：** 识别侧规则在 Go 与 SQL 各有一份（`history.go` 的常量与触发器），改取法要改两处。
+- **归谁裁：** 用户
+- **状态：** open
+
+## D112 · 票 07 · 作者已有值时，其它来源不再补缺失角色
+
+- **问：** 票说「作者以优先级最高的来源为准，其它来源只补充缺失的角色」，又说「只补空值」。系列已有作者（人或 ComicInfo 写的）时，是否还按来源补缺失角色，票没说。见 `enrichment.Service.Identified` 与 `identifiedAuthors`。
+- **已做：** 作者为空时才补：取优先级最高的有作者来源整组，其余来源只补它没有的角色；已有作者一个不动。第二个来源晚到时作者也不再变化。
+- **选项：** A 如上（推荐：作者没有逐人来源记录，非空集合多半来自 ComicInfo 或人工，与「只补空值」一致）｜ B 非空时也按来源补缺失角色。
+- **不处理会怎样：** 先识别了一个只有作者没有作画的来源，后到来源的作画不会补进来，需要人或作者校正原语补。
 - **归谁裁：** 用户
 - **状态：** open
 

@@ -138,6 +138,7 @@ func TestMCPAuthorAndCoverPrimitives(t *testing.T) {
 	// The replacement must be credited by the identified entry, not any packet candidate.
 	rejected("library_correct_series_authors", correct("stranger", map[string]string{"name": "Stranger", "role": "Writer"}), "unidentified candidate's credit")
 	rejected("library_correct_series_authors", correct("invented", map[string]string{"name": "Invented", "role": "Writer"}), "invented credit")
+	rejected("library_correct_series_authors", correct("wrong-role", map[string]string{"name": "Canonical", "role": "Artist"}), "credited name under a role the source does not give")
 	notCurrent := correct("not-current", canonical)
 	notCurrent["corrections"] = []any{map[string]any{"from": map[string]string{"name": "Ghost", "role": "Artist"}, "to": canonical, "reason": "x"}}
 	notCurrent["expected_authors"] = []any{alias, map[string]string{"name": "Ghost", "role": "Artist"}}

@@ -2,14 +2,16 @@ package identification
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"yomifolio/internal/metadata"
 )
 
-// IdentifiedAuthors returns, for each identified source of a series, the credits its
-// identified entry carries in the stored evidence packet. Packets hold names only, so the
-// roles are empty. Conclusions whose entry is not in the packet contribute nothing.
+// IdentifiedAuthors returns, for each identified source of a series, the credits (name and
+// role) its identified entry carries in the source metadata kept beside the evidence packet.
+// Conclusions without kept metadata or credits contribute nothing.
 func (s *Service) IdentifiedAuthors(ctx context.Context, seriesID int64) ([]metadata.FieldEvidence, error) {
 	conclusions, err := s.Get(ctx, seriesID)
 	if errors.Is(err, ErrNotFound) {
@@ -18,24 +20,24 @@ func (s *Service) IdentifiedAuthors(ctx context.Context, seriesID int64) ([]meta
 	if err != nil {
 		return nil, err
 	}
-	packet, err := storedEvidence(ctx, s.db, seriesID)
-	if errors.Is(err, ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	out := []metadata.FieldEvidence{}
 	for _, c := range conclusions.Identifications {
-		candidate, ok := packetCandidate(packet, VerdictIdentification{Source: c.Source, EntryID: c.EntryID})
-		if !ok || len(candidate.Authors) == 0 {
+		var raw string
+		err = s.db.QueryRowContext(ctx, `SELECT metadata FROM series_evidence_sources WHERE series_id=? AND source=? AND entry_id=?`, seriesID, c.Source, c.EntryID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
-		facts := metadata.SourceFacts{Title: candidate.Title, SourceURL: c.EntryURL}
-		for _, name := range candidate.Authors {
-			facts.Authors = append(facts.Authors, metadata.SeriesAuthor{Name: name})
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, metadata.FieldEvidence{CandidateID: c.EntryID, Source: c.Source, Metadata: facts})
+		var m metadata.SeriesMetadata
+		if err = json.Unmarshal([]byte(raw), &m); err != nil {
+			return nil, err
+		}
+		if len(m.Authors) == 0 {
+			continue
+		}
+		out = append(out, metadata.FieldEvidence{CandidateID: c.EntryID, Source: c.Source, Metadata: metadata.SourceFacts{Title: m.Title, SourceURL: c.EntryURL, Authors: m.Authors}})
 	}
 	return out, nil
 }

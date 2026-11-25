@@ -275,6 +275,7 @@ func (s *Service) searchInto(ctx context.Context, h *runhandle.Handle, cfg confi
 		}
 	}
 	available := false
+	full := map[[2]string]metadata.SeriesMetadata{}
 	for _, query := range queries {
 		_, err := delegated.FanOutSources(ctx, cfg, source, delegated.SourceQuery{Text: query, Limit: searchPageSize}, h.Checkpoint, func(_, _ int, page delegated.SourcePage) delegated.SourcePage {
 			if page.Status != delegated.SourceAvailable {
@@ -289,6 +290,7 @@ func (s *Service) searchInto(ctx context.Context, h *runhandle.Handle, cfg confi
 				}
 				evidence.Candidates = append(evidence.Candidates, candidate(c.Metadata, packet.Local))
 				added[page.Source]++
+				full[[2]string{page.Source, id}] = c.Metadata
 			}
 			return page
 		})
@@ -296,7 +298,23 @@ func (s *Service) searchInto(ctx context.Context, h *runhandle.Handle, cfg confi
 			return false, err
 		}
 	}
-	return available, nil
+	return available, s.storeSourceMetadata(ctx, packet.SeriesID, full)
+}
+
+// storeSourceMetadata keeps the full source metadata of newly found candidates beside the
+// evidence packet, for supplementation once one of them is confirmed.
+func (s *Service) storeSourceMetadata(ctx context.Context, seriesID int64, full map[[2]string]metadata.SeriesMetadata) error {
+	for key, m := range full {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if _, err = s.db.ExecContext(ctx, `INSERT INTO series_evidence_sources(series_id,source,entry_id,metadata) VALUES(?,?,?,?)
+ON CONFLICT(series_id,source,entry_id) DO UPDATE SET metadata=excluded.metadata`, seriesID, key[0], key[1], string(raw)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // source returns the packet's part for one catalog source, adding it when missing.

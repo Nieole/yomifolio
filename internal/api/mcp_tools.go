@@ -28,6 +28,9 @@ var listingCapability = map[string]string{
 	"library_get_match_proposal":          delegated.Read,
 	"library_get_identification_progress": delegated.Read,
 	"library_get_identification_images":   delegated.Read,
+	"library_find_duplicate_series":       delegated.Read,
+	"library_get_tag_usage":               delegated.Read,
+	"library_report_series_issue":         delegated.Read,
 
 	"library_propose_match":           delegated.MetadataWrite,
 	"library_enrich_metadata":         delegated.MetadataWrite,
