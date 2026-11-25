@@ -191,8 +191,8 @@ export default function LibraryPage() {
 
   // ===== 刮削 =====
   const scraping = useSeriesScraping({
-    onSuccess: () => {
-      showToast(t('series.toast.metadataReviewQueued', { count: 0 }), 'success');
+    onSuccess: (_id, outcome) => {
+      showToast(outcome === 'identified' ? t('series.toast.identifiedByPick') : t('series.toast.metadataReviewQueued', { count: 0 }), 'success');
       refreshLoadedSeries();
     },
     onError: showError,

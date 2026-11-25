@@ -15,6 +15,8 @@ interface SeriesSidePanelProps {
   open: boolean;
   onClose: () => void;
   seriesId: number;
+  identificationVersion: number;
+  onReplaceIdentification: (source: string) => void;
   activeTab: SeriesSidePanelTab;
   onTabChange: (tab: SeriesSidePanelTab) => void;
 
@@ -181,7 +183,7 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
                 onDeleteRelation={props.onDeleteRelation}
               />
             )}
-            {props.activeTab === 'metadata' && isAdmin && <SeriesIdentificationPanel seriesId={props.seriesId} />}
+            {props.activeTab === 'metadata' && isAdmin && <SeriesIdentificationPanel seriesId={props.seriesId} version={props.identificationVersion} onReplace={props.onReplaceIdentification} />}
             {props.activeTab === 'metadata' && (
               props.metadataReviews.length === 0 && props.metadataProvenance.length === 0 ? (
                 <div className="text-center py-10 text-sm text-gray-500">

@@ -25,6 +25,8 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
   const [selectedSearchResult, setSelectedSearchResult] = useState<SearchResult | null>(null);
   const [currentOffset, setCurrentOffset] = useState(0);
   const [searchTotal, setSearchTotal] = useState(0);
+  // 挑中条目记为识别后递增，识别区据此重读。
+  const [identificationVersion, setIdentificationVersion] = useState(0);
 
   const closeSearchModal = useCallback(() => {
     setShowSearchModal(false);
@@ -106,7 +108,10 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           if (res.data.queued || res.data.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
           const outcome = res.data.outcome as string | undefined;
           let msg: string;
-          if (res.data.queued || outcome === 'queued') {
+          if (outcome === 'identified') {
+            msg = t('series.toast.identifiedByPick');
+            setIdentificationVersion((v) => v + 1);
+          } else if (res.data.queued || outcome === 'queued') {
             msg = t('series.toast.metadataReviewQueued', { count: res.data.field_count || 0 });
           } else if (outcome === 'duplicate_ignored') {
             msg = t('series.toast.scrapeDuplicate');
@@ -179,5 +184,6 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
     handleScrape,
     handleApplyMetadata,
     handleModalReSearch,
+    identificationVersion,
   };
 }

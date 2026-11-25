@@ -16,7 +16,11 @@ export interface AdvancedFilters {
   minProgress: number | null; // 0–100
   maxProgress: number | null;
   addedWithinDays: number | null;
+  identification: string | null; // 识别状态，取值见 IDENTIFICATION_STATUSES
 }
+
+// 识别状态由服务端从识别结论推导，这里只列出可筛选的取值。
+export const IDENTIFICATION_STATUSES = ['unprocessed', 'identified', 'needs_human', 'needs_recheck', 'not_found', 'owner_reviewed'] as const;
 
 export const EMPTY_ADVANCED_FILTERS: AdvancedFilters = {
   readState: null,
@@ -25,6 +29,7 @@ export const EMPTY_ADVANCED_FILTERS: AdvancedFilters = {
   minProgress: null,
   maxProgress: null,
   addedWithinDays: null,
+  identification: null,
 };
 
 export function hasAdvancedFilters(a: AdvancedFilters): boolean {
@@ -34,7 +39,8 @@ export function hasAdvancedFilters(a: AdvancedFilters): boolean {
     a.maxRating !== null ||
     a.minProgress !== null ||
     a.maxProgress !== null ||
-    a.addedWithinDays !== null
+    a.addedWithinDays !== null ||
+    a.identification !== null
   );
 }
 
@@ -68,7 +74,7 @@ export function parseFiltersFromSearch(params: URLSearchParams): {
   pageSize: number;
 } | null {
   // 至少有一个 query 参数才认为 URL 携带了完整意图（避免覆盖服务端 settings）
-  const hasAny = ['tag', 'author', 'status', 'letter', 'q', 'sort', 'dir', 'size', 'page', 'read', 'rmin', 'rmax', 'pmin', 'pmax', 'days'].some((k) =>
+  const hasAny = ['tag', 'author', 'status', 'letter', 'q', 'sort', 'dir', 'size', 'page', 'read', 'rmin', 'rmax', 'pmin', 'pmax', 'days', 'ident'].some((k) =>
     params.has(k),
   );
   if (!hasAny) return null;
@@ -87,6 +93,7 @@ export function parseFiltersFromSearch(params: URLSearchParams): {
       minProgress: parseNumberParam(params.get('pmin')),
       maxProgress: parseNumberParam(params.get('pmax')),
       addedWithinDays: parseNumberParam(params.get('days')),
+      identification: parseIdentificationParam(params.get('ident')),
     },
     sortByField: params.get('sort') || 'name',
     sortDir: VALID_SORT_DIRS.has(params.get('dir') || '') ? (params.get('dir') as string) : 'asc',
@@ -103,4 +110,8 @@ export function parseNumberParam(v: string | null): number | null {
   if (v === null || v.trim() === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+export function parseIdentificationParam(v: string | null): string | null {
+  return (IDENTIFICATION_STATUSES as readonly string[]).includes(v ?? '') ? v : null;
 }

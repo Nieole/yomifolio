@@ -20,6 +20,7 @@ function serializeAdvanced(params: URLSearchParams, a: AdvancedFilters) {
   setOrDelete(params, 'pmin', a.minProgress !== null ? String(a.minProgress) : null);
   setOrDelete(params, 'pmax', a.maxProgress !== null ? String(a.maxProgress) : null);
   setOrDelete(params, 'days', a.addedWithinDays !== null ? String(a.addedWithinDays) : null);
+  setOrDelete(params, 'ident', a.identification);
 }
 
 describe('parseNumberParam', () => {
@@ -108,6 +109,7 @@ describe('EMPTY_ADVANCED_FILTERS / hasAdvancedFilters', () => {
       minProgress: null,
       maxProgress: null,
       addedWithinDays: null,
+      identification: null,
     });
     expect(hasAdvancedFilters(EMPTY_ADVANCED_FILTERS)).toBe(false);
   });
@@ -186,6 +188,7 @@ describe('parseFiltersFromSearch', () => {
       minProgress: 25,
       maxProgress: null, // empty -> null
       addedWithinDays: null, // non-numeric -> null
+      identification: null,
     });
   });
 
@@ -201,6 +204,7 @@ describe('parseFiltersFromSearch', () => {
       minRating: 8,
       maxRating: null,
       minProgress: 0, // zero must survive the URL round-trip
+      identification: 'identified',
       maxProgress: 100,
       addedWithinDays: 30,
     };

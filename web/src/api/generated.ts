@@ -222,6 +222,12 @@ export interface IssuedCredential {
   token: string;
 }
 
+export interface ScrapeApplyIdentified {
+  success: boolean;
+  outcome: string;
+  identification: SeriesIdentification;
+}
+
 export interface SearchResult {
   hits: SearchHit[];
   total_hits: number;

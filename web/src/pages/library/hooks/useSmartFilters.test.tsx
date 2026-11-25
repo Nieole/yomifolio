@@ -30,6 +30,7 @@ const ADVANCED: AdvancedFilters = {
   minProgress: null,
   maxProgress: null,
   addedWithinDays: 30,
+  identification: null,
 };
 
 // 复刻后端 upsertSmartFilter 的行为：请求体原样落库再回显。

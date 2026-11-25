@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+
+	"yomifolio/internal/application/identification"
 	"yomifolio/internal/bookcontent"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
@@ -61,6 +63,8 @@ type providerHTTP struct {
 	*providerClients
 	store     OrganizationSeriesQuery
 	proposals ProposalQueue
+	// identification records manual-search picks; nil keeps every pick a proposal.
+	identification *identification.Service
 }
 
 // providerClients owns only configured external client factories.

@@ -165,4 +165,19 @@ describe('useSeriesScraping 并发刮削', () => {
     expect(result.current.showScrapeModal).toBe(false);
     expect(result.current.scrapeSeriesDetail).toBeNull();
   });
+
+  it('挑中识别来源的条目时，服务端记为人工确认识别，成功回调带上识别结局', async () => {
+    mockGet();
+    vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { success: true, outcome: 'identified' } } as never);
+    const { result, onSuccess, onError } = renderScraping();
+    await act(async () => {
+      void result.current.startScrape(makeCard(2), 'bangumi');
+    });
+    await deliver(2);
+    await act(async () => {
+      await result.current.applyScrape({ title: result.current.scrapeSearchResults[0].Title });
+    });
+    expect(onSuccess).toHaveBeenCalledWith(2, 'identified');
+    expect(onError).not.toHaveBeenCalled();
+  });
 });

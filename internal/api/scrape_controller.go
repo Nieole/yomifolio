@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/identification"
 	"yomifolio/internal/metadata"
 	"yomifolio/internal/proposal"
@@ -186,6 +187,26 @@ func (c *providerHTTP) applyScrapedMetadata(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// 挑中识别来源的条目即人工确认识别并按识别策略补充，不再生成提案；LLM 不是识别来源，仍走提案。
+	if _, ok := identification.SourceKey(providerName); ok && c.identification != nil {
+		if result.SourceURL == "" {
+			result.SourceURL = scrapeResultSourceURL(providerName, &result)
+		}
+		user, _ := userFromContext(r.Context())
+		view, err := c.identification.ConfirmByOwner(r.Context(), user.ID, seriesID, providerName, &result)
+		switch {
+		case errors.Is(err, delegated.ErrInvalid):
+			jsonError(w, http.StatusBadRequest, "Picked entry has no source id or link")
+		case errors.Is(err, identification.ErrNotFound):
+			jsonError(w, http.StatusNotFound, "Series not found")
+		case err != nil:
+			jsonError(w, http.StatusInternalServerError, "Failed to record identification")
+		default:
+			jsonResponse(w, http.StatusOK, ScrapeApplyIdentified{Success: true, Outcome: "identified", Identification: view})
+		}
+		return
+	}
+
 	// force=1 让用户能把「拒绝过的提案」重新加回队列。没有这个出口，一旦误拒就是死胡同：
 	// 之后每次刮削都会被去重挡下，同一份数据再也进不来。
 	forced := isTruthyParam(r.URL.Query().Get("force"))
@@ -215,6 +236,13 @@ func (c *providerHTTP) applyScrapedMetadata(w http.ResponseWriter, r *http.Reque
 		"field_count": len(queued.Fields),
 		"series":      series,
 	})
+}
+
+// ScrapeApplyIdentified answers a manual-search pick recorded as a human identification.
+type ScrapeApplyIdentified struct {
+	Success        bool                                `json:"success"`
+	Outcome        string                              `json:"outcome"`
+	Identification identification.SeriesIdentification `json:"identification"`
 }
 
 // queueOutcomeForStatus 把一次入队的**非新建**结局折成给前端的 outcome 与文案。

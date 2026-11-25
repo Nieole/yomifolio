@@ -410,13 +410,21 @@ type SeriesListFilters struct {
 	// UserID>0 时进度来源为该用户的 user_series_progress（多用户）；0 表示全局 series_stats。
 	// 不计入 hasAny()——它只切换进度来源，不构成过滤条件。
 	UserID int64
+	// Predicates are extra conditions owned by other modules, each over the series alias s.
+	Predicates []SeriesPredicate
+}
+
+// SeriesPredicate is one SQL condition over the series alias s with its arguments.
+type SeriesPredicate struct {
+	SQL  string
+	Args []any
 }
 
 // hasAny 报告是否存在任一筛选条件，用于决定计数是否走无筛选快路径。
 func (f SeriesListFilters) hasAny() bool {
 	return f.Keyword != "" || f.Letter != "" || f.Status != "" || len(f.Tags) > 0 || len(f.Authors) > 0 ||
 		f.ReadState != "" || f.MinRating != nil || f.MaxRating != nil || f.MinProgress != nil || f.MaxProgress != nil ||
-		f.AddedWithinDays > 0
+		f.AddedWithinDays > 0 || len(f.Predicates) > 0
 }
 
 // buildSeriesSearchQuery 组装系列列表/搜索查询。别名约定：sc = series_stats（全局封面/标签缓存），
@@ -549,6 +557,11 @@ func buildSeriesSearchQuery(libraryID int64, f SeriesListFilters) (baseQuery, pr
 		cutoff := time.Now().UTC().AddDate(0, 0, -f.AddedWithinDays).Format(sqliteDatetimeLayout)
 		filters = append(filters, `s.created_at >= ?`)
 		args = append(args, cutoff)
+	}
+
+	for _, p := range f.Predicates {
+		filters = append(filters, `(`+p.SQL+`)`)
+		args = append(args, p.Args...)
 	}
 
 	whereClause = ""

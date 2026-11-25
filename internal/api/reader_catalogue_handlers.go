@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"yomifolio/internal/application/identification"
 
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
@@ -102,6 +103,15 @@ func (c *ReaderHTTP) searchSeriesPaged(w http.ResponseWriter, r *http.Request) {
 		MinProgress:     parseOptionalFloat(query.Get("minProgress")),
 		MaxProgress:     parseOptionalFloat(query.Get("maxProgress")),
 		AddedWithinDays: parseNonNegativeInt(query.Get("addedWithinDays")),
+	}
+
+	if raw := strings.TrimSpace(query.Get("identification")); raw != "" {
+		status := identification.Status(raw)
+		if !identification.ValidStatus(status) {
+			jsonError(w, http.StatusBadRequest, "Invalid identification status")
+			return
+		}
+		filters.Predicates = append(filters.Predicates, identification.StatusPredicate(status))
 	}
 
 	subject, err := c.currentReadingSubject(r)

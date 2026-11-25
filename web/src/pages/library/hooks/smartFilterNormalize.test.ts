@@ -153,6 +153,7 @@ describe('smartFilterToSnapshot', () => {
       minProgress: null,
       maxProgress: null,
       addedWithinDays: 30,
+      identification: null,
     });
   });
 
