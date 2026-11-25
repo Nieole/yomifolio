@@ -12,19 +12,19 @@ import (
 )
 
 func registerMCPCleanup(server *mcp.Server, service *enrichment.Service, subject delegated.Subject, transportCtx context.Context) {
-	mcp.AddTool(server, &mcp.Tool{Name: "library_start_metadata_cleanup", Description: "Accept 1-20 explicit operation_id/request_key pairs in ONE library for asynchronous cleanup. Independent cleanup permission, no further human confirmation. Disconnect does not cancel; use existing run query/wait/cancel. Check each item's durable cleanup result by request_key; cancelled remainder is unprocessed. Not batch atomic; retries can create a new run but never redo completed item effects.", Annotations: &mcp.ToolAnnotations{}}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.CleanupBatchInput) (*mcp.CallToolResult, delegated.Run, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "library_start_metadata_cleanup", Description: `Accept 1..20 operation_id/request_key pairs in one library for asynchronous snapshot cleanup; returns a run. Not batch atomic; disconnect does not cancel. Read each item later with library_get_metadata_cleanup. Example: {"library_id":1,"operations":[{"operation_id":"op-123","request_key":"clean-op-123"}]}`, Annotations: &mcp.ToolAnnotations{}}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.CleanupBatchInput) (*mcp.CallToolResult, delegated.Run, error) {
 		out, err := service.StartCleanup(ctx, subject, in)
 		return nil, out, publicMCPToolError(err, "invalid cleanup batch", "cleanup unavailable")
 	})
 	type key struct {
 		RequestKey string `json:"request_key"`
 	}
-	mcp.AddTool(server, &mcp.Tool{Name: "library_get_metadata_cleanup", Description: "Read this credential's durable cleanup result by request_key under current cleanup permission. Unknown/unprocessed requests have no receipt. pending means undo already lost but file reclamation incomplete; same-key single cleanup can resume pending only. partial is a durable file failure, not full reclamation.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, in key) (*mcp.CallToolResult, enrichment.CleanupResult, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "library_get_metadata_cleanup", Description: `Read this credential's durable cleanup result by request_key. Unprocessed keys have no receipt. pending: undo already lost, file reclamation incomplete. partial: durable file failure. Example: {"request_key":"clean-op-123"}`, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, in key) (*mcp.CallToolResult, enrichment.CleanupResult, error) {
 		out, err := service.GetCleanup(ctx, subject, in.RequestKey)
 		return nil, out, publicMCPToolError(err, "invalid cleanup key", "cleanup unavailable")
 	})
 
-	mcp.AddTool(server, &mcp.Tool{Name: "library_cleanup_metadata_operation", Description: "Permanently discard ONE operation's rollback snapshots. Requires independent cleanup capability, NOT metadata_write. No per-batch human approval. Minimal audit remains; undo becomes unavailable even when files are protected or deletion fails. Never deletes collection files, current covers, or other operations' retained images. Exact request_key replays the durable result; partial file failure is not full reclamation.", Annotations: &mcp.ToolAnnotations{IdempotentHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.CleanupInput) (*mcp.CallToolResult, enrichment.CleanupResult, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "library_cleanup_metadata_operation", Description: `Permanently discard one operation's rollback snapshots; undo becomes unavailable. Needs the cleanup capability. Never deletes collection files or current covers. Same request_key replays the durable result. Example: {"operation_id":"op-123","request_key":"clean-op-123"}`, Annotations: &mcp.ToolAnnotations{IdempotentHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrichment.CleanupInput) (*mcp.CallToolResult, enrichment.CleanupResult, error) {
 		ctx, cancel := imageRequestContext(ctx, transportCtx)
 		defer cancel()
 		out, err := service.Cleanup(ctx, subject, in)

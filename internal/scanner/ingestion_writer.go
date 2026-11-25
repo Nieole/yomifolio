@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 	"yomifolio/internal/database"
 	"yomifolio/internal/seriesmeta"
@@ -25,6 +26,8 @@ type ingestionWriter struct {
 	metrics           *scanMetrics
 	progress          *scanProgressReporter
 	renames           *renameIndex
+	existing          map[string]bookScanSnapshot
+	onArrivals        func(context.Context, []BookArrival)
 	refreshInterval   time.Duration
 	onBatch           func(string)
 	enqueueCovers     func(context.Context, []coverJob)
@@ -40,6 +43,7 @@ type ingestedBatch struct {
 	seriesIDs map[int64]bool
 	covers    []coverJob
 	rehomes   []claimedArchive
+	arrivals  []BookArrival
 }
 
 // persist publishes cache changes only after the batch transaction commits.
@@ -48,6 +52,7 @@ func (w *ingestionWriter) persist(ctx context.Context, batch []claimedArchive) (
 	seriesCache, lockedFieldsCache := w.seriesCache, w.lockedFieldsCache
 	var coverJobs []coverJob
 	var committedRehomes []claimedArchive
+	var arrivals []BookArrival
 	updatedSeriesIDs := make(map[int64]bool)
 	pendingSeries := make(map[string]database.Series)
 	pendingLocks := make(map[int64]seriesmeta.ScanLocks)
@@ -169,6 +174,9 @@ func (w *ingestionWriter) persist(ctx context.Context, batch []claimedArchive) (
 				w.metrics.uncertainEntries.Add(1)
 				slog.WarnContext(ctx, "Failed to update book identity", "book_id", actualBook.ID, "path", actualBook.Path, "error", err)
 			}
+			if _, known := w.existing[res.book.Path]; !known && res.rehome == nil && res.comicInfo != nil && strings.TrimSpace(res.comicInfo.Series) != "" {
+				arrivals = append(arrivals, BookArrival{SeriesID: actualBook.SeriesID, ComicInfoSeries: res.comicInfo.Series})
+			}
 			if res.coverCandidate != nil && (!actualBook.CoverPath.Valid || actualBook.CoverPath.String == "") {
 				coverJobs = append(coverJobs, coverJob{
 					bookID:    actualBook.ID,
@@ -192,7 +200,7 @@ func (w *ingestionWriter) persist(ctx context.Context, batch []claimedArchive) (
 	for id, locks := range pendingLocks {
 		lockedFieldsCache[id] = locks
 	}
-	return ingestedBatch{seriesIDs: updatedSeriesIDs, covers: coverJobs, rehomes: committedRehomes}, nil
+	return ingestedBatch{seriesIDs: updatedSeriesIDs, covers: coverJobs, rehomes: committedRehomes, arrivals: arrivals}, nil
 }
 
 func (w *ingestionWriter) consume(ctx context.Context, results <-chan interpretedArchive) {
@@ -229,6 +237,9 @@ func (w *ingestionWriter) consume(ctx context.Context, results <-chan interprete
 			}
 			slog.InfoContext(ctx, "Successfully ingested batch", "book_count", len(batch))
 			dirty.touch(committed.seriesIDs)
+			if w.onArrivals != nil && len(committed.arrivals) > 0 {
+				w.onArrivals(ctx, committed.arrivals)
+			}
 			if w.onBatch != nil {
 				w.onBatch("batch_inserted")
 			}

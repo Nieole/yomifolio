@@ -214,8 +214,9 @@ func assertLocalClues(t *testing.T, session *mcp.ClientSession, store database.S
 		} `json:"items"`
 	}
 	_ = json.Unmarshal(raw, &filtered)
-	if len(filtered.Items) != 1 || filtered.Items[0].ID != series {
-		t.Fatalf("ALL missing filter: %s", raw)
+	// Second still lacks a summary, so ANY listed missing field matches both series.
+	if len(filtered.Items) != 2 || filtered.Items[0].ID != series || filtered.Items[1].ID != second.ID {
+		t.Fatalf("ANY missing filter: %s", raw)
 	}
 	// Payload bounds fail rather than silently truncating local evidence.
 	if _, err = store.DB().ExecContext(ctx, `UPDATE series SET path=? WHERE id=?`, filepath.Join(root, strings.Repeat("x", 250<<10)), second.ID); err != nil {

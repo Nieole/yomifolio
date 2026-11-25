@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -89,4 +91,43 @@ func listOnlyGranted(server *mcp.Server, tools grantedTools) {
 			return &filtered, nil
 		}
 	})
+}
+
+// copyStructuredAsText gives every successful structured result its JSON text copy, so clients
+// that read only text content see the same payload. Tools need not remember it themselves.
+func copyStructuredAsText(server *mcp.Server) {
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, request)
+			called, ok := result.(*mcp.CallToolResult)
+			if method != "tools/call" || err != nil || !ok || called.IsError || called.StructuredContent == nil {
+				return result, err
+			}
+			raw, e := json.Marshal(called.StructuredContent)
+			if e != nil || hasTextCopy(called.Content, raw) {
+				return result, err
+			}
+			copied := *called
+			copied.Content = append([]mcp.Content{&mcp.TextContent{Text: string(raw)}}, called.Content...)
+			return &copied, nil
+		}
+	})
+}
+
+func hasTextCopy(content []mcp.Content, raw []byte) bool {
+	var want any
+	if json.Unmarshal(raw, &want) != nil {
+		return false
+	}
+	for _, block := range content {
+		text, ok := block.(*mcp.TextContent)
+		if !ok {
+			continue
+		}
+		var got any
+		if json.Unmarshal([]byte(text.Text), &got) == nil && reflect.DeepEqual(got, want) {
+			return true
+		}
+	}
+	return false
 }

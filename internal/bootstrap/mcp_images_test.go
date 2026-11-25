@@ -140,6 +140,9 @@ func assertImageEvidence(t *testing.T, session *mcp.ClientSession, store databas
 		if bytes.Contains(raw, []byte(root)) {
 			t.Fatal("image path leak")
 		}
+		if !wantError {
+			assertTextCopy(t, name, out)
+		}
 		return out
 	}
 	check := func(out *mcp.CallToolResult, n int) {

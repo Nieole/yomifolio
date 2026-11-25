@@ -102,6 +102,7 @@ func TestMCPFranchiseRelationAddAndUndo(t *testing.T) {
 	if res.IsError || added.Kind != "relation" || added.Outcome != "changed" || added.Relation == nil || added.Relation.TargetSeries != b {
 		t.Fatalf("add %+v %+v", added, res)
 	}
+	assertTextCopy(t, "library_add_series_relation", res)
 	if rows := forward(a); len(rows) != 1 || rows[0].TargetSeriesID != b || rows[0].RelationType != "sequel" {
 		t.Fatalf("relations %+v", rows)
 	}
