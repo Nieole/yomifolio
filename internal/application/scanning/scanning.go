@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 	"yomifolio/internal/application"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
@@ -51,6 +52,13 @@ type Service struct {
 	config    func() config.Config
 	effects   Effects
 	coverRuns *coverRunQueues
+	scanned   func(ctx context.Context, libraryID int64, since time.Time)
+}
+
+// SetLibraryScanned registers what follows a completed ordinary library scan, given the time the
+// scan started. Assembly sets it before any run is admitted.
+func (c *Service) SetLibraryScanned(fn func(ctx context.Context, libraryID int64, since time.Time)) {
+	c.scanned = fn
 }
 
 // New assembles the scan use cases before any run is admitted.
@@ -135,6 +143,7 @@ func (c *Service) scanLibrary(admission context.Context, lib database.Library, f
 	spec.LibraryIDs = []int64{lib.ID}
 	body := task.Body(func(ctx context.Context, handle *runhandle.Handle) (task.Result, error) {
 		defer c.effects.PurgeReadingPaths()
+		started := time.Now()
 		// 把**运行句柄**包成**扫描观察者**一起交出去：扫描器的报文不带身份，
 		// 「这次扫描的进度写到哪」由这次交出的是谁回答。
 		outcome, err := c.scanner.IngestLibrary(ctx, lib.ID, lib.Path, scanner.LibraryScanOptions{Force: force, SkipCovers: policy != nil}, NewObserver(handle))
@@ -155,6 +164,9 @@ func (c *Service) scanLibrary(admission context.Context, lib database.Library, f
 		c.effects.WarmStats("scan_library_completed")
 		if policy == nil {
 			c.effects.Backfill(ctx, "scan_library")
+			if c.scanned != nil {
+				c.scanned(ctx, lib.ID, started)
+			}
 		}
 		return task.Result{Params: map[string]string{"name": lib.Name}}, nil
 	})

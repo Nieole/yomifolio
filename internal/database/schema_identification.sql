@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS series_identification_decisions (
  recheck_reason TEXT NOT NULL DEFAULT '',
  not_found_at DATETIME,
  not_found_sources TEXT NOT NULL DEFAULT '[]',
+ -- Sources enabled when the not-found verdict's packet was fetched, searched or not. A source
+ -- outside both lists counts as newly enabled and reopens the series.
+ not_found_considered TEXT NOT NULL DEFAULT '[]',
  FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS identification_history_derivations (

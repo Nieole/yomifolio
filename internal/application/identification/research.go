@@ -155,7 +155,7 @@ func (s *Service) runResearch(ctx context.Context, h *runhandle.Handle, seriesID
 	for i := range scratch.Sources {
 		scratch.Sources[i].Status = EvidenceUnavailable
 	}
-	available, err := s.searchInto(ctx, h, s.prefetch.Config(), &scratch, []string{query}, excluded, candidatesPerSource)
+	available, err := s.searchInto(ctx, h, s.prefetch.Config(), &scratch, []string{query}, excluded, candidatesPerSource, nil)
 	if err != nil {
 		return task.Result{}, err
 	}
