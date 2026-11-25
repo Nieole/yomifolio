@@ -134,6 +134,12 @@ func TestOwnerIdentifiesFromManualSearchAndFiltersLibrary(t *testing.T) {
 		t.Fatalf("replacement queued %d proposals", n)
 	}
 
+	// Picking the identified entry again changes nothing.
+	request("POST", fmt.Sprintf("/series/%d/scrape-apply?provider=bangumi", alpha), string(found.Results[1]), 200)
+	if again := identification(); len(again.Identifications) != 1 || again.Identifications[0].EntryID != "102" || len(again.ExcludedCandidates) != 1 {
+		t.Fatalf("repick changed the identification: %+v", again)
+	}
+
 	request("PUT", fmt.Sprintf("/series/%d/identification/owner-review", ids["Charlie"]), "", 200)
 	names := func(query string) []string {
 		t.Helper()

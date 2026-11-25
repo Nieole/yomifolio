@@ -199,6 +199,8 @@ func (c *providerHTTP) applyScrapedMetadata(w http.ResponseWriter, r *http.Reque
 			jsonError(w, http.StatusBadRequest, "Picked entry has no source id or link")
 		case errors.Is(err, identification.ErrNotFound):
 			jsonError(w, http.StatusNotFound, "Series not found")
+		case errors.Is(err, delegated.ErrDenied):
+			jsonError(w, http.StatusForbidden, "Not allowed to change this series")
 		case err != nil:
 			jsonError(w, http.StatusInternalServerError, "Failed to record identification")
 		default:

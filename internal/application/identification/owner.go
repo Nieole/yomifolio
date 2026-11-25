@@ -65,6 +65,7 @@ func (s *Service) ConfirmByOwner(ctx context.Context, userID int64, seriesID int
 	case err != nil:
 		return SeriesIdentification{}, err
 	case oldEntry == entry:
+		_ = tx.Rollback()
 		return s.Get(ctx, seriesID)
 	default:
 		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO series_excluded_candidates(series_id,source,entry_id,entry_url,origin,created_at) VALUES(?,?,?,?,?,?)`,
