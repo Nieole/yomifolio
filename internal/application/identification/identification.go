@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"time"
 
@@ -101,6 +102,8 @@ type Service struct {
 	now       func() time.Time
 	prefetch  *PrefetchAccess
 	throttle  *throttle
+	// coverTransport carries candidate cover fetches; nil is the default network.
+	coverTransport http.RoundTripper
 }
 
 // New builds the module. now is the module's only clock; nil means the real clock.
