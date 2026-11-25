@@ -2,10 +2,10 @@ package bootstrap_test
 
 import (
 	"encoding/json"
-	"reflect"
-	"strings"
 	"net/http/httptest"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
