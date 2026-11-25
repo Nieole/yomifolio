@@ -1,6 +1,9 @@
 package database
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // ScanIngestionWrite is the batch's series, book, evidence and append-only association capability.
 // It cannot read or mutate unrelated features or expose a database handle.
@@ -14,6 +17,7 @@ type ScanIngestionWrite interface {
 	LinkSeriesTag(context.Context, LinkSeriesTagParams) error
 	UpsertAuthor(context.Context, UpsertAuthorParams) (Author, error)
 	LinkSeriesAuthor(context.Context, LinkSeriesAuthorParams) error
+	SourceBackedFields(context.Context, Series) ([]string, error)
 }
 
 // WithScanIngestion keeps the callback's capability scoped to one SQLite write transaction.
@@ -49,4 +53,32 @@ func (tx scanIngestionWrite) UpsertAuthor(ctx context.Context, p UpsertAuthorPar
 }
 func (tx scanIngestionWrite) LinkSeriesAuthor(ctx context.Context, p LinkSeriesAuthorParams) error {
 	return tx.q.LinkSeriesAuthor(ctx, p)
+}
+
+// SourceBackedFields names the series' summary, publisher, status and rating fields whose current
+// value still equals the value a metadata source recorded for it, so a scan leaves them alone.
+func (tx scanIngestionWrite) SourceBackedFields(ctx context.Context, s Series) ([]string, error) {
+	rows, err := tx.q.db.QueryContext(ctx, `SELECT field_name, value FROM series_metadata_provenance WHERE series_id=? AND field_name IN ('summary','publisher','status','rating')`, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	current := map[string]string{"summary": s.Summary.String, "publisher": s.Publisher.String, "status": s.Status.String}
+	var out []string
+	for rows.Next() {
+		var field, value string
+		if err = rows.Scan(&field, &value); err != nil {
+			return nil, err
+		}
+		if field == "rating" {
+			if raw, e := json.Marshal(s.Rating.Float64); e == nil && s.Rating.Valid && string(raw) == value {
+				out = append(out, field)
+			}
+			continue
+		}
+		if v, ok := current[field]; ok && value != "" && v == value {
+			out = append(out, field)
+		}
+	}
+	return out, rows.Err()
 }

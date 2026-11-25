@@ -105,7 +105,8 @@ func (c *ReaderHTTP) searchSeriesPaged(w http.ResponseWriter, r *http.Request) {
 		AddedWithinDays: parseNonNegativeInt(query.Get("addedWithinDays")),
 	}
 
-	if raw := strings.TrimSpace(query.Get("identification")); raw != "" {
+	// The identification filter is the owner's; other readers' searches ignore it.
+	if raw := strings.TrimSpace(query.Get("identification")); raw != "" && isAdminRequest(r) {
 		status := identification.Status(raw)
 		if !identification.ValidStatus(status) {
 			jsonError(w, http.StatusBadRequest, "Invalid identification status")
@@ -601,4 +602,10 @@ func (c *ReaderHTTP) getSeriesByLibrary(w http.ResponseWriter, r *http.Request) 
 		series = []database.ListSeriesByLibraryRow{}
 	}
 	jsonResponse(w, http.StatusOK, series)
+}
+
+// isAdminRequest reports whether the signed-in user is an administrator.
+func isAdminRequest(r *http.Request) bool {
+	user, ok := userFromContext(r.Context())
+	return ok && user.IsAdmin()
 }

@@ -108,7 +108,7 @@ On connect, the initialization `instructions` describe the loop: claim a batch, 
 Before an agent can claim anything, the server needs evidence packets: start a prefetch from the library's (or the whole collection's) batch-scrape button. Afterwards, every completed library scan prefetches its new series by itself.
 
 1. `library_claim_identification_batch` hands out up to 20 series with their evidence packets (local clues plus up to 3 candidates per source) under a 30-minute lease. Parallel claims never overlap.
-2. `library_submit_identification_verdicts` takes one verdict per series with a one-sentence reason: `identify` (one candidate per source, several sources allowed), `not_found`, or `report` with a category (`ambiguous_candidates`, `uncertain_edition`, `suspected_unlisted`). Results come back per series; the same `request_key` replays.
+2. `library_submit_identification_verdicts` takes one verdict per series with a one-sentence reason: `identify` (one candidate per source, several sources allowed), `not_found`, or `report` with a category (`ambiguous_candidates`, `uncertain_edition`, `suspected_unlisted`). Verdicts are accepted only for unprocessed series or series you hold a lease on. Results come back per series; retrying the same `request_key` runs only the verdicts not yet recorded, then replays.
 3. Claim again. An empty claim says why: `all_processed`, `prefetch_pending` (packets still being fetched — wait and retry) or `all_claimed` (other agents hold the rest).
 
 Once a series is identified the server fills empty fields, appends filtered tags and source links, and leaves an undoable receipt; covers are not replaced. Reported series land on the owner's **Pending** page. The other tools are primitives for when a packet is not enough or a past verdict was wrong.
@@ -131,7 +131,7 @@ Every tool description stays short and ends with a call example. Every successfu
 - `library_start_scan` is not idempotent: a queued scan may coalesce, otherwise another run is accepted.
 - Restarting the service retains interrupted history but does not replay dispatched work.
 - Exercised combinations are the official Go SDK v1.8.0 client with protocol `2025-11-25`; other clients and protocol versions are not compatibility guarantees.
-- An agent can only replace identifications an agent made; a human-confirmed identification can only be challenged with `library_report_series_issue` (`challenged_human_identification`), which puts the series up for recheck.
+- An agent can only replace identifications an agent made, and not while the series waits for a human or a recheck; a human-confirmed identification (including one the owner picked after the agent) can only be challenged with `library_report_series_issue` (`challenged_human_identification`), which puts the series up for recheck. An agent can undo only receipts left by a credential, never the owner's.
 - Series the owner marked as reviewed are never handed out, and excluded candidates (vetoed by the owner) never appear in a packet.
 - Evidence packets older than 30 days are refreshed in the background before they are handed out again; a not-found series is reopened only when a new source is enabled.
 - Misgrouped folders, duplicate series and tag cleanup are report-only: agents cannot regroup, merge or rename.

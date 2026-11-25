@@ -186,7 +186,10 @@ func TestOwnerPendingPage(t *testing.T) {
 	waitPrefetchRuns(t, request, "completed", 1)
 	submit("reports", report("Alpha", "ambiguous_candidates"), report("Bravo", "uncertain_edition"), report("Charlie", "suspected_unlisted"),
 		map[string]any{"series_id": ids["Delta"], "verdict": "identify", "identifications": []map[string]any{{"source": "bangumi", "entry_id": "401"}}, "reason": "title matches"})
-	submit("note", report("Delta", "tag_problem"))
+	// A note on an identified series goes through the report tool; verdicts are for unprocessed series.
+	if res, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "library_report_series_issue", Arguments: map[string]any{"series_id": ids["Delta"], "category": "tag_problem", "reason": "Delta needs a human: tag_problem"}}); e != nil || res.IsError {
+		t.Fatalf("note %+v %v", res, e)
+	}
 
 	// The page lists the three identification reports and the note, with evidence and the agent's reason.
 	all := list("")

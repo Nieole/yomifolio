@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/database"
 	"yomifolio/internal/proposal"
 )
@@ -42,12 +43,14 @@ type metadataReviewView struct {
 }
 
 type metadataProvenanceView struct {
-	FieldName  string    `json:"field_name"`
-	Label      string    `json:"label"`
-	Value      string    `json:"value"`
-	Source     string    `json:"source"`
-	SourceURL  string    `json:"source_url"`
-	Confidence float64   `json:"confidence"`
+	FieldName  string  `json:"field_name"`
+	Label      string  `json:"label"`
+	Value      string  `json:"value"`
+	Source     string  `json:"source"`
+	SourceURL  string  `json:"source_url"`
+	Confidence float64 `json:"confidence"`
+	// Identified marks a value an identification wrote; its confidence is not a probability.
+	Identified bool      `json:"identified"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
@@ -222,6 +225,7 @@ func provenanceToView(row database.SeriesMetadataProvenance) metadataProvenanceV
 		Source:     row.Source,
 		SourceURL:  row.SourceUrl,
 		Confidence: row.Confidence,
+		Identified: row.EvidenceKind == enrichment.EvidenceIdentification,
 		UpdatedAt:  row.UpdatedAt,
 	}
 }

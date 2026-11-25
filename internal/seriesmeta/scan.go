@@ -37,6 +37,18 @@ func ParseScanLocks(value sql.NullString) ScanLocks {
 	return locks
 }
 
+// Keeping returns the locks plus fields the scan must leave as they are without locking them.
+func (l ScanLocks) Keeping(fields []string) ScanLocks {
+	out := ScanLocks{fields: make(map[string]bool, len(l.fields)+len(fields))}
+	for field := range l.fields {
+		out.fields[field] = true
+	}
+	for _, field := range fields {
+		out.fields[field] = true
+	}
+	return out
+}
+
 // PrepareScanInitial supplies creation defaults without creating a series or transaction.
 func PrepareScanInitial(directoryName string, info *parser.ComicInfo) ScanMetadata {
 	result := scanArchiveMetadata(info)

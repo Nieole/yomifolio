@@ -102,7 +102,12 @@ func (w *ingestionWriter) persist(ctx context.Context, batch []claimedArchive) (
 					if staged, ok := pendingLocks[seriesID]; ok {
 						locks = staged
 					}
-					metadata := seriesmeta.PrepareScanUpdate(existingS, locks, res.seriesName, res.comicInfo)
+					// A value a metadata source wrote and nobody changed since outranks ComicInfo.
+					sourced, err := q.SourceBackedFields(ctx, existingS)
+					if err != nil {
+						return err
+					}
+					metadata := seriesmeta.PrepareScanUpdate(existingS, locks.Keeping(sourced), res.seriesName, res.comicInfo)
 					// Identity and counts stay in the scanner's single batch upsert.
 					_, _ = q.UpsertSeriesByPath(ctx, database.UpsertSeriesByPathParams{
 						LibraryID:    libIDInt,
