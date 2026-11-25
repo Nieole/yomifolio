@@ -6,6 +6,15 @@
 
 ### 🏷️ 未发布
 
+- 新增 MCP 系列识别主循环：服务端预先为每个系列抓好证据包（本地线索 + 各来源最多 3 条候选及可核对的比对信号），agent 用 `library_claim_identification_batch` 一次领取最多 20 个系列（30 分钟租约，并发领取不重叠），用 `library_submit_identification_verdicts` 逐系列提交「识别为某来源条目」「查无此作」或「上报」并附一句理由。识别结论按系列 × 来源持久保存，识别状态（未处理、已识别、待人工、待复核、查无此作、已审定）由结论推导；升级时从历史提案一次性推导初始状态。初始化说明写明主循环，授予能力即同意，agent 直接写入。
+- 识别确认后（无论 agent 还是人确认）服务端按固定策略补充元数据并留下可撤销、可清理的收据：文本字段按来源优先级补空，标题等于目录名时视为扫描占位可替换，评分缺失时取各来源等权十分制均值，标签按投票数阈值、黑名单与每系列上限过滤后追加，来源链接取并集；封面不替换。该系列仍待审的旧提案以「被识别取代」结案。来源优先级与标签策略可在配置里调整。
+- 新增证据包预取：全库与资料库的批量刮削按钮改为启动预取（可暂停、取消，再次发起从未就绪的系列继续），不再批量生成取第一条结果的提案；资料库扫描完成后自动为新系列预取，超过 30 天的证据包在领取前后台刷新，查无此作的系列在启用新来源后重开。各来源由服务端统一限速。
+- 新增 MCP 识别原语：自定义词重搜单个系列（`library_research_series`）、识别图片（本地封面、指定页缩略图与证据包候选封面，`library_get_identification_images`）、识别进度、撤换 agent 自己的识别（`library_replace_identification`）、改正仍为来源原值的字段（`library_correct_series_field`）、作者校正与封面改善独立成工具（`library_correct_series_authors`、`library_improve_series_cover`）、作品群关系写入（`library_add_series_relation`）、跨库查重与标签统计，以及不改识别状态的问题上报（`library_report_series_issue`）。
+- 新增待人工页：列出 agent 上报的难判系列、待复核系列与问题备注，显示证据包与 agent 的理由，可挑候选、否决候选、判为查无此作、自定义重搜、设为已审定或关闭备注。系列详情页新增识别区（各来源结论、确认者与时间、条目链接，可撤换、设为或撤回已审定）；资料库筛选新增识别状态；单系列手动搜索挑中条目即记为人工确认的识别。
+- 新书的 ComicInfo 系列名与已有识别结论矛盾时，系列转为待复核，原识别带来的字段不动。
+- 移除 MCP 细粒度识别链与内部模型工具：`library_search_sources`、`library_get_source_search`、`library_propose_match`、`library_get_match_proposal`、`library_get_enrichment_state`、`library_enrich_metadata`、`library_enrich_metadata_batch`、`library_assess_match`、`library_get_model_operation` 与 `internal_llm` 能力不再提供；历史额度记录保留但不再可查。作者与封面原语的期望值改从 `library_get_series` 的 `current` 读取。
+- MCP 工具契约整改：每个工具描述约 400 字符以内并附调用示例；拒绝附一条下一步提示而不泄露对象是否存在；`library_find_series` 的 `missing_fields` 改为任一字段缺失即命中。
+
 - 修复 MCP 工具清单不随凭据能力变化：`tools/list` 只列出当前凭据已授予能力覆盖的工具，收紧能力后下一次清单立即不再出现被收回的工具（此前始终列出全部 26 个）。运行读取与运行清单（`library_get_run`、`library_wait_run`、`library_cancel_run`、`library_list_runs`）随任一能力可见，其余工具各归一项能力。清单只是披露当前授权：工具仍全部注册，调用清单之外的工具照旧进入处理器并被同一句拒绝挡住，因此不会因清单过滤而改变鉴权行为。
 
 - 修复 MCP 工具结果只把载荷放进 `structuredContent`、文本块仅有“见 structuredContent”提示：发现、匹配、元数据与清理类工具现在同时返回载荷 JSON 文本，仅供文本读取的客户端也能拿到结果；相应把传输层信封放宽到覆盖两份序列化结果与 64 KiB 请求体上限。
