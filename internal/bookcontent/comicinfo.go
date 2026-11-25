@@ -2,6 +2,7 @@ package bookcontent
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 
 	"yomifolio/internal/config"
@@ -20,6 +21,7 @@ type ComicInfoClue struct {
 	Writer    string `json:"writer,omitempty"`
 	Penciller string `json:"penciller,omitempty"`
 	Publisher string `json:"publisher,omitempty"`
+	Year      int    `json:"year,omitempty"`
 }
 
 // ComicInfo resolves current book identity under library admission and returns no retained handles.
@@ -79,5 +81,10 @@ func readComicInfo(ctx context.Context, path string) ComicInfoClue {
 	if err != nil {
 		return ComicInfoClue{Status: "corrupt"}
 	}
-	return ComicInfoClue{Status: "available", Title: info.Title, Series: info.Series, Number: info.Number, Volume: info.Volume, Writer: info.Writer, Penciller: info.Penciller, Publisher: info.Publisher}
+	// Year is read on its own so the write-back model stays unchanged.
+	var dated struct {
+		Year parser.LenientInt `xml:"Year"`
+	}
+	_ = xml.Unmarshal(raw, &dated)
+	return ComicInfoClue{Status: "available", Title: info.Title, Series: info.Series, Number: info.Number, Volume: info.Volume, Writer: info.Writer, Penciller: info.Penciller, Publisher: info.Publisher, Year: int(dated.Year)}
 }

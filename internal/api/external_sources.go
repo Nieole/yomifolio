@@ -12,6 +12,8 @@ type ExternalSources struct {
 	Metadata func(config.Config, string) metadata.Provider
 	// AI serves grouping, recommendations and connection tests with their resolved inputs.
 	AI func(provider, apiMode, baseURL, requestPath, model, apiKey string, timeout int) metadata.AIProvider
+	// Unthrottled turns off the server's per-source rate limit; only test assemblies set it.
+	Unthrottled bool
 }
 
 func (s ExternalSources) metadata(cfg config.Config, name string) metadata.Provider {

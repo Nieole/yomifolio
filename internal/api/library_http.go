@@ -44,7 +44,13 @@ type maintenanceHTTP struct {
 	initials           interface{ BackfillSeriesInitials(context.Context) error }
 	maintenance        *maintenance.Service
 	intelligence       *intelligence.Service
+	prefetch           EvidencePrefetch
 	getMetadataFetcher func(string) metadata.Fetcher
+}
+
+// EvidencePrefetch starts identification evidence prefetch over one library, or all when 0.
+type EvidencePrefetch interface {
+	StartPrefetch(ctx context.Context, libraryID int64, trigger task.Trigger) (task.Launched, error)
 }
 type diskHTTP struct {
 	store    ComicInfoQueries
@@ -125,7 +131,7 @@ func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snaps
 	return httpFamilies{
 		removal:     &removalHTTP{store: d.Removal, engine: d.Runs.Engine, databasePath: databasePath, invalidateDashboardStatsCache: invalidate},
 		library:     &libraryHTTP{store: d.Queries, libraryManagement: d.Management, scans: d.Scans},
-		maintenance: &maintenanceHTTP{initials: d.Initials, maintenance: d.Maintenance, intelligence: d.Intelligence, getMetadataFetcher: fetcher},
+		maintenance: &maintenanceHTTP{initials: d.Initials, maintenance: d.Maintenance, intelligence: d.Intelligence, prefetch: d.Prefetch, getMetadataFetcher: fetcher},
 		disk:        &diskHTTP{store: d.ComicInfo, diskJobs: d.Disk, external: d.External, content: content, engine: d.Runs.Engine},
 		relocation:  &relocationHTTP{store: d.Queries, moves: d.Moves, relocation: d.Relocation},
 		storage:     &storageHTTP{store: d.Queries, currentConfig: snapshot, taskEngine: projection},

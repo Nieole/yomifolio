@@ -25,6 +25,29 @@ func (c *administrationHTTP) withdrawOwnerReviewed(w http.ResponseWriter, r *htt
 	})
 }
 
+// getSeriesEvidence reads the stored evidence packet; a series without one is 404.
+func (c *administrationHTTP) getSeriesEvidence(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id, err := strconv.ParseInt(chi.URLParam(r, "seriesId"), 10, 64)
+	if err != nil || id <= 0 {
+		jsonError(w, http.StatusBadRequest, "Invalid series id")
+		return
+	}
+	if c.identification == nil {
+		http.NotFound(w, r)
+		return
+	}
+	packet, err := c.identification.Evidence(r.Context(), id)
+	switch {
+	case errors.Is(err, identification.ErrNotFound):
+		jsonError(w, http.StatusNotFound, "Evidence packet not found")
+	case err != nil:
+		jsonError(w, http.StatusInternalServerError, "Identification unavailable")
+	default:
+		jsonResponse(w, http.StatusOK, packet)
+	}
+}
+
 func (c *administrationHTTP) respondIdentification(w http.ResponseWriter, r *http.Request, run func(int64) (identification.SeriesIdentification, error)) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(chi.URLParam(r, "seriesId"), 10, 64)

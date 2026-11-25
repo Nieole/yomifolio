@@ -200,7 +200,7 @@ export default function Layout() {
 
     const handleScrapeLibrary = async (id: string) => {
         try {
-            await apiClient.post(`/api/libraries/${id}/scrape`, { provider: 'bangumi' });
+            await apiClient.post(`/api/libraries/${id}/scrape`);
             showToast(t('layout.toast.scrapeQueued'), 'success');
         } catch (error) {
             console.error("Trigger scrape failed", error);

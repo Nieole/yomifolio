@@ -53,3 +53,9 @@ CREATE TABLE IF NOT EXISTS identification_history_derivations (
  name TEXT PRIMARY KEY,
  derived_at DATETIME NOT NULL
 );
+CREATE TABLE IF NOT EXISTS series_evidence_packets (
+ series_id INTEGER PRIMARY KEY,
+ packet TEXT NOT NULL,
+ fetched_at DATETIME NOT NULL,
+ FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+);
