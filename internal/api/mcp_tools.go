@@ -38,6 +38,8 @@ var listingCapability = map[string]string{
 	"library_undo_metadata_operation": delegated.MetadataWrite,
 	"library_research_series":         delegated.MetadataWrite,
 	"library_add_series_relation":     delegated.MetadataWrite,
+	"library_correct_series_authors":  delegated.MetadataWrite,
+	"library_improve_series_cover":    delegated.MetadataWrite,
 
 	"library_claim_identification_batch":     delegated.MetadataWrite,
 	"library_submit_identification_verdicts": delegated.MetadataWrite,
