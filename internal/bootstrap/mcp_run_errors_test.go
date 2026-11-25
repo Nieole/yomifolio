@@ -168,7 +168,8 @@ func TestMCPRunPersistenceErrorsStayPrivate(t *testing.T) {
 		t.Fatalf("failed admission created ghost run: %s", raw)
 	}
 	call("library_wait_run", map[string]any{"run_id": 1, "timeout_ms": 30001}, "invalid run parameters")
-	call("library_get_run", map[string]any{"run_id": -1}, "delegated access denied")
+	// A denial names the next step without telling unknown from unauthorized.
+	call("library_get_run", map[string]any{"run_id": -1}, "delegated access denied; IDs must come from this credential's own query, list or claim results")
 	// A broken SQLite view preserves authentication/library queries but fails all run reads.
 	exec(`ALTER TABLE runs RENAME TO saved_runs`)
 	exec(`CREATE VIEW runs AS SELECT * FROM "private-run-table"`)
