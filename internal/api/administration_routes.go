@@ -18,6 +18,7 @@ func (c *administrationHTTP) mount(r chi.Router) {
 	r.Delete("/mcp/credentials/{credentialId}", c.revokeMCPCredential)
 	r.Get("/series/{seriesId}/identification", c.getSeriesIdentification)
 	r.Get("/series/{seriesId}/identification/evidence", c.getSeriesEvidence)
+	r.Post("/series/{seriesId}/identification/research", c.startSeriesResearch)
 	r.Put("/series/{seriesId}/identification/owner-review", c.markOwnerReviewed)
 	r.Delete("/series/{seriesId}/identification/owner-review", c.withdrawOwnerReviewed)
 	r.Get("/system/performance", c.getSystemPerformance)

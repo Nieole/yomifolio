@@ -165,18 +165,22 @@ func TestIdentificationIncrementalPrefetch(t *testing.T) {
 	snapshot = cfg.Snapshot()
 	snapshot.Scrapers.MALClientID = "client"
 	cfg.Replace(&snapshot)
-	bangumiBefore := len(sources.seen("bangumi"))
+	bangumiBefore, mangadexBefore := len(sources.seen("bangumi")), len(sources.seen("mangadex"))
 	if got := packets(claim()); got["Alpha"].SeriesID != 0 || got["Bravo"].SeriesID != 0 || got["Charlie"].SeriesID == 0 {
 		t.Fatalf("claim right after enabling a source %+v", got)
 	}
 	waitPrefetchRuns(t, request, "completed", 2)
 	reopened := packets(claim())
 	alpha := reopened["Alpha"]
-	if alpha.SeriesID == 0 || len(alpha.Sources) != 1 || alpha.Sources[0].Source != "myanimelist" || reopened["Bravo"].SeriesID != 0 {
+	malAvailable := false
+	for _, src := range alpha.Sources {
+		malAvailable = malAvailable || src.Source == "myanimelist" && src.Status == "available"
+	}
+	if alpha.SeriesID == 0 || !malAvailable || reopened["Bravo"].SeriesID != 0 {
 		t.Fatalf("reopened claim %+v", reopened)
 	}
-	if got := len(sources.seen("bangumi")); got != bangumiBefore {
-		t.Fatalf("reopening searched old sources again: %d bangumi queries, want %d", got, bangumiBefore)
+	if got := len(sources.seen("bangumi")) + len(sources.seen("mangadex")); got != bangumiBefore+mangadexBefore {
+		t.Fatalf("reopening searched old sources again: %d bangumi and mangadex queries, want %d", got, bangumiBefore+mangadexBefore)
 	}
 	submit("s-2", map[string]any{"series_id": ids["Alpha"], "verdict": "not_found", "reason": "not on myanimelist either"})
 	if v := status("Alpha"); v.Status != "not_found" || !slices.Equal(v.NotFoundSources, []string{"anilist", "bangumi", "myanimelist"}) {
