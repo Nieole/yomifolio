@@ -275,6 +275,7 @@ export const messages: MessageCatalog = {
     'identificationPending.category.suspected_duplicate': 'Suspected duplicate',
     'identificationPending.category.tag_problem': 'Tag problem',
     'identificationPending.category.needs_recheck': 'Needs recheck',
+    'identificationPending.category.challenged_human_identification': 'Challenged human identification',
     'identificationPending.empty': 'Nothing needs attention',
     'identificationPending.loadFailed': 'Failed to load the pending list',
     'identificationPending.actionFailed': 'Action failed',

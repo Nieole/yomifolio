@@ -275,6 +275,7 @@ export const messages: MessageCatalog = {
     'identificationPending.category.suspected_duplicate': '疑似重复',
     'identificationPending.category.tag_problem': '标签问题',
     'identificationPending.category.needs_recheck': '待复核',
+    'identificationPending.category.challenged_human_identification': '质疑人工识别',
     'identificationPending.empty': '没有需要处理的系列',
     'identificationPending.loadFailed': '读取待人工列表失败',
     'identificationPending.actionFailed': '操作失败',

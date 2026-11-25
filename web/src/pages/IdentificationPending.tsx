@@ -11,7 +11,7 @@ import type { EvidencePacket, PendingItem, PendingOutcome, PendingPage, SeriesId
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 
-const categories = ['ambiguous_candidates', 'uncertain_edition', 'suspected_unlisted', 'needs_recheck', 'suspected_misgrouping', 'suspected_duplicate', 'tag_problem'];
+const categories = ['ambiguous_candidates', 'uncertain_edition', 'suspected_unlisted', 'needs_recheck', 'challenged_human_identification', 'suspected_misgrouping', 'suspected_duplicate', 'tag_problem'];
 const pageSize = 20;
 
 type Translate = ReturnType<typeof useI18n>['t'];

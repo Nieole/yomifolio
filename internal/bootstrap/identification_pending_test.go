@@ -223,6 +223,23 @@ func TestOwnerPendingPage(t *testing.T) {
 		t.Fatalf("bravo supplemented %q %q %v", title, publisher, err)
 	}
 
+	// A challenged human identification puts Bravo up for recheck; the page lists it under
+	// needs_recheck, and picking the candidate again resolves the recheck and the challenge.
+	if res, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "library_report_series_issue", Arguments: map[string]any{"series_id": ids["Bravo"], "category": "challenged_human_identification", "reason": "volume count fits entry 202"}}); e != nil || res.IsError {
+		t.Fatalf("challenge %+v %v", res, e)
+	}
+	recheck := list("?category=needs_recheck")
+	if !slices.Equal(names(recheck), []string{"Bravo"}) || recheck.Items[0].Status != "needs_recheck" || !strings.Contains(recheck.Items[0].RecheckReason, "volume count fits entry 202") {
+		t.Fatalf("recheck page %+v", recheck)
+	}
+	if v := list("?category=challenged_human_identification"); !slices.Equal(names(v), []string{"Bravo"}) {
+		t.Fatalf("challenge filter %+v", v)
+	}
+	resolved := act("POST", fmt.Sprintf("/identification/pending/%d/confirm", ids["Bravo"]), `{"source":"bangumi","entry_id":"201"}`, 200)
+	if resolved.Status != "identified" || resolved.Item != nil {
+		t.Fatalf("resolve recheck %+v", resolved)
+	}
+
 	// Vetoing a candidate excludes it: it leaves the evidence and cannot be picked any more.
 	vetoed := act("POST", fmt.Sprintf("/identification/pending/%d/exclude", ids["Charlie"]), `{"source":"bangumi","entry_id":"301"}`, 200)
 	if vetoed.Item == nil || !slices.Equal(vetoed.Item.candidates("bangumi"), []string{"302"}) {

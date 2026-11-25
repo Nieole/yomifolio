@@ -249,7 +249,7 @@ func (s *Service) ConfirmByHuman(ctx context.Context, actor delegated.Subject, s
 		return err
 	}
 	now := s.now().UTC()
-	applied, err := s.confirmIdentification(ctx, tx, actor, seriesID, []Conclusion{{Source: ref.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle,
+	op, err := s.confirmIdentification(ctx, tx, actor, seriesID, []Conclusion{{Source: ref.Source, EntryID: c.EntryID, EntryURL: c.EntryURL, SourceTitle: c.Title, OriginalName: c.OriginalTitle,
 		Aliases: []string{}, Confirmer: ConfirmedByHuman, ConfirmerUserID: actor.UserID, Reason: reason, ConfirmedAt: now, Metadata: full}})
 	if err != nil {
 		return err
@@ -263,7 +263,7 @@ func (s *Service) ConfirmByHuman(ctx context.Context, actor delegated.Subject, s
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	if applied {
+	if op.Applied {
 		s.enrichment.Published()
 	}
 	return nil
@@ -361,7 +361,10 @@ func (s *Service) CloseNote(ctx context.Context, reportID int64) (int64, error) 
 	return seriesID, err
 }
 
+// closeIdentificationReports closes the reports an owner decision resolves: those that block
+// identification and challenges of a human identification.
 func (s *Service) closeIdentificationReports(ctx context.Context, tx *sql.Tx, seriesID int64, resolution string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE series_identification_reports SET closed_at=?, resolution=? WHERE series_id=? AND closed_at IS NULL AND blocks_identification`, s.now().UTC(), resolution, seriesID)
+	_, err := tx.ExecContext(ctx, `UPDATE series_identification_reports SET closed_at=?, resolution=? WHERE series_id=? AND closed_at IS NULL AND (blocks_identification OR category=?)`,
+		s.now().UTC(), resolution, seriesID, string(ReportChallengedHumanIdentification))
 	return err
 }
