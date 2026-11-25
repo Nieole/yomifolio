@@ -283,7 +283,8 @@ func TestIdentificationEnrichesSeries(t *testing.T) {
 	if len(page.Operations) != 2 {
 		t.Fatalf("alpha receipts %+v", page)
 	}
-	call("library_undo_metadata_operation", map[string]any{"request_key": "undo-alpha-2", "operation_id": page.Operations[0].ID}, &undone)
+	// The AniList supplementation came from the owner's pick, so the owner undoes it on the web.
+	request("POST", "/mcp/operations/"+page.Operations[0].ID+"/undo", `{"request_key":"undo-alpha-2"}`, 200)
 	call("library_undo_metadata_operation", map[string]any{"request_key": "undo-alpha-1", "operation_id": page.Operations[1].ID}, &undone)
 	if a := read("Alpha"); undone.Outcome != "changed" || a.Series.Title.String != "Alpha" || !strings.Contains(a.Series.LockedFields.String, "title") {
 		t.Fatalf("alpha after undo %s %+v", undone.Outcome, a.Series)

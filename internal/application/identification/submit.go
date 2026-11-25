@@ -282,9 +282,9 @@ func refuseHumanStatus(status Status) error {
 	case OwnerReviewed:
 		return rejection("the owner reviewed this series; leave it as it is")
 	case NeedsHuman:
-		return rejection("this series waits for a human decision; leave it as it is")
+		return rejection("this series waits for the owner's decision; leave it, or add a note with library_report_series_issue")
 	case NeedsRecheck:
-		return rejection("this series waits for a human recheck; leave it as it is")
+		return rejection("this series waits for the owner's recheck; leave it, or add a note with library_report_series_issue")
 	}
 	return nil
 }

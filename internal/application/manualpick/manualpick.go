@@ -38,7 +38,8 @@ type Pick struct {
 	Provider  string
 	Result    metadata.SeriesMetadata
 	SourceURL string
-	// Force queues a proposal even when the same one was rejected before.
+	// Force queues a proposal even when the same one was rejected before, so a mistaken
+	// rejection does not block the same data forever.
 	Force bool
 }
 

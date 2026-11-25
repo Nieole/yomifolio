@@ -180,7 +180,6 @@ func (c *providerHTTP) applyScrapedMetadata(w http.ResponseWriter, r *http.Reque
 	}
 	providerName := r.URL.Query().Get("provider")
 	user, _ := userFromContext(r.Context())
-	// force=1 让用户能把「拒绝过的提案」重新加回队列，否则误拒的数据之后每次刮削都会被去重挡下。
 	out, err := manualpick.New(c.store, c.proposals, c.identification).Apply(r.Context(), manualpick.Pick{
 		UserID: user.ID, SeriesID: seriesID, Provider: providerName, Result: result,
 		SourceURL: scrapeResultSourceURL(providerName, &result), Force: isTruthyParam(r.URL.Query().Get("force")),
