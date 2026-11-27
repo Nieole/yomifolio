@@ -261,7 +261,7 @@ export default function SeriesDetailPage() {
   }
 
   return (
-    <div className="relative min-h-screen">
+    <div className="relative min-h-dvh">
       {coverUrl && (
         <>
           <div className="fixed inset-0 z-0 bg-gray-950 pointer-events-none" />
