@@ -6,11 +6,10 @@
  * 弹窗指向 B、候选却是 A 的，用户挑一条应用就给 B 生成了一条属于 A 的提案。
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { apiClient } from '../../../api/client';
-import { fetchStub, jsonResponse, type FetchStub, type StubHandler } from '../../../test/fetchStub';
+import { fetchStub, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
 import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
 import type { Series } from '../types';
 import { useSeriesScraping } from './useSeriesScraping';
@@ -107,7 +106,6 @@ beforeEach(() => {
 
 afterEach(() => {
   pending = [];
-  vi.restoreAllMocks();
 });
 
 /** 发出的刮削应用请求：路径带查询串，连同请求体。 */
@@ -186,27 +184,19 @@ describe('useSeriesScraping 并发刮削', () => {
 });
 
 describe('useSeriesScraping 挑中即识别', () => {
-  // 识别的读写归 ownerPick，过渡期它可能还走 apiClient，也可能已改走 fetch：两条通道都桩上，断言合起来看。
   function mockResolvedGet(identification: unknown) {
-    vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-      if (url.startsWith('/api/identification/series/')) return Promise.resolve({ data: identification });
-      return Promise.reject(new Error(`unexpected apiClient GET ${url}`));
-    }) as never);
     stub.on('GET', /^\/api\/identification\/series\/\d+$/, identification as object | null);
     onSeriesReads((req) => bodyFor(req.path));
   }
 
-  function identificationPuts(put: MockInstance) {
-    return [
-      ...put.mock.calls.map(([url, body]) => [url, body]),
-      ...stub.requests('PUT', IDENTIFICATION).map((req) => [req.path, req.body]),
-    ];
+  /** 发出的识别写入：路径连同请求体。 */
+  function identificationPuts() {
+    return stub.requests('PUT', IDENTIFICATION).map((req) => [req.path, req.body]);
   }
 
   it('挑中目录来源的条目时记为人工确认的识别，不再生成提案', async () => {
     mockResolvedGet({ series_id: 2, status: 'unprocessed', conclusions: [], excluded_candidates: [] });
     const answer = { identification: { series_id: 2, status: 'identified', conclusions: [], excluded_candidates: [] }, operation_id: 'op-1' };
-    const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ data: answer } as never);
     stub.on('PUT', IDENTIFICATION, answer);
     const onIdentified = vi.fn();
     const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified }));
@@ -220,7 +210,7 @@ describe('useSeriesScraping 挑中即识别', () => {
       await result.current.applyScrape(picked as unknown as Record<string, unknown>);
     });
 
-    expect(identificationPuts(put)).toEqual([['/api/identification/series/2/conclusions/bangumi', { result: picked }]]);
+    expect(identificationPuts()).toEqual([['/api/identification/series/2/conclusions/bangumi', { result: picked }]]);
     expect(scrapeApplies()).toEqual([]);
     expect(onIdentified).toHaveBeenCalledWith(2, answer);
     expect(result.current.showScrapeModal).toBe(false);
@@ -228,8 +218,7 @@ describe('useSeriesScraping 挑中即识别', () => {
 
   it('记不下识别时报告失败，弹窗保持打开', async () => {
     mockResolvedGet(null);
-    vi.spyOn(apiClient, 'put').mockRejectedValue(new Error('unavailable'));
-    stub.on('PUT', IDENTIFICATION, jsonResponse({ error: 'unavailable' }, { status: 503 }));
+    stub.on('PUT', IDENTIFICATION, networkError());
     const onError = vi.fn();
     const onIdentified = vi.fn();
     const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError, onIdentified }));
@@ -248,7 +237,6 @@ describe('useSeriesScraping 挑中即识别', () => {
 
   it('LLM 的结果不指向来源条目，仍按原样加入审核队列', async () => {
     mockResolvedGet(null);
-    const put = vi.spyOn(apiClient, 'put');
     stub.on('POST', SCRAPE_APPLY, { queued: true });
     const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified: vi.fn() }));
 
@@ -260,6 +248,6 @@ describe('useSeriesScraping 挑中即识别', () => {
     });
 
     expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=llm', { Title: '模型推断' }]]);
-    expect(identificationPuts(put)).toEqual([]);
+    expect(identificationPuts()).toEqual([]);
   });
 });

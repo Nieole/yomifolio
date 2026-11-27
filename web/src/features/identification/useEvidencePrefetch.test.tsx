@@ -3,24 +3,33 @@
  * 守资料库菜单那条入口：给了资料库就只预取它，请求体里带的是这个资料库。
  */
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages } from '../../i18n/locales/en-US';
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import { useEvidencePrefetch } from './useEvidencePrefetch';
 
-const mocks = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock('../../api/client', () => ({ apiClient: { defaults: { headers: { common: {} } }, post: mocks.post } }));
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-afterEach(() => { vi.resetAllMocks(); });
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><ToastProvider>{children}</ToastProvider></LocaleProvider>
+);
 
 it('prefetches only the library it is given', async () => {
-  mocks.post.mockResolvedValue({ data: { run_id: 4, series: 12 } });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><ToastProvider>{children}</ToastProvider></LocaleProvider>
-  );
+  const stub = fetchStub().on('POST', '/api/identification/prefetch', { run_id: 4, series: 12 });
   const { result } = renderHook(() => useEvidencePrefetch(), { wrapper });
   await act(async () => { await result.current(7); });
-  expect(mocks.post).toHaveBeenCalledWith('/api/identification/prefetch', { library_id: 7 });
+  expect(stub.requests('POST', '/api/identification/prefetch').map((req) => req.body)).toEqual([{ library_id: 7 }]);
+  expect(screen.getByText(messages['identification.prefetch.started'].replace('{{series}}', '12'))).toBeTruthy();
+});
+
+it('covers every library when none is given, and reports a rejected prefetch instead of claiming it started', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const stub = fetchStub().on('POST', '/api/identification/prefetch', jsonResponse({ error: 'busy' }, { status: 409 }));
+  const { result } = renderHook(() => useEvidencePrefetch(), { wrapper });
+  await act(async () => { await result.current(); });
+  expect(stub.requests('POST', '/api/identification/prefetch').map((req) => req.body)).toEqual([{}]);
+  expect(screen.getByText(messages['identification.prefetch.failed'])).toBeTruthy();
 });

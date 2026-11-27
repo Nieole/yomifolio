@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { apiClient } from '../../api/client';
+import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import {
   ReactFlow,
   MiniMap,
@@ -250,8 +250,9 @@ export const FranchiseGraphPage: React.FC = () => {
       const endpoint = libraryId 
         ? `/api/libraries/${libraryId}/franchise` 
         : `/api/series/${seriesId}/franchise`;
-      const res = await apiClient.get<FranchiseRelation[]>(endpoint);
-      const relations = res.data || [];
+      const res = await fetch(endpoint, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      const relations = ((await res.json()) as FranchiseRelation[] | null) || [];
 
       // 节点级上限：>N 个节点的力导向图既不可读，其 O(N^2)×320 tick 布局又会冻结主线程。
       // 超限时按度数（连接数）保留最相关的 top-N 系列（单系列入口的当前系列始终保留），并提示已省略数量。

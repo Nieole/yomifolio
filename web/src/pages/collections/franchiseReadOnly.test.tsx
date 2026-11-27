@@ -13,6 +13,7 @@ import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub } from '../../test/fetchStub';
 import Collections from './index';
 
 const FRANCHISE_VIEW = {
@@ -52,19 +53,17 @@ const ADMIN_STATUS = {
 };
 
 function mockApi() {
+  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
   vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
     if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: ADMIN_STATUS });
-    if (url === '/api/collection-views') {
-      return Promise.resolve({ data: [FRANCHISE_VIEW, MANUAL_VIEW] });
-    }
-    if (url === '/api/collections/5/series') {
-      return Promise.resolve({ data: [member(101, '作品群系列 甲'), member(102, '作品群系列 乙')] });
-    }
-    if (url === '/api/collections/3/series') {
-      return Promise.resolve({ data: [member(201, '手工系列 甲')] });
-    }
     return Promise.resolve({ data: [] });
   }) as never);
+  fetchStub()
+    .on('GET', '/api/auth/status', ADMIN_STATUS)
+    .on('GET', '/api/collection-views', [FRANCHISE_VIEW, MANUAL_VIEW])
+    .on('GET', '/api/collections/5/series', [member(101, '作品群系列 甲'), member(102, '作品群系列 乙')])
+    .on('GET', '/api/collections/3/series', [member(201, '手工系列 甲')])
+    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' });
 }
 
 // listRow 取左栏里某个合集所在的那一行，好把「有没有删除按钮」问到具体一行头上，

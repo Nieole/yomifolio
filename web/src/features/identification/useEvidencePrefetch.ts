@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { apiClient } from '../../api/client';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { PrefetchLaunch } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -16,9 +16,16 @@ export function useEvidencePrefetch() {
   return useCallback(async (libraryId?: number) => {
     const alive = beginRequest();
     try {
-      const res = await apiClient.post<PrefetchLaunch>('/api/identification/prefetch', libraryId === undefined ? {} : { library_id: libraryId });
+      const res = await fetch('/api/identification/prefetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify(libraryId === undefined ? {} : { library_id: libraryId }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const launch = (await res.json()) as PrefetchLaunch;
       if (!alive()) return;
-      showToast(res.data.series > 0 ? t('identification.prefetch.started', { series: res.data.series }) : t('identification.prefetch.nothingPending'), 'success');
+      showToast(launch.series > 0 ? t('identification.prefetch.started', { series: launch.series }) : t('identification.prefetch.nothingPending'), 'success');
     } catch (error) {
       if (!alive()) return;
       console.error(error);
