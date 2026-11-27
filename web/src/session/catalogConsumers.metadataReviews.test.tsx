@@ -9,6 +9,7 @@ import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import MetadataReviews from '../pages/MetadataReviews';
+import { fetchStub, jsonResponse } from '../test/fetchStub';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
 import type { PropsWithChildren } from 'react';
 class Source {
@@ -25,15 +26,20 @@ it('refreshes known committed review work even when a later operation fails', as
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
   let applied = false;
   const item = (id: number) => ({ id, series_id: id, provider: 'anilist', library_id: 1, library_name: 'Library', series_name: `Review series ${id}`, fields: [{ id, field_name: 'title', current: 'old', proposed: 'new' }], confidence: 0.9, field_count: 1, locked_field_count: 0 });
+  const status = { authenticated: true, setup_required: false, user: { id: 1, role: 'admin' } };
+  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
   apiClient.defaults.adapter = async config => {
-    let data: unknown = [];
-    if (config.method === 'post') {
-      if (config.url?.endsWith('bulk-reject')) throw new Error('later write failed');
-      applied = true;
-      data = { applied: [1] };
-    } else if (config.url?.includes('/metadata/reviews')) data = { items: applied ? [item(2)] : [item(1), item(2)], total: applied ? 1 : 2, limit: 30, offset: 0 };
+    const data = config.url === '/api/auth/status' ? status : [];
     return { data, status: 200, statusText: 'OK', headers: {}, config };
   };
+  fetchStub()
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/metadata/reviews', () => ({ items: applied ? [item(2)] : [item(1), item(2)], total: applied ? 1 : 2, limit: 30, offset: 0 }))
+    .on('POST', '/api/metadata/reviews/bulk-apply', () => {
+      applied = true;
+      return { applied: [1] };
+    })
+    .on('POST', '/api/metadata/reviews/bulk-reject', jsonResponse({ error: 'later write failed' }, { status: 500 }));
   function Projection() { return <output data-testid="catalog">{useLibraryRefresh()}</output>; }
   render(<><Projection /><MetadataReviews embedded /></>, { wrapper });
   await screen.findAllByText('Review series 1');
