@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
+import { fetchStub } from '../../test/fetchStub';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
@@ -29,22 +30,21 @@ const CONTEXT: SeriesContextResponse = {
   failed_tasks: [],
 };
 
+// 鉴权探测与刮削源迁到 fetch 之前仍走 axios：两边都桩同样的应答。
 function mockApi() {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: 'reader', role: 'regular', display_name: 'reader', must_change_password: false },
-        },
-      });
-    }
-    if (url.endsWith('/context')) return Promise.resolve({ data: CONTEXT });
-    if (url.endsWith('/review')) return Promise.resolve({ data: { exists: false, rating: null, review: '' } });
-    return Promise.resolve({ data: [] });
-  }) as never);
+  const status = {
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: 'reader', role: 'regular', display_name: 'reader', must_change_password: false },
+  };
+  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) =>
+    Promise.resolve({ data: url.startsWith('/api/auth/status') ? status : [] })) as never);
+  fetchStub()
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/series/1/context', CONTEXT)
+    .on('GET', '/api/series/1/franchise', []);
 }
 
 async function clickCopyBookPath() {
