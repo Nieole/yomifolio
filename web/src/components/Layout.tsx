@@ -21,6 +21,7 @@ import { useLayoutShortcuts } from './layout/useLayoutShortcuts';
 
 import { DeleteLibraryDialog } from '../features/libraries/DeleteLibraryDialog';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
+import { isImeComposing } from '../utils/keyboard';
 
 const LibraryFormModal = lazy(() => import('../features/libraries/LibraryFormModal').then((module) => ({ default: module.LibraryFormModal })));
 const SearchModal = lazy(() => import('./layout/SearchModal').then((module) => ({ default: module.SearchModal })));
@@ -136,6 +137,7 @@ export default function Layout() {
     };
 
     const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+        if (isImeComposing(e)) return;
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, searchResults.length - 1)));

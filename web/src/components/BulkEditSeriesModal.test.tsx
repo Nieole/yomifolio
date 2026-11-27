@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { apiClient } from '../api/client';
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -76,4 +76,40 @@ it('reports actual affected IDs and keeps callback faults separate from saving',
   expect(onSuccess).toHaveBeenCalledWith(1);
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onError).not.toHaveBeenCalledWith(messages['bulkEdit.failed']);
+});
+
+describe('tag input during IME composition', () => {
+  function renderTagInput() {
+    apiClient.defaults.adapter = async config => ({ data: [], status: 200, statusText: 'OK', headers: {}, config });
+    render(<ApplicationSessionProvider identity="reader" isAdmin={false}><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      <BulkEditSeriesModal seriesIds={[8]} onClose={vi.fn()} onSuccess={vi.fn()} onError={vi.fn()} />
+    </LocaleProvider></ApplicationSessionProvider>);
+    const input = screen.getByPlaceholderText(messages['bulkEdit.addTagsPlaceholder']) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "re'xue" } });
+    return input;
+  }
+  const chips = () => screen.queryAllByRole('button', { name: messages['common.remove'] });
+
+  it.each([
+    ['Enter', { isComposing: true }],
+    ['Enter', { keyCode: 229 }],
+    [',', { isComposing: true }],
+    [',', { keyCode: 229 }],
+  ])('leaves %s with %o to the input method', (key, init) => {
+    const input = renderTagInput();
+    const notPrevented = fireEvent.keyDown(input, { key, ...init });
+    expect(notPrevented).toBe(true);
+    expect(input.value).toBe("re'xue");
+    expect(chips()).toHaveLength(0);
+  });
+
+  it.each(['Enter', ','])('still turns the typed text into a tag on a plain %s', (key) => {
+    const input = renderTagInput();
+    fireEvent.change(input, { target: { value: '热血' } });
+    const notPrevented = fireEvent.keyDown(input, { key });
+    expect(notPrevented).toBe(false);
+    expect(input.value).toBe('');
+    expect(screen.getByText('热血')).toBeTruthy();
+    expect(chips()).toHaveLength(1);
+  });
 });

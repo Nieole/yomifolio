@@ -12,6 +12,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SettingsPageIntro, sectionClassName, inputClassName } from './shared';
+import { isImeComposing } from '../../utils/keyboard';
 
 interface TagRow {
   id: number;
@@ -140,6 +141,7 @@ export function SettingsTagsPage() {
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
                       onKeyDown={(e) => {
+                        if (isImeComposing(e)) return;
                         if (e.key === 'Enter') submitRename(tag);
                         if (e.key === 'Escape') setEditingId(null);
                       }}

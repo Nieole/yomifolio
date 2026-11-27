@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { modalInputClass, modalPrimaryButtonClass, modalSecondaryButtonClass, modalSectionClass } from '../../components/ui/modalStyles';
 import { useI18n } from '../../i18n/LocaleProvider';
+import { isImeComposing } from '../../utils/keyboard';
 
 interface SeriesSearchModalProps {
   open: boolean;
@@ -181,7 +182,7 @@ export function SeriesSearchModal({
               type="text"
               value={modalSearchQuery}
               onChange={(e) => onSearchQueryChange(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && onReSearch(0)}
+              onKeyDown={(e) => !isImeComposing(e) && e.key === 'Enter' && onReSearch(0)}
               placeholder={t('series.searchModal.searchPlaceholder')}
               className={`${modalInputClass} pl-10`}
             />
