@@ -18,7 +18,7 @@ const ForcePasswordChangePage = lazy(() => import('../pages/auth/ForcePasswordCh
 
 function AuthFallback() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-komgaBackground">
+    <div className="min-h-dvh flex items-center justify-center bg-komgaBackground">
       <Loader2 className="h-6 w-6 animate-spin text-komgaPrimary" />
     </div>
   );
