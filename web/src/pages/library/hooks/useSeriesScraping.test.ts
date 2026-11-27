@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { apiClient } from '../../../api/client';
+import { fetchStub, networkError } from '../../../test/fetchStub';
 import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
 import type { Series } from '../types';
 import { useSeriesScraping } from './useSeriesScraping';
@@ -168,17 +169,19 @@ describe('useSeriesScraping 并发刮削', () => {
 });
 
 describe('useSeriesScraping 挑中即识别', () => {
+  // 识别的读写（ownerPick，票 16）已改走 fetch，在 fetchStub 上应答；其余请求过渡期仍桩在 apiClient 上。
   function mockResolvedGet(identification: unknown) {
     vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
       if (url.startsWith('/api/identification/series/')) return Promise.resolve({ data: identification });
       return Promise.resolve({ data: bodyFor(url) });
     }) as never);
+    return fetchStub().on('GET', /^\/api\/identification\/series\/\d+$/, identification as object | null);
   }
 
   it('挑中目录来源的条目时记为人工确认的识别，不再生成提案', async () => {
-    mockResolvedGet({ series_id: 2, status: 'unprocessed', conclusions: [], excluded_candidates: [] });
+    const stub = mockResolvedGet({ series_id: 2, status: 'unprocessed', conclusions: [], excluded_candidates: [] });
     const answer = { identification: { series_id: 2, status: 'identified', conclusions: [], excluded_candidates: [] }, operation_id: 'op-1' };
-    const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ data: answer } as never);
+    stub.on('PUT', '/api/identification/series/2/conclusions/bangumi', answer);
     const post = vi.spyOn(apiClient, 'post');
     const onIdentified = vi.fn();
     const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified }));
@@ -192,15 +195,14 @@ describe('useSeriesScraping 挑中即识别', () => {
       await result.current.applyScrape(picked as unknown as Record<string, unknown>);
     });
 
-    expect(put).toHaveBeenCalledWith('/api/identification/series/2/conclusions/bangumi', { result: picked });
+    expect(stub.requests('PUT', '/api/identification/series/2/conclusions/bangumi').map((req) => req.body)).toEqual([{ result: picked }]);
     expect(post).not.toHaveBeenCalled();
     expect(onIdentified).toHaveBeenCalledWith(2, answer);
     expect(result.current.showScrapeModal).toBe(false);
   });
 
   it('记不下识别时报告失败，弹窗保持打开', async () => {
-    mockResolvedGet(null);
-    vi.spyOn(apiClient, 'put').mockRejectedValue(new Error('unavailable'));
+    mockResolvedGet(null).on('PUT', '/api/identification/series/2/conclusions/bangumi', networkError());
     const onError = vi.fn();
     const onIdentified = vi.fn();
     const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError, onIdentified }));
@@ -218,8 +220,7 @@ describe('useSeriesScraping 挑中即识别', () => {
   });
 
   it('LLM 的结果不指向来源条目，仍按原样加入审核队列', async () => {
-    mockResolvedGet(null);
-    const put = vi.spyOn(apiClient, 'put');
+    const stub = mockResolvedGet(null);
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { queued: true } } as never);
     const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified: vi.fn() }));
 
@@ -231,6 +232,6 @@ describe('useSeriesScraping 挑中即识别', () => {
     });
 
     expect(post).toHaveBeenCalledWith('/api/series/2/scrape-apply?provider=llm', { Title: '模型推断' });
-    expect(put).not.toHaveBeenCalled();
+    expect(stub.requests('PUT', /\/conclusions\//)).toHaveLength(0);
   });
 });

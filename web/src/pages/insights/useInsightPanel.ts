@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 
 // Dashboard/Stats panels refresh independently. A different URL never borrows
 // the previous period's values; identity is owned by each page's keyed boundary.
@@ -10,8 +10,10 @@ export function useInsightPanel<T>(url: string, refresh: unknown, enabled = true
     if (!enabled) return;
     let active = true;
     setResult(previous => ({ url, data: previous.url === url ? previous.data : undefined, failed: false, pending: true }));
-    apiClient.get<T>(url).then(response => {
-      if (active) setResult({ url, data: response.data, failed: false, pending: false });
+    fetch(url, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).then(async response => {
+      await throwIfNotOk(response);
+      const data = (await response.json()) as T;
+      if (active) setResult({ url, data, failed: false, pending: false });
     }).catch(() => {
       if (active) setResult(previous => ({ ...previous, failed: true, pending: false }));
     });
