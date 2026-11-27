@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { FolderHeart, Plus } from 'lucide-react';
@@ -71,9 +71,13 @@ export default function Collections() {
   const collectionsRequest = useLatestRequest();
 
   const fetchCollections = () => {
-    void collectionsRequest.run(() => apiClient.get<Collection[]>('/api/collection-views'), {
-      onSuccess: res => {
-        const next = (res.data || []).map(item => ({ ...item, id: item.numeric_id }));
+    void collectionsRequest.run(async () => {
+      const res = await fetch('/api/collection-views', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      return (await res.json()) as Collection[] | null;
+    }, {
+      onSuccess: data => {
+        const next = (data || []).map(item => ({ ...item, id: item.numeric_id }));
         setCollections(next);
         setSelected(current => {
           if (!current) return current;
@@ -128,29 +132,37 @@ export default function Collections() {
 
   const submitSmartEdit = () => {
     if (!selected || selected.kind !== 'smart' || !smartName.trim()) return;
-    apiClient.put<SmartFilter>(`/api/smart-filters/${selected.numeric_id}`, {
-      name: smartName,
-      activeTag: smartTag || null,
-      activeAuthor: smartAuthor || null,
-      activeStatus: smartStatus || null,
-      activeLetter: smartLetter || null,
-      readState: smartReadState || null,
-      minRating: smartMinRating === '' ? null : Number(smartMinRating),
-      maxRating: smartMaxRating === '' ? null : Number(smartMaxRating),
-      minProgress: smartMinProgress === '' ? null : Number(smartMinProgress),
-      maxProgress: smartMaxProgress === '' ? null : Number(smartMaxProgress),
-      addedWithinDays: smartAddedWithinDays === '' ? null : Number(smartAddedWithinDays),
-      sortByField: smartSortBy,
-      sortDir: smartSortDir,
-      pageSize: smartPageSize,
-    }).then((res) => {
+    fetch(`/api/smart-filters/${selected.numeric_id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({
+        name: smartName,
+        activeTag: smartTag || null,
+        activeAuthor: smartAuthor || null,
+        activeStatus: smartStatus || null,
+        activeLetter: smartLetter || null,
+        readState: smartReadState || null,
+        minRating: smartMinRating === '' ? null : Number(smartMinRating),
+        maxRating: smartMaxRating === '' ? null : Number(smartMaxRating),
+        minProgress: smartMinProgress === '' ? null : Number(smartMinProgress),
+        maxProgress: smartMaxProgress === '' ? null : Number(smartMaxProgress),
+        addedWithinDays: smartAddedWithinDays === '' ? null : Number(smartAddedWithinDays),
+        sortByField: smartSortBy,
+        sortDir: smartSortDir,
+        pageSize: smartPageSize,
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(async (res) => {
+      await throwIfNotOk(res);
+      return (await res.json()) as SmartFilter;
+    }).then((filter) => {
       setShowSmartEdit(false);
       const updated: Collection = {
         ...selected,
-        name: res.data.name,
-        numeric_id: Number(res.data.id),
-        id: Number(res.data.id),
-        smart_filter: res.data,
+        name: filter.name,
+        numeric_id: Number(filter.id),
+        id: Number(filter.id),
+        smart_filter: filter,
       };
       setSelected(updated);
       fetchCollections();
@@ -159,7 +171,11 @@ export default function Collections() {
   };
 
   const deleteSmart = (item: Collection) => {
-    apiClient.delete(`/api/smart-filters/${item.numeric_id}`).then(() => {
+    fetch(`/api/smart-filters/${item.numeric_id}`, {
+      method: 'DELETE',
+      headers: { ...localeHeaders(), ...csrfHeaders() },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       if (selected?.view_id === item.view_id) {
         setSelected(null);
         series.clear();
@@ -183,15 +199,17 @@ export default function Collections() {
     const timer = window.setTimeout(() => {
       setSnapshotPreviewLoading(true);
       void snapshotPreviewRequest.run(
-        () => apiClient.get<SmartCollectionSnapshotPreview>(`/api/collection-views/smart/${selected.numeric_id}/snapshot-preview`, {
-          params: {
-            name: snapshotName,
-            description: snapshotDesc,
-            preview_limit: 8,
-          },
-        }),
+        async () => {
+          const search = query({ name: snapshotName, description: snapshotDesc, preview_limit: 8 });
+          const res = await fetch(`/api/collection-views/smart/${selected.numeric_id}/snapshot-preview${search}`, {
+            headers: localeHeaders(),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+          await throwIfNotOk(res);
+          return (await res.json()) as SmartCollectionSnapshotPreview;
+        },
         {
-          onSuccess: (res) => setSnapshotPreview(res.data),
+          onSuccess: (preview) => setSnapshotPreview(preview),
           onSettled: () => setSnapshotPreviewLoading(false),
         },
       );
@@ -201,17 +219,19 @@ export default function Collections() {
 
   // 后端对重名判 409（不区分大小写、且已裁掉首尾空白）。弹窗保持打开，用户改个名字就能重试。
   const reportSaveError = (err: unknown) => {
-    const status = (err as { response?: { status?: number } })?.response?.status;
-    showToast(status === 409 ? t('collections.nameConflict') : getApiErrorMessage(err, t('collections.saveFailed')), 'error');
+    const nameConflict = err instanceof HttpError && err.status === 409;
+    showToast(nameConflict ? t('collections.nameConflict') : getApiErrorMessage(err, t('collections.saveFailed')), 'error');
   };
 
   const submitSnapshot = () => {
     if (!selected || selected.kind !== 'smart' || !snapshotName.trim()) return;
     if (snapshotPreview && snapshotPreview.snapshot_count <= 0) return;
-    apiClient.post(`/api/collection-views/smart/${selected.numeric_id}/snapshot`, {
-      name: snapshotName,
-      description: snapshotDesc,
-    }).then(() => {
+    fetch(`/api/collection-views/smart/${selected.numeric_id}/snapshot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ name: snapshotName, description: snapshotDesc }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       setShowSnapshot(false);
       fetchCollections();
     }).catch(reportSaveError);
@@ -219,7 +239,12 @@ export default function Collections() {
 
   const handleCreate = () => {
     if (!newName.trim()) return;
-    apiClient.post('/api/collections/', { name: newName, description: newDesc }).then(() => {
+    fetch('/api/collections/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ name: newName, description: newDesc }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       setNewName('');
       setNewDesc('');
       setShowCreate(false);
@@ -230,7 +255,12 @@ export default function Collections() {
   const handleEditSubmit = () => {
     if (!selected || !editName.trim()) return;
     if (selected.kind !== 'collection') return;
-    apiClient.put(`/api/collections/${selected.numeric_id}`, { name: editName, description: editDesc }).then(() => {
+    fetch(`/api/collections/${selected.numeric_id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ name: editName, description: editDesc }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       setShowEdit(false);
       // Update selected locally
       setSelected({ ...selected, name: editName.trim(), description: editDesc.trim() });
@@ -239,7 +269,11 @@ export default function Collections() {
   };
 
   const handleDelete = (id: number) => {
-    apiClient.delete(`/api/collections/${id}`).then(() => {
+    fetch(`/api/collections/${id}`, {
+      method: 'DELETE',
+      headers: { ...localeHeaders(), ...csrfHeaders() },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       if (selected?.id === id) {
         setSelected(null);
         series.clear();
@@ -250,7 +284,11 @@ export default function Collections() {
 
   const handleRemoveSeries = (seriesId: number) => {
     if (!selected || selected.kind !== 'collection') return;
-    apiClient.delete(`/api/collections/${selected.numeric_id}/series/${seriesId}`).then(() => {
+    fetch(`/api/collections/${selected.numeric_id}/series/${seriesId}`, {
+      method: 'DELETE',
+      headers: { ...localeHeaders(), ...csrfHeaders() },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       series.removeSeries(seriesId);
       fetchCollections();
     });
