@@ -3,6 +3,7 @@ import { useLatestRequest, useRequestLifetime } from '../../session/useRequestLi
 import { apiClient } from '../../api/client';
 import { getClientLocale, translateInLocale, useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
+import { copyFailureKey } from '../../utils/clipboard';
 import { useKOReaderEditor } from '../settings-editor/SettingsEditorProvider';
 import type { KOReaderStatus, KOReaderAccount, KOReaderAccountForm, KOReaderUnmatchedItem, KOReaderDeviceDiagnostics } from './types';
 
@@ -184,7 +185,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!alive()) return;
       console.error(error);
-      showToast(t('settings.toast.koreaderSyncKeyCopyFailed'), 'error');
+      showToast(t(copyFailureKey('settings.toast.koreaderSyncKeyCopyFailed')), 'error');
     }
   }, [beginRequest, showToast, t]);
 

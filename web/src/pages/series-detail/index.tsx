@@ -12,6 +12,7 @@ import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { apiClient, getApiErrorMessage } from '../../api/client';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
+import { copyFailureKey } from '../../utils/clipboard';
 
 import { SeriesHeroBar } from './SeriesHeroBar';
 import { SeriesQuickActions } from './SeriesQuickActions';
@@ -207,7 +208,7 @@ export default function SeriesDetailPage() {
         await navigator.clipboard.writeText(`book#${book.id} ${book.name}`);
         showToast(t('series.book.pathCopied'), 'success');
       } catch {
-        showToast(t('series.book.copyPathFailed'), 'error');
+        showToast(t(copyFailureKey('series.book.copyPathFailed')), 'error');
       }
     },
     [showToast, t],
