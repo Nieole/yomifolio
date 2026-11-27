@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
+import { ToastOutlet } from '../ToastProvider';
 import { isTopModal, popModal, pushModal, type ModalId } from './modalStack';
 
 type ModalSize = 'compact' | 'standard' | 'wide';
@@ -168,8 +169,10 @@ export function ModalShell({
 
   if (!open) return null;
 
+  // data-modal-layer 标出弹窗这一层的根：提示出口与从弹窗里打开的锚定浮层都挂在这层里，
+  // 才能显示在面板之上。
   return createPortal(
-    <div className={`fixed inset-0 ${zIndexClassName}`}>
+    <div data-modal-layer="" className={`fixed inset-0 ${zIndexClassName}`}>
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid grid-cols-8 grid-rows-4">
         {backdropTiles.map((tile) => <div key={tile} className="backdrop-blur-xs" />)}
       </div>
@@ -260,6 +263,7 @@ export function ModalShell({
           ) : null}
         </div>
       </div>
+      <ToastOutlet />
     </div>,
     document.body,
   );
