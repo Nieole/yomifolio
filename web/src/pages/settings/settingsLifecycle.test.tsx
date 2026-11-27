@@ -3,131 +3,168 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsProvider, useSettings } from '../../features/settings-editor';
+import { fetchStub, hang, jsonResponse, networkError, timeoutError, type FetchStub } from '../../test/fetchStub';
 import { SettingsConnectionsPage } from './SettingsConnectionsPage';
 import { SettingsKOReaderPage } from './SettingsKOReaderPage';
 import { useConnectionTest } from '../../features/settings-actions/ConnectionTestingProvider';
 import { useKOReaderDiagnostics, useKOReaderEditing } from '../../features/koreader-settings/KOReaderProvider';
 import type { KOReaderDeviceDiagnostics, KOReaderStatus } from '../../features/koreader-settings/types';
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), toast: vi.fn(), t: (key: string, values?: { url?: string }) => values?.url ? `${key}: ${values.url}` : key }));
-vi.mock('../../api/client', () => ({ apiClient: mocks, isAxiosError: () => true }));
+const mocks = vi.hoisted(() => ({ toast: vi.fn(), t: (key: string, values?: { url?: string }) => values?.url ? `${key}: ${values.url}` : key }));
 vi.mock('../../components/ToastProvider', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../i18n/LocaleProvider', () => ({ useI18n: () => ({ t: mocks.t }), getClientLocale: () => 'en-US', translateInLocale: (_locale: string, key: string) => key }));
 const config = { server: {}, database: {}, library: {}, cache: {}, logging: {}, scanner: { workers: 4 }, tasks: {}, llm: { provider: 'old' }, protocols: {}, koreader: { enabled: false, base_path: '/koreader', match_mode: 'binary_hash', allow_registration: false, path_ignore_extension: false } };
 const status: KOReaderStatus = { ...config.koreader, path_match_depth: 0, account_count: 0, enabled_account_count: 0, stats: { configured: false, has_password: false, has_valid_sync_key: false, username: '', total_books: 0, hashed_books: 0, unmatched_progress_count: 0, matched_progress_count: 0 } };
 const devices: KOReaderDeviceDiagnostics = { summary: { device_count: 0, healthy_devices: 0, attention_devices: 0, total_records: 0, matched_records: 0, unmatched_records: 0, conflict_count: 0, error_conflict_count: 0 }, devices: [], conflicts: [] };
+const valid = { valid: true, issues: [] };
+const conflict = () => jsonResponse({ error: 'configuration changed' }, { status: 409 });
+function envelope(served: object = config, etag = '"one"') {
+ return jsonResponse({ config: served, validation: valid, capabilities: {} }, { headers: { ETag: etag } });
+}
 function Consumer() {
  const { config, loading, setConfig, hasSectionChanges, hasSectionConflict, discardSection } = useSettings();
  const connection = useConnectionTest();
  const diagnostics = useKOReaderDiagnostics();
  const editor = useKOReaderEditing();
  if (loading || !config) return <span>Loading</span>;
- return <><output>Ready</output><output aria-label="Published KOReader path">{diagnostics.koreaderStatus?.base_path}</output><output aria-label="KOReader dirty">{String(hasSectionChanges('koreader'))}</output><output aria-label="KOReader conflict">{String(hasSectionConflict('koreader'))}</output><button onClick={() => void discardSection('koreader')}>Reload KOReader</button><input aria-label="Provider" value={config.llm.provider} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, provider: event.target.value } })} /><button onClick={() => void connection.handleTestLLM()}>Test connection</button><output aria-label="Connection result">{connection.llmTestResult}</output><button onClick={() => void diagnostics.fetchKOReaderDevices()}>Load devices</button><output aria-label="Device count">{diagnostics.koreaderDevices?.summary.device_count}</output><input aria-label="KOReader path" value={editor.koreaderForm?.base_path || ''} onChange={(event) => editor.setKOReaderForm({ ...editor.koreaderForm!, base_path: event.target.value })} /><button onClick={() => void editor.saveKOReader()}>Save KOReader</button><button onClick={() => void diagnostics.handleToggleKOReaderAccount({ id: 1, username: 'reader', enabled: false, sync_key: 'key', created_at: '', updated_at: '' })}>Toggle account</button></>;
+ return <><output>Ready</output><output aria-label="Published KOReader path">{diagnostics.koreaderStatus?.base_path}</output><output aria-label="KOReader dirty">{String(hasSectionChanges('koreader'))}</output><output aria-label="KOReader conflict">{String(hasSectionConflict('koreader'))}</output><output aria-label="KOReader path errors">{editor.koreaderFieldErrors('koreader.base_path').join('|')}</output><button onClick={() => void discardSection('koreader')}>Reload KOReader</button><input aria-label="Provider" value={config.llm.provider} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, provider: event.target.value } })} /><button onClick={() => void connection.handleTestLLM()}>Test connection</button><output aria-label="Connection result">{connection.llmTestResult}</output><button onClick={() => void diagnostics.fetchKOReaderDevices()}>Load devices</button><output aria-label="Device count">{diagnostics.koreaderDevices?.summary.device_count}</output><input aria-label="KOReader path" value={editor.koreaderForm?.base_path || ''} onChange={(event) => editor.setKOReaderForm({ ...editor.koreaderForm!, base_path: event.target.value })} /><button onClick={() => void editor.saveKOReader()}>Save KOReader</button><button onClick={() => void diagnostics.handleToggleKOReaderAccount({ id: 1, username: 'reader', enabled: false, sync_key: 'key', created_at: '', updated_at: '' })}>Toggle account</button></>;
 }
+let stub: FetchStub;
+const koreaderSaves = () => stub.requests('POST', '/api/system/koreader');
 beforeEach(() => {
  vi.clearAllMocks();
- mocks.get.mockImplementation(async (path: string) => {
-  if (path === '/api/system/config') return { data: { config, validation: { valid: true, issues: [] }, capabilities: {} }, headers: { etag: '"one"' } };
-  if (path === '/api/system/koreader') return { data: status, headers: { etag: '"one"' } };
-  if (path === '/api/system/koreader/devices?limit=20') return { data: devices, headers: {} };
-  return { data: [], headers: {} };
- });
- mocks.post.mockResolvedValue({ data: {}, headers: {} });
+ stub = fetchStub();
+ stub.on('GET', '/api/system/config', envelope());
+ stub.on('GET', '/api/system/koreader', jsonResponse(status, { headers: { ETag: '"one"' } }));
+ stub.on('GET', '/api/system/koreader/accounts', []);
+ stub.on('GET', '/api/system/koreader/unmatched', []);
+ stub.on('GET', '/api/system/koreader/devices', devices);
 });
 afterEach(cleanup);
 it('keeps the production KOReader page usable after saving and refreshing device diagnostics', async () => {
  render(<SettingsProvider><SettingsKOReaderPage /></SettingsProvider>);
  const path = await screen.findByDisplayValue('/koreader');
  fireEvent.change(path, { target: { value: '/saved' } });
- mocks.post.mockResolvedValueOnce({ data: { ...status, base_path: '/saved' }, headers: { etag: '"two"' } });
- const originalGet = mocks.get.getMockImplementation()!;
- mocks.get.mockImplementation(async (route: string) => route === '/api/system/config'
-  ? { data: { config: { ...config, koreader: { ...config.koreader, base_path: '/saved' } }, validation: { valid: true, issues: [] }, capabilities: {} }, headers: { etag: '"two"' } }
-  : route === '/api/system/koreader/devices?limit=20'
-   ? { data: { ...devices, summary: { ...devices.summary, device_count: 2 } }, headers: {} }
-   : originalGet(route));
+ stub.on('POST', '/api/system/koreader', jsonResponse({ ...status, base_path: '/saved' }, { headers: { ETag: '"two"' } }));
+ stub.on('GET', '/api/system/config', envelope({ ...config, koreader: { ...config.koreader, base_path: '/saved' } }, '"two"'));
+ stub.on('GET', '/api/system/koreader/devices', { ...devices, summary: { ...devices.summary, device_count: 2 } });
  fireEvent.click(screen.getByText('settings.koreader.save'));
  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.koreaderSaved', 'success'));
  await waitFor(() => expect(screen.getByDisplayValue('/saved')).toBeTruthy());
  expect(await screen.findByText('2')).toBeTruthy();
  expect(screen.getByText('settings.koreader.devicesTitle')).toBeTruthy();
+ const [save] = koreaderSaves();
+ expect(save.body).toEqual(expect.objectContaining({ base_path: '/saved' }));
+ expect(save.headers.get('If-Match')).toBe('"one"');
+ const [refresh] = stub.requests('GET', '/api/system/koreader/devices');
+ expect(refresh.query.get('limit')).toBe('20');
+ expect(stub.requests('GET', '/api/system/koreader/unmatched')[0].query.get('limit')).toBe('12');
 });
 it('does not show a late connection result under a newly edited provider', async () => {
- let finish!: (value: unknown) => void;
- mocks.post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+ const gate = Promise.withResolvers<Response>();
+ stub.on('POST', '/api/system/test-llm', () => gate.promise);
  render(<SettingsProvider><Consumer /></SettingsProvider>);
  fireEvent.click(await screen.findByText('Test connection'));
- await waitFor(() => expect(finish).toBeTruthy());
+ await waitFor(() => expect(stub.requests('POST', '/api/system/test-llm')).toHaveLength(1));
+ expect(stub.requests('POST', '/api/system/test-llm')[0].body).toEqual({ provider: 'old', prompt: 'settings.ai.defaultTestPrompt' });
  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'new' } });
- await act(async () => finish({ data: { response: 'old provider result' } }));
+ await act(async () => gate.resolve(jsonResponse({ response: 'old provider result' })));
  expect(screen.getByLabelText('Connection result').textContent).toBe('');
  expect(mocks.toast).not.toHaveBeenCalledWith('settings.toast.llmTestSucceeded', 'success');
 });
 
+it.each([
+ ['the server explanation when the provider rejects the test', jsonResponse({ error: 'model not found' }, { status: 502 }), 'common.errorPrefix: model not found'],
+ ['the localized fallback when the test times out', timeoutError(), 'common.errorPrefix: settings.toast.llmTestFallback'],
+])('shows %s', async (_label, reply, shown) => {
+ stub.on('POST', '/api/system/test-llm', reply);
+ render(<SettingsProvider><Consumer /></SettingsProvider>);
+ fireEvent.click(await screen.findByText('Test connection'));
+ await waitFor(() => expect(screen.getByLabelText('Connection result').textContent).toBe(shown));
+ expect(mocks.toast).toHaveBeenCalledWith('settings.toast.llmTestFailed', 'error');
+});
+
 it('keeps the latest device diagnostics when earlier requests finish late', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
- const finish: Array<(value: unknown) => void> = [];
- mocks.get.mockImplementation((path: string) => path.includes('/devices?') ? new Promise((resolve) => finish.push(resolve)) : originalGet(path));
+ const finish: Array<PromiseWithResolvers<Response>> = [];
+ stub.on('GET', '/api/system/koreader/devices', () => { const gate = Promise.withResolvers<Response>(); finish.push(gate); return gate.promise; });
  render(<SettingsProvider><Consumer /></SettingsProvider>);
  fireEvent.click(await screen.findByText('Load devices'));
  fireEvent.click(screen.getByText('Load devices'));
  await waitFor(() => expect(finish).toHaveLength(2));
- await act(async () => finish[1]({ data: { ...devices, summary: { ...devices.summary, device_count: 2 } } }));
+ await act(async () => finish[1].resolve(jsonResponse({ ...devices, summary: { ...devices.summary, device_count: 2 } })));
  expect(screen.getByLabelText('Device count').textContent).toBe('2');
- await act(async () => finish[0]({ data: { ...devices, summary: { ...devices.summary, device_count: 1 } } }));
+ await act(async () => finish[0].resolve(jsonResponse({ ...devices, summary: { ...devices.summary, device_count: 1 } })));
  expect(screen.getByLabelText('Device count').textContent).toBe('2');
 });
 
 it('loads configuration independently while account diagnostics are unavailable', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
- mocks.get.mockImplementation((path: string) => path === '/api/system/koreader/accounts' ? new Promise(() => {}) : originalGet(path));
+ stub.on('GET', '/api/system/koreader/accounts', hang());
  render(<SettingsProvider><Consumer /></SettingsProvider>);
  expect(await screen.findByText('Ready')).toBeTruthy();
 });
 
 it('does not let account diagnostics replace a dirty KOReader form or its version', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
+ stub.on('POST', '/api/system/koreader/accounts/1/toggle', {});
  render(<SettingsProvider><Consumer /></SettingsProvider>);
  fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: '/local-draft' } });
- mocks.get.mockImplementation(async (path: string) => path === '/api/system/koreader' ? { data: { ...config.koreader, base_path: '/external' }, headers: { etag: '"two"' } } : originalGet(path));
+ stub.on('GET', '/api/system/koreader', jsonResponse({ ...config.koreader, base_path: '/external' }, { headers: { ETag: '"two"' } }));
  fireEvent.click(screen.getByText('Toggle account'));
  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.koreaderAccountToggled', 'success'));
+ expect(stub.requests('POST', '/api/system/koreader/accounts/1/toggle')[0].body).toEqual({ enabled: true });
  expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/local-draft');
- mocks.post.mockRejectedValueOnce({ response: { status: 409 } });
+ stub.on('POST', '/api/system/koreader', conflict());
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   fireEvent.click(screen.getByText('Save KOReader'));
-  await waitFor(() => expect(mocks.post.mock.calls[1][2]).toEqual({ headers: { 'If-Match': '"one"' } }));
+  await waitFor(() => expect(koreaderSaves()).toHaveLength(1));
+  expect(koreaderSaves()[0].headers.get('If-Match')).toBe('"one"');
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.configChanged', 'error'));
   expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/local-draft');
  } finally { log.mockRestore(); }
 });
 
+it('keeps the KOReader draft and shows the server field errors when validation rejects the save', async () => {
+ const rejected = { valid: false, issues: [{ field: 'koreader.base_path', message: 'base path must start with /' }] };
+ stub.on('POST', '/api/system/koreader', jsonResponse({ error: 'KOReader settings validation failed', validation: rejected }, { status: 422 }));
+ const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+ try {
+  render(<SettingsProvider><Consumer /></SettingsProvider>);
+  fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: 'relative' } });
+  fireEvent.click(screen.getByText('Save KOReader'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.koreaderInvalid', 'error'));
+  expect(screen.getByLabelText('KOReader path errors').textContent).toBe('base path must start with /');
+  expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('relative');
+  expect(screen.getByLabelText('KOReader dirty').textContent).toBe('true');
+  expect(screen.getByLabelText('KOReader conflict').textContent).toBe('false');
+ } finally { log.mockRestore(); }
+});
+
 it('preserves KOReader edits made during a save and uses the acknowledged version next time', async () => {
- let finish!: (value: unknown) => void;
- const originalGet = mocks.get.getMockImplementation()!;
- mocks.post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+ const gate = Promise.withResolvers<Response>();
+ stub.on('POST', '/api/system/koreader', () => gate.promise);
  render(<SettingsProvider><Consumer /></SettingsProvider>);
  fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: '/sent' } });
  fireEvent.click(screen.getByText('Save KOReader'));
- await waitFor(() => expect(finish).toBeTruthy());
+ await waitFor(() => expect(koreaderSaves()).toHaveLength(1));
  fireEvent.change(screen.getByLabelText('KOReader path'), { target: { value: '/newer' } });
  const saved = { ...config.koreader, base_path: '/sent' };
- mocks.get.mockImplementation(async (path: string) => path === '/api/system/config' ? { data: { config: { ...config, koreader: saved }, validation: { valid: true, issues: [] }, capabilities: {} }, headers: { etag: '"two"' } } : originalGet(path));
- await act(async () => finish({ data: saved, headers: { etag: '"two"' } }));
+ stub.on('GET', '/api/system/config', envelope({ ...config, koreader: saved }, '"two"'));
+ await act(async () => gate.resolve(jsonResponse(saved, { headers: { ETag: '"two"' } })));
  expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/newer');
- mocks.post.mockRejectedValueOnce({ response: { status: 409 } });
+ stub.on('POST', '/api/system/koreader', conflict());
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   fireEvent.click(screen.getByText('Save KOReader'));
-  await waitFor(() => expect(mocks.post.mock.calls[1][2]).toEqual({ headers: { 'If-Match': '"two"' } }));
+  await waitFor(() => expect(koreaderSaves()).toHaveLength(2));
+  expect(koreaderSaves()[1].headers.get('If-Match')).toBe('"two"');
  } finally { log.mockRestore(); }
 });
 
 it('keeps a committed KOReader save distinct from follow-up refresh failure', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
  render(<SettingsProvider><Consumer /></SettingsProvider>);
  fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: '/saved' } });
- mocks.post.mockResolvedValueOnce({ data: { ...config.koreader, base_path: '/saved' }, headers: { etag: '"two"' } });
- mocks.get.mockImplementation(async (path: string) => { if (path === '/api/system/config' || path === '/api/system/koreader') throw new Error('refresh failed'); return originalGet(path); });
+ stub.on('POST', '/api/system/koreader', jsonResponse({ ...config.koreader, base_path: '/saved' }, { headers: { ETag: '"two"' } }));
+ stub.on('GET', '/api/system/config', networkError());
+ stub.on('GET', '/api/system/koreader', networkError());
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   fireEvent.click(screen.getByText('Save KOReader'));
@@ -137,58 +174,71 @@ it('keeps a committed KOReader save distinct from follow-up refresh failure', as
   expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/saved');
   expect(screen.getByLabelText('KOReader dirty').textContent).toBe('false');
   expect(screen.getByLabelText('Published KOReader path').textContent).toBe('/saved');
-  mocks.post.mockRejectedValueOnce({ response: { status: 409 } });
+  stub.on('POST', '/api/system/koreader', conflict());
   fireEvent.click(screen.getByText('Save KOReader'));
-  await waitFor(() => expect(mocks.post.mock.calls[1][2]).toEqual({ headers: { 'If-Match': '"two"' } }));
+  await waitFor(() => expect(koreaderSaves()).toHaveLength(2));
+  expect(koreaderSaves()[1].headers.get('If-Match')).toBe('"two"');
  } finally { log.mockRestore(); }
 });
 
 it('does not publish save results after the editing consumer unmounts', async () => {
- let finish!: (value: unknown) => void;
- mocks.post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+ const gate = Promise.withResolvers<Response>();
+ stub.on('POST', '/api/system/koreader', () => gate.promise);
  const view = render(<SettingsProvider><Consumer /></SettingsProvider>);
  fireEvent.click(await screen.findByText('Save KOReader'));
- await waitFor(() => expect(finish).toBeTruthy());
+ await waitFor(() => expect(koreaderSaves()).toHaveLength(1));
  view.unmount();
- await act(async () => finish({ data: config.koreader, headers: { etag: '"two"' } }));
+ await act(async () => gate.resolve(jsonResponse(config.koreader, { headers: { ETag: '"two"' } })));
  expect(mocks.toast).not.toHaveBeenCalled();
 });
 
 it('disables both protocol toggles until the connections save completes', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
- mocks.get.mockImplementation(async (path: string) => path === '/api/system/client-connections'
-  ? { data: { base_url: 'http://localhost', endpoints: [], status: { opds_enabled: false, mihon_enabled: false } } }
-  : originalGet(path));
- let finish!: (value: unknown) => void;
- mocks.post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+ stub.on('GET', '/api/system/client-connections', { base_url: 'http://localhost', endpoints: [], status: { opds_enabled: false, mihon_enabled: false } });
+ const gate = Promise.withResolvers<Response>();
+ stub.on('POST', '/api/system/config', () => gate.promise);
  render(<SettingsProvider><Consumer /><SettingsConnectionsPage /></SettingsProvider>);
  await screen.findByText('Ready');
  const opds = await screen.findByRole('button', { name: 'OPDS' });
  const mihon = screen.getByRole('button', { name: 'Mihon' });
  fireEvent.click(opds);
- await waitFor(() => expect(finish).toBeTruthy());
+ await waitFor(() => expect(stub.requests('POST', '/api/system/config')).toHaveLength(1));
+ expect(stub.requests('POST', '/api/system/config')[0].body).toEqual(expect.objectContaining({ protocols: { opds: { enabled: true } } }));
  expect((opds as HTMLButtonElement).disabled).toBe(true);
  expect((mihon as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(mihon);
- expect(mocks.post).toHaveBeenCalledTimes(1);
+ expect(stub.requests('POST', '/api/system/config')).toHaveLength(1);
  expect(mocks.toast).not.toHaveBeenCalledWith('settings.connections.protocolEnabledToast', 'success');
- await act(async () => finish({ data: { validation: { valid: true, issues: [] } }, headers: { etag: '"two"' } }));
+ await act(async () => gate.resolve(jsonResponse({ validation: valid }, { headers: { ETag: '"two"' } })));
  await waitFor(() => expect((mihon as HTMLButtonElement).disabled).toBe(false));
  expect(mocks.toast.mock.calls.filter(([key]) => key === 'settings.connections.protocolEnabledToast')).toHaveLength(1);
 });
 
+it.each([
+ ['an invalid configuration when validation rejects it', jsonResponse({ error: 'Configuration validation failed', validation: { valid: false, issues: [] } }, { status: 422 }), 'settings.toast.configInvalid'],
+ ['a failed save when the server errors', jsonResponse({ error: 'boom' }, { status: 500 }), 'settings.toast.configSaveFailed'],
+])('reports a protocol toggle rejected as %s', async (_label, reply, toast) => {
+ stub.on('GET', '/api/system/client-connections', { base_url: 'http://localhost', endpoints: [], status: { opds_enabled: false, mihon_enabled: false } });
+ stub.on('POST', '/api/system/config', reply);
+ const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+ try {
+  render(<SettingsProvider><SettingsConnectionsPage /></SettingsProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'OPDS' }));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(toast, 'error'));
+  expect(mocks.toast).not.toHaveBeenCalledWith(toast === 'settings.toast.configInvalid' ? 'settings.toast.configSaveFailed' : 'settings.toast.configInvalid', 'error');
+  expect(mocks.toast).not.toHaveBeenCalledWith('settings.connections.protocolEnabledToast', 'success');
+ } finally { log.mockRestore(); }
+});
+
 it('refreshes the production KOReader setup URL after explicit conflict reload', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   render(<SettingsProvider><Consumer /><SettingsKOReaderPage /></SettingsProvider>);
   fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: '/local' } });
-  mocks.post.mockRejectedValueOnce({ response: { status: 409 } });
+  stub.on('POST', '/api/system/koreader', conflict());
   fireEvent.click(screen.getByText('Save KOReader'));
   await waitFor(() => expect(screen.getByLabelText('KOReader conflict').textContent).toBe('true'));
-  mocks.get.mockImplementation(async (path: string) => path === '/api/system/config'
-   ? { data: { config: { ...config, koreader: { ...config.koreader, base_path: '/other-admin' } }, validation: { valid: true, issues: [] }, capabilities: {} }, headers: { etag: '"two"' } }
-   : path === '/api/system/koreader' ? { data: { ...status, base_path: '/other-admin' }, headers: {} } : originalGet(path));
+  stub.on('GET', '/api/system/config', envelope({ ...config, koreader: { ...config.koreader, base_path: '/other-admin' } }, '"two"'));
+  stub.on('GET', '/api/system/koreader', { ...status, base_path: '/other-admin' });
   fireEvent.click(screen.getByText('Reload KOReader'));
   await waitFor(() => expect(screen.getByLabelText('KOReader conflict').textContent).toBe('false'));
   expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/other-admin');
@@ -204,41 +254,34 @@ function ProtocolConsumer() {
  return <><button onClick={() => void saveProtocols('opds', true)}>Start OPDS</button><button onClick={() => void saveProtocols('mihon', true).then((value) => setResult(String(value?.committed)))}>Request Mihon</button><output aria-label="Mihon committed">{result}</output></>;
 }
 it('returns an explicit uncommitted result for a skipped protocol request', async () => {
- let finish!: (value: unknown) => void;
- mocks.post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+ const gate = Promise.withResolvers<Response>();
+ stub.on('POST', '/api/system/config', () => gate.promise);
  render(<SettingsProvider><ProtocolConsumer /></SettingsProvider>);
  fireEvent.click(await screen.findByText('Start OPDS'));
- await waitFor(() => expect(finish).toBeTruthy());
+ await waitFor(() => expect(stub.requests('POST', '/api/system/config')).toHaveLength(1));
  fireEvent.click(screen.getByText('Request Mihon'));
  await waitFor(() => expect(screen.getByLabelText('Mihon committed').textContent).toBe('false'));
- expect(mocks.post).toHaveBeenCalledTimes(1);
- await act(async () => finish({ data: { validation: { valid: true, issues: [] } }, headers: {} }));
+ expect(stub.requests('POST', '/api/system/config')).toHaveLength(1);
+ await act(async () => gate.resolve(jsonResponse({ validation: valid })));
 });
 it('does not replace reloaded KOReader status with a late pre-reload response', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
- let finish!: (value: unknown) => void;
- mocks.get.mockImplementation((path: string) => path === '/api/system/koreader'
-  ? new Promise((resolve) => { finish = resolve; }) : originalGet(path));
+ const gate = Promise.withResolvers<Response>();
+ stub.on('GET', '/api/system/koreader', () => gate.promise);
  render(<SettingsProvider><Consumer /><SettingsKOReaderPage /></SettingsProvider>);
  await screen.findByText('Ready');
- await waitFor(() => expect(finish).toBeTruthy());
- mocks.get.mockImplementation(async (path: string) => path === '/api/system/koreader'
-  ? { data: { ...status, base_path: '/reloaded' } } : originalGet(path));
+ await waitFor(() => expect(stub.requests('GET', '/api/system/koreader')).toHaveLength(1));
+ stub.on('GET', '/api/system/koreader', { ...status, base_path: '/reloaded' });
  fireEvent.click(screen.getByText('Reload KOReader'));
  await waitFor(() => expect(screen.getByLabelText('Published KOReader path').textContent).toBe('/reloaded'));
- await act(async () => finish({ data: status }));
+ await act(async () => gate.resolve(jsonResponse(status)));
  expect(screen.getByText(`settings.koreader.setupDescription: ${window.location.origin}/reloaded`)).toBeTruthy();
 });
 it('reports status refresh failure separately after acknowledging an explicit KOReader reload', async () => {
- const originalGet = mocks.get.getMockImplementation()!;
  render(<SettingsProvider><Consumer /></SettingsProvider>);
  fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: '/local' } });
  await waitFor(() => expect(screen.getByLabelText('Published KOReader path').textContent).toBe('/koreader'));
- mocks.get.mockImplementation(async (path: string) => {
-  if (path === '/api/system/koreader') throw new Error('status unavailable');
-  if (path === '/api/system/config') return { data: { config: { ...config, koreader: { ...config.koreader, base_path: '/reloaded' } }, validation: { valid: true, issues: [] }, capabilities: {} }, headers: { etag: '"two"' } };
-  return originalGet(path);
- });
+ stub.on('GET', '/api/system/koreader', networkError());
+ stub.on('GET', '/api/system/config', envelope({ ...config, koreader: { ...config.koreader, base_path: '/reloaded' } }, '"two"'));
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   fireEvent.click(screen.getByText('Reload KOReader'));
