@@ -747,6 +747,26 @@ describe('筛选语义', () => {
     fireEvent.keyDown(screen.getByPlaceholderText('logs.taskSearchPlaceholder'), { key: 'Enter' });
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }],
+  ])('两个输入框里组字中的回车（%s）交给输入法，不触发重取', (_label, composing) => {
+    const onRefresh = vi.fn();
+    renderCenter({
+      filters: { status: 'ALL', scope: 'ALL', type: 'ALL', scopeId: '', query: '' },
+      onFilterChange: vi.fn(),
+      onRefresh,
+    });
+
+    for (const placeholder of ['logs.taskSearchPlaceholder', 'logs.taskScopeIdPlaceholder']) {
+      expect(fireEvent.keyDown(screen.getByPlaceholderText(placeholder), { key: 'Enter', ...composing })).toBe(true);
+    }
+    expect(onRefresh).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByPlaceholderText('logs.taskScopeIdPlaceholder'), { key: 'Enter' });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('存储 IO 那一条', () => {

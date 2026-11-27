@@ -13,6 +13,9 @@ import { mcpDocsPlugin } from './vite-plugins/mcpDocs'
 export default defineConfig({
   plugins: [tailwindcss(), react(), mcpDocsPlugin()],
   build: {
+    // 浏览器兼容下限，见 mm-adr-0018（docs/adr/0018-browser-support-floor.md）。写死而不用 Vite
+    // 的默认值：默认值会随 Vite 升级抬高。CSS 的 cssTarget 未单列，跟随这里。
+    target: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
     rollupOptions: {
       output: {
         manualChunks(id) {

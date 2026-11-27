@@ -36,7 +36,7 @@ const IDENTIFICATION: SeriesIdentification = {
   excluded_candidates: [{ source: 'bangumi', entry_id: '9', entry_url: 'https://bgm.tv/subject/9', title: '否决过的作品', user_id: 1, excluded_at: '2026-03-01T09:00:00Z', proposal_id: 0 }],
 };
 
-function renderModal(provider: string, selected: SearchResult, onApply = vi.fn(), series: Series = SERIES) {
+function renderModal(provider: string, selected: SearchResult, onApply = vi.fn(), series: Series = SERIES, onReSearch = vi.fn()) {
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <SeriesSearchModal
@@ -55,7 +55,7 @@ function renderModal(provider: string, selected: SearchResult, onApply = vi.fn()
         selectedResult={selected}
         onClose={vi.fn()}
         onSearchQueryChange={vi.fn()}
-        onReSearch={vi.fn()}
+        onReSearch={onReSearch}
         onSelectMetadata={vi.fn()}
         onApplyMetadata={onApply}
       />
@@ -112,5 +112,22 @@ describe('SeriesSearchModal 识别口径', () => {
     expect(screen.queryByTestId('search-replacing')).toBeNull();
     expect(screen.getByRole('button', { name: '加入审核队列' })).toBeTruthy();
     expect(screen.getByTestId('preview-title').getAttribute('data-outcome')).toBe('locked');
+  });
+});
+
+describe('SeriesSearchModal 搜索框遇上输入法组字', () => {
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }],
+  ])('组字中的回车（%s）交给输入法，不发起搜索', (_label, composing) => {
+    const onReSearch = vi.fn();
+    renderModal('bangumi', result(7, '怪物'), vi.fn(), SERIES, onReSearch);
+    const input = screen.getByDisplayValue('Monster');
+
+    expect(fireEvent.keyDown(input, { key: 'Enter', ...composing })).toBe(true);
+    expect(onReSearch).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onReSearch).toHaveBeenCalledWith(0);
   });
 });
