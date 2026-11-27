@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Info, RefreshCw, Search, Terminal } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { apiClient, getApiErrorMessage } from '../api/client';
+import { copyFailureKey } from '../utils/clipboard';
 
 interface LogEntry {
   time: string;
@@ -62,7 +63,9 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   const [appliedQuery, setAppliedQuery] = useState('');
   // 提交同一份关键词时也要重取一次，靠它把 effect 推一下。
   const [reloadToken, setReloadToken] = useState(0);
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  // 复制原文的结果只挂在被点的那一行按钮上，过一会儿撤掉。
+  const [copyFeedback, setCopyFeedback] = useState<{ index: number; copied: boolean } | null>(null);
+  const copyFeedbackTimerRef = useRef<number | undefined>(undefined);
   const [performance, setPerformance] = useState<LogsPerformanceSummary | null>(null);
   const requestIDRef = useRef(0);
 
@@ -109,13 +112,17 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   }, [fetchData, reloadToken]);
 
   const copyRawLog = async (raw: string, index: number) => {
+    let copied = true;
     try {
       await navigator.clipboard.writeText(raw);
-      setCopiedIndex(index);
-      window.setTimeout(() => setCopiedIndex(null), 1500);
     } catch (err) {
       console.error('copy failed', err);
+      copied = false;
     }
+    // 连点时重新计时，否则上一次的定时器会提前撤掉这一次的反馈。
+    window.clearTimeout(copyFeedbackTimerRef.current);
+    setCopyFeedback({ index, copied });
+    copyFeedbackTimerRef.current = window.setTimeout(() => setCopyFeedback(null), 1500);
   };
 
   return (
@@ -218,7 +225,8 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
                         className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-gray-500 hover:bg-gray-800 hover:text-white"
                       >
                         <Copy className="w-3 h-3" />
-                        {copiedIndex === index ? t('logs.copied') : t('logs.copyRaw')}
+                        {copyFeedback?.index !== index ? t('logs.copyRaw')
+                          : copyFeedback.copied ? t('logs.copied') : t(copyFailureKey('logs.copyFailed'))}
                       </button>
                     </div>
                     <p className="mt-2 whitespace-pre-wrap wrap-break-word text-white">{log.msg || log.raw}</p>
