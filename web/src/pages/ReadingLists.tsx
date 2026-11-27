@@ -332,7 +332,7 @@ export default function ReadingLists() {
                     return (
                       <div key={item.id} className="flex gap-4 rounded-2xl border border-gray-800 bg-komgaSurface p-3">
                         <div className="h-24 w-16 shrink-0 overflow-hidden rounded-lg bg-gray-900">
-                          {item.cover_path ? <img src={`/api/thumbnails/${item.cover_path}`} alt={title} className="h-full w-full object-cover" /> : <BookOpen className="m-5 h-6 w-6 text-gray-700" />}
+                          {item.cover_path ? <img src={`/api/thumbnails/${item.cover_path}`} alt={title} className="h-full w-full object-cover" loading="lazy" /> : <BookOpen className="m-5 h-6 w-6 text-gray-700" />}
                         </div>
                         <div className="min-w-0 flex-1">
                           <button onClick={() => navigate(`/series/${item.series_id}`)} className="truncate text-left font-medium text-white hover:text-komgaPrimary">{title}</button>
