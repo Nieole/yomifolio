@@ -96,9 +96,9 @@ describe('智能书架固化撞名', () => {
 
     await waitFor(() => expect(stub.requests('POST', '/api/collection-views/smart/7/snapshot')).toHaveLength(1));
     expect(stub.requests('POST', '/api/collection-views/smart/7/snapshot')[0].body).toEqual({ name: '高分未读', description: '' });
-    // 预览带着弹窗里的名字与描述去问，后端据此判重名、算条数。
-    const preview = stub.requests('GET', '/api/collection-views/smart/7/snapshot-preview').at(-1)!;
-    expect(Object.fromEntries(preview.query)).toEqual({ name: '高分未读', description: '', preview_limit: '8' });
+    // 预览带着弹窗里的名字与描述去问，后端据此判重名、算条数。预览有防抖，可能晚于提交才发出。
+    await waitFor(() => expect(stub.requests('GET', '/api/collection-views/smart/7/snapshot-preview').map((req) => Object.fromEntries(req.query)))
+      .toContainEqual({ name: '高分未读', description: '', preview_limit: '8' }));
     expect(await screen.findByText(zhCN['collections.nameConflict'])).toBeTruthy();
     // 弹窗留在原地，名字也还在输入框里——改一个字就能重试。
     expect(screen.getByText(zhCN['collections.snapshotSubmit'])).toBeTruthy();
