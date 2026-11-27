@@ -1,7 +1,7 @@
 import { useLibraryRefresh } from '../session/ApplicationSessionProvider';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiClient } from '../api/client';
+import { csrfHeaders, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, ShieldAlert, Tags } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -101,17 +101,24 @@ export default function Organize() {
 
   const fetchReport = async () => {
     setLoading(true);
-    const params = new URLSearchParams({ limit: '80' });
-    if (libraryId !== 'ALL') params.set('library_id', libraryId);
+    const search = queryString({ limit: 80, library_id: libraryId === 'ALL' ? undefined : libraryId });
+    const loadLibraries = async (): Promise<unknown> => {
+      const res = await fetch('/api/libraries', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      return res.json();
+    };
+    const loadReport = async () => {
+      const res = await fetch(`/api/health/report${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      return (await res.json()) as HealthReport;
+    };
     await reportRequest.run(
-      () => Promise.all([
-        apiClient.get<LibraryOption[]>('/api/libraries').catch(() => ({ data: [] as LibraryOption[] })),
-        apiClient.get<HealthReport>(`/api/health/report?${params.toString()}`),
-      ]),
+      // 资料库列表只喂下拉框，取不到按空列表处理，不连累健康报告。
+      () => Promise.all([loadLibraries().catch(() => []), loadReport()]),
       {
-        onSuccess: ([librariesRes, reportRes]) => {
-          setLibraries(Array.isArray(librariesRes.data) ? librariesRes.data : []);
-          setReport(reportRes.data);
+        onSuccess: ([libraryList, healthReport]) => {
+          setLibraries(Array.isArray(libraryList) ? (libraryList as LibraryOption[]) : []);
+          setReport(healthReport);
         },
         onError: (error) => {
           console.error(error);
@@ -220,18 +227,24 @@ export default function Organize() {
       : `${issue.type}-${issue.series_id || issue.library_id || issue.path}`;
     setActionKey(key);
     try {
+      let action: { url: string; queued: string } | null = null;
       if (issue.type === 'missing_metadata' && issue.series_id) {
-        await apiClient.post(`/api/series/${issue.series_id}/scrape`);
-        showToast(t('organize.toast.scrapeQueued'));
+        action = { url: `/api/series/${issue.series_id}/scrape`, queued: 'organize.toast.scrapeQueued' };
       } else if ((issue.type === 'empty_pages' || issue.type === 'missing_cover') && issue.series_id) {
-        await apiClient.post(`/api/series/${issue.series_id}/rescan?force=true`);
-        showToast(t('organize.toast.rescanQueued'));
+        action = { url: `/api/series/${issue.series_id}/rescan${queryString({ force: true })}`, queued: 'organize.toast.rescanQueued' };
       } else if (issue.type === 'missing_quick_hash') {
-        await apiClient.post('/api/system/rebuild-file-identities');
-        showToast(t('organize.toast.identityQueued'));
+        action = { url: '/api/system/rebuild-file-identities', queued: 'organize.toast.identityQueued' };
       } else if (issue.type === 'unmatched_koreader') {
-        await apiClient.post('/api/system/koreader/reconcile');
-        showToast(t('organize.toast.koreaderQueued'));
+        action = { url: '/api/system/koreader/reconcile', queued: 'organize.toast.koreaderQueued' };
+      }
+      if (action) {
+        const res = await fetch(action.url, {
+          method: 'POST',
+          headers: { ...localeHeaders(), ...csrfHeaders() },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
+        showToast(t(action.queued));
       }
       await fetchReport();
     } catch (error) {
@@ -253,7 +266,12 @@ export default function Organize() {
   const rebuildFileIdentities = async () => {
     setActionKey('rebuild_file_identities');
     try {
-      await apiClient.post('/api/system/rebuild-file-identities');
+      const res = await fetch('/api/system/rebuild-file-identities', {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('organize.toast.identityQueued'));
     } catch (error) {
       console.error(error);
