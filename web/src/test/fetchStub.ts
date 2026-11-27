@@ -4,10 +4,14 @@
  */
 
 import { onTestFinished, vi, type Mock } from 'vitest';
+import { localeHeaders, setRequestLocale } from '../api/http';
 import { getCsrfToken, setCsrfToken } from '../utils/apiAuth';
 
 /** STUB_CSRF_TOKEN 是 fetchStub 装上的 CSRF 令牌，csrfHeaders() 因此有值可带。 */
 export const STUB_CSRF_TOKEN = 'stub-csrf-token';
+
+/** STUB_LOCALE 是 fetchStub 装上的界面语言，localeHeaders() 因此有值可带；渲染 LocaleProvider 会换成它的语言。 */
+export const STUB_LOCALE = 'stub-locale';
 
 /** StubRequest 是桩收到的一个请求，供断言 URL、查询串、方法、请求头与请求体。 */
 export interface StubRequest {
@@ -47,7 +51,7 @@ export interface FetchStub {
   /** requests 列出匹配某个方法与路径的已收请求，匹配规则同 on。 */
   requests(method: string, path: string | RegExp): StubRequest[];
   /**
-   * verify 立刻检查：有缺 CSRF 头的改写请求或没注册路由的请求就抛错，列出每一个；报过的不再重报。
+   * verify 立刻检查：有缺语言头的请求、缺 CSRF 头的改写请求或没注册路由的请求就抛错，列出每一个；报过的不再重报。
    * 测试结束时自动调用一次，所以通常不用手动调；想让失败报在出事的那一步时再调。
    */
   verify(): void;
@@ -62,7 +66,7 @@ interface Route {
 }
 
 /**
- * fetchStub 用 vi.stubGlobal 把全局 fetch 换成桩，并装上 STUB_CSRF_TOKEN；测试结束时两者都换回，
+ * fetchStub 用 vi.stubGlobal 把全局 fetch 换成桩，并装上 STUB_CSRF_TOKEN 与 STUB_LOCALE；测试结束时三者都换回，
  * 并自动 verify。只能在 test 或 beforeEach 里调用（靠 onTestFinished 收尾）。
  *
  * 注册应答（方法不分大小写；path 不含查询串）：
@@ -87,7 +91,8 @@ interface Route {
  *     expect(stub.requests('GET', '/api/series')).toHaveLength(1); // 去重：只发了一次
  *
  * 默认检查（报在测试结束时，也可随时 stub.verify()）：
- * - 有 CSRF 令牌时，POST / PUT / PATCH / DELETE 的 X-CSRF-Token 必须等于当前令牌；
+ * - 有界面语言时，每个请求（含 GET）的 X-App-Locale 必须等于当前语言，即展开了 localeHeaders()；
+ * - 有 CSRF 令牌时，POST / PUT / PATCH / DELETE 的 X-CSRF-Token 必须等于当前令牌，即展开了 csrfHeaders()；
  * - 每个请求都要有注册的路由。
  * 违反的请求还会让 fetch 失败，调用处不会把它当成功。
  *
@@ -100,23 +105,28 @@ export function fetchStub(): FetchStub {
   const calls: StubRequest[] = [];
   const previousFetch = globalThis.fetch;
   const previousToken = getCsrfToken();
+  const previousLocale = localeHeaders()['X-App-Locale'] ?? '';
   let problems: string[] = [];
-
-  // 出问题的请求既让 fetch 失败（调用处不会当成功往下走），也记下来：调用处多半会吞掉这个失败。
-  const reject = (problem: string): never => {
-    problems.push(problem);
-    throw new Error(`fetchStub: ${problem}`);
-  };
 
   const handle = async (req: StubRequest): Promise<Response> => {
     const label = `${req.method} ${req.path}`;
-    // 与 csrfHeaders() 同一判据：有令牌时，改写请求必须原样带上它；登出后没有令牌，就不要求。
+    const found: string[] = [];
+    // 两条头都与对应的 xxxHeaders() 同一判据：当前有值时必须原样带上，没有值（登出、语言未定）就不要求。
+    const locale = localeHeaders()['X-App-Locale'];
+    if (locale && req.headers.get('X-App-Locale') !== locale) {
+      found.push(`${label} 没带当前的 X-App-Locale（每个请求都要展开 localeHeaders()）`);
+    }
     const token = getCsrfToken();
     if (MUTATING_METHODS.has(req.method) && token && req.headers.get('X-CSRF-Token') !== token) {
-      return reject(`${label} 没带当前的 X-CSRF-Token（改写请求要展开 csrfHeaders()）`);
+      found.push(`${label} 没带当前的 X-CSRF-Token（改写请求要展开 csrfHeaders()）`);
     }
     const route = findRoute(routes, req.method, req.path);
-    if (!route) return reject(`${label} 没有注册应答（stub.on('${req.method}', '${req.path}', …)）`);
+    if (!route) found.push(`${label} 没有注册应答（stub.on('${req.method}', '${req.path}', …)）`);
+    // 出问题的请求既让 fetch 失败（调用处不会当成功往下走），也记下来：调用处多半会吞掉这个失败。
+    if (found.length > 0 || !route) {
+      problems.push(...found);
+      throw new Error(`fetchStub: ${found.join('；')}`);
+    }
     return respond(route.reply, req);
   };
 
@@ -128,9 +138,11 @@ export function fetchStub(): FetchStub {
 
   vi.stubGlobal('fetch', fetchMock);
   setCsrfToken(STUB_CSRF_TOKEN);
+  setRequestLocale(STUB_LOCALE);
   onTestFinished(() => {
     vi.stubGlobal('fetch', previousFetch);
     setCsrfToken(previousToken);
+    setRequestLocale(previousLocale);
     stub.verify();
   });
 

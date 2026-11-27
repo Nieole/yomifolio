@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { csrfHeaders, throwIfNotOk } from '../api/http';
+import { csrfHeaders, localeHeaders, throwIfNotOk } from '../api/http';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
 import { getCsrfToken } from '../utils/apiAuth';
 import { AuthProvider, useAuth } from './AuthProvider';
@@ -40,7 +40,7 @@ function Probe({ method, path }: { method: string; path: string }) {
   const { user, loading } = useAuth();
   const [request, setRequest] = useState('idle');
   const send = () => {
-    void fetch(path, { method, headers: csrfHeaders() })
+    void fetch(path, { method, headers: { ...localeHeaders(), ...csrfHeaders() } })
       .then(throwIfNotOk)
       .catch(() => setRequest('failed'));
   };
@@ -87,7 +87,7 @@ it('stops listening once the provider unmounts', async () => {
   await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a'));
   unmount();
 
-  const res = await fetch('/api/x');
+  const res = await fetch('/api/x', { headers: localeHeaders() });
   await throwIfNotOk(res).catch(() => undefined);
 
   expect(getCsrfToken()).toBe('csrf-a');

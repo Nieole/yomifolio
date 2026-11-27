@@ -13,6 +13,7 @@ export const REQUEST_TIMEOUT_MS = 30_000;
  *
  * POST / PUT / PATCH / DELETE 都展开它，和每个请求都带的 localeHeaders() 一起：
  * `headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() }`。
+ * 测试里 fetchStub 默认检查：有令牌时没带它的改写请求让测试失败。
  */
 export function csrfHeaders(): Record<string, string> {
   const token = getCsrfToken();
@@ -31,7 +32,7 @@ export function setRequestLocale(locale: string | undefined | null): void {
  * localeHeaders 返回带界面语言的请求头；还没有语言时返回空对象。后端按它选 `{ error }` 文案的语言。
  *
  * 每个请求（含 GET）都展开它，改写类请求再展开 csrfHeaders()：`headers: { ...localeHeaders(), ...csrfHeaders() }`。
- * Accept-Language 由浏览器自带，不用设。
+ * Accept-Language 由浏览器自带，不用设。测试里 fetchStub 默认检查：有语言时没带它的请求让测试失败。
  */
 export function localeHeaders(): Record<string, string> {
   return requestLocale ? { 'X-App-Locale': requestLocale } : {};
