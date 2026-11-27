@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { useSeriesProgress } from '../pages/series-detail/hooks/useSeriesProgress';
 import { useReadStateMutation } from '../reading/useReadStateMutation';
 import { apiClient } from '../api/client';
+import { fetchStub, hang, jsonResponse, networkError } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -24,13 +25,14 @@ afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAll
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 it('publishes known partial reading commits and retains the retry identity', async () => {
   vi.stubGlobal('EventSource', Source);
-  const bodies: unknown[] = [];
-  apiClient.defaults.adapter = async config => {
-    bodies.push(JSON.parse(String(config.data)));
-    const response = { data: { committed_book_ids: [7], updated: 1, warnings: 0 }, status: bodies.length === 1 ? 500 : 200, statusText: 'result', headers: {}, config };
-    if (response.status === 500) throw Object.assign(new Error('partial'), { isAxiosError: true, response });
-    return response;
-  };
+  // 状态探测在 apiClient 与 fetch 两边都桩，都答不出。
+  apiClient.defaults.adapter = async () => { throw new SyntaxError('no status'); };
+  const stub = fetchStub().on('GET', '/api/auth/status', () => { throw new SyntaxError('no status'); });
+  stub.on('POST', '/api/books/bulk-progress', () => jsonResponse(
+    { committed_book_ids: [7], updated: 1, warnings: 0 },
+    { status: stub.requests('POST', '/api/books/bulk-progress').length === 1 ? 500 : 200 },
+  ));
+  const bodies = () => stub.requests('POST', '/api/books/bulk-progress').map(req => req.body);
   const view = renderHook(() => ({ mutation: useReadStateMutation(), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   await act(async () => {
     const outcome = await view.result.current.mutation.markBooks([7, 8], true);
@@ -38,17 +40,23 @@ it('publishes known partial reading commits and retains the retry identity', asy
   });
   expect(view.result.current.revision).toBeGreaterThan(0);
   await act(async () => { await view.result.current.mutation.markBooks([7, 8], true); });
-  expect(bodies[1]).toEqual(bodies[0]);
+  expect(bodies()).toHaveLength(2);
+  expect(bodies()[1]).toEqual(bodies()[0]);
 });
 
 it('reading commits survive a failed detail refresh without reporting a failed write', async () => {
   vi.stubGlobal('EventSource', Source);
   let committed = false;
-  apiClient.defaults.adapter = async config => {
-    if (config.method === 'post') committed = true;
-    else if (committed) throw new Error('refresh unavailable');
-    return { data: config.method === 'post' ? { committed_book_ids: [7], warnings: 0 } : { series: { id: 8 }, books: [] }, status: 200, statusText: 'OK', headers: {}, config };
+  // 状态探测与系列上下文在 apiClient 与 fetch 两边都桩，答法相同。
+  const getReply = () => {
+    if (committed) throw new Error('refresh unavailable');
+    return { series: { id: 8 }, books: [] };
   };
+  apiClient.defaults.adapter = async config => ({ data: getReply(), status: 200, statusText: 'OK', headers: {}, config });
+  fetchStub()
+    .on('GET', '/api/auth/status', getReply)
+    .on('GET', '/api/series/8/context', getReply)
+    .on('POST', '/api/books/bulk-progress', () => { committed = true; return { committed_book_ids: [7], warnings: 0 }; });
   const showToast = vi.fn();
   const view = renderHook(() => {
     const ctx = useSeriesContext({ seriesId: '8' });
@@ -63,18 +71,17 @@ it('reading commits survive a failed detail refresh without reporting a failed w
 
 it('late reading completion cannot refresh or notify the newly selected series', async () => {
   vi.stubGlobal('EventSource', Source);
-  let finish: (() => void) | undefined;
-  apiClient.defaults.adapter = async config => {
-    await new Promise<void>(resolve => { finish = resolve; });
-    return { data: { committed_book_ids: [7] }, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  // 状态探测在 apiClient 与 fetch 两边都桩，一直不答。
+  apiClient.defaults.adapter = () => new Promise(() => {});
+  const write = Promise.withResolvers<Response>();
+  const stub = fetchStub().on('GET', '/api/auth/status', hang()).on('POST', '/api/books/bulk-progress', () => write.promise);
   const reload = vi.fn(); const showToast = vi.fn();
   const view = renderHook(({ id }) => ({ progress: useSeriesProgress({ seriesId: id, reload, showToast, t: key => key }), revision: useLibraryRefresh({ area: 'stats' }) }), { initialProps: { id: '8' }, wrapper });
   let writing: Promise<void>;
   act(() => { writing = view.result.current.progress.quickToggleBook(7, true); });
-  await waitFor(() => expect(finish).toBeDefined());
+  await waitFor(() => expect(stub.requests('POST', '/api/books/bulk-progress')).toHaveLength(1));
   view.rerender({ id: '9' });
-  await act(async () => { finish?.(); await writing; });
+  await act(async () => { write.resolve(jsonResponse({ committed_book_ids: [7] })); await writing; });
   expect(reload).not.toHaveBeenCalled();
   expect(showToast).not.toHaveBeenCalled();
   expect(view.result.current.progress.busy).toBe(false);
@@ -83,7 +90,11 @@ it('late reading completion cannot refresh or notify the newly selected series',
 
 it('failed reading requests without committed identities leave other projections unchanged', async () => {
   vi.stubGlobal('EventSource', Source);
+  // 状态探测在 apiClient 与 fetch 两边都桩，同样连不上。
   apiClient.defaults.adapter = async () => { throw new Error('connection lost'); };
+  fetchStub()
+    .on('GET', '/api/auth/status', networkError())
+    .on('POST', '/api/books/bulk-progress', () => { throw new TypeError('connection lost'); });
   const view = renderHook(() => ({ mutation: useReadStateMutation(), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   await act(async () => { await expect(view.result.current.mutation.markBooks([7], true)).rejects.toThrow('connection lost'); });
   expect(view.result.current.revision).toBe(0);

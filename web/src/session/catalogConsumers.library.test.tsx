@@ -6,6 +6,7 @@ import { useLibrarySeries } from '../pages/library/hooks/useLibrarySeries';
 import { useLibrarySelection } from '../pages/library/hooks/useLibrarySelection';
 import { EMPTY_ADVANCED_FILTERS } from '../pages/library/hooks/libraryFilterParams';
 import { apiClient } from '../api/client';
+import { fetchStub, jsonResponse } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -50,6 +51,8 @@ it('partial reading failure preserves the library selection and exposes committe
   apiClient.defaults.adapter = async config => {
     throw Object.assign(new Error('partial'), { isAxiosError: true, response: { data: { committed_book_ids: [7] }, config, status: 500 } });
   };
+  // 标记已读走 fetch，答法同上。
+  fetchStub().on('POST', '/api/series/bulk-progress', jsonResponse({ committed_book_ids: [7] }, { status: 500 }));
   const onChanged = vi.fn(); const onError = vi.fn();
   const view = renderHook(() => ({ selection: useLibrarySelection({ libId: '1', allSeries: [], onChanged, onError }), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   act(() => view.result.current.selection.toggleSelectSeries(8));
