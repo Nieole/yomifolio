@@ -6,14 +6,15 @@
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { apiClient } from '../../../api/client';
+import { fetchStub } from '../../../test/fetchStub';
 import type { SavedSmartFilter } from '../types';
 import { useSmartFilters } from './useSmartFilters';
 
 const LIB_A = '1';
 const LIB_B = '2';
+const SMART_FILTERS = /^\/api\/libraries\/\d+\/smart-filters\/$/;
 
 function view(name: string): SavedSmartFilter {
   return {
@@ -57,37 +58,33 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.restoreAllMocks();
   localStorage.clear();
 });
 
 describe('智能视图列表切库', () => {
   it('展开面板后立刻切库，甲库的响应回来不会列进乙库的面板', async () => {
-    const slowA = deferred<{ data: SavedSmartFilter[] }>();
-    const get = vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-      if (url.includes(`/api/libraries/${LIB_A}/`)) return slowA.promise;
-      return Promise.resolve({ data: [] });
-    }) as never);
+    const slowA = deferred<SavedSmartFilter[]>();
+    const stub = fetchStub().on('GET', SMART_FILTERS, (req) => (req.path.includes(`/api/libraries/${LIB_A}/`) ? slowA.promise : []));
 
     const { result, rerender } = renderSmartFilters(LIB_A);
 
     // 在甲库展开面板：请求发出去了，挂着不回。
     act(() => { result.current.ensureLoaded(); });
-    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(stub.fetch).toHaveBeenCalledTimes(1));
 
     // 面板还开着就切到乙库，组件不卸载。
     rerender({ id: LIB_B });
     await waitFor(() => expect(result.current.savedSmartFilters.map((item) => item.name)).toEqual(['乙库的视图']));
 
-    await act(async () => { slowA.settle({ data: [view('甲库的视图')] }); });
+    await act(async () => { slowA.settle([view('甲库的视图')]); });
 
     expect(result.current.savedSmartFilters.map((item) => item.name)).toEqual(['乙库的视图']);
   });
 
   it('切回甲库再展开面板时会重新取一次：「只跑一次」是按资料库各记一次', async () => {
-    const get = vi.spyOn(apiClient, 'get').mockImplementation((async (url: string) => (
-      { data: url.includes(`/api/libraries/${LIB_A}/`) ? [view('甲库的视图')] : [view('乙库的视图')] }
-    )) as never);
+    const stub = fetchStub().on('GET', SMART_FILTERS, (req) => (
+      req.path.includes(`/api/libraries/${LIB_A}/`) ? [view('甲库的视图')] : [view('乙库的视图')]
+    ));
 
     const { result, rerender } = renderSmartFilters(LIB_A);
 
@@ -96,11 +93,11 @@ describe('智能视图列表切库', () => {
 
     // 同一个库内重复展开不重复取。
     act(() => { result.current.ensureLoaded(); });
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(stub.fetch).toHaveBeenCalledTimes(1);
 
     rerender({ id: LIB_B });
     await act(async () => { result.current.ensureLoaded(); });
-    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(stub.fetch).toHaveBeenCalledTimes(2));
     expect(result.current.savedSmartFilters.map((item) => item.name)).toEqual(['乙库的视图']);
   });
 });

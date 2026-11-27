@@ -11,7 +11,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiClient } from '../../../api/client';
+import { fetchStub } from '../../../test/fetchStub';
 import { useLibraryFilters } from './useLibraryFilters';
 import { useLibrarySeries } from './useLibrarySeries';
 import { useResetPageOnFilterChange } from './useResetPageOnFilterChange';
@@ -35,13 +35,11 @@ const staleCursorRequests = () =>
 // 于是「name_asc 下翻到第 3 页」拿到的就是 name_asc.cur-3，与真实游标链一致——
 // 真实游标载荷里同样带 sort_by，后端据它判定游标是否属于本次请求的排序。
 function mockSeriesSearch() {
-  vi.spyOn(apiClient, 'get').mockImplementation((async (url: string) => {
-    const query = url.replace('/api/series/search?', '');
-    requests.push(query);
-    const params = new URLSearchParams(query);
-    const page = Number(params.get('page') || '1');
-    return { data: { items: [], total: 100, next_cursor: `${params.get('sortBy')}.cur-${page + 1}` } };
-  }) as never);
+  fetchStub().on('GET', '/api/series/search', (req) => {
+    requests.push(req.url.search.slice(1));
+    const page = Number(req.query.get('page') || '1');
+    return { items: [], total: 100, next_cursor: `${req.query.get('sortBy')}.cur-${page + 1}` };
+  });
 }
 
 // 与 library/index.tsx 相同的接线：筛选状态 → 300ms 防抖的关键词 → 主查询 → 页码重置。

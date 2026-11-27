@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
+import { fetchStub } from '../../test/fetchStub';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -39,23 +40,25 @@ function AuthProbe() {
 
 async function renderPage(role: 'admin' | 'regular') {
   vi.stubGlobal('EventSource', class { close() {} });
+  const status = {
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: role, role, display_name: role, must_change_password: false },
+  };
+  const page = { items: [CARD_SERIES], total: 1, next_cursor: '' };
+  // 鉴权状态探测归 AuthProvider，过渡期它可能还走 apiClient：两条通道都按同一张表应答。
   vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: role, role, display_name: role, must_change_password: false },
-        },
-      });
-    }
-    if (url.startsWith('/api/series/search')) {
-      return Promise.resolve({ data: { items: [CARD_SERIES], total: 1, next_cursor: '' } });
-    }
+    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: status });
+    if (url.startsWith('/api/series/search')) return Promise.resolve({ data: page });
     return Promise.resolve({ data: [] });
   }) as never);
   vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
+  fetchStub()
+    .on('GET', /^\/api\//, [])
+    .on('POST', /^\/api\//, {})
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/series/search', page);
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>

@@ -6,6 +6,7 @@ import { useLibrarySeries } from '../pages/library/hooks/useLibrarySeries';
 import { useLibrarySelection } from '../pages/library/hooks/useLibrarySelection';
 import { EMPTY_ADVANCED_FILTERS } from '../pages/library/hooks/libraryFilterParams';
 import { apiClient } from '../api/client';
+import { fetchStub, jsonResponse } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -24,11 +25,9 @@ afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAll
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 it('library query retries and projection patches preserve filters and selection without write effects', async () => {
   vi.stubGlobal('EventSource', Source);
-  const urls: string[] = [];
-  apiClient.defaults.adapter = async config => {
-    urls.push(config.url ?? '');
-    return { data: { items: [{ id: 8, name: 'Filtered series' }], total: 1 }, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  const page = { items: [{ id: 8, name: 'Filtered series' }], total: 1 };
+  apiClient.defaults.adapter = async config => ({ data: page, status: 200, statusText: 'OK', headers: {}, config });
+  const stub = fetchStub().on('GET', '/api/series/search', page).on('GET', '/api/auth/status', page);
   const view = renderHook(() => {
     const list = useLibrarySeries({ libId: '1', page: 1, pageSize: 30, activeTag: 'chosen', activeAuthor: null, activeStatus: null, activeLetter: null, advanced: EMPTY_ADVANCED_FILTERS, sortByField: 'name', sortDir: 'asc', refreshTrigger: 0, enabled: true });
     const selection = useLibrarySelection({ libId: '1', allSeries: list.allSeries, onChanged: list.refreshLoadedSeries, onError: () => {} });
@@ -42,7 +41,9 @@ it('library query retries and projection patches preserve filters and selection 
   act(() => view.result.current.list.patchSeries(8, { is_favorite: true }));
   expect(view.result.current.selection.selectedSeries).toEqual([8]);
   expect(view.result.current.revision).toBe(0);
-  expect(urls.filter(url => url.includes('/series/search?')).every(url => url.includes('tags=chosen'))).toBe(true);
+  const searches = stub.requests('GET', '/api/series/search');
+  expect(searches.length).toBeGreaterThan(0);
+  expect(searches.every(req => req.query.get('tags') === 'chosen')).toBe(true);
 });
 
 it('partial reading failure preserves the library selection and exposes committed work', async () => {
@@ -50,6 +51,8 @@ it('partial reading failure preserves the library selection and exposes committe
   apiClient.defaults.adapter = async config => {
     throw Object.assign(new Error('partial'), { isAxiosError: true, response: { data: { committed_book_ids: [7] }, config, status: 500 } });
   };
+  const partial = jsonResponse({ committed_book_ids: [7] }, { status: 500 });
+  fetchStub().on('POST', '/api/series/bulk-progress', partial).on('GET', '/api/auth/status', partial);
   const onChanged = vi.fn(); const onError = vi.fn();
   const view = renderHook(() => ({ selection: useLibrarySelection({ libId: '1', allSeries: [], onChanged, onError }), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   act(() => view.result.current.selection.toggleSelectSeries(8));

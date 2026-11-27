@@ -1,11 +1,43 @@
 import { useCallback, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { apiClient } from '../../../api/client';
+import { csrfHeaders, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
 import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
 import type { Series } from '../types';
+
+interface ScrapeSearchResponse {
+  results?: SearchResult[];
+  total?: number;
+}
+
+interface ScrapeApplyResponse {
+  queued?: boolean;
+  outcome?: string;
+  message?: string;
+}
+
+async function fetchSeriesDetail(seriesId: number): Promise<DetailSeries> {
+  const res = await fetch(`/api/series/${seriesId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  await throwIfNotOk(res);
+  return (await res.json()) as DetailSeries;
+}
+
+async function fetchSeriesTags(seriesId: number): Promise<MetaTag[]> {
+  const res = await fetch(`/api/series/${seriesId}/tags`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  await throwIfNotOk(res);
+  return (await res.json()) as MetaTag[];
+}
+
+async function searchCandidates(seriesId: number, provider: string, q: string, offset: number): Promise<ScrapeSearchResponse> {
+  const res = await fetch(`/api/series/${seriesId}/scrape-search${query({ provider, q, offset })}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as ScrapeSearchResponse;
+}
 
 interface UseSeriesScrapingParams {
   /** 挑中的结果已加入审核队列（来源不能记为识别时）。 */
@@ -80,25 +112,23 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
       setScrapeModalSearchQuery(series.title?.Valid ? series.title.String : series.name);
       setIsScraping(true);
       try {
-        const [seriesRes, tagsRes, searchRes, identification] = await Promise.all([
-          apiClient.get<DetailSeries>(`/api/series/${series.id}`),
-          apiClient.get<MetaTag[]>(`/api/series/${series.id}/tags`).catch(() => ({ data: [] as MetaTag[] })),
-          apiClient.get<{ results?: SearchResult[]; total?: number }>(
-            `/api/series/${series.id}/scrape-search?provider=${providerKey}&q=${encodeURIComponent(series.title?.Valid ? series.title.String : series.name)}&offset=0`,
-          ),
+        const [detail, tags, search, identification] = await Promise.all([
+          fetchSeriesDetail(series.id),
+          fetchSeriesTags(series.id).catch(() => [] as MetaTag[]),
+          searchCandidates(series.id, providerKey, series.title?.Valid ? series.title.String : series.name, 0),
           isIdentificationSource(providerKey) ? loadIdentification(series.id) : Promise.resolve(null),
         ]);
         if (requestID !== latestRequestIDRef.current) return;
-        setScrapeSeriesDetail(seriesRes.data);
+        setScrapeSeriesDetail(detail);
         setScrapeIdentification(identification);
-        setScrapeCurrentTags(tagsRes.data || []);
+        setScrapeCurrentTags(tags || []);
         // locked_fields 已包含在 series 详情里（逗号分隔），与详情页解析方式一致，
         // 无需再请求独立的 /locked-fields 端点（该端点不存在，会产生 404）。
-        const lockedRaw = seriesRes.data?.locked_fields;
+        const lockedRaw = detail?.locked_fields;
         const lockedList = lockedRaw?.Valid && lockedRaw.String ? lockedRaw.String.split(',') : [];
         setScrapeLockedFields(new Set(lockedList));
-        setScrapeSearchResults(searchRes.data?.results || []);
-        setScrapeTotal(searchRes.data?.total || 0);
+        setScrapeSearchResults(search?.results || []);
+        setScrapeTotal(search?.total || 0);
         setScrapeOffset(0);
         setShowScrapeModal(true);
       } catch (err) {
@@ -119,12 +149,10 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
       latestRequestIDRef.current = requestID;
       setIsScraping(true);
       try {
-        const res = await apiClient.get<{ results?: SearchResult[]; total?: number }>(
-          `/api/series/${scrapingSeries.id}/scrape-search?provider=${scrapeProvider}&q=${encodeURIComponent(scrapeModalSearchQuery)}&offset=${offset}`,
-        );
+        const search = await searchCandidates(scrapingSeries.id, scrapeProvider, scrapeModalSearchQuery, offset);
         if (requestID !== latestRequestIDRef.current) return;
-        setScrapeSearchResults(res.data?.results || []);
-        setScrapeTotal(res.data?.total || 0);
+        setScrapeSearchResults(search?.results || []);
+        setScrapeTotal(search?.total || 0);
         setScrapeOffset(offset);
       } catch (err) {
         if (requestID !== latestRequestIDRef.current) return;
@@ -156,14 +184,18 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
         return;
       }
       try {
-        const res = await apiClient.post<{ queued?: boolean; outcome?: string; message?: string }>(
-          `/api/series/${scrapingSeries.id}/scrape-apply?provider=${scrapeProvider}`,
-          metadata,
-        );
+        const res = await fetch(`/api/series/${scrapingSeries.id}/scrape-apply${query({ provider: scrapeProvider })}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify(metadata),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
+        const applied = (await res.json()) as ScrapeApplyResponse | null;
         // 不入队（queued=false）的原因必须按 outcome 分别提示：已被拒绝过、字段全被锁、无变更，
         // 都不能笼统说成「队列里已有相同记录」。
-        if (res.data?.queued === false) {
-          const outcome = res.data?.outcome;
+        if (applied?.queued === false) {
+          const outcome = applied?.outcome;
           if (outcome === 'rejected_before') {
             onError('series.toast.scrapeRejectedBefore');
           } else if (outcome === 'all_locked') {
@@ -174,7 +206,7 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
             onError('series.toast.scrapeDuplicate');
           }
         } else {
-          if (res.data?.queued || res.data?.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
+          if (applied?.queued || applied?.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
           onSuccess(scrapingSeries.id);
         }
         closeScrapeModal();
