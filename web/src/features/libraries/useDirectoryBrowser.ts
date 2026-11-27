@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { apiClient } from '../../api/client';
+import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { BrowseDirEntry, BrowseDrive } from './types';
 
 interface BrowseResponse {
@@ -7,6 +7,16 @@ interface BrowseResponse {
   current: string;
   parent: string;
   drives?: BrowseDrive[];
+}
+
+// listDirectory 列出 path 下的子目录；不给 path 时由服务端从默认位置列起。
+async function listDirectory(path?: string): Promise<BrowseResponse> {
+  const res = await fetch(`/api/browse-dirs${query({ path })}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as BrowseResponse;
 }
 
 export function useDirectoryBrowser() {
@@ -25,14 +35,14 @@ export function useDirectoryBrowser() {
 
   const openDirectoryBrowser = () => {
     setBrowsing(true);
-    apiClient.get<BrowseResponse>('/api/browse-dirs')
-      .then((res) => applyBrowseResponse(res.data))
+    listDirectory()
+      .then(applyBrowseResponse)
       .catch(() => { });
   };
 
   const navigateDirectoryBrowser = (path: string) => {
-    apiClient.get<BrowseResponse>(`/api/browse-dirs?path=${encodeURIComponent(path)}`)
-      .then((res) => applyBrowseResponse(res.data));
+    listDirectory(path)
+      .then(applyBrowseResponse);
   };
 
   return {
