@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { ReaderBookInfo } from './types';
 
 export interface SiblingBook {
@@ -83,25 +83,29 @@ export function useReaderSiblings({
     setPrev(null);
     setNext(null);
 
-    apiClient.get<ReaderBookInfo>(`/api/book-prev/${bookId}`)
-      .then((res) => {
-        if (!cancelled) setPrev(toSibling(res.data));
+    fetch(`/api/book-prev/${bookId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const info = (await res.json()) as ReaderBookInfo;
+        if (!cancelled) setPrev(toSibling(info));
       })
       .catch((err) => {
         if (cancelled) return;
-        if (!isAxiosError(err) || err.response?.status !== 404) {
+        if (!(err instanceof HttpError) || err.status !== 404) {
           console.error('Failed to load previous book', err);
         }
         setPrev(null);
       });
 
-    apiClient.get<ReaderBookInfo>(`/api/book-next/${bookId}`)
-      .then((res) => {
-        if (!cancelled) setNext(toSibling(res.data));
+    fetch(`/api/book-next/${bookId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const info = (await res.json()) as ReaderBookInfo;
+        if (!cancelled) setNext(toSibling(info));
       })
       .catch((err) => {
         if (cancelled) return;
-        if (!isAxiosError(err) || err.response?.status !== 404) {
+        if (!(err instanceof HttpError) || err.status !== 404) {
           console.error('Failed to load next book', err);
         }
         setNext(null);
@@ -124,10 +128,12 @@ export function useReaderSiblings({
     setContextBooks([]);
     setContextSeriesId(null);
 
-    apiClient.get<SeriesContextLite>(`/api/series/${seriesId}/context`)
-      .then((res) => {
+    fetch(`/api/series/${seriesId}/context`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const context = (await res.json()) as SeriesContextLite | null;
         if (lastSeriesFetchRef.current !== seriesId) return;
-        const books = Array.isArray(res.data?.books) ? res.data.books : [];
+        const books = Array.isArray(context?.books) ? context.books : [];
         setContextBooks(books);
         setContextSeriesId(seriesId);
       })

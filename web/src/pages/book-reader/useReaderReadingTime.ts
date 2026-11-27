@@ -2,13 +2,13 @@
  * 本 hook 统计「每本书的活跃阅读时长」（第 6 项）。以 1 秒为节拍累加"活跃阅读"秒数——
  * 仅当标签页可见且近期有过操作（翻页/滚动/鼠标/键盘/触摸，见 IDLE_MS）时才计入，切后台或长时间无操作即暂停。
  * 累加值经心跳、切书/卸载、以及标签页隐藏/关闭时上报到 POST /api/books/{id}/reading-time（服务端累加）。
- * 隐藏/关闭走 navigator.sendBeacon（卸载期 axios 无法可靠完成；该端点已豁免 CSRF，同源自动带会话 Cookie）。
+ * 隐藏/关闭走 navigator.sendBeacon（卸载期普通请求无法可靠完成；该端点已豁免 CSRF，同源自动带会话 Cookie）。
  * 维护要点：每个 bookId 一个独立会话——effect 依赖 bookId，闭包内的 bookId 即本会话归属，切书时先结算旧书。
  */
 
 import { useEffect, useRef } from 'react';
 import { useSessionActive } from '../../session/ApplicationSessionProvider';
-import { apiClient } from '../../api/client';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 
 const TICK_MS = 1000;
 const IDLE_MS = 90_000; // 超过 90 秒无任何操作视为离开，暂停计时（漫画翻页通常远比这频繁）
@@ -51,13 +51,18 @@ export function useReaderReadingTime({ bookId, enabled = true }: Options) {
           navigator.sendBeacon(url, new Blob([JSON.stringify(body)], { type: 'application/json' }));
           return;
         } catch {
-          // 落到 axios 兜底
+          // 落到普通请求兜底
         }
       }
       // 尽力而为：上报失败即丢弃本次未送达的秒数，不退回累加器。
       // 退回会引入两个 bug：(1) 切书时失败的 .catch 在下一本的会话里执行，把上一本的秒数错记到新书；
       // (2) 提交成功但响应丢失（lost-ack）时退回会导致下次重复上报、重复计数。阅读时长是软统计，可接受偶发少计。
-      apiClient.post(url, body).catch(() => undefined);
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }).then(throwIfNotOk).catch(() => undefined);
     };
 
     const ticker = window.setInterval(() => {

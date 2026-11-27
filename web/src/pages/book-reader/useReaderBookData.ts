@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { storageFailureMessageFromError } from '../../api/storageFailure';
 import type { ReaderBookCache } from './usePageImageCache';
 import type { Page, ReaderBookInfo } from './types';
@@ -56,8 +56,9 @@ export function useReaderBookData({
       return Promise.resolve(cache.pages);
     }
 
-    return apiClient.get<Page[]>(`/api/pages/${targetBookId}`).then((res) => {
-      const sorted = [...res.data].sort((a, b) => a.number - b.number);
+    return fetch(`/api/pages/${targetBookId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).then(async (res) => {
+      await throwIfNotOk(res);
+      const sorted = [...((await res.json()) as Page[])].sort((a, b) => a.number - b.number);
       cache.pages = sorted;
       return sorted;
     });
@@ -69,9 +70,11 @@ export function useReaderBookData({
       return Promise.resolve(cache.bookInfo);
     }
 
-    return apiClient.get<ReaderBookInfo>(`/api/book-info/${targetBookId}`).then((res) => {
-      cache.bookInfo = res.data;
-      return res.data;
+    return fetch(`/api/book-info/${targetBookId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).then(async (res) => {
+      await throwIfNotOk(res);
+      const bookInfo = (await res.json()) as ReaderBookInfo;
+      cache.bookInfo = bookInfo;
+      return bookInfo;
     });
   }, [getBookCache]);
 
@@ -81,13 +84,15 @@ export function useReaderBookData({
       return Promise.resolve(cache.nextBookId);
     }
 
-    return apiClient.get<ReaderBookInfo>(`/api/book-next/${targetBookId}`)
-      .then((res) => {
-        cache.nextBookId = res.data.id ?? null;
+    return fetch(`/api/book-next/${targetBookId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const nextBook = (await res.json()) as ReaderBookInfo;
+        cache.nextBookId = nextBook.id ?? null;
         return cache.nextBookId;
       })
       .catch((err) => {
-        if (!isAxiosError(err) || err.response?.status !== 404) {
+        if (!(err instanceof HttpError) || err.status !== 404) {
           console.error('Failed to load next book', err);
         }
         cache.nextBookId = null;
@@ -181,11 +186,9 @@ export function useReaderBookData({
       console.error('Failed to load book data', err);
       // 存储失败（盘掉了 / 文件没了 / 归档打不开）有分类，能说出该去做什么；
       // 其余错误才退回后端的 error 字段与通用文案。
-      const storageMessage = storageFailureMessageFromError(err, tRef.current);
-      const message = storageMessage
-        ?? (isAxiosError(err)
-          ? err.response?.data?.error || err.message || tRef.current('reader.error.loadFailed')
-          : tRef.current('reader.error.loadFailed'));
+      const fallback = tRef.current('reader.error.loadFailed');
+      const message = storageFailureMessageFromError(err, tRef.current)
+        ?? (err instanceof HttpError ? getApiErrorMessage(err, fallback) : fallback);
       setLoadError(message);
       setLoading(false);
     });
