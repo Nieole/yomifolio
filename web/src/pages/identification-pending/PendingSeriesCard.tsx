@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, BookOpen, CheckCircle2, ExternalLink, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { apiClient, getApiErrorMessage, isAxiosError } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { Escalation, EvidenceCandidate, OwnerIdentified, AwaitingSeries, ResearchResult, SeriesIdentification } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -18,8 +18,8 @@ import { categoryLabel, waitingEscalations } from './labels';
 const CONFLICT_CODES = new Set(['not_pending', 'candidate_unavailable', 'not_a_note']);
 
 function conflictCode(error: unknown) {
-  if (!isAxiosError(error) || error.response?.status !== 409) return null;
-  const code = (error.response.data as { code?: string } | undefined)?.code;
+  if (!(error instanceof HttpError) || error.status !== 409) return null;
+  const code = (error.body as { code?: string } | null)?.code;
   return code && CONFLICT_CODES.has(code) ? code : 'not_pending';
 }
 
@@ -53,8 +53,10 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
 
   const reread = async (alive: () => boolean) => {
     try {
-      const r = await apiClient.get<SeriesIdentification>(seriesPath);
-      if (alive()) setIdentification(r.data);
+      const res = await fetch(seriesPath, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      const next = (await res.json()) as SeriesIdentification;
+      if (alive()) setIdentification(next);
     } catch {
       // 重读失败就留着原样；提示已经说明了冲突。
     }
@@ -86,19 +88,69 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
   };
 
   const pick = (ids: string[]) =>
-    decide('pick', async () => (await apiClient.post<OwnerIdentified>(`${seriesPath}/identify`, { candidate_ids: ids })).data.identification, t('identification.pending.picked'));
+    decide('pick', async () => {
+      const res = await fetch(`${seriesPath}/identify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ candidate_ids: ids }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      return ((await res.json()) as OwnerIdentified).identification;
+    }, t('identification.pending.picked'));
   const exclude = (id: string) =>
-    decide(`exclude:${id}`, async () => (await apiClient.post<SeriesIdentification>(`${seriesPath}/exclusions`, { candidate_id: id })).data, t('identification.pending.excluded'));
+    decide(`exclude:${id}`, async () => {
+      const res = await fetch(`${seriesPath}/exclusions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ candidate_id: id }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      return (await res.json()) as SeriesIdentification;
+    }, t('identification.pending.excluded'));
   const concludeNotFound = () =>
-    decide('not-found', async () => (await apiClient.post<SeriesIdentification>(`${seriesPath}/not-found`)).data, t('identification.pending.notFoundDone')).finally(() =>
+    decide('not-found', async () => {
+      const res = await fetch(`${seriesPath}/not-found`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      return (await res.json()) as SeriesIdentification;
+    }, t('identification.pending.notFoundDone')).finally(() =>
       setConfirmingNotFound(false),
     );
   const setOwnerReviewed = () =>
-    decide('owner-review', async () => (await apiClient.put<SeriesIdentification>(`${seriesPath}/owner-review`)).data, t('identification.pending.ownerReviewed'));
+    decide('owner-review', async () => {
+      const res = await fetch(`${seriesPath}/owner-review`, {
+        method: 'PUT',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      return (await res.json()) as SeriesIdentification;
+    }, t('identification.pending.ownerReviewed'));
   const keepIdentification = () =>
-    decide('keep', async () => (await apiClient.post<SeriesIdentification>(`${seriesPath}/keep-identification`)).data, t('identification.pending.kept'));
+    decide('keep', async () => {
+      const res = await fetch(`${seriesPath}/keep-identification`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      return (await res.json()) as SeriesIdentification;
+    }, t('identification.pending.kept'));
   const closeNote = (note: Escalation) =>
-    decide(`note:${note.id}`, async () => (await apiClient.post<SeriesIdentification>(`${seriesPath}/notes/${note.id}/close`)).data, t('identification.pending.noteClosed'));
+    decide(`note:${note.id}`, async () => {
+      const res = await fetch(`${seriesPath}/notes/${note.id}/close`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      return (await res.json()) as SeriesIdentification;
+    }, t('identification.pending.noteClosed'));
 
   const research = async () => {
     const term = query.trim();
@@ -106,7 +158,14 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
     const alive = beginRequest();
     setBusy('research');
     try {
-      const { data } = await apiClient.post<ResearchResult>(`${seriesPath}/research`, { query: term });
+      const res = await fetch(`${seriesPath}/research`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ query: term }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as ResearchResult;
       if (!alive()) return;
       switch (data.status) {
         case 'completed':

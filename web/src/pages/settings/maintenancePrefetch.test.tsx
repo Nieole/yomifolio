@@ -9,6 +9,7 @@ import { SettingsMaintenancePage } from './SettingsMaintenancePage';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages } from '../../i18n/locales/en-US';
+import { fetchStub, networkError } from '../../test/fetchStub';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../api/client', () => ({ apiClient: { defaults: { headers: { common: {} } }, get: mocks.get, post: mocks.post } }));
@@ -31,23 +32,23 @@ async function startFromMaintenance() {
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it('starts the evidence prefetch over every library and reports how many series it covers', async () => {
-  mocks.post.mockResolvedValue({ data: { run_id: 9, series: 3 } });
+  // 预取（useEvidencePrefetch，票 16）已改走 fetch，在 fetchStub 上应答；页面其余请求过渡期仍桩在 apiClient 上。
+  const stub = fetchStub().on('POST', '/api/identification/prefetch', { run_id: 9, series: 3 });
   setup();
   await startFromMaintenance();
   expect(await screen.findByText('Preparing evidence for 3 series in the background')).toBeTruthy();
-  expect(mocks.post).toHaveBeenCalledTimes(1);
-  expect(mocks.post).toHaveBeenCalledWith('/api/identification/prefetch', {});
+  expect(stub.requests('POST', '/api/identification/prefetch').map((req) => req.body)).toEqual([{}]);
 });
 
 it('says so when no series needs evidence instead of claiming a run started', async () => {
-  mocks.post.mockResolvedValue({ data: { series: 0 } });
+  fetchStub().on('POST', '/api/identification/prefetch', { series: 0 });
   setup();
   await startFromMaintenance();
   expect(await screen.findByText(messages['identification.prefetch.nothingPending'])).toBeTruthy();
 });
 
 it('reports a failed launch', async () => {
-  mocks.post.mockRejectedValue(new Error('offline'));
+  fetchStub().on('POST', '/api/identification/prefetch', networkError());
   vi.spyOn(console, 'error').mockImplementation(() => {});
   setup();
   await startFromMaintenance();

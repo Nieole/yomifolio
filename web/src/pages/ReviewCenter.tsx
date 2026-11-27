@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { GitCompareArrows, Layers3, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
-import { apiClient } from '../api/client';
+import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import type { AwaitingPage } from '../api/generated';
 
 const MetadataReviews = lazy(() => import('./MetadataReviews'));
@@ -25,9 +25,10 @@ export default function ReviewCenter() {
   };
 
   const refreshCounts = useCallback(() => {
-    // 走 apiClient 而非裸 fetch：后者绕过 401 全局登出与 locale 头。
-    apiClient.get('/api/reviews/inbox/summary')
-      .then(({ data }) => {
+    fetch('/api/reviews/inbox/summary', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const data = (await res.json()) as { counts?: { metadata?: number; ai_grouping?: number } } | null;
         setMetadataCount(data?.counts?.metadata ?? 0);
         setAiGroupingCount(data?.counts?.ai_grouping ?? 0);
       })
@@ -35,8 +36,12 @@ export default function ReviewCenter() {
         // 请求失败不代表「没有待办」。清零会让角标消失，用户以为已处理完；
         // 保留上一次的计数更接近真实状态。
       });
-    apiClient.get<AwaitingPage>('/api/identification/pending?limit=0')
-      .then(({ data }) => setPendingCount(data.total))
+    fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const data = (await res.json()) as AwaitingPage;
+        setPendingCount(data.total);
+      })
       .catch(() => {
         // 同上：取不到计数时保留上一次的。
       });
