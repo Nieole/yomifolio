@@ -14,20 +14,7 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import AIGroupingReviews from './AIGroupingReviews';
 import MetadataReviews from './MetadataReviews';
-
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
-
-vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    put: mocks.put,
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: () => false,
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
+import { fetchStub } from '../test/fetchStub';
 
 class FakeIntersectionObserver implements IntersectionObserver {
   root: Element | null = null;
@@ -113,15 +100,14 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
 });
 
 describe('审阅收件箱换筛选条件后旧请求失败', () => {
   it('元数据提案：旧关键词那份失败，不清空新关键词已经列出来的提案', async () => {
     const stale = deferred<never>();
-    mocks.get.mockImplementation((_url: string, config: { params?: { q?: string } } = {}) => {
-      if (!config.params?.q) return stale.promise;
-      return Promise.resolve({ data: { items: [metadataItem(9, '新关键词的系列')], total: 1, limit: 30, offset: 0 } });
+    const stub = fetchStub().on('GET', '/api/metadata/reviews', (req) => {
+      if (!req.query.get('q')) return stale.promise;
+      return { items: [metadataItem(9, '新关键词的系列')], total: 1, limit: 30, offset: 0 };
     });
 
     renderPage(<MetadataReviews embedded />);
@@ -132,7 +118,12 @@ describe('审阅收件箱换筛选条件后旧请求失败', () => {
     // 左栏与右栏各列一次，取全部。
     await screen.findAllByText('新关键词的系列');
 
-    await act(async () => { stale.fail(new Error('stale request failed')); });
+    expect(stub.requests('GET', '/api/metadata/reviews').map((req) => Object.fromEntries(req.query))).toEqual([
+      { library_id: '0', provider: '', q: '', limit: '30', offset: '0' },
+      { library_id: '0', provider: '', q: '新关键词', limit: '30', offset: '0' },
+    ]);
+
+    await act(async () => { stale.fail(new TypeError('Failed to fetch')); });
 
     expect(screen.getAllByText('新关键词的系列').length).toBeGreaterThan(0);
     expect(screen.queryByText(zhCN['metadataReviews.empty'])).toBeNull();
@@ -141,9 +132,9 @@ describe('审阅收件箱换筛选条件后旧请求失败', () => {
 
   it('分组提案：旧筛选那份失败，不清空新筛选已经列出来的提案', async () => {
     const stale = deferred<never>();
-    mocks.get.mockImplementation((_url: string, config: { params?: { status?: string } } = {}) => {
-      if (config.params?.status === 'pending') return stale.promise;
-      return Promise.resolve({ data: { items: [aiReview(9)], total: 1, limit: 20, offset: 0 } });
+    const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', (req) => {
+      if (req.query.get('status') === 'pending') return stale.promise;
+      return { items: [aiReview(9)], total: 1, limit: 20, offset: 0 };
     });
 
     const { container } = renderPage(<AIGroupingReviews embedded />);
@@ -153,7 +144,12 @@ describe('审阅收件箱换筛选条件后旧请求失败', () => {
     fireEvent.change(statusSelect, { target: { value: 'applied' } });
     await screen.findAllByText('审核单 #9');
 
-    await act(async () => { stale.fail(new Error('stale request failed')); });
+    expect(stub.requests('GET', '/api/ai-grouping/reviews').map((req) => Object.fromEntries(req.query))).toEqual([
+      { library_id: '0', status: 'pending', limit: '20', offset: '0' },
+      { library_id: '0', status: 'applied', limit: '20', offset: '0' },
+    ]);
+
+    await act(async () => { stale.fail(new TypeError('Failed to fetch')); });
 
     expect(screen.getAllByText('审核单 #9').length).toBeGreaterThan(0);
     expect(screen.queryByText(zhCN['aiGroupingReviews.empty'])).toBeNull();

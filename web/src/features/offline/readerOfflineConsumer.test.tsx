@@ -72,6 +72,25 @@ it('finishes a download for the original book after navigation without assigning
   expect(result.current.offlineCaching).toBe(false);
 });
 
+it('queues progress read over plain HTTP with a compliant fact identity', async () => {
+  // Plain-HTTP LAN pages are not a secure context: browsers expose getRandomValues but no randomUUID.
+  const real = globalThis.crypto;
+  vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) });
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const { result } = reader();
+  await act(async () => { result.current.queueProgress(9, '2026-10-01T08:30:00.000Z'); });
+  const bodies: unknown[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify({ results: [{ book_id: 42, status: 'updated' }] }));
+  });
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(bodies).toEqual([{ items: [
+    { book_id: 42, page: 9, updated_at: '2026-10-01T08:30:00.000Z', fact_id: expect.stringMatching(/^[\x20-\x7e]{1,128}$/) },
+  ] }]));
+});
+
 it('reconnect uploads original facts for both books and an old acknowledgement cannot remove a new owner fact', async () => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   const { result, rerender } = reader();

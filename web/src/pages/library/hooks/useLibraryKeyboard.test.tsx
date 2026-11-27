@@ -5,7 +5,7 @@
  * 常停在按钮上，只判「目标是否可编辑」挡不住——按 e 会在弹窗背后切换选择模式。
  */
 
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useLibraryKeyboard } from './useLibraryKeyboard';
@@ -18,19 +18,22 @@ vi.mock('../../../i18n/LocaleProvider', () => ({
 
 afterEach(cleanup);
 
-function Harness({ modalOpen, onToggleSelection }: { modalOpen: boolean; onToggleSelection: () => void }) {
+function Harness({ modalOpen, onToggleSelection, onEscape = () => {} }: { modalOpen: boolean; onToggleSelection: () => void; onEscape?: () => void }) {
   useLibraryKeyboard({
     enabled: true,
     onFocusSearch: () => {},
     onJumpFirst: () => {},
     onJumpLast: () => {},
     onToggleSelection,
-    onEscape: () => {},
+    onEscape,
   });
   return (
-    <ModalShell open={modalOpen} onClose={() => {}} title="弹窗">
-      <button type="button">里面</button>
-    </ModalShell>
+    <>
+      <input aria-label="搜索资料库" />
+      <ModalShell open={modalOpen} onClose={() => {}} title="弹窗">
+        <button type="button">里面</button>
+      </ModalShell>
+    </>
   );
 }
 
@@ -51,5 +54,30 @@ describe('useLibraryKeyboard 与弹窗的关系', () => {
     fireEvent.keyDown(document.body, { key: 'e' });
 
     expect(onToggleSelection).not.toHaveBeenCalled();
+  });
+});
+
+// onEscape 在本页是「关外部库抽屉，否则清空多选」。
+describe('useLibraryKeyboard 遇上输入法组字', () => {
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }],
+  ])('在搜索框里组字时按 Esc（%s）交给输入法：抽屉不关、多选不清', (_label, composing) => {
+    const onEscape = vi.fn();
+    render(<Harness modalOpen={false} onToggleSelection={() => {}} onEscape={onEscape} />);
+
+    const notPrevented = fireEvent.keyDown(screen.getByLabelText('搜索资料库'), { key: 'Escape', ...composing });
+
+    expect(notPrevented).toBe(true);
+    expect(onEscape).not.toHaveBeenCalled();
+  });
+
+  it('不组字时，在搜索框里按 Esc 照旧关抽屉或清多选', () => {
+    const onEscape = vi.fn();
+    render(<Harness modalOpen={false} onToggleSelection={() => {}} onEscape={onEscape} />);
+
+    fireEvent.keyDown(screen.getByLabelText('搜索资料库'), { key: 'Escape' });
+
+    expect(onEscape).toHaveBeenCalledTimes(1);
   });
 });

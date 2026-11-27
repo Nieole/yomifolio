@@ -1,8 +1,7 @@
 import { useLibraryRefresh, useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { apiClient } from '../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { getApiErrorMessage } from '../api/client';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, Filter, Layers3, Loader2, Pencil, Save, Sparkles, X, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -151,14 +150,12 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     requestBusyRef.current = true;
     const offset = reset ? 0 : itemsLengthRef.current;
     const payload = await reviewsRequest.run(
-      () => apiClient.get<AIGroupingReviewsResponse>('/api/ai-grouping/reviews', {
-        params: {
-          library_id: libraryId,
-          status,
-          limit,
-          offset,
-        },
-      }).then((res) => res.data),
+      async () => {
+        const search = query({ library_id: libraryId, status, limit, offset });
+        const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(res);
+        return (await res.json()) as AIGroupingReviewsResponse;
+      },
       {
         onSuccess: (data) => {
           const nextItems = data.items || [];
@@ -206,18 +203,21 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     if (loaded === 0) return;
     await reviewsRequest.follow(
       () => Promise.all(
-        Array.from({ length: Math.ceil(loaded / limit) }, (_, index) => apiClient.get<AIGroupingReviewsResponse>('/api/ai-grouping/reviews', {
-          params: { library_id: libraryId, status, limit, offset: index * limit },
-        })),
+        Array.from({ length: Math.ceil(loaded / limit) }, async (_, index) => {
+          const search = query({ library_id: libraryId, status, limit, offset: index * limit });
+          const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+          await throwIfNotOk(res);
+          return (await res.json()) as AIGroupingReviewsResponse;
+        }),
       ),
       {
-        onSuccess: (responses) => {
+        onSuccess: (pages) => {
           const incoming = new Map<number, AIGroupingReview>();
-          for (const res of responses) {
-            for (const item of res.data.items || []) incoming.set(item.id, item);
+          for (const page of pages) {
+            for (const item of page.items || []) incoming.set(item.id, item);
           }
           setItems((current) => current.map((item) => incoming.get(item.id) ?? item));
-          setTotal(responses[0]?.data.total ?? 0);
+          setTotal(pages[0]?.total ?? 0);
         },
         onError: (err) => {
           showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.loadFailed')), 'error');
@@ -290,7 +290,12 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     try {
       for (const id of applyIds) {
         try {
-          await apiClient.post(`/api/ai-grouping/reviews/${id}/apply`);
+          const res = await fetch(`/api/ai-grouping/reviews/${id}/apply`, {
+            method: 'POST',
+            headers: { ...localeHeaders(), ...csrfHeaders() },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+          await throwIfNotOk(res);
           applied += 1;
           invalidateLibrary({ areas: ['collections'] });
         } catch {
@@ -299,7 +304,12 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
       }
       for (const id of rejectIds) {
         try {
-          await apiClient.post(`/api/ai-grouping/reviews/${id}/reject`);
+          const res = await fetch(`/api/ai-grouping/reviews/${id}/reject`, {
+            method: 'POST',
+            headers: { ...localeHeaders(), ...csrfHeaders() },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+          await throwIfNotOk(res);
           rejected += 1;
         } catch {
           failed += 1;
@@ -326,11 +336,17 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     if (review.status !== 'pending' || collection.status !== 'pending') return;
     setActingKey(`collection:${collection.id}:${action}`);
     try {
-      const res = await apiClient.post<{ review: AIGroupingReview; created_collection_id?: number }>(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}/${action}`);
-      setItems((current) => current.map((item) => item.id === review.id ? res.data.review : item));
+      const res = await fetch(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}/${action}`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const outcome = (await res.json()) as { review: AIGroupingReview; created_collection_id?: number };
+      setItems((current) => current.map((item) => item.id === review.id ? outcome.review : item));
       if (action === 'apply') {
         invalidateLibrary({ areas: ['collections'] });
-        showToast(t('aiGroupingReviews.toast.collectionApplied', { id: res.data.created_collection_id || '' }));
+        showToast(t('aiGroupingReviews.toast.collectionApplied', { id: outcome.created_collection_id || '' }));
 
       } else {
         showToast(t('aiGroupingReviews.toast.collectionRejected'));
@@ -384,14 +400,17 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     if (!draft || !draft.name.trim() || draft.seriesIds.length === 0) return;
     setActingKey(`collection:${collection.id}:save`);
     try {
-      const res = await apiClient.put<AIGroupingReviewCollection>(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}`, {
-        name: draft.name,
-        description: draft.description,
-        series_ids: draft.seriesIds,
+      const res = await fetch(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ name: draft.name, description: draft.description, series_ids: draft.seriesIds }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
+      const saved = (await res.json()) as AIGroupingReviewCollection;
       showToast(t('aiGroupingReviews.toast.collectionUpdated'));
       cancelEdit(collection.id);
-      patchCollection(review.id, collection.id, res.data);
+      patchCollection(review.id, collection.id, saved);
       await refreshLoadedReviews();
     } catch (err: unknown) {
       showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.actionFailed')), 'error');
@@ -410,7 +429,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   };
 
   return (
-    <div className={embedded ? '' : 'min-h-screen bg-komgaDark p-6 lg:p-10'}>
+    <div className={embedded ? '' : 'min-h-dvh bg-komgaDark p-6 lg:p-10'}>
       {!embedded && (
       <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>

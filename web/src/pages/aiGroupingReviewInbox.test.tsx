@@ -12,24 +12,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
+import { fetchStub } from '../test/fetchStub';
 import AIGroupingReviews from './AIGroupingReviews';
 import { quietPolling } from '../test/quietPolling';
 
 quietPolling();
-
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
-
-vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    put: mocks.put,
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: () => false,
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
 
 const LIMIT = 20;
 const TOTAL = 40;
@@ -106,19 +93,17 @@ function createServer() {
   };
 
   return {
-    get: (_url: string, config?: { params?: Record<string, unknown> }) => {
-      const status = String(config?.params?.status ?? '');
-      const offset = Number(config?.params?.offset ?? 0);
-      const limit = Number(config?.params?.limit ?? LIMIT);
+    get: (params: URLSearchParams) => {
+      const status = params.get('status') ?? '';
+      const offset = Number(params.get('offset') ?? 0);
+      const limit = Number(params.get('limit') ?? LIMIT);
       const matched = reviews.filter((item) => !status || item.status === status);
-      return Promise.resolve({
-        data: {
-          items: structuredClone(matched.slice(offset, offset + limit)),
-          total: matched.length,
-          limit,
-          offset,
-        },
-      });
+      return {
+        items: structuredClone(matched.slice(offset, offset + limit)),
+        total: matched.length,
+        limit,
+        offset,
+      };
     },
     post: (url: string) => {
       const { review, collection } = find(url);
@@ -130,7 +115,7 @@ function createServer() {
       }
       finalize(review);
       collection.name = "权威候选结果";
-      return Promise.resolve({ data: { success: true, created_collection_id: CREATED_COLLECTION_ID, review: structuredClone(review) } });
+      return { success: true, created_collection_id: CREATED_COLLECTION_ID, review: structuredClone(review) };
     },
     put: (url: string, body: { name: string; description: string; series_ids: number[] }) => {
       const { collection } = find(url);
@@ -138,7 +123,7 @@ function createServer() {
       collection.description = body.description;
       collection.series_ids = body.series_ids;
       collection.series_count = body.series_ids.length;
-      return Promise.resolve({ data: structuredClone(collection) });
+      return structuredClone(collection);
     },
   };
 }
@@ -201,15 +186,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
 });
 
 // setup 把用户带到「已滚动加载两屏、选中第 30 条」的现场。
 async function setup() {
   const server = createServer();
-  mocks.get.mockImplementation(server.get);
-  mocks.post.mockImplementation(server.post);
-  mocks.put.mockImplementation(server.put);
+  fetchStub()
+    .on('GET', '/api/ai-grouping/reviews', (req) => server.get(req.query))
+    .on('POST', /^\/api\/ai-grouping\/reviews\/\d+\/collections\/\d+\/(apply|reject)$/, (req) => server.post(req.path))
+    .on('PUT', /^\/api\/ai-grouping\/reviews\/\d+\/collections\/\d+$/, (req) => server.put(req.path, req.body as { name: string; description: string; series_ids: number[] }));
 
   const view = render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>

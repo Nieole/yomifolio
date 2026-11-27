@@ -24,7 +24,7 @@ export function AuthShell({
 }) {
   const { t } = useI18n();
   return (
-    <div className="min-h-screen flex items-center justify-center bg-komgaBackground px-4 py-10">
+    <div className="min-h-dvh flex items-center justify-center bg-komgaBackground px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="flex items-center justify-center gap-2 mb-6 text-komgaPrimary">
           <BookMarked className="h-6 w-6" />

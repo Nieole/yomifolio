@@ -11,7 +11,10 @@ vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.adm
 const state = { title: null, summary: null, publisher: null, status: null, rating: null, tags: [], links: [] };
 const row = { version: 1, id: 'op1', request_key: 'request', actor: { user_id: 1, credential_id: 'agent1' }, series_id: 7, library_id: 1, kind: 'enrich', created_at: '2026-11-16T00:00:00Z', outcome: 'changed', reason: '', before: state, after: { ...state, summary: 'Space journey' }, fields: [{ field: 'summary', changed: true, reason: 'Same edition', sources: [{ source: 'bangumi', metadata: { SourceURL: 'https://bgm.tv/subject/1' } }] }], applied: false, replayed: false };
 function setup() { render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><SettingsMetadataOperationsPage /></LocaleProvider>); }
-afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.admin = true; });
+// Plain-HTTP LAN pages are not a secure context: browsers expose getRandomValues but no randomUUID.
+function insecureContextCrypto() { const real = globalThis.crypto; vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) }); }
+const compliantRequestKey = /^[\x20-\x7e]{1,80}$/;
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); mocks.admin = true; });
 it('shows complete field evidence and adopts the authoritative undo result', async () => {
  mocks.get.mockResolvedValue({ data: { operations: [row] } });
  mocks.post.mockResolvedValue({ data: { ...row, id: 'undo1', kind: 'undo', parent_id: 'op1', applied: true } });
@@ -20,6 +23,16 @@ it('shows complete field evidence and adopts the authoritative undo result', asy
  fireEvent.click(screen.getByRole('button', { name: 'Undo operation' }));
  fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
  await screen.findByText('Undone'); expect(mocks.post).toHaveBeenCalledWith('/api/mcp/operations/op1/undo', expect.objectContaining({ request_key: expect.any(String) }));
+});
+it('undoes over plain HTTP with a compliant request key', async () => {
+ insecureContextCrypto();
+ mocks.get.mockResolvedValue({ data: { operations: [row] } });
+ mocks.post.mockResolvedValue({ data: { ...row, id: 'undo1', kind: 'undo', parent_id: 'op1', applied: true } });
+ setup(); await screen.findByText('Space journey');
+ fireEvent.click(screen.getByRole('button', { name: 'Undo operation' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
+ await screen.findByText('Undone');
+ expect(mocks.post).toHaveBeenCalledWith('/api/mcp/operations/op1/undo', { request_key: expect.stringMatching(compliantRequestKey) });
 });
 it('reports conflicts without pretending restoration succeeded', async () => {
  mocks.get.mockResolvedValue({ data: { operations: [row] } }); mocks.post.mockResolvedValue({ data: { ...row, id: 'conflict', outcome: 'conflict', applied: false } });
@@ -146,6 +159,15 @@ it('warns of permanent rollback loss and cleans without a per-batch confirmation
  expect(screen.queryByRole('button', { name: 'Undo operation' })).toBeNull();
  expect(screen.queryByText('Space journey')).toBeNull();
  expect(screen.getByText(/Undo unavailable/)).toBeTruthy();
+});
+it('cleans over plain HTTP with a compliant request key', async () => {
+ insecureContextCrypto();
+ mocks.get.mockResolvedValue({ data: { operations: [row] } });
+ mocks.post.mockResolvedValue({ data: { id: 'cleanup1', operation_id: row.id, outcome: 'complete', undo_unavailable: true, materials: [] } });
+ setup(); await screen.findByText('Space journey');
+ fireEvent.click(screen.getByRole('button', { name: 'Clean rollback material' }));
+ await screen.findByText(/Rollback material cleaned/);
+ expect(mocks.post).toHaveBeenCalledWith('/api/mcp/operations/op1/cleanup', { request_key: expect.stringMatching(compliantRequestKey) });
 });
 it('keeps cleanup retry identity after an uncertain network result and never claims lossless recovery', async () => {
  mocks.get.mockResolvedValue({ data: { operations: [row] } });

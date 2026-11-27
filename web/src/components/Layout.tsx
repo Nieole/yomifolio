@@ -21,6 +21,7 @@ import { useLayoutShortcuts } from './layout/useLayoutShortcuts';
 
 import { DeleteLibraryDialog } from '../features/libraries/DeleteLibraryDialog';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
+import { isImeComposing } from '../utils/keyboard';
 
 const LibraryFormModal = lazy(() => import('../features/libraries/LibraryFormModal').then((module) => ({ default: module.LibraryFormModal })));
 const SearchModal = lazy(() => import('./layout/SearchModal').then((module) => ({ default: module.SearchModal })));
@@ -136,6 +137,7 @@ export default function Layout() {
     };
 
     const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+        if (isImeComposing(e)) return;
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, searchResults.length - 1)));
@@ -222,7 +224,7 @@ export default function Layout() {
 
 
     return (
-        <div className="min-h-screen bg-komgaDark text-gray-200 font-sans flex flex-col relative">
+        <div className="min-h-dvh bg-komgaDark text-gray-200 font-sans flex flex-col relative">
             <header className="bg-komgaSurface shadow-md sticky top-0 z-20 px-4 sm:px-6 py-4 flex items-center justify-between border-b border-gray-800">
                 <div className="flex items-center">
                     <button
@@ -293,7 +295,7 @@ export default function Layout() {
                     />
                 )}
 
-                <aside className={`fixed inset-y-0 left-0 top-[73px] z-50 bg-komgaSurface border-r border-gray-800 flex flex-col pt-4 transform transition-all duration-300 ease-in-out md:relative md:top-0 md:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:h-[calc(100vh-73px)] ${isDesktopSidebarCollapsed ? 'w-64 md:w-[72px]' : 'w-64'}`}>
+                <aside className={`fixed inset-y-0 left-0 top-[73px] z-50 bg-komgaSurface border-r border-gray-800 flex flex-col pt-4 transform transition-all duration-300 ease-in-out md:relative md:top-0 md:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:h-[calc(100dvh-73px)] ${isDesktopSidebarCollapsed ? 'w-64 md:w-[72px]' : 'w-64'}`}>
                     {/* 折叠按钮与顶栏控制 */}
                     <div className={`mb-4 flex items-center text-xs font-semibold uppercase tracking-wider shrink-0 ${isDesktopSidebarCollapsed ? 'md:px-0 md:justify-center' : 'px-6 justify-between'}`}>
                         <span className={`transition-opacity duration-300 text-gray-500 ${isDesktopSidebarCollapsed ? 'md:hidden' : 'block'}`}>{t('layout.sidebar.menu')}</span>
@@ -706,7 +708,7 @@ export default function Layout() {
                     </div>
                 </aside>
 
-                <div className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100vh-73px)]">
+                <div className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100dvh-73px)]">
                     <Outlet context={outletContext} />
                 </div>
 

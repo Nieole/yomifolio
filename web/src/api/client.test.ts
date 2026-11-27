@@ -7,39 +7,15 @@ function axiosErr(shape: Record<string, unknown>) {
   return { isAxiosError: true, ...shape };
 }
 
-describe('getApiErrorMessage', () => {
-  it('prefers the backend { error } field on an axios error', () => {
-    const err = axiosErr({ response: { data: { error: 'Book not found' } }, message: 'Request failed' });
-    expect(getApiErrorMessage(err, 'fallback')).toBe('Book not found');
-  });
-
-  it('falls back to the axios message when the error field is an empty string', () => {
-    const err = axiosErr({ response: { data: { error: '' } }, message: 'Request failed' });
-    expect(getApiErrorMessage(err, 'fallback')).toBe('Request failed');
-  });
-
-  it('uses the axios message when there is no response payload (network error)', () => {
-    const err = axiosErr({ message: 'Network Error' });
-    expect(getApiErrorMessage(err, 'fallback')).toBe('Network Error');
-  });
-
-  it('falls back when an axios error has neither an error field nor a message', () => {
-    const err = axiosErr({ response: { data: {} }, message: '' });
-    expect(getApiErrorMessage(err, 'fallback')).toBe('fallback');
-  });
-
-  it('returns the message of a plain Error instance', () => {
-    expect(getApiErrorMessage(new Error('boom'), 'fallback')).toBe('boom');
-  });
-
-  it('falls back for a thrown string', () => {
-    expect(getApiErrorMessage('some string', 'fallback')).toBe('fallback');
-  });
-
-  it('falls back for a bare object, null, and undefined', () => {
-    expect(getApiErrorMessage({ foo: 1 }, 'fallback')).toBe('fallback');
-    expect(getApiErrorMessage(null, 'fallback')).toBe('fallback');
-    expect(getApiErrorMessage(undefined, 'fallback')).toBe('fallback');
+// 取值规则的完整表在 http.test.ts；这里只守仍从 client 导入的调用处拿到的是同一套规则。
+describe('getApiErrorMessage via client', () => {
+  it.each([
+    { name: 'backend { error } field', error: axiosErr({ response: { data: { error: 'Book not found' } }, message: 'Request failed' }), expected: 'Book not found' },
+    { name: 'network error', error: axiosErr({ message: 'Network Error', code: 'ERR_NETWORK' }), expected: '网络错误' },
+    { name: 'timeout', error: axiosErr({ message: 'timeout of 30000ms exceeded', code: 'ECONNABORTED' }), expected: '网络错误' },
+    { name: 'response without an error field', error: axiosErr({ response: { data: {} }, message: 'Request failed with status code 500' }), expected: '网络错误' },
+  ])('$name → $expected', ({ error, expected }) => {
+    expect(getApiErrorMessage(error, '网络错误')).toBe(expected);
   });
 });
 

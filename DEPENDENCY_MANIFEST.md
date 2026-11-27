@@ -1,8 +1,8 @@
 # Collected dependency manifest
 
-Generated 2026-11-16; inventory revised 2026-11-26 with upstream texts retrieved 2026-11-23 and 2026-11-26. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
+Generated 2026-11-16; inventory revised 2026-11-27 with upstream texts retrieved 2026-11-23 and 2026-11-26. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
 
-Current inventory: 384 package entries (54 Go modules, 329 NPM dependency locations, one Go 1.27.4 runtime); 402 legal files including root LICENSE/NOTICE and four upstream codec texts. Superseded Go 1.26.10 runtime texts are not included. NPM `installed` records directory presence, not a complete installation; absent optional/platform locations carry no local verification.
+Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locations, one Go 1.27.4 runtime); 401 legal files including root LICENSE/NOTICE and four upstream codec texts. Superseded Go 1.26.10 runtime texts are not included. NPM `installed` records directory presence, not a complete installation; absent optional/platform locations carry no local verification.
 
 | Ecosystem | Package/version | Scope | Source | Texts |
 |---|---|---|---|---|
@@ -218,7 +218,6 @@ Current inventory: 384 package entries (54 Go modules, 329 NPM dependency locati
 | NPM | d3-transition 3.0.2 | production or optional transitive | https://registry.npmjs.org/d3-transition/-/d3-transition-3.0.2.tgz | [LICENSE](LICENSES/npm/node_modules/d3-transition/3.0.2/LICENSE) |
 | NPM | d3-zoom 3.0.1 | production or optional transitive | https://registry.npmjs.org/d3-zoom/-/d3-zoom-3.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/d3-zoom/3.0.1/LICENSE) |
 | NPM | data-urls 8.0.0 | dev/build-only possible | https://registry.npmjs.org/data-urls/-/data-urls-8.0.0.tgz | [LICENSE.txt](LICENSES/npm/node_modules/data-urls/8.0.0/LICENSE.txt) |
-| NPM | date-fns 4.4.0 | production or optional transitive | https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz | [LICENSE.md](LICENSES/npm/node_modules/date-fns/4.4.0/LICENSE.md) |
 | NPM | debug 4.4.3 | production or optional transitive | https://registry.npmjs.org/debug/-/debug-4.4.3.tgz | [LICENSE](LICENSES/npm/node_modules/debug/4.4.3/LICENSE) |
 | NPM | decimal.js 10.6.0 | dev/build-only possible | https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz | [LICENCE.md](LICENSES/npm/node_modules/decimal.js/10.6.0/LICENCE.md) |
 | NPM | deep-is 0.1.4 | dev/build-only possible | https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz | [LICENSE](LICENSES/npm/node_modules/deep-is/0.1.4/LICENSE) |
