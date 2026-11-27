@@ -1,0 +1,245 @@
+/**
+ * 组件与 hook 测试共用的 fetch 桩：按「方法 + 路径」应答真实的 Response，记下每个请求供断言。
+ * 用法与各种失败的模拟方式见 fetchStub 的符号 doc。
+ */
+
+import { onTestFinished, vi, type Mock } from 'vitest';
+import { getCsrfToken, setCsrfToken } from '../utils/apiAuth';
+
+/** STUB_CSRF_TOKEN 是 fetchStub 装上的 CSRF 令牌，csrfHeaders() 因此有值可带。 */
+export const STUB_CSRF_TOKEN = 'stub-csrf-token';
+
+/** StubRequest 是桩收到的一个请求，供断言 URL、查询串、方法、请求头与请求体。 */
+export interface StubRequest {
+  /** 大写的请求方法。 */
+  readonly method: string;
+  /** 按当前页面地址解析出的完整 URL。 */
+  readonly url: URL;
+  /** 不含查询串的路径，即路由匹配用的那一段。 */
+  readonly path: string;
+  /** 解码后的查询参数：`req.query.get('q')`。 */
+  readonly query: URLSearchParams;
+  readonly headers: Headers;
+  /**
+   * 请求体：请求头是 `Content-Type: application/json` 且请求体是字符串时为解析后的值；
+   * 否则原样（FormData、未声明类型的字符串、undefined）。漏设 JSON 头的请求体因此断言不上对象。
+   */
+  readonly body: unknown;
+  readonly signal: AbortSignal | undefined;
+}
+
+/** StubHandler 按请求给出应答：返回 Response 或可序列化成 JSON 的值（可以是 Promise）；抛错即 fetch 失败。 */
+export type StubHandler = (req: StubRequest) => unknown;
+
+/** StubReply 是注册给一条路由的应答：Response、处理函数，或作为 200 JSON 响应体的普通值。 */
+export type StubReply = Response | StubHandler | object | string | number | boolean | null;
+
+export interface FetchStub {
+  /** 替换进全局的那个 fetch，可直接用于 `expect(stub.fetch).toHaveBeenCalledTimes(1)`。 */
+  readonly fetch: Mock<typeof fetch>;
+  /** 收到的全部请求，按到达顺序；没匹配上路由的也在内。 */
+  readonly calls: readonly StubRequest[];
+  /**
+   * on 注册一条路由，返回桩本身以便连写。path 是不含查询串的路径（全等匹配）或正则（对路径 test）。
+   * 同一请求匹配多条路由时，后注册的优先。
+   */
+  on(method: string, path: string | RegExp, reply: StubReply): FetchStub;
+  /** requests 列出匹配某个方法与路径的已收请求，匹配规则同 on。 */
+  requests(method: string, path: string | RegExp): StubRequest[];
+  /**
+   * verify 立刻检查：有缺 CSRF 头的改写请求或没注册路由的请求就抛错，列出每一个；报过的不再重报。
+   * 测试结束时自动调用一次，所以通常不用手动调；想让失败报在出事的那一步时再调。
+   */
+  verify(): void;
+}
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+interface Route {
+  readonly method: string;
+  readonly path: string | RegExp;
+  readonly reply: StubReply;
+}
+
+/**
+ * fetchStub 用 vi.stubGlobal 把全局 fetch 换成桩，并装上 STUB_CSRF_TOKEN；测试结束时两者都换回，
+ * 并自动 verify。只能在 test 或 beforeEach 里调用（靠 onTestFinished 收尾）。
+ *
+ * 注册应答（方法不分大小写；path 不含查询串）：
+ *
+ *     const stub = fetchStub();
+ *     stub.on('GET', '/api/series', { items: [], total: 0 });                       // 200 JSON
+ *     stub.on('GET', /^\/api\/series\/\d+$/, (req) => seriesFixture(req.path));     // 按请求应答
+ *     stub.on('PUT', '/api/config', jsonResponse(saved, { headers: { ETag: '"v2"' } }));
+ *     stub.on('POST', '/api/libraries/7/delete',
+ *       jsonResponse({ error: '资料库正忙', code: 'library_busy' }, { status: 409 })); // 走 HttpError.body.code 分支
+ *     stub.on('GET', '/api/search', networkError());    // 断网：TypeError
+ *     stub.on('GET', '/api/search', timeoutError());    // 超时：TimeoutError
+ *     stub.on('GET', '/api/search', hang());            // 卡住，直到请求的 signal 中止
+ *
+ * 断言请求（查询串、请求体、请求头）：
+ *
+ *     const [req] = stub.requests('POST', '/api/series/7/tags');
+ *     expect(req.query.get('force')).toBe('true');
+ *     expect(req.body).toEqual({ tags: ['热血'] });                 // JSON 请求体已解析
+ *     expect(req.headers.has('Content-Type')).toBe(false);         // FormData 上传不手设类型
+ *     expect(stub.requests('GET', '/api/series')).toHaveLength(1); // 去重：只发了一次
+ *
+ * 默认检查（报在测试结束时，也可随时 stub.verify()）：
+ * - 有 CSRF 令牌时，POST / PUT / PATCH / DELETE 的 X-CSRF-Token 必须等于当前令牌；
+ * - 每个请求都要有注册的路由。
+ * 违反的请求还会让 fetch 失败，调用处不会把它当成功。
+ *
+ * 控制应答时机：处理函数返回一个由测试决定何时兑现的 Promise，例如
+ * `const gate = Promise.withResolvers<Response>(); stub.on('GET', '/api/x', () => gate.promise)`，
+ * 之后 `gate.resolve(jsonResponse(data))`。应答服从请求的 signal：中止后以中止原因失败。
+ */
+export function fetchStub(): FetchStub {
+  const routes: Route[] = [];
+  const calls: StubRequest[] = [];
+  const previousFetch = globalThis.fetch;
+  const previousToken = getCsrfToken();
+  let problems: string[] = [];
+
+  // 出问题的请求既让 fetch 失败（调用处不会当成功往下走），也记下来：调用处多半会吞掉这个失败。
+  const reject = (problem: string): never => {
+    problems.push(problem);
+    throw new Error(`fetchStub: ${problem}`);
+  };
+
+  const handle = async (req: StubRequest): Promise<Response> => {
+    const label = `${req.method} ${req.path}`;
+    // 与 csrfHeaders() 同一判据：有令牌时，改写请求必须原样带上它；登出后没有令牌，就不要求。
+    const token = getCsrfToken();
+    if (MUTATING_METHODS.has(req.method) && token && req.headers.get('X-CSRF-Token') !== token) {
+      return reject(`${label} 没带当前的 X-CSRF-Token（改写请求要展开 csrfHeaders()）`);
+    }
+    const route = findRoute(routes, req.method, req.path);
+    if (!route) return reject(`${label} 没有注册应答（stub.on('${req.method}', '${req.path}', …)）`);
+    return respond(route.reply, req);
+  };
+
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+    const req = toStubRequest(input, init);
+    calls.push(req);
+    return abortable(handle(req), req.signal);
+  });
+
+  vi.stubGlobal('fetch', fetchMock);
+  setCsrfToken(STUB_CSRF_TOKEN);
+  onTestFinished(() => {
+    vi.stubGlobal('fetch', previousFetch);
+    setCsrfToken(previousToken);
+    stub.verify();
+  });
+
+  const stub: FetchStub = {
+    fetch: fetchMock,
+    calls,
+    on(method, path, reply) {
+      if (typeof path === 'string' && path.includes('?')) {
+        throw new Error(`fetchStub: 路由路径不含 query 串（${path}）；查询参数用 req.query 断言`);
+      }
+      routes.push({ method: method.toUpperCase(), path, reply });
+      return stub;
+    },
+    requests(method, path) {
+      return calls.filter((req) => matches({ method: method.toUpperCase(), path }, req.method, req.path));
+    },
+    verify() {
+      if (problems.length === 0) return;
+      const report = problems.map((problem) => `  - ${problem}`).join('\n');
+      problems = [];
+      throw new Error(`fetchStub 发现请求问题：\n${report}`);
+    },
+  };
+  return stub;
+}
+
+/** jsonResponse 造一个 JSON 响应，Content-Type 缺省为 application/json；init 同 Response 的第二个参数。 */
+export function jsonResponse(body: unknown, init?: ResponseInit): Response {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  return new Response(JSON.stringify(body), { ...init, headers });
+}
+
+/** networkError 模拟断网：fetch 以 TypeError 失败，和浏览器一样。 */
+export function networkError(): StubHandler {
+  return () => {
+    throw new TypeError('Failed to fetch');
+  };
+}
+
+/**
+ * timeoutError 模拟 `AbortSignal.timeout(REQUEST_TIMEOUT_MS)` 到点：fetch 以 TimeoutError 失败。
+ * AbortSignal.timeout 不受 vi.useFakeTimers 控制，测超时分支用它，不要等真定时器。
+ */
+export function timeoutError(): StubHandler {
+  return () => {
+    throw new DOMException('signal timed out', 'TimeoutError');
+  };
+}
+
+/**
+ * hang 模拟服务端卡住：请求一直不应答，直到它的 signal 中止，fetch 再以中止原因失败。
+ * 用来测调用处自己的 AbortController：新输入打断旧请求、自挂的定时器到点。没有 signal 的请求会永远挂着。
+ */
+export function hang(): StubHandler {
+  return () => new Promise<never>(() => {});
+}
+
+function toStubRequest(input: RequestInfo | URL, init: RequestInit | undefined): StubRequest {
+  const request = input instanceof Request ? input : undefined;
+  const url = new URL(request ? request.url : String(input), globalThis.location?.href ?? 'http://localhost/');
+  const headers = new Headers(request?.headers);
+  new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+  return {
+    method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),
+    url,
+    path: url.pathname,
+    query: url.searchParams,
+    headers,
+    body: parseBody(init?.body, headers),
+    signal: init?.signal ?? request?.signal ?? undefined,
+  };
+}
+
+function parseBody(body: BodyInit | null | undefined, headers: Headers): unknown {
+  if (typeof body !== 'string' || !headers.get('Content-Type')?.includes('application/json')) return body;
+  try {
+    return JSON.parse(body);
+  } catch {
+    return body;
+  }
+}
+
+function findRoute(routes: readonly Route[], method: string, path: string): Route | undefined {
+  for (let i = routes.length - 1; i >= 0; i -= 1) {
+    if (matches(routes[i], method, path)) return routes[i];
+  }
+  return undefined;
+}
+
+function matches(route: Pick<Route, 'method' | 'path'>, method: string, path: string): boolean {
+  if (route.method !== method) return false;
+  if (typeof route.path === 'string') return route.path === path;
+  route.path.lastIndex = 0;
+  return route.path.test(path);
+}
+
+// abortable 让应答服从请求的 signal，同真实 fetch：已中止的立即失败，等待中被中止的以中止原因失败。
+function abortable(response: Promise<Response>, signal: AbortSignal | undefined): Promise<Response> {
+  if (!signal) return response;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException('This operation was aborted', 'AbortError'));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+    response.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+// 每次都应答一个副本：Response 的 body 只能读一次，同一路由被请求多次时原件要留着。
+async function respond(reply: StubReply, req: StubRequest): Promise<Response> {
+  const value = typeof reply === 'function' ? await reply(req) : reply;
+  return value instanceof Response ? value.clone() : jsonResponse(value);
+}
