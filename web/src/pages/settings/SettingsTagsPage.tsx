@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import { Check, GitMerge, Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -35,9 +35,11 @@ export function SettingsTagsPage() {
 
   const load = () => {
     setLoading(true);
-    apiClient
-      .get<TagRow[]>('/api/tags/all')
-      .then((res) => setTags(res.data || []))
+    fetch('/api/tags/all', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        setTags(((await res.json()) as TagRow[] | null) || []);
+      })
       .catch((err) => showToast(getApiErrorMessage(err, t('settingsTags.loadFailed')), 'error'))
       .finally(() => setLoading(false));
   };
@@ -63,7 +65,13 @@ export function SettingsTagsPage() {
     }
     setBusyId(tag.id);
     try {
-      await apiClient.patch(`/api/tags/${tag.id}`, { name });
+      const res = await fetch(`/api/tags/${tag.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ name }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('settingsTags.renamed'), 'success');
       setEditingId(null);
       load();
@@ -82,7 +90,13 @@ export function SettingsTagsPage() {
     }
     setBusyId(tag.id);
     try {
-      await apiClient.post(`/api/tags/${tag.id}/merge`, { target_id: target.id });
+      const res = await fetch(`/api/tags/${tag.id}/merge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ target_id: target.id }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('settingsTags.merged', { source: tag.name, target: target.name }), 'success');
       setMergingId(null);
       setMergeTarget('');
@@ -98,7 +112,12 @@ export function SettingsTagsPage() {
     if (!deleteTarget) return;
     setBusyId(deleteTarget.id);
     try {
-      await apiClient.delete(`/api/tags/${deleteTarget.id}`);
+      const res = await fetch(`/api/tags/${deleteTarget.id}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('settingsTags.deleted'), 'success');
       setDeleteTarget(null);
       load();

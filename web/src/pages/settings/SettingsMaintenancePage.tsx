@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
 import { AlertTriangle, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -75,8 +75,9 @@ export function SettingsMaintenancePage() {
   const fetchPageCacheStats = useCallback(async () => {
     setLoadingPageCache(true);
     try {
-      const res = await apiClient.get<PageCacheStats>('/api/system/page-cache');
-      setPageCacheStats(res.data);
+      const res = await fetch('/api/system/page-cache', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      setPageCacheStats((await res.json()) as PageCacheStats);
     } catch (error) {
       console.error(error);
       showToast(t('settings.maintenance.pageCacheStatsFailed'), 'error');
@@ -88,8 +89,9 @@ export function SettingsMaintenancePage() {
   const fetchStorageIO = useCallback(async () => {
     setLoadingStorageIO(true);
     try {
-      const res = await apiClient.get<StorageIODiagnostics>('/api/system/storage-io');
-      setStorageIO(res.data);
+      const res = await fetch('/api/system/storage-io', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      setStorageIO((await res.json()) as StorageIODiagnostics);
     } catch (error) {
       console.error(error);
       showToast(t('settings.maintenance.storageIOFailed'), 'error');
@@ -106,7 +108,12 @@ export function SettingsMaintenancePage() {
   const handleClearPageCache = useCallback(async () => {
     setClearingPageCache(true);
     try {
-      await apiClient.delete('/api/system/page-cache');
+      const res = await fetch('/api/system/page-cache', {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('settings.maintenance.pageCacheClearSuccess'), 'success');
       await fetchPageCacheStats();
     } catch (error) {

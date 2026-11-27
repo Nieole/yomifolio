@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../api/http';
 import type { AdjudicationResult, Operation, Page, State } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -47,7 +47,9 @@ function OperationHistory() {
   useEffect(() => {
     alive.current = true;
     const generation = ++request.current;
-    apiClient.get<Page>('/api/mcp/operations').then(({ data }) => {
+    fetch('/api/mcp/operations', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).then(async (res) => {
+      await throwIfNotOk(res);
+      const data = (await res.json()) as Page;
       if (alive.current && request.current === generation) { setRows(data.operations); setNext(data.next_before); }
     }).catch((err) => { if (alive.current && request.current === generation) setError(getApiErrorMessage(err, t('audit.failed'))); })
       .finally(() => { if (alive.current && request.current === generation) setLoading(false); });
@@ -58,7 +60,9 @@ function OperationHistory() {
     const generation = ++request.current;
     setLoading(true); setError('');
     try {
-      const { data } = await apiClient.get<Page>(`/api/mcp/operations?before=${next}`);
+      const res = await fetch(`/api/mcp/operations${query({ before: next })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as Page;
       if (alive.current && generation === request.current) { setRows((old) => [...old, ...data.operations.filter((row) => !old.some((item) => item.id === row.id))]); setNext(data.next_before); }
     } catch (err) { if (alive.current && request.current === generation) setError(getApiErrorMessage(err, t('audit.failed'))); }
     finally { if (alive.current && request.current === generation) setLoading(false); }
@@ -67,7 +71,14 @@ function OperationHistory() {
     if (!undo || busy) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const { data } = await apiClient.post<Operation>(`/api/mcp/operations/${undo.operation.id}/undo`, { request_key: undo.key });
+      const res = await fetch(`/api/mcp/operations/${undo.operation.id}/undo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ request_key: undo.key }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as Operation;
       if (!alive.current) return;
       setNotice(t(`audit.${data.outcome}`));
       setRows((old) => [data, ...old.filter((row) => row.id !== data.id).map((row) => row.id === undo.operation.id && data.outcome === 'changed' ? { ...row, undone_by: data.id } : row)]);

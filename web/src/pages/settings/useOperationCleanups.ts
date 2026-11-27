@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import type { CleanupResult, Operation } from '../../api/generated';
 
 // The durable cleaned_by link, not a browser cache, is the recovery boundary.
@@ -13,7 +13,9 @@ export function useOperationCleanups(rows: Operation[], failedMessage: string) {
     let active = true;
     const ids = [...new Set(rows.flatMap((row) => row.cleaned_by ? [row.cleaned_by] : []))];
     void Promise.all(ids.filter((id) => !known.current.has(id)).map(async (id) => {
-      const { data } = await apiClient.get<CleanupResult>(`/api/mcp/cleanups/${encodeURIComponent(id)}`);
+      const res = await fetch(`/api/mcp/cleanups/${encodeURIComponent(id)}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as CleanupResult;
       if (active) { known.current.add(id); setResults((old) => ({ ...old, [id]: data })); }
     })).catch((err) => { if (active) setError(getApiErrorMessage(err, failedMessage)); });
     return () => { active = false; };
@@ -24,7 +26,14 @@ export function useOperationCleanups(rows: Operation[], failedMessage: string) {
     const key = row.cleaned_by ? result?.retry_request_key : keys.current.get(row.id) ?? crypto.randomUUID();
     if (!key || (row.cleaned_by && (result?.outcome !== 'pending' || result.operation_id !== row.id))) throw new Error(failedMessage);
     keys.current.set(row.id, key);
-    const { data } = await apiClient.post<CleanupResult>(`/api/mcp/operations/${row.id}/cleanup`, { request_key: key });
+    const res = await fetch(`/api/mcp/operations/${row.id}/cleanup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ request_key: key }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    await throwIfNotOk(res);
+    const data = (await res.json()) as CleanupResult;
     known.current.add(data.id);
     setResults((old) => ({ ...old, [data.id]: data }));
     return data;
