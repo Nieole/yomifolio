@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, query, throwIfNotOk } from '../../api/http';
 import type { RunEventsResponse, RunSamplesResponse, RunLive, RunSnapshot, TaskSummary } from '../../api/generated';
 import type { TaskAction, TaskCenterFilters, TaskRunHistory, RunDetailView } from './types';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -38,24 +38,25 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     };
   }, []);
 
-  const buildTaskParams = useCallback(() => {
-    const params = new URLSearchParams({ limit: '50' });
-    if (runStatusFilter !== 'ALL') params.set('status', runStatusFilter);
-    if (taskScopeFilter !== 'ALL') params.set('scope', taskScopeFilter);
-    if (taskTypeFilter !== 'ALL') params.set('type', taskTypeFilter);
-    if (appliedTaskScopeId.trim()) params.set('scope_id', appliedTaskScopeId.trim());
-    if (appliedTaskQuery.trim()) params.set('q', appliedTaskQuery.trim());
-    return params;
-  }, [appliedTaskQuery, appliedTaskScopeId, taskScopeFilter, runStatusFilter, taskTypeFilter]);
+  const buildTaskQuery = useCallback(() => query({
+    limit: 50,
+    status: runStatusFilter !== 'ALL' ? runStatusFilter : undefined,
+    scope: taskScopeFilter !== 'ALL' ? taskScopeFilter : undefined,
+    type: taskTypeFilter !== 'ALL' ? taskTypeFilter : undefined,
+    scope_id: appliedTaskScopeId.trim() || undefined,
+    q: appliedTaskQuery.trim() || undefined,
+  }), [appliedTaskQuery, appliedTaskScopeId, taskScopeFilter, runStatusFilter, taskTypeFilter]);
 
   const fetchLive = useCallback(async () => {
     if (!mounted.current) return;
     const requestID = ++liveRequestIDRef.current;
     try {
-      const res = await apiClient.get<RunLive>('/api/system/tasks/live');
+      const res = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as RunLive | null;
       if (requestID !== liveRequestIDRef.current) return;
       // 认不出形状就当作没有实况可显示：画一片空区，而不是让一份残缺的载荷把整页拖倒。
-      setLive(Array.isArray(res.data?.runs) ? res.data : EMPTY_LIVE);
+      setLive(data && Array.isArray(data.runs) ? data : EMPTY_LIVE);
     } catch (error) {
       console.error(error);
     }
@@ -68,9 +69,11 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     taskRequestIDRef.current = requestID;
     setLoadingTasks(true);
     try {
-      const res = await apiClient.get<TaskSummary[]>(`/api/system/tasks/summary?${buildTaskParams().toString()}`);
+      const res = await fetch(`/api/system/tasks/summary${buildTaskQuery()}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as TaskSummary[] | null;
       if (requestID !== taskRequestIDRef.current) return;
-      setTasks(Array.isArray(res.data) ? res.data : []);
+      setTasks(Array.isArray(data) ? data : []);
     } catch (error) {
       if (requestID !== taskRequestIDRef.current) return;
       console.error(error);
@@ -78,7 +81,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     } finally {
       if (requestID === taskRequestIDRef.current) setLoadingTasks(false);
     }
-  }, [buildTaskParams, showToast, t]);
+  }, [buildTaskQuery, showToast, t]);
 
   // 历次运行按需取：清单接口一条运行都不带回来，展开哪一行才去问哪一个任务。
   //
@@ -90,9 +93,11 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     historyRequestIDRef.current = requestID;
     setHistory({ taskId, loading: true });
     try {
-      const res = await apiClient.get<RunSnapshot[]>(`/api/system/tasks?task_id=${taskId}&limit=20`);
+      const res = await fetch(`/api/system/tasks${query({ task_id: taskId, limit: 20 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as RunSnapshot[] | null;
       if (requestID !== historyRequestIDRef.current) return;
-      setHistory({ taskId, runs: Array.isArray(res.data) ? res.data : [] });
+      setHistory({ taskId, runs: Array.isArray(data) ? data : [] });
     } catch (error) {
       if (requestID !== historyRequestIDRef.current) return;
       console.error(error);
@@ -111,15 +116,19 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     const requestID = detailRequestIDRef.current + 1;
     detailRequestIDRef.current = requestID;
     setDetail({ cardId, loading: true });
+    const readPart = async <T,>(part: 'events' | 'samples'): Promise<T | undefined> => {
+      try {
+        const res = await fetch(`/api/system/runs/${runID}/${part}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(res);
+        return (await res.json()) as T;
+      } catch (error) {
+        console.error(error);
+        return undefined;
+      }
+    };
     const [events, samples] = await Promise.all([
-      apiClient.get<RunEventsResponse>(`/api/system/runs/${runID}/events`).then((res) => res.data).catch((error) => {
-        console.error(error);
-        return undefined;
-      }),
-      apiClient.get<RunSamplesResponse>(`/api/system/runs/${runID}/samples`).then((res) => res.data).catch((error) => {
-        console.error(error);
-        return undefined;
-      }),
+      readPart<RunEventsResponse>('events'),
+      readPart<RunSamplesResponse>('samples'),
     ]);
     if (requestID !== detailRequestIDRef.current) return;
     if (!events && !samples) {
@@ -202,9 +211,14 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     const onTask = action === 'retry';
     setTaskActionKey(onTask ? `${run.task_id}:${action}` : `${run.run_id}:${action}`);
     try {
-      await apiClient.post(onTask
+      const res = await fetch(onTask
         ? `/api/system/tasks/${run.task_id}/${action}`
-        : `/api/system/runs/${run.run_id}/${action}`);
+        : `/api/system/runs/${run.run_id}/${action}`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       if (!mounted.current) return;
       showToast(t(`settings.maintenance.taskAction.${action}Success`));
       await Promise.all([fetchTasks(), fetchLive()]);
@@ -224,7 +238,12 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     const action = task.disabled ? 'enable' : 'disable';
     setTaskActionKey(`${task.task_id}:auto`);
     try {
-      await apiClient.post(`/api/system/tasks/${task.task_id}/${action}`);
+      const res = await fetch(`/api/system/tasks/${task.task_id}/${action}`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       if (!mounted.current) return;
       showToast(t(`settings.maintenance.taskAction.${action}Success`));
       await fetchTasks();
@@ -241,7 +260,12 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   const runBulkPause = async (action: 'pause-all' | 'resume-all') => {
     setBulkPauseBusy(true);
     try {
-      await apiClient.post(`/api/system/tasks/${action}`);
+      const res = await fetch(`/api/system/tasks/${action}`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       if (!mounted.current) return;
       showToast(t(action === 'pause-all' ? 'settings.maintenance.pauseAllSuccess' : 'settings.maintenance.resumeAllSuccess'));
       await Promise.all([fetchTasks(), fetchLive()]);
@@ -256,18 +280,19 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
 
   const clearTasks = async (status?: 'completed' | 'failed', useCurrentFilters = false) => {
     try {
-      const params = new URLSearchParams();
-      if (status) {
-        params.set('status', status);
-      } else if (useCurrentFilters && runStatusFilter !== 'ALL') {
-        params.set('status', runStatusFilter);
-      }
-      if (useCurrentFilters) {
-        if (taskTypeFilter !== 'ALL') params.set('type', taskTypeFilter);
-        if (taskScopeFilter !== 'ALL') params.set('scope', taskScopeFilter);
-        if (appliedTaskScopeId.trim()) params.set('scope_id', appliedTaskScopeId.trim());
-      }
-      await apiClient.delete(`/api/system/tasks?${params.toString()}`);
+      // 只有按当前筛选清理时才带上筛选；「全部」不算筛选。
+      const current = (value: string) => (useCurrentFilters && value !== 'ALL' ? value : undefined);
+      const res = await fetch(`/api/system/tasks${query({
+        status: status ?? current(runStatusFilter),
+        type: current(taskTypeFilter),
+        scope: current(taskScopeFilter),
+        scope_id: (useCurrentFilters && appliedTaskScopeId.trim()) || undefined,
+      })}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       if (!mounted.current) return;
       await Promise.all([fetchTasks(), fetchLive()]);
     } catch (error) {

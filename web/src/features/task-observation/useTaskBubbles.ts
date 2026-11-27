@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { TaskBubbleEntry } from './types';
 import { useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
-import { apiClient } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, localeHeaders, query, throwIfNotOk } from '../../api/http';
 import type { RunSnapshot } from '../../api/generated';
 import { isTerminalRunStatus } from '../../utils/runStatus';
 
@@ -110,7 +110,9 @@ export function useTaskBubbles() {
     const recovery = ++generation.current;
     for (const taskId of Object.keys(entriesRef.current).map(Number)) {
       const revision = revisions.current.get(taskId);
-      void apiClient.get<RunSnapshot[]>(`/api/system/tasks?task_id=${taskId}&limit=1`).then(({ data }) => {
+      void fetch(`/api/system/tasks${query({ task_id: taskId, limit: 1 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).then(async (res) => {
+        await throwIfNotOk(res);
+        const data = (await res.json()) as RunSnapshot[] | null;
         if (recovery !== generation.current || revision !== revisions.current.get(taskId) || !entriesRef.current[taskId]) return;
         const run = Array.isArray(data) ? data.find(item => item.task_id === taskId) : undefined;
         if (run) ingestRunSnapshot(run);
