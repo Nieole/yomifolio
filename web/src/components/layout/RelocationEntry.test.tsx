@@ -8,13 +8,12 @@ import { RelocationEntry } from './RelocationEntry';
 vi.mock('../../i18n/LocaleProvider', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 let stub: FetchStub;
 beforeEach(() => { stub = fetchStub(); });
-afterEach(() => { cleanup(); });
+afterEach(cleanup);
 // answerGets 按完整 URL（路径加查询串）应答 GET。
 function answerGets(reply: (url: string) => unknown) {
   stub.on('GET', /^\/api\//, (req) => reply(req.url.pathname + req.url.search));
 }
 const gets = () => stub.requests('GET', /^\/api\//).map((req) => req.url.pathname + req.url.search);
-
 
 it('opens the requested historical plan instead of the latest, and dismisses the deep link', async () => {
   answerGets((url) => url.includes('details') ? { items: [], total: 0 } : {
