@@ -7,8 +7,16 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiClient, getApiErrorMessage, isAxiosError } from '../api/client';
-import { onUnauthorized } from '../api/http';
+import { apiClient, isAxiosError } from '../api/client';
+import {
+  csrfHeaders,
+  getApiErrorMessage,
+  HttpError,
+  localeHeaders,
+  onUnauthorized,
+  REQUEST_TIMEOUT_MS,
+  throwIfNotOk,
+} from '../api/http';
 import { reconcileOfflineOwner } from '../features/offline/offlineReader';
 import { endOfflineSession } from '../features/offline/offlineSession';
 import { isBackendUnreachable } from './offlineAccess';
@@ -56,6 +64,24 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// postSession 发出一个换取会话的 POST（setup / login / change-password），返回新会话。
+async function postSession(path: string, payload: object): Promise<SessionResponse> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as SessionResponse;
+}
+
+// failureBody 取出失败响应体里的字段；后端没答（断网、超时）或答的不是 JSON 对象时为空对象。
+function failureBody(error: unknown): Record<string, unknown> {
+  if (!(error instanceof HttpError) || typeof error.body !== 'object' || error.body === null) return {};
+  return error.body as Record<string, unknown>;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [setupNotice, setSetupNotice] = useState<'session' | 'claims' | null>(null);
@@ -75,7 +101,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const { data } = await apiClient.get<AuthStatusResponse>('/api/auth/status');
+      const res = await fetch('/api/auth/status', {
+        headers: localeHeaders(),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as AuthStatusResponse;
       setBackendUnreachable(false);
       setSetupRequired(data.setup_required);
       if (data.authenticated && data.user) {
@@ -134,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setup = useCallback(async (username: string, password: string, displayName: string) => {
     try {
-      const { data } = await apiClient.post<SessionResponse>('/api/auth/setup', {
+      const data = await postSession('/api/auth/setup', {
         username,
         password,
         display_name: displayName,
@@ -142,53 +173,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       applySession(data);
       setSetupNotice(data.warnings?.length ? 'claims' : null);
     } catch (error) {
-      if (isAxiosError(error) && error.response?.data?.account_committed === true) {
+      if (failureBody(error).account_committed === true) {
         setSetupRequired(false);
         setUser(null);
         setCsrfToken('');
         setSetupNotice('session');
       }
       // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始的 axios 错误里。
+      // 而状态码、响应体这些排查要用的信息都在原始的 HttpError 里。
       throw new Error(getApiErrorMessage(error, 'setup failed'), { cause: error });
     }
   }, [applySession]);
 
   const login = useCallback(async (username: string, password: string) => {
     try {
-      const { data } = await apiClient.post<SessionResponse>('/api/auth/login', { username, password });
+      const data = await postSession('/api/auth/login', { username, password });
       applySession(data);
       setSetupNotice(null);
       setPasswordLoginRequired(false);
     } catch (error) {
       // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始的 axios 错误里。
+      // 而状态码、响应体这些排查要用的信息都在原始的 HttpError 里。
       throw new Error(getApiErrorMessage(error, 'login failed'), { cause: error });
     }
   }, [applySession]);
 
   const logout = useCallback(async () => {
-    await endOfflineSession(() => apiClient.post('/api/auth/logout'));
+    await endOfflineSession(async () => {
+      const res = await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+    });
     setCsrfToken('');
     setUser(null);
   }, []);
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     try {
-      const { data } = await apiClient.post<SessionResponse>('/api/auth/change-password', {
+      const data = await postSession('/api/auth/change-password', {
         current_password: currentPassword,
         new_password: newPassword,
       });
       applySession(data);
     } catch (error) {
-      if (isAxiosError(error) && error.response?.data?.password_committed === true && error.response?.data?.login_required === true) {
+      const body = failureBody(error);
+      if (body.password_committed === true && body.login_required === true) {
         setCsrfToken('');
         setUser(null);
         setBackendUnreachable(false);
         setPasswordLoginRequired(true);
       }
       // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始的 axios 错误里。
+      // 而状态码、响应体这些排查要用的信息都在原始的 HttpError 里。
       throw new Error(getApiErrorMessage(error, 'change password failed'), { cause: error });
     }
   }, [applySession]);

@@ -16,10 +16,12 @@ import { AuthProvider } from './AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
+import { fetchStub, type FetchStub } from '../test/fetchStub';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), del: vi.fn() }));
 
 // 只替掉 HTTP 那一层：守卫的判定要跑真的 AuthProvider / App / Layout，换掉它们就等于不测本 bug。
+// 请求过渡期分走 apiClient 与 fetch 两条路，两层都桩；fetch 那层见 mockApi。
 vi.mock('../api/client', () => ({
   apiClient: {
     get: mocks.get,
@@ -53,21 +55,27 @@ class FakeEventSource {
 
 function statusOf(role: 'admin' | 'regular') {
   return {
-    data: {
-      setup_required: false,
-      authenticated: true,
-      csrf_token: 'csrf',
-      user: { id: 1, username: role, role, display_name: role, must_change_password: false },
-    },
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: role, role, display_name: role, must_change_password: false },
   };
 }
 
+let stub: FetchStub;
+
+// mockApi 两层都答：apiClient 一层什么都答；fetch 一层对普通用户只注册他加载外壳时该打的接口，
+// 外壳一旦用 fetch 去问管理端点，就因为没注册应答而让用例失败。
 function mockApi(role: 'admin' | 'regular') {
   mocks.get.mockImplementation((url: string) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve(statusOf(role));
+    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: statusOf(role) });
     if (url.startsWith('/api/libraries')) return Promise.resolve({ data: [] });
     return Promise.resolve({ data: {} });
   });
+  stub = fetchStub();
+  if (role === 'admin') stub.on('GET', /^\/api\//, {});
+  stub.on('GET', '/api/auth/status', statusOf(role));
+  stub.on('GET', '/api/libraries', []);
 }
 
 function renderApp(path: string) {
@@ -155,9 +163,9 @@ describe('管理端点撑起来的页面', () => {
     renderApp('/');
     await screen.findByText('home-page');
 
-    await waitFor(() => expect(mocks.get).toHaveBeenCalled());
-    const adminCalls = mocks.get.mock.calls.filter(([url]) => String(url).startsWith('/api/system/'));
-    expect(adminCalls).toHaveLength(0);
+    const requested = () => [...mocks.get.mock.calls.map(([url]) => String(url)), ...stub.calls.map((req) => req.path)];
+    await waitFor(() => expect(requested()).toContain('/api/libraries'));
+    expect(requested().filter((url) => url.startsWith('/api/system/'))).toHaveLength(0);
   });
 
   it('管理员一切照旧：两个入口都在，两条路由都进得去', async () => {

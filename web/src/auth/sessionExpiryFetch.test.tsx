@@ -7,34 +7,37 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { csrfHeaders, localeHeaders, throwIfNotOk } from '../api/http';
-import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import { getCsrfToken } from '../utils/apiAuth';
 import { AuthProvider, useAuth } from './AuthProvider';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-
-// 状态探测仍走 apiClient：在这一层答「已登录」，401 走 fetch。
+// AuthProvider 仍在 apiClient 上挂 401 拦截器，这一层只需让它挂得上。
 vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    interceptors: { response: { use: () => 1, eject: () => {} } },
-  },
+  apiClient: { interceptors: { response: { use: () => 1, eject: () => {} } } },
   isAxiosError: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
 }));
 
 const AUTHENTICATED = {
-  data: {
-    setup_required: false,
-    authenticated: true,
-    csrf_token: 'csrf-a',
-    user: { id: 1, username: 'a', role: 'regular', display_name: 'A', must_change_password: false },
-  },
+  setup_required: false,
+  authenticated: true,
+  csrf_token: 'csrf-a',
+  user: { id: 1, username: 'a', role: 'regular', display_name: 'A', must_change_password: false },
 };
+
+const UNAUTHORIZED = jsonResponse({ error: 'unauthorized' }, { status: 401 });
+
+// 状态探测：挂载时那一次答「已登录」，之后再问（用例自己发的那个请求）答 401。
+function answerStatusOnce(stub: FetchStub) {
+  let answered = false;
+  stub.on('GET', '/api/auth/status', () => {
+    if (answered) return UNAUTHORIZED;
+    answered = true;
+    return AUTHENTICATED;
+  });
+}
 
 function Probe({ method, path }: { method: string; path: string }) {
   const { user, loading } = useAuth();
@@ -53,13 +56,8 @@ function Probe({ method, path }: { method: string; path: string }) {
   );
 }
 
-beforeEach(() => {
-  mocks.get.mockResolvedValue(AUTHENTICATED);
-});
-
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
 });
 
 it.each([
@@ -69,7 +67,8 @@ it.each([
   { name: 'login (wrong password)', method: 'POST', path: '/api/auth/login', user: 'a', token: 'csrf-a' },
 ])('a 401 from $name leaves the user as "$user"', async ({ method, path, user, token }) => {
   const stub = fetchStub();
-  stub.on(method, path, jsonResponse({ error: 'unauthorized' }, { status: 401 }));
+  stub.on(method, path, UNAUTHORIZED);
+  answerStatusOnce(stub);
   render(<AuthProvider><Probe method={method} path={path} /></AuthProvider>);
   await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a'));
 
@@ -82,7 +81,8 @@ it.each([
 
 it('stops listening once the provider unmounts', async () => {
   const stub = fetchStub();
-  stub.on('GET', '/api/x', jsonResponse({ error: 'unauthorized' }, { status: 401 }));
+  stub.on('GET', '/api/x', UNAUTHORIZED);
+  answerStatusOnce(stub);
   const { unmount } = render(<AuthProvider><Probe method="GET" path="/api/x" /></AuthProvider>);
   await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a'));
   unmount();
