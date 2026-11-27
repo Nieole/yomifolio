@@ -4,7 +4,7 @@ import type { ProgressSyncStatus } from './useReaderProgressIndicator';
 import type { VolumeBookEntry } from './useReaderSiblings';
 import { downloadBookFile } from '../../utils/download';
 import { setBookCoverFromPage } from '../../utils/cover';
-import { getApiErrorMessage } from '../../api/client';
+import { getApiErrorMessage } from '../../api/http';
 import { useAuth } from '../../auth/AuthProvider';
 import { useToast } from '../../components/ToastProvider';
 

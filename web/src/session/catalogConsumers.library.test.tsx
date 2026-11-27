@@ -51,6 +51,7 @@ it('partial reading failure preserves the library selection and exposes committe
   apiClient.defaults.adapter = async config => {
     throw Object.assign(new Error('partial'), { isAxiosError: true, response: { data: { committed_book_ids: [7] }, config, status: 500 } });
   };
+  // 标记已读走 fetch，答法同上；状态探测也照答。
   const partial = jsonResponse({ committed_book_ids: [7] }, { status: 500 });
   fetchStub().on('POST', '/api/series/bulk-progress', partial).on('GET', '/api/auth/status', partial);
   const onChanged = vi.fn(); const onError = vi.fn();
