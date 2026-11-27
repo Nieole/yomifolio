@@ -2,7 +2,7 @@ import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
-import { apiClient, isAxiosError } from '../api/client';
+import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { Library, SearchHit } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
@@ -191,11 +191,17 @@ export default function Layout() {
 
     const handleScanLibrary = async (id: string, force: boolean = false) => {
         try {
-            const res = await apiClient.post(`/api/libraries/${id}/scan?force=${force}`);
+            const res = await fetch(`/api/libraries/${id}/scan${query({ force })}`, {
+                method: 'POST',
+                headers: { ...localeHeaders(), ...csrfHeaders() },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            await throwIfNotOk(res);
+            const data = (await res.json()) as { message?: string };
             // 不必手动刷新界面，后端的 SSE 会通过 onmessage 广播数据到达
             // 后端带回一句话时以它为准：这个库已经排着一次扫描的话，本次强制重扫会被并进那一次，
             // 而那一次不是强制的——此时说「已提交」就是骗人。其余情况后端不带话，用本地这两句。
-            showToast(libraries.find((item) => String(item.id) === id)?.relocation_protected ? t('relocation.protection.manualScan') : res.data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success');
+            showToast(libraries.find((item) => String(item.id) === id)?.relocation_protected ? t('relocation.protection.manualScan') : data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success');
         } catch (error) {
             console.error("Trigger scan failed", error);
             showToast(t('layout.toast.scanFailed'), 'error');
@@ -204,17 +210,28 @@ export default function Layout() {
 
     const handleCleanupLibrary = async (id: string) => {
         try {
-            await apiClient.post(`/api/libraries/${id}/cleanup`);
+            const res = await fetch(`/api/libraries/${id}/cleanup`, {
+                method: 'POST',
+                headers: { ...localeHeaders(), ...csrfHeaders() },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            await throwIfNotOk(res);
             showToast(t('layout.toast.cleanupQueued'), 'success');
         } catch (error) {
             console.error("Trigger cleanup failed", error);
-            showToast(t(isAxiosError(error) && error.response?.data?.code === 'relocation_protected' ? 'relocation.protection.explanation' : 'layout.toast.cleanupFailed'), 'error');
+            const protectedLibrary = error instanceof HttpError && (error.body as { code?: string } | null)?.code === 'relocation_protected';
+            showToast(t(protectedLibrary ? 'relocation.protection.explanation' : 'layout.toast.cleanupFailed'), 'error');
         }
     };
 
     const handleAIGrouping = async (id: string) => {
         try {
-            await apiClient.post(`/api/libraries/${id}/ai-grouping`);
+            const res = await fetch(`/api/libraries/${id}/ai-grouping`, {
+                method: 'POST',
+                headers: { ...localeHeaders(), ...csrfHeaders() },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            await throwIfNotOk(res);
             showToast(t('layout.toast.aiGroupingQueued'), 'success');
         } catch (error) {
             console.error("Trigger AI grouping failed", error);
