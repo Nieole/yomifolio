@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RelocationModal } from './RelocationModal';
+import { fetchStub } from '../../test/fetchStub';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../api/client', () => ({ apiClient: { get, post }, isAxiosError: (error: unknown) => Boolean(error && typeof error === "object" && "response" in error) }));
@@ -96,6 +97,7 @@ it('does not reuse an old operation source as a new repair choice after the libr
 });
 
 it('chooses a server directory and starts a read-only preview', async () => {
+  fetchStub().on('GET', '/api/browse-dirs', { current: '/new', parent: '/', dirs: [], drives: [] });
   render(<RelocationModal library={library} onClose={vi.fn()} />);
   fireEvent.click(screen.getByText('directoryPicker.browse'));
   await screen.findByText('directoryPicker.chooseCurrent');
