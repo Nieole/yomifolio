@@ -120,6 +120,20 @@ describe('ModalShell 的开关只由调用方的 open 决定', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('关键词'));
   });
 
+  it('浏览器不让拦的那次 Esc（cancel 不可取消、随后直接关闭）只转交一次 onClose', async () => {
+    const onClose = vi.fn();
+    render(inputModal(onClose));
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+
+    await act(async () => {
+      fireEvent(dialog, new Event('cancel', { cancelable: false }));
+      dialog.close();
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(isShownModal(dialog)).toBe(true);
+  });
+
   it('StrictMode 下先拆再装一遍，弹窗不会把这次重装当成关闭', async () => {
     const onClose = vi.fn();
     render(<StrictMode>{inputModal(onClose)}</StrictMode>);

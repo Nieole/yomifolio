@@ -59,12 +59,14 @@ export function ModalDialog({ open, onClose, initialFocus, children, ...aria }: 
         imeEscape = event.key === 'Escape' && isImeComposing(event);
       };
       const handleCancel = (event: Event) => {
-        event.preventDefault();
         const forIme = composing || imeEscape;
         imeEscape = false;
+        // 不可取消的 cancel 之后浏览器照样关闭，交给 close 那一路转交，一次按键只调一次 onClose。
+        if (!event.cancelable) return;
+        event.preventDefault();
         if (!forIme) onCloseRef.current();
       };
-      // 浏览器可以绕过 cancel 直接关闭（连按 Esc 而期间没有别的用户操作）。仍转交 onClose；
+      // 浏览器可以不让拦、直接关闭（连按 Esc 而期间没有别的用户操作时，cancel 不可取消或不派发）。仍转交 onClose；
       // 调用方没关，就在接下来的渲染里重新打开。dialog 已经重新打开（StrictMode 先拆再装）则不是关闭。
       const handleClose = () => {
         if (dialog.open) return;
