@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { apiClient } from '../../api/client';
+import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationOperation, RunSnapshot } from '../../api/generated';
 
 interface Options {
@@ -25,7 +25,12 @@ export function useRelocationOperation({ libraryID, operationID, status, ...call
     let timer: number | undefined;
     const refresh = async () => {
       try {
-        const { data } = await apiClient.get<RelocationOperation>(`/api/relocation-operations/${operationID}`);
+        const res = await fetch(`/api/relocation-operations/${operationID}`, {
+          headers: localeHeaders(),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
+        const data = (await res.json()) as RelocationOperation;
         if (!active || !latest.current.onOperation(data)) return;
         if (pending(data.status)) {
           try {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationDetails, RelocationOperation, RelocationPlan, RelocationRestoration, RunLive, RunSnapshot } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
@@ -52,13 +52,20 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     setLoading(true); setFacts(null); setPlan(null); setOperation(null); setError(''); setStale(false); setConsent(false); setLossRisk(false); setRun(null); setPage(null); setOffset(0);
     const load = async () => {
       try {
-        const { data } = await apiClient.get<RelocationRestoration>(base);
+        const res = await fetch(base, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(res);
+        const data = (await res.json()) as RelocationRestoration;
         if (!valid()) return;
         setFacts(data);
         if (data.protection) {
           setMode(data.protection.scan_mode); setInterval(data.protection.scan_interval); setFormats(data.protection.scan_formats);
         }
-        const check = planID ? (await apiClient.get<RelocationPlan>(`/api/relocation-plans/${planID}`)).data : data.check;
+        let check = data.check;
+        if (planID) {
+          const planRes = await fetch(`/api/relocation-plans/${planID}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+          await throwIfNotOk(planRes);
+          check = (await planRes.json()) as RelocationPlan;
+        }
         if (!valid()) return;
         if (check && (check.library_id !== library.id || check.purpose !== 'restoration')) { setError('restoration.invalidCheck'); return; }
         setPlan(check || null);
@@ -76,14 +83,18 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     let timer: number | undefined;
     const refresh = async () => {
       try {
-        const { data } = await apiClient.get<RelocationPlan>(`/api/relocation-plans/${checkID}`);
+        const res = await fetch(`/api/relocation-plans/${checkID}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(res);
+        const data = (await res.json()) as RelocationPlan;
         if (active) {
           if (data.library_id !== library.id || data.purpose !== 'restoration') { setStale(true); setError('restoration.invalidCheck'); return; }
           setPlan(data);
           if (data.status !== 'pending' && data.status !== 'checking') setCancelling(false);
         }
-        const live = await apiClient.get<RunLive>('/api/system/tasks/live');
-        if (active) setRun(live.data.runs?.find((item) => item.run_id === data.run_id) || null);
+        const liveRes = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(liveRes);
+        const live = (await liveRes.json()) as RunLive;
+        if (active) setRun(live.runs?.find((item) => item.run_id === data.run_id) || null);
       } catch { if (active) setError('restoration.loadError'); }
       if (active) timer = window.setTimeout(refresh, 1000);
     };
@@ -110,8 +121,9 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     if (!detailID) return;
     let active = true;
     setPage(null); setPageError(false); setPageLoading(true);
-    apiClient.get<RelocationDetails>(`/api/relocation-plans/${detailID}/details?kind=${kind}&offset=${offset}&limit=50`)
-      .then(({ data }) => { if (active) setPage(data); })
+    fetch(`/api/relocation-plans/${detailID}/details${query({ kind, offset, limit: 50 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RelocationDetails; })
+      .then((data) => { if (active) setPage(data); })
       .catch(() => { if (active) setPageError(true); })
       .finally(() => { if (active) setPageLoading(false); });
     return () => { active = false; };
@@ -121,10 +133,19 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     const token = generation.current;
     resetConsent(); setSubmitting(true); setError(''); setStale(true); setOperation(null); setPlan(null); setHistory(false); setOffset(0); setRun(null); setCancelling(false);
     try {
-      const { data } = await apiClient.post<RelocationPlan>(`${base}/checks`, {});
+      const res = await fetch(`${base}/checks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as RelocationPlan;
       if (generation.current !== token) return;
       if (data.library_id !== library.id || data.purpose !== 'restoration') { setError('restoration.invalidCheck'); return; }
-      const current = (await apiClient.get<RelocationRestoration>(base)).data;
+      const factsRes = await fetch(base, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(factsRes);
+      const current = (await factsRes.json()) as RelocationRestoration;
       if (generation.current !== token) return;
       if (current.protection && current.protection.operation_id !== facts?.protection?.operation_id) {
         setMode(current.protection.scan_mode); setInterval(current.protection.scan_interval); setFormats(current.protection.scan_formats);
@@ -138,16 +159,23 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     const token = generation.current;
     setSubmitting(true); setError('');
     try {
-      const { data } = await apiClient.post<RelocationOperation>(`${base}/release`, {
-        plan_id: plan.id, confirm_release: true, accept_loss_risk: plan.anomaly_count > 0 && lossRisk,
-        scan_mode: mode, scan_interval: interval, scan_formats: formats,
+      const res = await fetch(`${base}/release`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({
+          plan_id: plan.id, confirm_release: true, accept_loss_risk: plan.anomaly_count > 0 && lossRisk,
+          scan_mode: mode, scan_interval: interval, scan_formats: formats,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as RelocationOperation;
       if (generation.current !== token) return;
       resetConsent(); setOperation(data);
       if (data.status === 'completed') completed.current?.();
     } catch (err) {
       if (generation.current !== token) return;
-      const code = isAxiosError(err) ? (err.response?.data as { code?: string } | undefined)?.code : undefined;
+      const code = err instanceof HttpError ? (err.body as { code?: string } | null)?.code : undefined;
       resetConsent(); setStale(true); setError(code ? `restoration.error.${code}` : 'restoration.releaseError');
     } finally { if (generation.current === token) setSubmitting(false); }
   };
@@ -155,7 +183,14 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     if (!plan?.run_id || run?.can_cancel === false) return;
     const token = generation.current;
     setCancelling(true);
-    try { await apiClient.post(`/api/system/runs/${plan.run_id}/cancel`); }
+    try {
+      const res = await fetch(`/api/system/runs/${plan.run_id}/cancel`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+    }
     catch { if (generation.current === token) { setError('relocation.cancelError'); setCancelling(false); } }
   };
   const control = 'mt-1 w-full rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white';
