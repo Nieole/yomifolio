@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { RelocationEntry } from './RelocationEntry';
+import { quietPolling } from '../../test/quietPolling';
+
+quietPolling();
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../api/client', () => ({ apiClient: { get, post }, isAxiosError: () => false }));

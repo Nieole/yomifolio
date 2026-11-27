@@ -8,6 +8,10 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { apiClient } from '../api/client';
+import { quietPolling } from '../test/quietPolling';
+
+quietPolling();
+
 class Source {
   static CLOSED = 2;
   static instances: Source[] = [];

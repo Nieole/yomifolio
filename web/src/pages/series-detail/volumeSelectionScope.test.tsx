@@ -19,6 +19,9 @@ import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
 import type { Book, SeriesContextResponse } from './types';
 import SeriesDetailPage from './index';
+import { quietPolling } from '../../test/quietPolling';
+
+quietPolling();
 
 function makeBook(id: number, volume: string): Book {
   return {

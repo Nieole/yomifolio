@@ -5,6 +5,9 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/en-US';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { RestorationModal } from './RestorationModal';
+import { quietPolling } from '../../test/quietPolling';
+
+quietPolling();
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../api/client', () => ({ apiClient: { get, post, defaults: { headers: { common: {} } } }, isAxiosError: () => false }));

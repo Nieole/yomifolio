@@ -19,6 +19,9 @@ import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProvide
 import type { Series } from './types';
 import { ApplicationSessionScope } from '../../session/ApplicationSessionProvider';
 import LibraryPage from './index';
+import { quietPolling } from '../../test/quietPolling';
+
+quietPolling();
 
 const CARD_SERIES: Series = {
   id: 1,

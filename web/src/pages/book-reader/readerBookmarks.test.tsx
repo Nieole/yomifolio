@@ -5,6 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { apiClient } from '../../api/client';
 import { BookmarkPanel } from './BookmarkPanel';
 import { useReaderBookmarks } from './useReaderBookmarks';
+import { quietPolling } from '../../test/quietPolling';
+
+quietPolling();
 
 vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
