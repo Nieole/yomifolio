@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Copy, FileText } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
+import { copyFailureKey } from '../../utils/clipboard';
 import { httpSample, mcpEndpoint, stdioSample } from './mcpEndpoint';
 import { sectionClassName } from './shared';
 
@@ -16,7 +17,7 @@ const monoClass = 'block overflow-x-auto rounded-xl border border-gray-800 bg-ko
 export function McpSetupGuide({ publicUrl, onOpenDocs }: { publicUrl: string; onOpenDocs: () => void }) {
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(COLLAPSED_KEY) === '1');
-  const [copied, setCopied] = useState(false);
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
   const endpoint = mcpEndpoint(publicUrl);
 
   const toggle = () => {
@@ -24,9 +25,17 @@ export function McpSetupGuide({ publicUrl, onOpenDocs }: { publicUrl: string; on
     window.localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0');
     setCollapsed(next);
   };
-  const copy = () => {
-    void navigator.clipboard?.writeText(endpoint).then(() => setCopied(true)).catch(() => setCopied(false));
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(endpoint);
+      setCopyResult('copied');
+    } catch {
+      setCopyResult('failed');
+    }
   };
+  const copyLabel = copyResult === 'copied' ? t('mcp.guide.copied')
+    : copyResult === 'failed' ? t(copyFailureKey('mcp.guide.copyFailed'))
+      : t('mcp.guide.copy');
 
   return <section className={sectionClassName}>
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -47,8 +56,8 @@ export function McpSetupGuide({ publicUrl, onOpenDocs }: { publicUrl: string; on
         {publicUrl
           ? <div className="flex flex-wrap items-center gap-2">
             <code className="break-all rounded-lg border border-gray-800 bg-komgaBackground/80 px-3 py-2 text-sm text-amber-200">{endpoint}</code>
-            <button type="button" onClick={copy} className="inline-flex items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-sm text-white hover:bg-gray-800">
-              <Copy className="h-4 w-4" />{copied ? t('mcp.guide.copied') : t('mcp.guide.copy')}
+            <button type="button" onClick={() => void copy()} className="inline-flex items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-sm text-white hover:bg-gray-800">
+              <Copy className="h-4 w-4" />{copyLabel}
             </button>
           </div>
           : <p className="text-sm text-amber-200">{t('mcp.guide.endpointMissing')}</p>}

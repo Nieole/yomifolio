@@ -339,7 +339,7 @@ export const FranchiseGraphPage: React.FC = () => {
   }, [navigate]);
 
   return (
-    <div className="franchise-graph-page flex h-screen w-full flex-col overflow-hidden text-white">
+    <div className="franchise-graph-page flex h-dvh w-full flex-col overflow-hidden text-white">
       <header className="franchise-graph-header relative z-10 flex h-16 shrink-0 items-center gap-4 border-b px-6 backdrop-blur-md">
         <button
           onClick={() => navigate(-1)}
