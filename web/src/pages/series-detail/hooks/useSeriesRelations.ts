@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../../api/client';
-import { getApiErrorMessage } from '../../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { SeriesRelation, SeriesRelationCandidate } from '../types';
-
 
 interface UseSeriesRelationsParams {
   seriesId: string | undefined;
@@ -29,14 +27,16 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
     let active = true;
     const timer = window.setTimeout(() => {
       setIsLoadingCandidates(true);
-      apiClient
-        .get<{ items?: SeriesRelationCandidate[] }>(`/api/series/search`, {
-          params: { libraryId, q: relationSearch.trim(), limit: 20, page: 1, sortBy: 'name_asc' },
+      const search = query({ libraryId, q: relationSearch.trim(), limit: 20, page: 1, sortBy: 'name_asc' });
+      fetch(`/api/series/search${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => {
+          await throwIfNotOk(res);
+          return (await res.json()) as { items?: SeriesRelationCandidate[] | null };
         })
-        .then((res) => {
+        .then((data) => {
           if (!active) return;
           const existingIds = new Set(relations.map((r) => r.target_series_id));
-          const items = (res.data.items || [])
+          const items = (data.items || [])
             .filter((item) => item.id !== Number(seriesId))
             .filter((item) => !existingIds.has(item.id))
             .slice(0, 12);
@@ -78,12 +78,20 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
     if (!seriesId || !selectedTargetId) return;
     setIsAdding(true);
     try {
-      await apiClient.post(`/api/series/${seriesId}/relations`, {
-        target_series_id: selectedTargetId,
-        relation_type: relationType,
+      const created = await fetch(`/api/series/${seriesId}/relations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ target_series_id: selectedTargetId, relation_type: relationType }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      const res = await apiClient.get<SeriesRelation[]>(`/api/series/${seriesId}/relations`);
-      setRelations(Array.isArray(res.data) ? res.data : []);
+      await throwIfNotOk(created);
+      const res = await fetch(`/api/series/${seriesId}/relations`, {
+        headers: localeHeaders(),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const list: unknown = await res.json();
+      setRelations(Array.isArray(list) ? (list as SeriesRelation[]) : []);
       setSelectedTargetId(null);
       setRelationSearch('');
       showToast(t('series.toast.relationAdded'), 'success');
@@ -97,7 +105,12 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
   const deleteRelation = useCallback(
     async (relation: SeriesRelation) => {
       try {
-        await apiClient.delete(`/api/relations/${relation.id}`);
+        const res = await fetch(`/api/relations/${relation.id}`, {
+          method: 'DELETE',
+          headers: { ...localeHeaders(), ...csrfHeaders() },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
         setRelations((prev) => prev.filter((item) => item.id !== relation.id));
         showToast(t('series.toast.relationDeleted'), 'success');
       } catch (err) {
@@ -110,7 +123,13 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
   const updateRelation = useCallback(
     async (relation: SeriesRelation, newType: string) => {
       try {
-        await apiClient.put(`/api/relations/${relation.id}`, { relation_type: newType });
+        const res = await fetch(`/api/relations/${relation.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify({ relation_type: newType }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
         setRelations((prev) =>
           prev.map((item) => (item.id === relation.id ? { ...item, relation_type: newType } : item))
         );
