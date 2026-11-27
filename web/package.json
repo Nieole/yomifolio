@@ -16,7 +16,6 @@
     "@yui540/comimi": "^0.26.0",
     "@yui540/comimi-react": "^0.3.0",
     "axios": "^1.21.1",
-    "date-fns": "^4.4.0",
     "lucide-react": "^1.73.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

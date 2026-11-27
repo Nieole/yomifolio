@@ -12,6 +12,7 @@ import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
+import { copyFailureKey } from '../../utils/clipboard';
 
 import { SeriesHeroBar } from './SeriesHeroBar';
 import { SeriesQuickActions } from './SeriesQuickActions';
@@ -216,7 +217,7 @@ export default function SeriesDetailPage() {
         await navigator.clipboard.writeText(`book#${book.id} ${book.name}`);
         showToast(t('series.book.pathCopied'), 'success');
       } catch {
-        showToast(t('series.book.copyPathFailed'), 'error');
+        showToast(t(copyFailureKey('series.book.copyPathFailed')), 'error');
       }
     },
     [showToast, t],
@@ -270,7 +271,7 @@ export default function SeriesDetailPage() {
   }
 
   return (
-    <div className="relative min-h-screen">
+    <div className="relative min-h-dvh">
       {coverUrl && (
         <>
           <div className="fixed inset-0 z-0 bg-gray-950 pointer-events-none" />
