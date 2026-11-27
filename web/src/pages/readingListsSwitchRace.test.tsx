@@ -13,24 +13,13 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
+import { REQUEST_TIMEOUT_MS } from '../api/http';
+import { fetchStub, hang } from '../test/fetchStub';
 import ReadingLists from './ReadingLists';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }));
+const mocks = vi.hoisted(() => ({ isAdmin: false }));
 
-vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    put: mocks.put,
-    delete: mocks.del,
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: () => false,
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
-
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.isAdmin }) }));
 
 const LIST_A = { id: 1, name: '清单甲', description: '', item_count: 1 };
 const LIST_B = { id: 2, name: '清单乙', description: '', item_count: 1 };
@@ -54,7 +43,9 @@ function item(id: number, seriesName: string) {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
+  mocks.isAdmin = false;
 });
 
 function CurrentPath() {
@@ -78,16 +69,12 @@ describe('阅读清单切换取数', () => {
   it('慢网下先选的清单响应后到，也不会盖掉已经切过去的那个清单的成员', async () => {
     // 甲的成员响应先挂起，等乙的成员已经落地之后再兑现它。
     let releaseA: (() => void) | null = null;
-    mocks.get.mockImplementation((url: string) => {
-      if (url === '/api/reading-lists/') return Promise.resolve({ data: [LIST_A, LIST_B] });
-      if (url === '/api/reading-lists/1/items') {
-        return new Promise((resolve) => {
-          releaseA = () => resolve({ data: [item(1, '甲的系列')] });
-        });
-      }
-      if (url === '/api/reading-lists/2/items') return Promise.resolve({ data: [item(2, '乙的系列')] });
-      return Promise.resolve({ data: [] });
-    });
+    fetchStub()
+      .on('GET', '/api/reading-lists/', [LIST_A, LIST_B])
+      .on('GET', '/api/reading-lists/1/items', () => new Promise((resolve) => {
+        releaseA = () => resolve([item(1, '甲的系列')]);
+      }))
+      .on('GET', '/api/reading-lists/2/items', [item(2, '乙的系列')]);
 
     renderPage();
 
@@ -97,24 +84,23 @@ describe('阅读清单切换取数', () => {
     fireEvent.click(screen.getByText('清单乙'));
     await waitFor(() => expect(screen.getByText('乙的系列')).toBeTruthy());
 
-    // 迟到的甲响应必须整份丢弃：右栏还是乙的成员。
-    await act(async () => { releaseA!(); });
+    // 迟到的甲响应必须整份丢弃：右栏还是乙的成员。放行后让出一轮宏任务，等它的响应体读完。
+    await act(async () => {
+      releaseA!();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(screen.queryByText('甲的系列')).toBeNull();
     expect(screen.getByText('乙的系列')).toBeTruthy();
   });
 
   it('切过去的清单成员取失败时，右栏清空并报错，而不是留着上一个清单的系列', async () => {
     let rejectB: ((error: unknown) => void) | null = null;
-    mocks.get.mockImplementation((url: string) => {
-      if (url === '/api/reading-lists/') return Promise.resolve({ data: [LIST_A, LIST_B] });
-      if (url === '/api/reading-lists/1/items') return Promise.resolve({ data: [item(1, '甲的系列')] });
-      if (url === '/api/reading-lists/2/items') {
-        return new Promise((_resolve, reject) => {
-          rejectB = (error: unknown) => reject(error);
-        });
-      }
-      return Promise.resolve({ data: [] });
-    });
+    fetchStub()
+      .on('GET', '/api/reading-lists/', [LIST_A, LIST_B])
+      .on('GET', '/api/reading-lists/1/items', [item(1, '甲的系列')])
+      .on('GET', '/api/reading-lists/2/items', () => new Promise((_resolve, reject) => {
+        rejectB = (error: unknown) => reject(error);
+      }));
 
     renderPage();
     // 首屏自动选中甲，成员正常列出来。
@@ -122,22 +108,20 @@ describe('阅读清单切换取数', () => {
 
     fireEvent.click(screen.getByText('清单乙'));
     await waitFor(() => expect(rejectB).not.toBeNull());
-    await act(async () => { rejectB!(new Error('network down')); });
+    await act(async () => { rejectB!(new TypeError('Failed to fetch')); });
 
     // 标题已经是乙清单了，底下就不能再是甲清单的系列；失败要有一条看得见的报错。
     expect(screen.queryByText('甲的系列')).toBeNull();
     expect(screen.getByText('加载阅读清单成员失败')).toBeTruthy();
   });
   it('按响应顺序显示进度，完成系列可从首书重读、空系列禁用且普通用户没有编辑入口', async () => {
-    mocks.get.mockImplementation((url: string) => {
-      if (url === '/api/reading-lists/') return Promise.resolve({ data: [LIST_A] });
-      if (url === '/api/reading-lists/1/items') return Promise.resolve({ data: [
+    fetchStub()
+      .on('GET', '/api/reading-lists/', [LIST_A])
+      .on('GET', '/api/reading-lists/1/items', [
         { ...item(2, '已完成系列'), next_book_id: 17, read_books: 1, completed_books: 1 },
         { ...item(1, '待阅读系列'), next_book_id: 42 },
         { ...item(3, '空系列'), book_count: 0, total_books: 0 },
-      ] });
-      return Promise.resolve({ data: [] });
-    });
+      ]);
     renderPage();
     await waitFor(() => expect(screen.getByText('待阅读系列')).toBeTruthy());
     const seriesButtons = screen.getAllByRole('button').filter((button) => ['已完成系列', '待阅读系列'].includes(button.textContent || ''));
@@ -153,5 +137,57 @@ describe('阅读清单切换取数', () => {
     expect(screen.queryByTitle(zhCN['common.edit'])).toBeNull();
     expect(screen.getAllByText('100%').length).toBe(1);
   });
+});
 
+describe('阅读清单的系列搜索', () => {
+  function stubSearchPage() {
+    mocks.isAdmin = true;
+    return fetchStub()
+      .on('GET', '/api/reading-lists/', [LIST_A])
+      .on('GET', '/api/reading-lists/1/items', []);
+  }
+
+  async function searchBox() {
+    renderPage();
+    return screen.findByPlaceholderText(zhCN['readingLists.searchPlaceholder']);
+  }
+
+  it('按输入的词搜系列，列出命中', async () => {
+    const stub = stubSearchPage().on('GET', '/api/search', { hits: [{ id: 's_7', fields: { title: '孤独摇滚' } }] });
+    fireEvent.change(await searchBox(), { target: { value: ' 孤独 ' } });
+
+    expect(await screen.findByText('孤独摇滚')).toBeTruthy();
+    expect(stub.requests('GET', '/api/search').map((req) => Object.fromEntries(req.query))).toEqual([{ q: '孤独', target: 'series' }]);
+  });
+
+  it('服务端卡住时，到点提示搜索失败', async () => {
+    stubSearchPage().on('GET', '/api/search', hang());
+    const input = await searchBox();
+
+    vi.useFakeTimers();
+    fireEvent.change(input, { target: { value: '孤独' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS); });
+    vi.useRealTimers();
+
+    expect(await screen.findByText(zhCN['readingLists.toast.searchFailed'])).toBeTruthy();
+  });
+
+  it('接着输入时静默放弃旧请求，只显示新词的命中', async () => {
+    const stub = stubSearchPage()
+      .on('GET', '/api/search', (req) => (req.query.get('q') === '孤' ? hang()(req) : { hits: [{ id: 's_7', fields: { title: '孤独摇滚' } }] }));
+    const input = await searchBox();
+
+    vi.useFakeTimers();
+    fireEvent.change(input, { target: { value: '孤' } });
+    fireEvent.change(input, { target: { value: '孤独' } });
+    // 旧请求被打断后，它的定时器也不能再到点报失败。
+    await act(async () => { await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS); });
+    vi.useRealTimers();
+
+    expect(await screen.findByText('孤独摇滚')).toBeTruthy();
+    const [first] = stub.requests('GET', '/api/search');
+    expect(first.query.get('q')).toBe('孤');
+    expect(first.signal?.aborted).toBe(true);
+    expect(screen.queryByText(zhCN['readingLists.toast.searchFailed'])).toBeNull();
+  });
 });

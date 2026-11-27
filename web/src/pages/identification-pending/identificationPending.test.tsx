@@ -9,13 +9,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { AxiosRequestConfig } from 'axios';
 
-import { apiClient } from '../../api/client';
 import type { EvidencePacket, AwaitingPage, AwaitingSeries, SeriesIdentification } from '../../api/generated';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
+import { fetchStub, jsonResponse, type StubRequest } from '../../test/fetchStub';
 import IdentificationPending from './index';
 
 const agent = { kind: 'agent', user_id: 1, user_name: 'admin', credential_id: 'c1', credential_name: '整理 agent' };
@@ -105,21 +104,19 @@ interface Call {
 
 type Responder = (call: Call) => { status?: number; data: unknown };
 
-const originalAdapter = apiClient.defaults.adapter;
 let calls: Call[] = [];
 
+// serve 让页面的每个请求都交给 respond 应答，并按到达顺序记进 calls：url 含查询串，JSON 请求体已解析。
 function serve(respond: Responder) {
   calls = [];
-  apiClient.defaults.adapter = async (config: AxiosRequestConfig) => {
-    const call: Call = { method: config.method ?? 'get', url: config.url ?? '', body: config.data ? JSON.parse(String(config.data)) : undefined };
+  const reply = (req: StubRequest) => {
+    const call: Call = { method: req.method.toLowerCase(), url: req.path + req.url.search, body: req.body };
     calls.push(call);
     const { status = 200, data } = respond(call);
-    const response = { data, status, statusText: String(status), headers: {}, config };
-    if (status >= 400) {
-      throw Object.assign(new Error(`status ${status}`), { isAxiosError: true, response, config });
-    }
-    return response;
+    return jsonResponse(data, { status });
   };
+  const stub = fetchStub();
+  for (const method of ['GET', 'POST', 'PUT']) stub.on(method, /^\/api\//, reply);
 }
 
 function listOr(call: Call, other: () => { status?: number; data: unknown }) {
@@ -154,7 +151,6 @@ function candidate(id: string) {
 
 afterEach(() => {
   cleanup();
-  apiClient.defaults.adapter = originalAdapter;
 });
 
 describe('IdentificationPending', () => {
@@ -293,6 +289,19 @@ describe('IdentificationPending', () => {
     fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
     expect(await screen.findByText(zhCN['identification.pending.conflict.not_pending'])).toBeTruthy();
     expect(within(card(7)).getByText('已处理，当前识别状态：已识别')).toBeTruthy();
+    expect(lastDecision()).toEqual({ method: 'get', url: '/api/identification/series/7', body: undefined });
+  });
+
+  it('names the conflict the server reports, and reads the series again', async () => {
+    serve((call) => listOr(call, () => {
+      if (call.method === 'post') return { status: 409, data: { code: 'candidate_unavailable', error: 'The candidate is no longer in the evidence' } };
+      return { data: { ...escalated, evidence: { ...evidence, candidates: evidence.candidates.filter((c) => c.id !== 'bangumi:1') } } };
+    }));
+    renderPage();
+
+    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
+    expect(await screen.findByText(zhCN['identification.pending.conflict.candidate_unavailable'])).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('pending-candidate-bangumi:1')).toBeNull());
     expect(lastDecision()).toEqual({ method: 'get', url: '/api/identification/series/7', body: undefined });
   });
 

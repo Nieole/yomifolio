@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type {
   Collection,
   CollectionSeriesItem,
@@ -73,13 +73,15 @@ export function useCollectionSeries(
     requestIDRef.current = requestID;
     setLoading(true);
     // 第一页不指定 limit，交给后端用这个书架配置的每页大小；往后翻沿用它回显的值。
-    const config = offset > 0 || refreshLoaded ? { params: { limit: pageSize, offset } } : undefined;
-    apiClient
-      .get<SmartCollectionSeriesResponse>(`/api/collection-views/smart/${c.numeric_id}/series`, config)
-      .then((res) => {
+    const search = offset > 0 || refreshLoaded ? query({ limit: pageSize, offset }) : '';
+    fetch(`/api/collection-views/smart/${c.numeric_id}/series${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        return (await res.json()) as SmartCollectionSeriesResponse;
+      })
+      .then((payload) => {
         // 世代号对不上就整份丢弃：慢网下先发的响应后到，不能盖掉用户已经切过去的合集。
         if (requestID !== requestIDRef.current) return;
-        const payload = res.data;
         const page = (payload.items || []).map(toSeriesItem);
         const merged = offset > 0 ? mergeByID(itemsRef.current, page) : page;
         applyItems(merged);
@@ -101,11 +103,14 @@ export function useCollectionSeries(
     const requestID = requestIDRef.current + 1;
     requestIDRef.current = requestID;
     setLoading(true);
-    apiClient
-      .get<CollectionSeriesItem[]>(`/api/collections/${c.numeric_id}/series`)
-      .then((res) => {
+    fetch(`/api/collections/${c.numeric_id}/series`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        return (await res.json()) as CollectionSeriesItem[] | null;
+      })
+      .then((data) => {
         if (requestID !== requestIDRef.current) return;
-        const rows = res.data || [];
+        const rows = data || [];
         applyItems(rows);
         setTotal(rows.length);
       })

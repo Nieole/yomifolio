@@ -11,10 +11,10 @@ import { BrowserRouter } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
-import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
 import Collections from './index';
 
 const MANUAL_VIEW = {
@@ -29,23 +29,27 @@ const MANUAL_VIEW = {
   created_at: '2026-01-01T00:00:00Z',
 };
 
-async function renderPage() {
+const ADMIN_STATUS = {
+  setup_required: false,
+  authenticated: true,
+  csrf_token: 'csrf',
+  user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
+};
+
+// stubPage 桩好页面首屏要的请求；新建那一下的应答由用例自己注册。
+function stubPage(): FetchStub {
+  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
   vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
-        },
-      });
-    }
-    if (url === '/api/collection-views') return Promise.resolve({ data: [MANUAL_VIEW] });
+    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: ADMIN_STATUS });
     return Promise.resolve({ data: [] });
   }) as never);
-  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
-  fetchStub().on('GET', '/api/auth/status', { setup_required: false, authenticated: true, csrf_token: 'csrf', user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false } });
+  return fetchStub()
+    .on('GET', '/api/auth/status', ADMIN_STATUS)
+    .on('GET', '/api/collection-views', [MANUAL_VIEW])
+    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' });
+}
+
+async function renderPage() {
   render(
     <BrowserRouter>
       <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
@@ -74,20 +78,19 @@ describe('新建合集撞名', () => {
   });
 
   it('后端 409 时提示重名且弹窗不关', async () => {
-    const post = vi.spyOn(apiClient, 'post').mockRejectedValue({
-      response: { status: 409, data: { error: 'A collection with this name already exists' } },
-    });
+    const stub = stubPage().on('POST', '/api/collections/', jsonResponse({ error: 'A collection with this name already exists' }, { status: 409 }));
     await renderPage();
     await openCreateModal(' 科幻 ');
 
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(stub.requests('POST', '/api/collections/')).toHaveLength(1));
+    expect(stub.requests('POST', '/api/collections/')[0].body).toEqual({ name: ' 科幻 ', description: '' });
     expect(await screen.findByText(zhCN['collections.nameConflict'])).toBeTruthy();
     // 弹窗留在原地，名字也还在输入框里——改一个字就能重试。
     expect(screen.getByPlaceholderText(zhCN['collections.namePlaceholder'])).toBeTruthy();
   });
 
   it('反向判据：建号成功时不提示重名并关掉弹窗', async () => {
-    vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { id: 9, name: '奇幻' } } as never);
+    stubPage().on('POST', '/api/collections/', { id: 9, name: '奇幻' });
     await renderPage();
     await openCreateModal('奇幻');
 

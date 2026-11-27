@@ -11,10 +11,10 @@ import { BrowserRouter } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
-import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as enUS } from '../../i18n/locales/en-US';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub } from '../../test/fetchStub';
 import Collections from './index';
 import { SmartFilterChips } from './SmartFilterChips';
 import { SMART_SORT_FIELDS, type SmartFilter, type TFunc } from './types';
@@ -159,22 +159,21 @@ const SMART_VIEW = {
 };
 
 async function renderCollectionsPage() {
+  const status = {
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
+  };
+  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
   vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
-        },
-      });
-    }
-    if (url === '/api/collection-views') return Promise.resolve({ data: [MANUAL_VIEW, SMART_VIEW] });
+    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: status });
     return Promise.resolve({ data: [] });
   }) as never);
-  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
-  fetchStub().on('GET', '/api/auth/status', { setup_required: false, authenticated: true, csrf_token: 'csrf', user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false } });
+  fetchStub()
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])
+    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' });
   render(
     <BrowserRouter>
       <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
