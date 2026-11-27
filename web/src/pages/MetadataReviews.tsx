@@ -1,8 +1,7 @@
 import { useLibraryRefresh, useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { apiClient } from '../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { getApiErrorMessage } from '../api/client';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Filter, GitCompareArrows, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
 import type { MetadataReviewInboxItem, MetadataReviewInboxResponse } from './series-detail/types';
@@ -109,15 +108,12 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
     requestBusyRef.current = true;
     const offset = reset ? 0 : itemsLengthRef.current;
     const payload = await reviewsRequest.run(
-      () => apiClient.get<MetadataReviewInboxResponse>('/api/metadata/reviews', {
-        params: {
-          library_id: libraryId,
-          provider,
-          q: appliedQuery,
-          limit,
-          offset,
-        },
-      }).then((res) => res.data),
+      async () => {
+        const search = queryString({ library_id: libraryId, provider, q: appliedQuery, limit, offset });
+        const res = await fetch(`/api/metadata/reviews${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(res);
+        return (await res.json()) as MetadataReviewInboxResponse;
+      },
       {
         onSuccess: (data) => {
           const nextItems = data.items || [];
@@ -210,12 +206,19 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
     let totals = emptyBulkOutcome();
     for (let index = 0; index < ids.length; index += 100) {
       const batch = ids.slice(index, index + 100);
-      const res = await apiClient.post<MetadataBulkResponse>(endpoint, { review_ids: batch, mode });
-      totals = accumulateBulkOutcome(totals, res.data);
-      const completed = [...(res.data.applied ?? []), ...(res.data.rejected ?? [])];
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ review_ids: batch, mode }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const outcome = (await res.json()) as MetadataBulkResponse;
+      totals = accumulateBulkOutcome(totals, outcome);
+      const completed = [...(outcome.applied ?? []), ...(outcome.rejected ?? [])];
       completed.forEach(id => completedReviews.current.add(id));
-      if (completed.length > 0 || (res.data.partial?.length ?? 0) > 0) changedReviewBatch.current = true;
-      if ((res.data.applied?.length ?? 0) + (res.data.partial?.length ?? 0) > 0) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
+      if (completed.length > 0 || (outcome.partial?.length ?? 0) > 0) changedReviewBatch.current = true;
+      if ((outcome.applied?.length ?? 0) + (outcome.partial?.length ?? 0) > 0) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
     }
     return totals;
   };

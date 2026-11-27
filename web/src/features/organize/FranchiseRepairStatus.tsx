@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 
@@ -16,10 +16,14 @@ export function FranchiseRepairStatus({ isAdmin, refreshKey, onRepaired }: { isA
   const [loadFailed, setLoadFailed] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const load = useCallback(() => request.run(() => apiClient.get<FranchiseState>('/api/franchise-state'), {
-    onSuccess: response => {
-      if (typeof response.data.available !== 'boolean') { setLoadFailed(true); return; }
-      setState(response.data);
+  const load = useCallback(() => request.run(async () => {
+    const res = await fetch('/api/franchise-state', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    await throwIfNotOk(res);
+    return (await res.json()) as FranchiseState;
+  }, {
+    onSuccess: data => {
+      if (typeof data.available !== 'boolean') { setLoadFailed(true); return; }
+      setState(data);
       setLoadFailed(false);
     },
     onError: () => setLoadFailed(true),
@@ -37,7 +41,15 @@ export function FranchiseRepairStatus({ isAdmin, refreshKey, onRepaired }: { isA
   const retry = async () => {
     setRetrying(true);
     setRetryFailed(false);
-    try { await apiClient.post('/api/system/rebuild-franchises'); onRepaired?.(); }
+    try {
+      const res = await fetch('/api/system/rebuild-franchises', {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      onRepaired?.();
+    }
     catch { setRetryFailed(true); }
     finally { await load(); setRetrying(false); }
   };
