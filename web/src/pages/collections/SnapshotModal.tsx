@@ -87,7 +87,7 @@ export function SnapshotModal({ open, onClose, onSubmit, name, onNameChange, des
                 <div key={item.id} className="min-w-0 rounded-xl border border-gray-800 bg-gray-950/40 p-2">
                   <div className="aspect-2/3 overflow-hidden rounded-lg bg-gray-900">
                     {coverUrl ? (
-                      <img src={coverUrl} alt={item.name} className="h-full w-full object-cover" />
+                      <img src={coverUrl} alt={item.name} className="h-full w-full object-cover" loading="lazy" />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-gray-700"><BookOpen className="h-6 w-6" /></div>
                     )}
