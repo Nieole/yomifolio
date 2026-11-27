@@ -1,4 +1,5 @@
 import { getCsrfToken } from '../../utils/apiAuth';
+import { randomId } from '../../utils/randomId';
 
 // syncRequestHeaders 构造离线进度回传所需的请求头。
 //
@@ -407,7 +408,7 @@ function writeQueuedProgress(progress: Record<string, QueuedProgress>) {
 
 export function queueOfflineProgress(bookId: string, page: number, title?: string, occurredAt?: string) {
   const progress = readQueuedProgress();
-  progress[bookId] = { bookId, page, title, updatedAt: occurredAt ?? new Date().toISOString(), factId: globalThis.crypto?.randomUUID?.() ?? `offline-${Date.now()}-${nextDownloadToken()}` };
+  progress[bookId] = { bookId, page, title, updatedAt: occurredAt ?? new Date().toISOString(), factId: randomId() };
   writeQueuedProgress(progress);
 }
 
