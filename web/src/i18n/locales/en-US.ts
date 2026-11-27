@@ -615,6 +615,7 @@ export const messages: MessageCatalog = {
     'readingLists.toast.addFailed': 'Failed to add to reading list',
     'readingLists.toast.removeFailed': 'Failed to remove from reading list',
     'readingLists.toast.reorderFailed': 'Failed to save reading list order',
+    'readingLists.toast.searchFailed': 'Failed to search series',
     'organize.badge': 'Organize loop',
     'organize.title': 'Organize workbench',
     'organize.description': 'Review library health issues in one place, then jump to the related series, reader, or safe background maintenance action. This stage only diagnoses and queues recoverable actions; it does not move or delete files automatically.',

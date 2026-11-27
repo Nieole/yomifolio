@@ -615,6 +615,7 @@ export const messages: MessageCatalog = {
     'readingLists.toast.addFailed': '加入阅读清单失败',
     'readingLists.toast.removeFailed': '从阅读清单移除失败',
     'readingLists.toast.reorderFailed': '保存阅读清单顺序失败',
+    'readingLists.toast.searchFailed': '搜索系列失败',
     'organize.badge': '整理闭环',
     'organize.title': '整理工作台',
     'organize.description': '集中查看馆藏健康问题，并从同一页跳转到系列、阅读器或触发安全的后台维护动作。当前阶段只做诊断和可恢复操作，不会自动移动或删除文件。',
