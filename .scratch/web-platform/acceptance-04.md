@@ -36,6 +36,8 @@
 
 ## 没有验的
 
-- **未经 WebKit 验证**：Playwright 的 Linux WebKit（v2388，只下载到笔记目录下的 `pw-cache`，没写进 `package.json`）启动前的依赖检查不通过，要用 sudo 装系统库 `libevent-2.1-7t64`、`libgstreamer-plugins-bad1.0-0`、`libavif16`（`ldd` 报缺 `libavif.so.16`、`libbacktrace.so.0`、`libevent-2.1.so.7`、`libgstcodecparsers-1.0.so.0`、`libjxl.so.0.8`）。按 spec 的规则没有装，也没有绕开，等用户决定。
+- **未经 WebKit 验证**：Playwright 的 Linux WebKit（v2388，只下载到笔记目录下的 `pw-cache`，没写进 `package.json`）启动不了，`browserType.launch` 报 Host system is missing dependencies，要求装系统库 `libevent-2.1-7t64`、`libgstreamer-plugins-bad1.0-0`、`libavif16`。收到「这三个库已装好」的通知后又试了一次（2026-11-27 04:07），结果相同：`dpkg -l` 里三个包都不在，`ldconfig -p` 也找不到 `libevent-2.1.so.7`、`libgstcodecparsers-1.0.so.0`、`libavif.so.16`。按 spec 的规则没有自己装，也没有绕开。验收脚本 `scripts-04/webkit-check.mjs`（iPhone 13 模拟，跑与 Chrome 相同的布局、图谱、登录页三项，含工具栏模型）已经写好，库装上后直接跑：
+  `PLAYWRIGHT_BROWSERS_PATH=<笔记目录>/pw-cache node <笔记目录>/scripts-04/webkit-check.mjs http://127.0.0.1:<端口> <笔记目录>/screens/04/webkit after [56]`。
+  WebKit 里的双指缩放没法用 Playwright 驱动；iOS Safari 本来就不理会 `user-scalable=no`，这一项以 Chrome 的结果为准。
 - **真机**：没有 Android / iOS 设备。真机地址栏收起、展开时 `dvh` 的跟随行为由浏览器保证，上面的工具栏模型只验证了布局确实跟着 `dvh` 走。
 - **webtoon 缩放**：没有单独起阅读器测。viewport meta 对全站生效，webtoon 阅读器没有设 `touch-action`，也没有阻止触摸默认行为的监听；翻页阅读器的 `touch-none` 没动。
