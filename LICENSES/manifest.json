@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-26",
+  "date": "2026-11-27",
   "scope": "conservative legal-file inventory, not SBOM or full legal audit",
   "packages": [
     {
@@ -2644,20 +2644,6 @@
       "integrity": "sha512-JQUCCK+/CAGbGGx618PlFZMXH81Jtj7t73CHv9dd/zVWvxgGT2zLFRjnKb+Ng46GIwcy+f7f88qd4duqllK+WQ==",
       "files": [
         "LICENSES/npm/node_modules/data-urls/8.0.0/LICENSE.txt"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "date-fns",
-      "version": "4.4.0",
-      "location": "node_modules/date-fns",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz",
-      "integrity": "sha512-+1UMbeh68lH1SegH83CGWwpb6OHHbpSgr3+s5Eww5M4CAgswBpoWS0AjTOfEJ33HiYKz1hdj/KTFprzXHmq/6w==",
-      "files": [
-        "LICENSES/npm/node_modules/date-fns/4.4.0/LICENSE.md"
       ]
     },
     {
@@ -6569,13 +6555,6 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/date-fns/4.4.0/LICENSE.md",
-      "bytes": 1117,
-      "sha256": "8d3951c38967b964b1fe259bfd200c2647cc04c858b55a4414e3122a60f1ef4b",
-      "source": "https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz!//LICENSE.md",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/debug/4.4.3/LICENSE",
       "bytes": 1139,
       "sha256": "3a61c6c96caf5c1d9b623fb9b04c822b783dfcb78aa7e49c76a3f643e6ed7f95",
@@ -7954,8 +7933,8 @@
   ],
   "inputs": {
     "go.mod": "5ca06fe4c5dc19cdc20481269a9eced71de3bee90edae81081954beae92b9250",
-    "web/package-lock.json": "bf6bdfea08c78d0ee95522f1b44f0a4d3d21aebda0e1c84c6eb30d8351a4f476",
+    "web/package-lock.json": "7325c3066d2168082f2dbed2dc40510c4d797ddb505d6d2f1fddaf09e803da57",
     "go.sum": "f66af9e64a3f83ead3b55893eaa2702174da0cc16916f9854255c681138b507e",
-    "web/package.json": "0a4a63aa141341cbda50aa10b50ee2a04c574e274d826fef4eef9ce8a242a440"
+    "web/package.json": "745a9c4716b31c1b0f9958b96db0d81a27b1b07ca12a36ddbe359c76bbf9bb38"
   }
 }

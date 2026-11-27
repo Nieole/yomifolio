@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from 'react';
 import { useSessionActive } from '../../session/ApplicationSessionProvider';
-import { apiClient } from '../../api/client';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { ReadingBookmark } from './types';
 
 interface UseReaderBookmarksOptions {
@@ -37,10 +37,12 @@ export function useReaderBookmarks({
   const loadBookmarks = useCallback(() => {
     if (!bookId) return Promise.resolve();
 
-    return apiClient.get<ReadingBookmark[]>(`/api/books/${bookId}/bookmarks`)
-      .then((res) => {
+    return fetch(`/api/books/${bookId}/bookmarks`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const items = (await res.json()) as ReadingBookmark[] | null;
         if (isCurrent(bookId)) {
-          setBookmarks(res.data || []);
+          setBookmarks(items || []);
         }
       })
       .catch((err) => {
@@ -72,14 +74,18 @@ export function useReaderBookmarks({
 
     const targetBookId = bookId;
     setSavingBookmark(true);
-    apiClient.post<ReadingBookmark>(`/api/books/${targetBookId}/bookmarks`, {
-      page: currentPageNumber,
-      note: bookmarkNote,
-    }).then((res) => {
+    fetch(`/api/books/${targetBookId}/bookmarks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ page: currentPageNumber, note: bookmarkNote }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(async (res) => {
+      await throwIfNotOk(res);
+      const saved = (await res.json()) as ReadingBookmark;
       if (!isCurrent(targetBookId)) return;
       setBookmarks((prev) => {
-        const next = prev.filter((item) => item.id !== res.data.id && item.page !== res.data.page);
-        next.push(res.data);
+        const next = prev.filter((item) => item.id !== saved.id && item.page !== saved.page);
+        next.push(saved);
         return next.sort((a, b) => a.page - b.page);
       });
       setBookmarkNote('');
@@ -94,7 +100,12 @@ export function useReaderBookmarks({
     if (!bookId || !isCurrent(bookId)) return;
 
     const targetBookId = bookId;
-    apiClient.delete(`/api/books/${targetBookId}/bookmarks/${bookmark.id}`)
+    fetch(`/api/books/${targetBookId}/bookmarks/${bookmark.id}`, {
+      method: 'DELETE',
+      headers: { ...localeHeaders(), ...csrfHeaders() },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+      .then(throwIfNotOk)
       .then(() => {
         if (isCurrent(targetBookId)) {
           setBookmarks((prev) => prev.filter((item) => item.id !== bookmark.id));

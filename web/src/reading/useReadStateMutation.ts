@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
-import { isAxiosError, apiClient } from '../api/client';
+import { csrfHeaders, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 
 interface MarkResponse { committed_book_ids?: number[]; updated?: number; warnings?: number }
 export interface MarkOutcome { committed: boolean; incomplete: boolean; warnings: boolean }
@@ -25,15 +25,21 @@ export function useReadStateMutation() {
     let data: MarkResponse | undefined;
     let incomplete = false;
     try {
-      const response = await apiClient.post<MarkResponse>(`/api/${kind}/bulk-progress`, {
-        [kind === 'books' ? 'book_ids' : 'series_ids']: ids,
-        is_read: isRead,
-        operation_id: operation.operation_id,
-        occurred_at: operation.occurred_at,
+      const res = await fetch(`/api/${kind}/bulk-progress`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({
+          [kind === 'books' ? 'book_ids' : 'series_ids']: ids,
+          is_read: isRead,
+          operation_id: operation.operation_id,
+          occurred_at: operation.occurred_at,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      data = response.data;
+      await throwIfNotOk(res);
+      data = (await res.json()) as MarkResponse;
     } catch (err) {
-      const response = isAxiosError<MarkResponse>(err) ? err.response?.data : undefined;
+      const response = err instanceof HttpError ? (err.body as MarkResponse | null) : undefined;
       if (!response?.committed_book_ids?.length) throw err;
       data = response;
       incomplete = true;

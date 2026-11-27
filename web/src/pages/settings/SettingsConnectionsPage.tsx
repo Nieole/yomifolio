@@ -3,6 +3,7 @@ import { apiClient, isAxiosError } from '../../api/client';
 import { Activity, AlertTriangle, CheckCircle2, Clock3, Copy, ExternalLink, Layers3, Link2, PlugZap, QrCode, RefreshCw, Server, TabletSmartphone, Wifi, XCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettings } from '../../features/settings-editor';
+import { copyFailureKey } from '../../utils/clipboard';
 import { SettingsPageIntro, sectionClassName } from './shared';
 
 interface ClientEndpointRequestSnapshot {
@@ -131,7 +132,7 @@ export function SettingsConnectionsPage() {
       showToast(t('settings.connections.copied', { label: endpoint.label }), 'success');
     } catch (error) {
       console.error(error);
-      showToast(t('settings.connections.copyFailed'), 'error');
+      showToast(t(copyFailureKey('settings.connections.copyFailed')), 'error');
     } finally {
       setCopying(null);
     }
@@ -144,7 +145,7 @@ export function SettingsConnectionsPage() {
       showToast(t('settings.connections.baseCopied'), 'success');
     } catch (error) {
       console.error(error);
-      showToast(t('settings.connections.copyFailed'), 'error');
+      showToast(t(copyFailureKey('settings.connections.copyFailed')), 'error');
     }
   };
 

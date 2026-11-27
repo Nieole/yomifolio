@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 
 import { isAnyModalOpen } from '../../../components/ui/openModals';
+import { isImeComposing } from '../../../utils/keyboard';
 
 interface UseLibraryKeyboardParams {
   enabled: boolean;
@@ -30,6 +31,8 @@ export function useLibraryKeyboard({
   useEffect(() => {
     if (!enabled) return;
     const handler = (event: KeyboardEvent) => {
+      // 组字中的按键归输入法：在搜索框里组字时按的 Esc 只取消候选，不关抽屉、不清多选。
+      if (isImeComposing(event)) return;
       // 本页的批量编辑、加入合集、转移确认都是弹窗；弹窗里的焦点常停在按钮上，
       // 只判 isEditable 挡不住：按 e 会在弹窗背后切换选择模式，按 / 会把焦点抢到页面的搜索框上。
       if (isAnyModalOpen()) return;
