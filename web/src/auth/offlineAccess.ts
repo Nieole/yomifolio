@@ -6,14 +6,17 @@
  */
 
 import { isAxiosError } from '../api/client';
+import { HttpError } from '../api/http';
 import { hasOfflineOwner, isOfflineBookDownloaded } from '../features/offline/offlineReader';
 
 // isBackendUnreachable 判断状态探测是不是「根本没走到后端」。
 //
-// 后端答了 4xx/5xx 就不算：它能应答，就轮不到离线态。这也与 Service Worker 对齐——阅读类
+// 后端答了 4xx/5xx（HttpError）就不算：它能应答，就轮不到离线态。这也与 Service Worker 对齐——阅读类
 // 请求只在 fetch 抛错时才回落缓存，收到错误码是原样透传的，此时放行也读不到任何东西。
+// 断网、超时、中止都拿不到响应，算连不上。axios 错误看它带没带响应。
 export function isBackendUnreachable(error: unknown): boolean {
-  return isAxiosError(error) && !error.response;
+  if (isAxiosError(error)) return !error.response;
+  return !(error instanceof HttpError);
 }
 
 const READER_PATH = /^\/reader\/([^/]+)\/?$/;
