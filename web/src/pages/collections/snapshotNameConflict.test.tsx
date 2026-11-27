@@ -14,6 +14,7 @@ import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
 import Collections from './index';
 
 const SMART_VIEW = {
@@ -37,20 +38,22 @@ const ADMIN_STATUS = {
   user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
 };
 
+let stub: FetchStub;
+
 function mockApi() {
+  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
   vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
     if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: ADMIN_STATUS });
-    if (url === '/api/collection-views') return Promise.resolve({ data: [SMART_VIEW] });
-    if (url.startsWith('/api/collection-views/smart/7/series')) {
-      return Promise.resolve({ data: { items: [SMART_ITEM], total: 1, limit: 30, offset: 0, kind: 'smart', view_id: 'smart:7', view_name: '高分未读' } });
-    }
-    if (url.startsWith('/api/collection-views/smart/7/snapshot-preview')) {
-      return Promise.resolve({
-        data: { items: [SMART_ITEM], total: 1, preview_limit: 8, snapshot_limit: 1000, snapshot_count: 1, truncated: false, name_conflict: false },
-      });
-    }
     return Promise.resolve({ data: [] });
   }) as never);
+  stub = fetchStub()
+    .on('GET', '/api/auth/status', ADMIN_STATUS)
+    .on('GET', '/api/collection-views', [SMART_VIEW])
+    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' })
+    .on('GET', '/api/collection-views/smart/7/series', { items: [SMART_ITEM], total: 1, limit: 30, offset: 0, kind: 'smart', view_id: 'smart:7', view_name: '高分未读' })
+    .on('GET', '/api/collection-views/smart/7/snapshot-preview', {
+      items: [SMART_ITEM], total: 1, preview_limit: 8, snapshot_limit: 1000, snapshot_count: 1, truncated: false, name_conflict: false,
+    });
 }
 
 function renderPage() {
@@ -87,20 +90,22 @@ describe('智能书架固化撞名', () => {
   });
 
   it('后端 409 时提示重名且弹窗不关', async () => {
-    const post = vi.spyOn(apiClient, 'post').mockRejectedValue({
-      response: { status: 409, data: { error: 'A collection with this name already exists' } },
-    });
+    stub.on('POST', '/api/collection-views/smart/7/snapshot', jsonResponse({ error: 'A collection with this name already exists' }, { status: 409 }));
     renderPage();
     fireEvent.click(await openSnapshotModal());
 
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(stub.requests('POST', '/api/collection-views/smart/7/snapshot')).toHaveLength(1));
+    expect(stub.requests('POST', '/api/collection-views/smart/7/snapshot')[0].body).toEqual({ name: '高分未读', description: '' });
+    // 预览带着弹窗里的名字与描述去问，后端据此判重名、算条数。预览有防抖，可能晚于提交才发出。
+    await waitFor(() => expect(stub.requests('GET', '/api/collection-views/smart/7/snapshot-preview').map((req) => Object.fromEntries(req.query)))
+      .toContainEqual({ name: '高分未读', description: '', preview_limit: '8' }));
     expect(await screen.findByText(zhCN['collections.nameConflict'])).toBeTruthy();
     // 弹窗留在原地，名字也还在输入框里——改一个字就能重试。
     expect(screen.getByText(zhCN['collections.snapshotSubmit'])).toBeTruthy();
   });
 
   it('反向判据：固化成功时不提示重名并关掉弹窗', async () => {
-    vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { id: 9, name: '高分未读', series_count: 1 } } as never);
+    stub.on('POST', '/api/collection-views/smart/7/snapshot', { id: 9, name: '高分未读', series_count: 1 });
     renderPage();
     fireEvent.click(await openSnapshotModal());
 

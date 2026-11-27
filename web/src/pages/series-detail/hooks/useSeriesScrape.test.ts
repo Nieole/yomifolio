@@ -8,7 +8,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { apiClient } from '../../../api/client';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
 import type { SearchResult, Series } from '../types';
@@ -40,22 +39,13 @@ function setup() {
 
 let stub: FetchStub;
 
-// 识别的读写归 ownerPick，它迁到 fetch 之前仍走 axios：两边都桩同样的应答，断言时两边合起来看。
+// 识别的读写（ownerPick）在 fetchStub 上应答。
 function stubIdentification(identification: SeriesIdentification | null, pick: OwnerIdentification | Error) {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url === '/api/identification/series/5') return identification ? Promise.resolve({ data: identification }) : Promise.reject(new Error('forbidden'));
-    return Promise.reject(new Error(`unexpected axios GET ${url}`));
-  }) as never);
-  const put = vi.spyOn(apiClient, 'put').mockImplementation((() =>
-    pick instanceof Error ? Promise.reject(pick) : Promise.resolve({ data: pick })) as never);
   stub
     .on('GET', '/api/identification/series/5', identification ?? jsonResponse({ error: 'forbidden' }, { status: 403 }))
     .on('PUT', /^\/api\/identification\/series\/5\/conclusions\/\w+$/,
       pick instanceof Error ? jsonResponse({ error: pick.message }, { status: 403 }) : pick);
-  return () => [
-    ...put.mock.calls.map(([url, body]) => ({ path: url, body })),
-    ...stub.requests('PUT', /^\/api\/identification\//).map((req) => ({ path: req.path, body: req.body })),
-  ];
+  return () => stub.requests('PUT', /^\/api\/identification\//).map((req) => ({ path: req.path, body: req.body }));
 }
 
 beforeEach(() => {
@@ -70,7 +60,6 @@ describe('useSeriesScrape 挑中即识别', () => {
   it('records the pick as the owner identification and has the identification reread', async () => {
     const answer: OwnerIdentification = { identification: { ...IDENTIFIED, conclusions: [] }, replaced: IDENTIFIED.conclusions[0], retraction_id: 'r', operation_id: 'o' };
     const picks = stubIdentification(IDENTIFIED, answer);
-    const post = vi.spyOn(apiClient, 'post');
     const { result, reload, showToast } = setup();
 
     await act(async () => {
@@ -83,7 +72,6 @@ describe('useSeriesScrape 挑中即识别', () => {
     });
 
     expect(picks()).toEqual([{ path: '/api/identification/series/5/conclusions/bangumi', body: { result: RESULT } }]);
-    expect(post).not.toHaveBeenCalled();
     expect(stub.requests('POST', /^\/api\/series\/5\//)).toHaveLength(0);
     expect(showToast).toHaveBeenCalledWith('identification.pick.replaced {"title":"错的作品"}', 'success');
     expect(reload).toHaveBeenCalled();

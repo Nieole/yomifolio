@@ -1,7 +1,7 @@
 import { useLibraryRefresh } from '../session/ApplicationSessionProvider';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiClient, getApiErrorMessage, isCancel } from '../api/client';
+import { csrfHeaders, getApiErrorMessage, isCancel, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { ArrowDown, ArrowUp, BookOpen, ListOrdered, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
 import { ModalShell } from '../components/ui/ModalShell';
@@ -59,9 +59,10 @@ export default function ReadingLists() {
 
   const loadLists = () => {
     setLoading(true);
-    apiClient.get<ReadingList[]>('/api/reading-lists/')
-      .then((res) => {
-        const next = res.data || [];
+    fetch('/api/reading-lists/', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const next = ((await res.json()) as ReadingList[] | null) || [];
         setLists(next);
         setSelected((current) => current ? next.find((item) => item.id === current.id) || next[0] || null : next[0] || null);
       })
@@ -82,10 +83,14 @@ export default function ReadingLists() {
     // 失败同样要认世代号——落到空列表加一条报错，而不是把旧成员冒充成新清单的成员。
     setItems([]);
     void itemsRequest.run(
-      () => apiClient.get<ReadingListItem[]>(`/api/reading-lists/${selected.id}/items`),
+      async () => {
+        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(res);
+        return (await res.json()) as ReadingListItem[] | null;
+      },
       {
-        onSuccess: (res) => {
-          const next = res.data || [];
+        onSuccess: (data) => {
+          const next = data || [];
           setItems(next);
           const aggregate = next.reduce(
             (acc, item) => {
@@ -106,21 +111,36 @@ export default function ReadingLists() {
   }, [selected, itemsRequest, showToast, t, catalogRefresh]);
 
   useEffect(() => {
-    const query = seriesQuery.trim();
-    if (!query) {
+    const term = seriesQuery.trim();
+    if (!term) {
       queueMicrotask(() => setSeriesResults([]));
       return;
     }
+    // 新输入与超时都经这个 controller 中止，错误同为 AbortError；是不是超时只看 timedOut，不看中止原因。
     const controller = new AbortController();
-    apiClient.get<{ hits: SearchHit[] }>('/api/search', {
-      params: { q: query, target: 'series' },
-      signal: controller.signal,
-    }).then((res) => setSeriesResults(res.data.hits || []))
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+    fetch(`/api/search${query({ q: term, target: 'series' })}`, { headers: localeHeaders(), signal: controller.signal })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const data = (await res.json()) as { hits?: SearchHit[] };
+        setSeriesResults(data.hits || []);
+      })
       .catch((error) => {
-        if (!isCancel(error)) setSeriesResults([]);
-      });
-    return () => controller.abort();
-  }, [seriesQuery]);
+        if (timedOut) {
+          setSeriesResults([]);
+          showToast(t('readingLists.toast.searchFailed'), 'error');
+        } else if (!isCancel(error)) setSeriesResults([]);
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [seriesQuery, showToast, t]);
 
   const openCreate = () => {
     setName('');
@@ -137,25 +157,43 @@ export default function ReadingLists() {
 
   const saveCreate = () => {
     if (!name.trim()) return;
-    apiClient.post<ReadingList>('/api/reading-lists/', { name, description }).then((res) => {
+    fetch('/api/reading-lists/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ name, description }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(async (res) => {
+      await throwIfNotOk(res);
+      const created = (await res.json()) as ReadingList;
       setShowCreate(false);
-      setSelected(res.data);
+      setSelected(created);
       loadLists();
     });
   };
 
   const saveEdit = () => {
     if (!selected || !name.trim()) return;
-    apiClient.put<ReadingList>(`/api/reading-lists/${selected.id}`, { name, description }).then((res) => {
+    fetch(`/api/reading-lists/${selected.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ name, description }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(async (res) => {
+      await throwIfNotOk(res);
+      const saved = (await res.json()) as ReadingList;
       setShowEdit(false);
-      setSelected(res.data);
+      setSelected(saved);
       loadLists();
     });
   };
 
   const deleteList = () => {
     if (!pendingDelete) return;
-    apiClient.delete(`/api/reading-lists/${pendingDelete.id}`).then(() => {
+    fetch(`/api/reading-lists/${pendingDelete.id}`, {
+      method: 'DELETE',
+      headers: { ...localeHeaders(), ...csrfHeaders() },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       if (selected?.id === pendingDelete.id) setSelected(null);
       setPendingDelete(null);
       loadLists();
@@ -169,14 +207,23 @@ export default function ReadingLists() {
     // 这条重取也整份覆盖右栏，同样要认世代号：加完这一步用户可能已经切走了。用 follow 而不是 run
     // ——它该被后发的切换作废，却不该反过来作废右栏正在取的那一份。
     void itemsRequest.follow(
-      () => apiClient.post(`/api/reading-lists/${selected.id}/items`, { series_id: id }).then(() => {
+      async () => {
+        const added = await fetch(`/api/reading-lists/${selected.id}/items`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify({ series_id: id }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(added);
         setSeriesQuery('');
         setSeriesResults([]);
-        return apiClient.get<ReadingListItem[]>(`/api/reading-lists/${selected.id}/items`);
-      }),
+        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        await throwIfNotOk(res);
+        return (await res.json()) as ReadingListItem[] | null;
+      },
       {
-        onSuccess: (res) => {
-          setItems(res.data || []);
+        onSuccess: (data) => {
+          setItems(data || []);
           loadLists();
         },
         onError: (error) => {
@@ -190,7 +237,11 @@ export default function ReadingLists() {
   // 划掉再刷新它又回来，正是要修的那种「时灵时不灵」。失败时留在原位并报错。
   const removeItem = (item: ReadingListItem) => {
     if (!selected) return;
-    apiClient.delete(`/api/reading-lists/${selected.id}/items/${item.id}`).then(() => {
+    fetch(`/api/reading-lists/${selected.id}/items/${item.id}`, {
+      method: 'DELETE',
+      headers: { ...localeHeaders(), ...csrfHeaders() },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk).then(() => {
       setItems((prev) => prev.filter((entry) => entry.id !== item.id));
       loadLists();
     }).catch((error) => {
@@ -208,7 +259,12 @@ export default function ReadingLists() {
     const next = [...items];
     [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
     setItems(next);
-    apiClient.post(`/api/reading-lists/${selected.id}/items/reorder`, { item_ids: next.map((item) => item.id) })
+    fetch(`/api/reading-lists/${selected.id}/items/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ item_ids: next.map((item) => item.id) }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).then(throwIfNotOk)
       .catch((error) => {
         setItems(previous);
         showToast(getApiErrorMessage(error, t('readingLists.toast.reorderFailed')), 'error');
