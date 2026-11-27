@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Layout from '../Layout';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
+import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { apiClient } from '../../api/client';
@@ -26,7 +27,8 @@ function mount() {
       ? { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular' } } : [];
     return Promise.resolve({ data, status: 200, statusText: 'OK', headers: {}, config });
   };
-  render(<MemoryRouter><LocaleProvider><ToastProvider><AuthProvider>
+  // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进 open 的等待。
+  render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>
     <ApplicationSessionProvider identity="reader-1" isAdmin={false}>
       <Path /><Routes><Route element={<Layout />}><Route path="*" element={<div>Page</div>} /></Route></Routes>
     </ApplicationSessionProvider>

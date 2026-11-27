@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/en-US';
+import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { RestorationModal } from './RestorationModal';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -21,7 +22,8 @@ it.each([
     ? { id: 50, library_id: 1, purpose: 'restoration', status, scan_mode: 'interval', scan_interval: 29, scan_formats: formats }
     : url.includes('details') ? { items: [], total: 0 }
       : { protection: status === 'completed' ? null : { operation_id: 30, scan_mode: 'watch', scan_interval: 17, scan_formats: 'cbz' }, check } }));
-  render(<LocaleProvider initialLocale="en-US" initialMessages={messages}>
+  // 兜底词条同步传入：缺了它 LocaleProvider 会在随后的等待里异步加载中文词条、再整棵重渲染一遍。
+  render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={zhCN}>
     <RestorationModal library={{ id: 1, name: 'Books', path: '/new' }} onClose={vi.fn()} />
   </LocaleProvider>);
   await waitFor(() => expect((screen.getByLabelText('Scan mode after release') as HTMLSelectElement).value).toBe('interval'));

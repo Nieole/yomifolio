@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { RelocationEntry } from './RelocationEntry';
 
@@ -8,6 +8,11 @@ const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../api/client', () => ({ apiClient: { get, post }, isAxiosError: () => false }));
 vi.mock('../../i18n/LocaleProvider', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+// 两个弹窗都是懒加载的，渲染前先把模块载好：等待期限只该覆盖弹窗读数据、渲染，不该替测试环境等 Vite
+// 现场转换并执行整棵模块——机器一忙，单这一步就耗光 findBy 的期限，页面一直停在 common.loading。
+beforeAll(async () => {
+  await Promise.all([import('./RelocationModal'), import('./RestorationModal')]);
+});
 
 it('opens the requested historical plan instead of the latest, and dismisses the deep link', async () => {
   get.mockImplementation((url: string) => Promise.resolve({ data: url.includes('details') ? { items: [], total: 0 } : {
