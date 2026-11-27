@@ -153,6 +153,40 @@ describe('ModalShell 在外壳重渲染时的焦点', () => {
   });
 });
 
+describe('ModalShell 在输入法组字期间', () => {
+  // isComposing 是 Chrome/Firefox 的标记；Safari 先派发 compositionend、再派发确认键，
+  // 那时 isComposing 已被清掉，只剩 keyCode 229。
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }],
+  ])('带 %s 的 Esc 交给输入法，不关弹窗', async (_label, init) => {
+    const onClose = vi.fn();
+    renderInputModal(onClose);
+    await nextFrame();
+
+    const input = screen.getByLabelText('关键词');
+    const notPrevented = fireEvent.keyDown(input, { key: 'Escape', ...init });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(notPrevented).toBe(true);
+  });
+
+  it('从 compositionstart 到 compositionend 之间按 Esc 不关弹窗，组字结束后照常关闭', async () => {
+    const onClose = vi.fn();
+    renderInputModal(onClose);
+    await nextFrame();
+
+    const input = screen.getByLabelText('关键词');
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ModalShell 的多层叠加', () => {
   function renderTwoLayers(closeOuter: () => void, closeInner: () => void) {
     return render(
