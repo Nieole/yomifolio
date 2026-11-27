@@ -12,6 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
+import { fetchStub } from '../../test/fetchStub';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -56,6 +57,7 @@ const CONTEXT: SeriesContextResponse = {
 };
 
 // 页面上的动作按 isAdmin 决定渲不渲染，本文件守的是选择范围，故一律以管理员登录。
+// 鉴权探测、刮削源与阅读进度迁到 fetch 之前仍走 axios：两边都桩，返回的函数把两边发出的进度写入合起来。
 function mockApi() {
   const admin = {
     setup_required: false,
@@ -67,7 +69,17 @@ function mockApi() {
     if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: admin });
     return Promise.resolve({ data: url.endsWith('/context') ? CONTEXT : [] });
   }) as never);
-  return vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
+  const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
+  const stub = fetchStub()
+    .on('GET', '/api/auth/status', admin)
+    .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/series/1/context', CONTEXT)
+    .on('GET', '/api/series/1/franchise', [])
+    .on('POST', '/api/books/bulk-progress', {});
+  return () => [
+    ...post.mock.calls.map(([url, body]) => ({ url, body })),
+    ...stub.requests('POST', '/api/books/bulk-progress').map((req) => ({ url: req.path, body: req.body })),
+  ];
 }
 
 // 词条同步传入，避免异步加载语言包让按钮文案在「键名」和「中文」之间抖动。
@@ -107,20 +119,20 @@ afterEach(() => {
 
 describe('系列详情批量选择的范围', () => {
   it('在某一卷的视图里全选，只标记这一卷的书', async () => {
-    const post = mockApi();
+    const progressWrites = mockApi();
     await renderPage('?volume=第3卷');
 
     enterSelectionAndPick('书301');
     clickButton('全选');
     clickButton('标为已读');
 
-    await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith('/api/books/bulk-progress', {
+    await waitFor(() => expect(progressWrites()).not.toHaveLength(0));
+    expect(progressWrites()).toContainEqual({ url: '/api/books/bulk-progress', body: {
       book_ids: [301, 302],
       is_read: true,
       occurred_at: expect.any(String),
       operation_id: expect.any(String),
-    });
+    } });
   });
 
   it('在某一卷的视图里全选后，按钮翻成「取消全选」', async () => {
@@ -134,7 +146,7 @@ describe('系列详情批量选择的范围', () => {
   });
 
   it('系列总览里全选，仍覆盖整个系列的书并翻成「取消全选」', async () => {
-    const post = mockApi();
+    const progressWrites = mockApi();
     await renderPage('');
 
     enterSelectionAndPick('书900');
@@ -142,12 +154,12 @@ describe('系列详情批量选择的范围', () => {
     expect(screen.getByRole('button', { name: '取消全选' })).toBeTruthy();
 
     clickButton('标为已读');
-    await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith('/api/books/bulk-progress', {
+    await waitFor(() => expect(progressWrites()).not.toHaveLength(0));
+    expect(progressWrites()).toContainEqual({ url: '/api/books/bulk-progress', body: {
       book_ids: [101, 102, 301, 302, 900],
       is_read: true,
       occurred_at: expect.any(String),
       operation_id: expect.any(String),
-    });
+    } });
   });
 });

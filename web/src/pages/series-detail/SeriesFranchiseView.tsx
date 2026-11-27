@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { Link } from 'react-router-dom';
 import type { FranchiseRelation } from './types';
 import { Share2 } from 'lucide-react';
-import { apiClient } from '../../api/client';
+import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 
 interface SeriesFranchiseViewProps {
   seriesId: number;
@@ -17,9 +17,13 @@ export const SeriesFranchiseView: React.FC<SeriesFranchiseViewProps> = ({ series
   useEffect(() => {
     let active = true;
     setIsLoading(true);
-    apiClient.get(`/api/series/${seriesId}/franchise`)
-      .then(res => {
-        if (active) setFranchiseRelations(res.data || []);
+    fetch(`/api/series/${seriesId}/franchise`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async res => {
+        await throwIfNotOk(res);
+        return (await res.json()) as FranchiseRelation[] | null;
+      })
+      .then(relations => {
+        if (active) setFranchiseRelations(relations || []);
       })
       .catch(console.error)
       .finally(() => {

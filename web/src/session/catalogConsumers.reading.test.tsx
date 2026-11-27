@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { useSeriesProgress } from '../pages/series-detail/hooks/useSeriesProgress';
 import { useReadStateMutation } from '../reading/useReadStateMutation';
 import { apiClient } from '../api/client';
+import { fetchStub } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -49,6 +50,11 @@ it('reading commits survive a failed detail refresh without reporting a failed w
     else if (committed) throw new Error('refresh unavailable');
     return { data: config.method === 'post' ? { committed_book_ids: [7], warnings: 0 } : { series: { id: 8 }, books: [] }, status: 200, statusText: 'OK', headers: {}, config };
   };
+  // 系列上下文已走 fetch：同样在写入落地后失败。
+  fetchStub().on('GET', '/api/series/8/context', () => {
+    if (committed) throw new Error('refresh unavailable');
+    return { series: { id: 8 }, books: [] };
+  });
   const showToast = vi.fn();
   const view = renderHook(() => {
     const ctx = useSeriesContext({ seriesId: '8' });

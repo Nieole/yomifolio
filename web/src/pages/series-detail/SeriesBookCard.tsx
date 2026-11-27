@@ -6,7 +6,7 @@ import type { Book } from './types';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { downloadBookFile } from '../../utils/download';
 import { uploadBookCover } from '../../utils/cover';
-import { getApiErrorMessage } from '../../api/client';
+import { getApiErrorMessage } from '../../api/http';
 import { useAuth } from '../../auth/AuthProvider';
 import { useToast } from '../../components/ToastProvider';
 import { AnchoredPopover } from '../../components/ui/AnchoredPopover';

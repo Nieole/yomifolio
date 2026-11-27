@@ -10,7 +10,7 @@ import { BookImage, List, Grid, FolderOpen, ArrowLeft } from 'lucide-react';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
 
 import { SeriesHeroBar } from './SeriesHeroBar';
@@ -171,7 +171,12 @@ export default function SeriesDetailPage() {
     async (book: Book) => {
       if (!window.confirm(t('series.book.writeComicInfoConfirm'))) return;
       try {
-        await apiClient.post(`/api/books/${book.id}/comicinfo`);
+        const res = await fetch(`/api/books/${book.id}/comicinfo`, {
+          method: 'POST',
+          headers: { ...localeHeaders(), ...csrfHeaders() },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
         showToast(t('series.book.writeComicInfoDone'), 'success');
       } catch (err) {
         showToast(getApiErrorMessage(err, t('series.book.writeComicInfoFailed')), 'error');
@@ -185,16 +190,20 @@ export default function SeriesDetailPage() {
     if (!seriesId) return;
     if (!window.confirm(t('series.header.writeComicInfoConfirm'))) return;
     try {
-      const res = await apiClient.post<{ written: number; skipped: number; failed: number }>(
-        `/api/series/${seriesId}/comicinfo`,
-      );
+      const res = await fetch(`/api/series/${seriesId}/comicinfo`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as { written: number; skipped: number; failed: number };
       showToast(
         t('series.header.writeComicInfoDone', {
-          written: res.data.written,
-          skipped: res.data.skipped,
-          failed: res.data.failed,
+          written: data.written,
+          skipped: data.skipped,
+          failed: data.failed,
         }),
-        res.data.failed > 0 ? 'error' : 'success',
+        data.failed > 0 ? 'error' : 'success',
       );
     } catch (err) {
       showToast(getApiErrorMessage(err, t('series.book.writeComicInfoFailed')), 'error');

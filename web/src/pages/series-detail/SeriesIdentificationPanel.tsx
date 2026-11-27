@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, ExternalLink, Loader2, Replace, ShieldCheck, Undo2, Unlink } from 'lucide-react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { Conclusion, OwnerWithdrawal, SeriesIdentification } from '../../api/generated';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -39,10 +39,13 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
     let cancelled = false;
     setLoading(true);
     setIdentification(null);
-    apiClient
-      .get<SeriesIdentification>(`/api/identification/series/${seriesId}`)
-      .then((r) => {
-        if (!cancelled) setIdentification(r.data);
+    fetch(`/api/identification/series/${seriesId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        return (await res.json()) as SeriesIdentification;
+      })
+      .then((data) => {
+        if (!cancelled) setIdentification(data);
       })
       .catch((err) => {
         if (!cancelled) showToast(getApiErrorMessage(err, t('series.identification.loadFailed')), 'error');
@@ -60,11 +63,15 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
     const path = `/api/identification/series/${target}/owner-review`;
     setSaving(true);
     try {
-      const r = reviewed
-        ? await apiClient.put<SeriesIdentification>(path)
-        : await apiClient.delete<SeriesIdentification>(path);
+      const res = await fetch(path, {
+        method: reviewed ? 'PUT' : 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as SeriesIdentification;
       if (current.current !== target) return;
-      setIdentification(r.data);
+      setIdentification(data);
       showToast(t(reviewed ? 'series.identification.ownerReviewSet' : 'series.identification.ownerReviewWithdrawn'), 'success');
     } catch (err) {
       showToast(getApiErrorMessage(err, t('series.identification.decisionFailed')), 'error');
@@ -78,9 +85,15 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
     const target = seriesId;
     setSaving(true);
     try {
-      const r = await apiClient.delete<OwnerWithdrawal>(`/api/identification/series/${target}/conclusions/${c.source}`);
+      const res = await fetch(`/api/identification/series/${target}/conclusions/${c.source}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as OwnerWithdrawal;
       if (current.current !== target) return;
-      setIdentification(r.data.identification);
+      setIdentification(data.identification);
       showToast(t('series.identification.withdrawn'), 'success');
       onChanged?.();
     } catch (err) {
