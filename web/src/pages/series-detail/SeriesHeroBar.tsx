@@ -142,7 +142,7 @@ export function SeriesHeroBar({
               <div className="absolute -inset-4 rounded-4xl bg-linear-to-br from-komgaPrimary/30 to-komgaSecondary/30 blur-2xl opacity-70 group-hover:opacity-100 transition-opacity" />
               <div className="relative rounded-2xl overflow-hidden border border-white/10 bg-gray-900/50 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.8)] ring-1 ring-white/5 aspect-2/3">
                 {coverUrl ? (
-                  <img src={coverUrl} alt={t('common.cover')} className="w-full h-full object-cover" />
+                  <img src={coverUrl} alt={t('common.cover')} className="w-full h-full object-cover" fetchPriority="high" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-gray-900/50 backdrop-blur-sm">
                     <BookImage className="w-16 h-16 text-gray-600 opacity-50" />
