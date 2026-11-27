@@ -257,7 +257,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   };
 
   return (
-    <div className={embedded ? '' : 'min-h-screen bg-komgaDark p-6 lg:p-10'}>
+    <div className={embedded ? '' : 'min-h-dvh bg-komgaDark p-6 lg:p-10'}>
       {!embedded && (
       <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>

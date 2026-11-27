@@ -25,8 +25,11 @@ function inTurn(...replies: StubReply[]): StubReply {
   return typeof reply === 'function' ? reply(req) : reply;
  };
 }
+// Plain-HTTP LAN pages are not a secure context: browsers expose getRandomValues but no randomUUID.
+function insecureContextCrypto() { const real = globalThis.crypto; vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) }); }
+const compliantRequestKey = /^[\x20-\x7e]{1,80}$/;
 beforeEach(() => { stub = fetchStub(); });
-afterEach(() => { cleanup(); mocks.admin = true; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); mocks.admin = true; });
 it('shows complete field evidence and adopts the authoritative undo result', async () => {
  operations({ operations: [row] });
  undo({ ...row, id: 'undo1', kind: 'undo', parent_id: 'op1', applied: true });
@@ -35,6 +38,16 @@ it('shows complete field evidence and adopts the authoritative undo result', asy
  fireEvent.click(screen.getByRole('button', { name: 'Undo operation' }));
  fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
  await screen.findByText('Undone'); expect(bodies('POST', '/api/mcp/operations/op1/undo')).toEqual([{ request_key: expect.any(String) }]);
+});
+it('undoes over plain HTTP with a compliant request key', async () => {
+ insecureContextCrypto();
+ operations({ operations: [row] });
+ undo({ ...row, id: 'undo1', kind: 'undo', parent_id: 'op1', applied: true });
+ setup(); await screen.findByText('Space journey');
+ fireEvent.click(screen.getByRole('button', { name: 'Undo operation' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
+ await screen.findByText('Undone');
+ expect(bodies('POST', '/api/mcp/operations/op1/undo')).toEqual([{ request_key: expect.stringMatching(compliantRequestKey) }]);
 });
 it('reports conflicts without pretending restoration succeeded', async () => {
  operations({ operations: [row] }); undo({ ...row, id: 'conflict', outcome: 'conflict', applied: false });
@@ -169,6 +182,15 @@ it('warns of permanent rollback loss and cleans without a per-batch confirmation
  expect(screen.queryByRole('button', { name: 'Undo operation' })).toBeNull();
  expect(screen.queryByText('Space journey')).toBeNull();
  expect(screen.getByText(/Undo unavailable/)).toBeTruthy();
+});
+it('cleans over plain HTTP with a compliant request key', async () => {
+ insecureContextCrypto();
+ operations({ operations: [row] });
+ clean({ id: 'cleanup1', operation_id: row.id, outcome: 'complete', undo_unavailable: true, materials: [] });
+ setup(); await screen.findByText('Space journey');
+ fireEvent.click(screen.getByRole('button', { name: 'Clean rollback material' }));
+ await screen.findByText(/Rollback material cleaned/);
+ expect(bodies('POST', '/api/mcp/operations/op1/cleanup')).toEqual([{ request_key: expect.stringMatching(compliantRequestKey) }]);
 });
 it('keeps cleanup retry identity after an uncertain network result and never claims lossless recovery', async () => {
  operations({ operations: [row] });

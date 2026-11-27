@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useOperationCleanups } from './useOperationCleanups';
+import { randomId } from '../../utils/randomId';
 import { SettingsPageIntro, sectionClassName } from './shared';
 
 const buttonClass = 'rounded-lg border border-gray-700 px-4 py-2 text-sm text-white hover:bg-gray-800 disabled:opacity-50';
@@ -136,7 +137,7 @@ function OperationHistory() {
         </li>)}</ul>
       </div>)}
       {row.fields.some((field) => field.field === 'cover' && field.changed) && <p className="text-sm text-amber-200">{t('audit.cover.risk')}</p>}
-      {row.undo_unavailable ? <p className="text-amber-200">{t('audit.cleanup.unavailable')}</p> : row.undone_by ? <p className="text-emerald-300">{t('audit.undone')}</p> : row.kind === 'enrich' && row.outcome === 'changed' && <button className={buttonClass} disabled={busy} onClick={() => setUndo({ operation: row, key: crypto.randomUUID() })}>{t('audit.undo')}</button>}
+      {row.undo_unavailable ? <p className="text-amber-200">{t('audit.cleanup.unavailable')}</p> : row.undone_by ? <p className="text-emerald-300">{t('audit.undone')}</p> : row.kind === 'enrich' && row.outcome === 'changed' && <button className={buttonClass} disabled={busy} onClick={() => setUndo({ operation: row, key: randomId() })}>{t('audit.undo')}</button>}
       {row.cleaned_by && cleanups.results[row.cleaned_by] && <p role="status" className="text-amber-200">{t(cleanups.results[row.cleaned_by].outcome === 'pending' ? 'audit.cleanup.pending' : cleanups.results[row.cleaned_by].outcome === 'partial' ? 'audit.cleanup.partial' : 'audit.cleanup.complete')}</p>}
       {row.cleaned_by && cleanups.results[row.cleaned_by]?.outcome === 'pending' && cleanups.results[row.cleaned_by]?.retry_request_key && cleanups.results[row.cleaned_by]?.operation_id === row.id && <button className={buttonClass} disabled={busy} onClick={() => void clean(row)}>{t('audit.cleanup.resume')}</button>}
       {!row.undo_unavailable && !row.cleaned_by && <button className={buttonClass} disabled={busy} onClick={() => void clean(row)}>{t('audit.cleanup.action')}</button>}
