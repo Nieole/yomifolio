@@ -193,3 +193,29 @@ for (const action of ['query', 'target', 'close', 'reset'] as const) {
     }
   });
 }
+
+it.each([
+  ['isComposing', { isComposing: true }],
+  ['keyCode 229', { keyCode: 229 }],
+])('real layout leaves Enter, arrows and Escape to the input method while composing (%s)', async (_label, composing) => {
+  const pending = mount();
+  const input = await open();
+  change(input, 'needle');
+  await waitFor(() => expect(pending).toHaveLength(1));
+  await act(async () => pending[0].finish([hit('s_1', 'First'), hit('s_2', 'Second')]));
+  const selected = () => screen.getAllByRole('option').map(option => option.getAttribute('aria-selected'));
+  key(input, 'ArrowDown');
+  expect(selected()).toEqual(['false', 'true']);
+
+  for (const value of ['ArrowDown', 'ArrowUp', 'Enter', 'Escape']) {
+    expect(fireEvent.keyDown(input, { key: value, ...composing })).toBe(true);
+  }
+  expect(selected()).toEqual(['false', 'true']);
+  expect(screen.getByTestId('path').textContent).toBe('/');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+
+  key(input, 'ArrowUp');
+  expect(selected()).toEqual(['true', 'false']);
+  key(input, 'Enter');
+  expect(screen.getByTestId('path').textContent).toBe('/series/1');
+});

@@ -11,6 +11,7 @@ import { Tags, Loader2, X } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { modalPrimaryButtonClass, modalSectionClass } from './ui/modalStyles';
 import { useI18n } from '../i18n/LocaleProvider';
+import { isImeComposing } from '../utils/keyboard';
 
 interface Props {
   seriesIds: number[];
@@ -53,6 +54,7 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
     input: string,
     clear: () => void,
   ) => {
+    if (isImeComposing(e)) return;
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
       addChip(list, setList, input, clear);

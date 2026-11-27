@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
+import { isImeComposing } from '../../utils/keyboard';
+import { ToastOutlet } from '../ToastProvider';
 import { isTopModal, popModal, pushModal, type ModalId } from './modalStack';
 
 type ModalSize = 'compact' | 'standard' | 'wide';
@@ -83,6 +85,8 @@ export function ModalShell({
   onCloseRef.current = onClose;
   const closeOnEscRef = useRef(closeOnEsc);
   closeOnEscRef.current = closeOnEsc;
+  // 子树里有输入框正在组字（compositionstart 到 compositionend 之间）。
+  const composingRef = useRef(false);
 
   const modalIdRef = useRef<ModalId | null>(null);
   modalIdRef.current ??= Symbol('ModalShell');
@@ -90,6 +94,8 @@ export function ModalShell({
 
   useEffect(() => {
     if (!open) return;
+    // 组字中的输入框被卸载时收不到 compositionend，重新打开时从「未组字」起算。
+    composingRef.current = false;
 
     // 入栈同时锁住页面滚动；解锁由栈统一负责，见 modalStack。
     pushModal(modalId);
@@ -119,6 +125,8 @@ export function ModalShell({
       // Tab 也会被下面那层的焦点陷阱拽回它自己的面板里。
       if (!isTopModal(modalId)) return;
       if (closeOnEscRef.current && event.key === 'Escape') {
+        // 组字中的 Esc 归输入法，用来取消候选，不关弹窗。
+        if (composingRef.current || isImeComposing(event)) return;
         // 拦住冒泡：Esc 已经被这层消费掉了，不该再传给快捷键面板一类装在 window 上的监听。
         event.stopPropagation();
         onCloseRef.current();
@@ -168,8 +176,15 @@ export function ModalShell({
 
   if (!open) return null;
 
+  // data-modal-layer 标出弹窗这一层的根：提示出口与从弹窗里打开的锚定浮层都挂在这层里，
+  // 才能显示在面板之上。
   return createPortal(
-    <div className={`fixed inset-0 ${zIndexClassName}`}>
+    <div
+      data-modal-layer=""
+      className={`fixed inset-0 ${zIndexClassName}`}
+      onCompositionStart={() => { composingRef.current = true; }}
+      onCompositionEnd={() => { composingRef.current = false; }}
+    >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid grid-cols-8 grid-rows-4">
         {backdropTiles.map((tile) => <div key={tile} className="backdrop-blur-xs" />)}
       </div>
@@ -260,6 +275,7 @@ export function ModalShell({
           ) : null}
         </div>
       </div>
+      <ToastOutlet />
     </div>,
     document.body,
   );

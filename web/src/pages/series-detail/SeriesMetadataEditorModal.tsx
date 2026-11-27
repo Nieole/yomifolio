@@ -6,6 +6,7 @@ import { SeriesCustomFieldsEditor } from './SeriesCustomFieldsEditor';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { normalizeSeriesStatus } from '../../i18n/status';
+import { isImeComposing } from '../../utils/keyboard';
 import {
   modalGhostButtonClass,
   modalInputClass,
@@ -234,6 +235,7 @@ export function SeriesMetadataEditorModal({
                   value={tagInputValue}
                   onChange={(e) => setTagInputValue(e.target.value)}
                   onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       addTag(tagInputValue);
@@ -295,6 +297,7 @@ export function SeriesMetadataEditorModal({
                   value={authorInputName}
                   onChange={(e) => setAuthorInputName(e.target.value)}
                   onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       addAuthor(authorInputName, authorInputRole);
