@@ -1,7 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { apiClient } from '../api/client';
-import { formatDistanceToNow } from 'date-fns';
-import { enUS, zhCN } from 'date-fns/locale';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type AppLocale, type MessageCatalog } from './core';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
 
@@ -139,6 +137,44 @@ function fillTemplate(locale: AppLocale, template: string, params?: TranslationP
   });
 }
 
+const relativeTimeFormatByLocale = new Map<AppLocale, Intl.RelativeTimeFormat>();
+
+function relativeTimeFormatFor(locale: AppLocale) {
+  let format = relativeTimeFormatByLocale.get(locale);
+  if (!format) {
+    format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+    relativeTimeFormatByLocale.set(locale, format);
+  }
+  return format;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const MONTH_MS = 30.44 * DAY_MS;
+const YEAR_MS = 365.25 * DAY_MS;
+const NOW_THRESHOLD_MS = 45_000;
+const RELATIVE_TIME_STEPS: ReadonlyArray<{ below: number; unit: Intl.RelativeTimeFormatUnit; size: number }> = [
+  { below: 45 * MINUTE_MS, unit: 'minute', size: MINUTE_MS },
+  { below: 22 * HOUR_MS, unit: 'hour', size: HOUR_MS },
+  { below: 26 * DAY_MS, unit: 'day', size: DAY_MS },
+  { below: 11 * MONTH_MS, unit: 'month', size: MONTH_MS },
+];
+
+// 单位只按时间差的绝对值选，取整也先对绝对值做再带回符号（Math.round(-1.5) 是 -1），过去与未来对称。
+// 45 秒以内一律是「现在」：服务器时钟快几秒也不会显示成「几秒后」。
+function formatRelativeDiff(locale: AppLocale, diffMs: number) {
+  const format = relativeTimeFormatFor(locale);
+  const distance = Math.abs(diffMs);
+  if (distance < NOW_THRESHOLD_MS) {
+    return format.format(0, 'second');
+  }
+  const step = RELATIVE_TIME_STEPS.find((candidate) => distance < candidate.below)
+    ?? { unit: 'year' as const, size: YEAR_MS };
+  const amount = Math.round(distance / step.size);
+  return format.format(diffMs < 0 ? -amount : amount, step.unit);
+}
+
 function getTemplate(locale: AppLocale, key: string) {
   const currentMessages = getCachedLocaleMessages(locale);
   const fallbackMessages = getCachedLocaleMessages(DEFAULT_LOCALE as AppLocale);
@@ -271,10 +307,7 @@ export function LocaleProvider({
       if (Number.isNaN(date.getTime())) {
         return String(value);
       }
-      return formatDistanceToNow(date, {
-        addSuffix: true,
-        locale: locale === 'en-US' ? enUS : zhCN,
-      });
+      return formatRelativeDiff(locale, date.getTime() - Date.now());
     };
 
     return {
