@@ -11,11 +11,30 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 /**
  * csrfHeaders 返回改写类请求要带的 CSRF 头；没有令牌时返回空对象。
  *
- * POST / PUT / PATCH / DELETE 都展开它：`headers: { 'Content-Type': 'application/json', ...csrfHeaders() }`。
+ * POST / PUT / PATCH / DELETE 都展开它，和每个请求都带的 localeHeaders() 一起：
+ * `headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() }`。
  */
 export function csrfHeaders(): Record<string, string> {
   const token = getCsrfToken();
   return token ? { 'X-CSRF-Token': token } : {};
+}
+
+// requestLocale 仅存内存，由 LocaleProvider 随界面语言更新。
+let requestLocale = '';
+
+/** setRequestLocale 记下界面语言，此后 localeHeaders() 带上它；空值表示还没有语言。 */
+export function setRequestLocale(locale: string | undefined | null): void {
+  requestLocale = locale?.trim() ?? '';
+}
+
+/**
+ * localeHeaders 返回带界面语言的请求头；还没有语言时返回空对象。后端按它选 `{ error }` 文案的语言。
+ *
+ * 每个请求（含 GET）都展开它，改写类请求再展开 csrfHeaders()：`headers: { ...localeHeaders(), ...csrfHeaders() }`。
+ * Accept-Language 由浏览器自带，不用设。
+ */
+export function localeHeaders(): Record<string, string> {
+  return requestLocale ? { 'X-App-Locale': requestLocale } : {};
 }
 
 /**
@@ -37,12 +56,29 @@ export class HttpError extends Error {
   }
 }
 
+const unauthorizedListeners = new Set<() => void>();
+
+// 登录答 401 是密码错，状态探测答 401 由探测自己处理；这两处都不是「会话过期」。
+const SESSION_PROBE_PATHS = ['/api/auth/login', '/api/auth/status'];
+
+/**
+ * onUnauthorized 注册「会话被拒」的监听器，返回注销函数。throwIfNotOk 遇到 401 时先通知它们再抛错，
+ * 登录与状态探测这两个端点的 401 除外。AuthProvider 借它在会话过期时回到登录页。
+ */
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
 /**
  * throwIfNotOk 在响应不是 2xx 时读出响应体并抛出 HttpError；2xx 时什么都不读，响应体留给调用方。
+ * 401 且不是登录或状态探测（按 res.url 判断）时，抛错前先通知 onUnauthorized 的监听器。
  *
  *     const res = await fetch(`/api/series/${id}/tags${query({ force })}`, {
  *       method: 'POST',
- *       headers: { 'Content-Type': 'application/json', ...csrfHeaders() },  // GET 不带这两样
+ *       headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },  // GET 只带 localeHeaders()
  *       body: JSON.stringify(payload),                                       // FormData 不设 Content-Type
  *       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
  *     });
@@ -51,6 +87,9 @@ export class HttpError extends Error {
  */
 export async function throwIfNotOk(res: Response): Promise<void> {
   if (res.ok) return;
+  if (res.status === 401 && !SESSION_PROBE_PATHS.some((path) => res.url.includes(path))) {
+    for (const listener of unauthorizedListeners) listener();
+  }
   let text = '';
   try {
     text = await res.text();

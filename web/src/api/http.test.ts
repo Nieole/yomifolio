@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '../utils/apiAuth';
-import { csrfHeaders, getApiErrorMessage, HttpError, isCancel, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from './http';
+import { csrfHeaders, getApiErrorMessage, HttpError, isCancel, localeHeaders, onUnauthorized, query, REQUEST_TIMEOUT_MS, setRequestLocale, throwIfNotOk } from './http';
 
-afterEach(() => setCsrfToken(''));
+afterEach(() => {
+  setCsrfToken('');
+  setRequestLocale('');
+});
 
 describe('csrfHeaders', () => {
   it.each([
@@ -13,6 +16,20 @@ describe('csrfHeaders', () => {
   ])('token $token → $expected', ({ token, expected }) => {
     setCsrfToken(token);
     expect(csrfHeaders()).toEqual(expected);
+  });
+});
+
+describe('localeHeaders', () => {
+  it.each([
+    { name: 'no locale set yet', calls: [], expected: {} },
+    { name: 'zh-CN', calls: ['zh-CN'], expected: { 'X-App-Locale': 'zh-CN' } },
+    { name: 'switched to en-US', calls: ['zh-CN', 'en-US'], expected: { 'X-App-Locale': 'en-US' } },
+    { name: 'surrounding whitespace', calls: [' en-US '], expected: { 'X-App-Locale': 'en-US' } },
+    { name: 'cleared with an empty string', calls: ['zh-CN', ''], expected: {} },
+    { name: 'cleared with null', calls: ['zh-CN', null], expected: {} },
+  ])('$name → $expected', ({ calls, expected }) => {
+    for (const locale of calls) setRequestLocale(locale);
+    expect(localeHeaders()).toEqual(expected);
   });
 });
 
@@ -51,6 +68,57 @@ describe('throwIfNotOk', () => {
     expect(error).toBeInstanceOf(HttpError);
     expect(error).toBeInstanceOf(Error);
     expect(error).toMatchObject({ status, body });
+  });
+});
+
+// 真实 fetch 的 Response 带着请求地址；自己造的 Response 没有，这里补上。
+function responseAt(url: string, status: number): Response {
+  return Object.defineProperty(new Response('{"error":"unauthorized"}', { status }), 'url', { value: url });
+}
+
+describe('throwIfNotOk with onUnauthorized', () => {
+  it.each([
+    { name: 'any API 401', url: 'http://localhost/api/books/1/progress', status: 401, notified: true },
+    { name: 'logout 401', url: 'http://localhost/api/auth/logout', status: 401, notified: true },
+    { name: 'a 401 without a URL', url: '', status: 401, notified: true },
+    { name: 'status probe 401', url: 'http://localhost/api/auth/status', status: 401, notified: false },
+    { name: 'login 401 (wrong password)', url: 'http://localhost/api/auth/login', status: 401, notified: false },
+    { name: '403', url: 'http://localhost/api/system/tasks', status: 403, notified: false },
+    { name: '500', url: 'http://localhost/api/series', status: 500, notified: false },
+  ])('$name → notified: $notified, still throws HttpError', async ({ url, status, notified }) => {
+    const listener = vi.fn();
+    const off = onUnauthorized(listener);
+    try {
+      const error = await throwIfNotOk(responseAt(url, status)).catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({ status });
+      expect(listener).toHaveBeenCalledTimes(notified ? 1 : 0);
+    } finally {
+      off();
+    }
+  });
+
+  it('does not notify for a 2xx response', async () => {
+    const listener = vi.fn();
+    const off = onUnauthorized(listener);
+    await throwIfNotOk(responseAt('http://localhost/api/x', 200));
+    off();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('notifies every registered listener, and stops notifying one that unregistered', async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const offFirst = onUnauthorized(first);
+    const offSecond = onUnauthorized(second);
+
+    await throwIfNotOk(responseAt('http://localhost/api/x', 401)).catch(() => undefined);
+    offFirst();
+    await throwIfNotOk(responseAt('http://localhost/api/x', 401)).catch(() => undefined);
+    offSecond();
+
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -73,6 +73,7 @@ interface Route {
  *     stub.on('PUT', '/api/config', jsonResponse(saved, { headers: { ETag: '"v2"' } }));
  *     stub.on('POST', '/api/libraries/7/delete',
  *       jsonResponse({ error: '资料库正忙', code: 'library_busy' }, { status: 409 })); // 走 HttpError.body.code 分支
+ *     stub.on('GET', '/api/books/1', jsonResponse({ error: 'unauthorized' }, { status: 401 })); // 会话过期：throwIfNotOk 通知 onUnauthorized
  *     stub.on('GET', '/api/search', networkError());    // 断网：TypeError
  *     stub.on('GET', '/api/search', timeoutError());    // 超时：TimeoutError
  *     stub.on('GET', '/api/search', hang());            // 卡住，直到请求的 signal 中止
@@ -239,7 +240,9 @@ function abortable(response: Promise<Response>, signal: AbortSignal | undefined)
 }
 
 // 每次都应答一个副本：Response 的 body 只能读一次，同一路由被请求多次时原件要留着。
+// 副本补上 url：真实 fetch 的响应带请求地址，throwIfNotOk 靠它认出登录与状态探测的 401。
 async function respond(reply: StubReply, req: StubRequest): Promise<Response> {
   const value = typeof reply === 'function' ? await reply(req) : reply;
-  return value instanceof Response ? value.clone() : jsonResponse(value);
+  const response = value instanceof Response ? value.clone() : jsonResponse(value);
+  return Object.defineProperty(response, 'url', { value: req.url.href });
 }

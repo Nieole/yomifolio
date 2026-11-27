@@ -53,6 +53,15 @@ describe('fetchStub routing', () => {
     expect(await res.json()).toEqual({ id: 42, page: '3' });
   });
 
+  it('stamps the request URL on the response, like a real fetch', async () => {
+    const stub = fetchStub();
+    stub.on('GET', '/api/auth/status', jsonResponse({ error: 'unauthorized' }, { status: 401 }));
+
+    const res = await fetch('/api/auth/status?probe=1');
+
+    expect(res.url).toBe(new URL('/api/auth/status?probe=1', location.href).href);
+  });
+
   it('lets a later registration override an earlier one', async () => {
     const stub = fetchStub();
     stub.on('GET', /.*/, { from: 'catch-all' });
