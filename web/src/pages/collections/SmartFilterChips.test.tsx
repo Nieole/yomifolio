@@ -11,6 +11,7 @@ import { BrowserRouter } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as enUS } from '../../i18n/locales/en-US';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -172,6 +173,8 @@ async function renderCollectionsPage() {
     if (url === '/api/collection-views') return Promise.resolve({ data: [MANUAL_VIEW, SMART_VIEW] });
     return Promise.resolve({ data: [] });
   }) as never);
+  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
+  fetchStub().on('GET', '/api/auth/status', { setup_required: false, authenticated: true, csrf_token: 'csrf', user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false } });
   render(
     <BrowserRouter>
       <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>

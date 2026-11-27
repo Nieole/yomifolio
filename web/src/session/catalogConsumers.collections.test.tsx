@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { AuthProvider } from '../auth/AuthProvider';
+import { fetchStub } from '../test/fetchStub';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
@@ -31,6 +32,8 @@ it('scan refresh updates selected collection members and preserves the unsaved c
         : url.includes('/collections/3/series') ? [{ series_id: 8, series_name: title, book_count: 2 }] : [];
     return { data, status: 200, statusText: 'OK', headers: {}, config };
   };
+  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
+  fetchStub().on('GET', '/api/auth/status', { authenticated: true, setup_required: false, user: { id: 1, role: 'admin' } });
   render(<Collections />, { wrapper });
   fireEvent.click(await screen.findByText('Chosen collection'));
   await screen.findByText('Original member');

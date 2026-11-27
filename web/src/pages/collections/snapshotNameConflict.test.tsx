@@ -11,6 +11,7 @@ import { BrowserRouter } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -51,6 +52,8 @@ function mockApi() {
     }
     return Promise.resolve({ data: [] });
   }) as never);
+  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
+  fetchStub().on('GET', '/api/auth/status', ADMIN_STATUS);
 }
 
 function renderPage() {
