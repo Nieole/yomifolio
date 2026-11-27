@@ -2,13 +2,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { apiClient } from '../api/client';
+import { fetchStub, type FetchStub } from '../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from './ApplicationSessionProvider';
 import { useSeriesContext } from '../pages/series-detail/hooks/useSeriesContext';
 import { useSeriesMetadataReview } from '../pages/series-detail/hooks/useSeriesMetadataReview';
 
-const original = apiClient.defaults.adapter;
-afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function wrapper({ children }: PropsWithChildren) {
   return <ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider>;
 }
@@ -27,28 +26,35 @@ function setup(applied = true) {
   let committed = false;
   let refreshing = false;
   let writes = 0;
-  apiClient.defaults.adapter = async config => {
-    let data: unknown;
-    if (config.method === 'post') {
+  const stub: FetchStub = fetchStub()
+    .on('POST', /^\/api\/metadata\/reviews\/\d+\/(apply|reject)$/, async () => {
       writes++;
       await (writes === 1 ? write.promise : nextWrite.promise);
       committed = true;
-      data = { applied };
-    } else {
-      const id = Number(/series\/(\d+)\/context/.exec(config.url ?? '')?.[1]);
+      return { applied };
+    })
+    .on('GET', /^\/api\/series\/\d+\/context$/, async (req) => {
+      const id = Number(/series\/(\d+)\/context/.exec(req.path)?.[1]);
       if (committed && id === 8) { refreshing = true; await refresh.promise; }
-      data = { series: { id, library_id: 1, name: `Series ${id}` }, metadata_version: committed ? 'v2' : 'v1', books: [] };
-    }
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+      return { series: { id, library_id: 1, name: `Series ${id}` }, metadata_version: committed ? 'v2' : 'v1', books: [] };
+    });
   const showToast = vi.fn();
   const view = renderHook(({ id }) => {
     const ctx = useSeriesContext({ seriesId: id });
     const review = useSeriesMetadataReview({ seriesId: id, reload: ctx.reload, showToast, t: key => key });
     return { ctx, review, catalog: useLibraryRefresh(), reviews: useLibraryRefresh({ area: 'reviews' }) };
   }, { initialProps: { id: '8' }, wrapper });
-  return { ...view, write, nextWrite, refresh, showToast, writes: () => writes, refreshing: () => refreshing };
+  return { ...view, stub, write, nextWrite, refresh, showToast, writes: () => writes, refreshing: () => refreshing };
 }
+
+it.each(['apply', 'reject'] as const)('%s posts to the review it was given', async actionName => {
+  const view = setup();
+  await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
+  let action!: Promise<void>;
+  act(() => { action = view.result.current.review[actionName](34); });
+  await act(async () => { view.write.resolve(); view.refresh.resolve(); await action; });
+  expect(view.stub.requests('POST', /^\/api\/metadata\/reviews\//).map(req => req.path)).toEqual([`/api/metadata/reviews/34/${actionName}`]);
+});
 
 it.each(['apply', 'reject'] as const)('warns about committed %s with failed authoritative refresh, then retries only the query', async actionName => {
   const view = setup();

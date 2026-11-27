@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useSeriesProgress } from '../pages/series-detail/hooks/useSeriesProgress';
 import { apiClient } from '../api/client';
+import { fetchStub, jsonResponse, type FetchStub, type StubRequest } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -21,6 +22,32 @@ class Source {
 }
 const original = apiClient.defaults.adapter;
 afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); localStorage.clear(); });
+
+interface Reply { status?: number; data: unknown }
+type Answer = (method: string, path: string, body: unknown) => Reply | Promise<Reply>;
+
+// serve 把同一套应答同时挂在 axios adapter 与 fetchStub 上：鉴权探测与阅读进度迁移前仍走 axios，
+// 两边都桩，哪边先迁到 fetch 都照样应答。
+function serve(answer: Answer): FetchStub {
+  apiClient.defaults.adapter = async config => {
+    const body: unknown = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
+    const { status = 200, data } = await answer((config.method ?? 'get').toUpperCase(), config.url ?? '', body);
+    const response = { data, status, statusText: '', headers: {}, config };
+    if (status >= 400) throw Object.assign(new Error(`status ${status}`), { isAxiosError: true, response });
+    return response;
+  };
+  const viaFetch = async (req: StubRequest) => {
+    const { status = 200, data } = await answer(req.method, req.path, req.body);
+    return jsonResponse(data, { status });
+  };
+  return fetchStub()
+    .on('GET', '/api/auth/status', viaFetch)
+    .on('GET', /^\/api\/series\/\d+\/context$/, viaFetch)
+    .on('GET', '/api/tags/all', viaFetch)
+    .on('GET', '/api/authors/all', viaFetch)
+    .on('PUT', /^\/api\/series\/info\/\d+$/, viaFetch)
+    .on('POST', '/api/books/bulk-progress', viaFetch);
+}
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
 it('session refresh preserves the series draft and its original save version', async () => {
@@ -28,12 +55,12 @@ it('session refresh preserves the series draft and its original save version', a
   let summary = 'Server before';
   let version = 'v1';
   let saved: Record<string, unknown> | undefined;
-  apiClient.defaults.adapter = async config => {
+  serve((method, path, body) => {
     let data: unknown = [];
-    if (config.url === '/api/series/8/context') data = { series: { id: 8, library_id: 1, name: 'Series', title: { String: 'Title', Valid: true }, summary: { String: summary, Valid: true }, book_count: 1 }, books: [], tags: [], authors: [], links: [], metadata_version: version };
-    if (config.method === 'put') saved = JSON.parse(String(config.data));
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+    if (path === '/api/series/8/context') data = { series: { id: 8, library_id: 1, name: 'Series', title: { String: 'Title', Valid: true }, summary: { String: summary, Valid: true }, book_count: 1 }, books: [], tags: [], authors: [], links: [], metadata_version: version };
+    if (method === 'PUT') saved = body as Record<string, unknown>;
+    return { data };
+  });
   const showToast = vi.fn();
   const t = (key: string) => key;
   const view = renderHook(() => {
@@ -55,13 +82,13 @@ it('session refresh preserves the series draft and its original save version', a
 it('does not let an old save reload or close the new series editor', async () => {
   vi.stubGlobal('EventSource', Source);
   let finish: (() => void) | undefined;
-  apiClient.defaults.adapter = async config => {
+  serve(async (method, path) => {
     let data: unknown = [];
-    const id = Number(/series\/(\d+)\/context/.exec(config.url ?? '')?.[1]);
+    const id = Number(/series\/(\d+)\/context/.exec(path)?.[1]);
     if (id) data = { series: { id, library_id: 1, name: `Series ${id}`, title: { String: `Title ${id}`, Valid: true }, summary: { String: `Summary ${id}`, Valid: true }, book_count: 1 }, books: [], tags: [], authors: [], links: [], metadata_version: `v${id}` };
-    if (config.method === 'put') await new Promise<void>(resolve => { finish = resolve; });
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+    if (method === 'PUT') await new Promise<void>(resolve => { finish = resolve; });
+    return { data };
+  });
   const showToast = vi.fn(); const t = (key: string) => key;
   const view = renderHook(({ id }: { id: string }) => {
     const ctx = useSeriesContext({ seriesId: id });
@@ -85,7 +112,7 @@ it('does not let an old save reload or close the new series editor', async () =>
 
 it('ordinary series reload and retry do not declare catalog writes', async () => {
   vi.stubGlobal('EventSource', Source);
-  apiClient.defaults.adapter = async config => ({ data: { series: { id: 8 }, books: [] }, status: 200, statusText: 'OK', headers: {}, config });
+  serve(() => ({ data: { series: { id: 8 }, books: [] } }));
   const view = renderHook(() => ({ ctx: useSeriesContext({ seriesId: '8' }), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
   await act(async () => view.result.current.ctx.reload());
@@ -98,16 +125,14 @@ it.each(['edit', 'reading', 'partial reading'] as const)('%s retains its refresh
   vi.stubGlobal('EventSource', Source);
   let committed = false;
   const pending: Array<() => void> = [];
-  apiClient.defaults.adapter = async config => {
-    if (config.method === 'put' || config.method === 'post') {
+  serve(async (method, path) => {
+    if (method === 'PUT' || method === 'POST') {
       committed = true;
-      const response = { data: { committed_book_ids: [7] }, status: 500, statusText: 'partial', headers: {}, config };
-      if (kind === 'partial reading') throw Object.assign(new Error('partial'), { isAxiosError: true, response });
-      return { ...response, status: 200 };
+      return { data: { committed_book_ids: [7] }, status: kind === 'partial reading' ? 500 : 200 };
     }
-    if (config.url?.endsWith('/context') && committed) await new Promise<void>((_, reject) => pending.push(() => reject(new Error('refresh unavailable'))));
-    return { data: { series: { id: 8, title: { String: 'Title', Valid: true } }, books: [], metadata_version: 'v1' }, status: 200, statusText: 'OK', headers: {}, config };
-  };
+    if (path.endsWith('/context') && committed) await new Promise<void>((_, reject) => pending.push(() => reject(new Error('refresh unavailable'))));
+    return { data: { series: { id: 8, title: { String: 'Title', Valid: true } }, books: [], metadata_version: 'v1' } };
+  });
   const showToast = vi.fn(); const t = (key: string) => key;
   const view = renderHook(() => {
     const ctx = useSeriesContext({ seriesId: '8' });
@@ -140,18 +165,16 @@ it.each([
   let committed = false;
   let finishWrite: (() => void) | undefined;
   let rejectRefresh: (() => void) | undefined;
-  apiClient.defaults.adapter = async config => {
-    if (config.method === 'put' || config.method === 'post') {
+  serve(async (method, path) => {
+    if (method === 'PUT' || method === 'POST') {
       if (phase === 'write') await new Promise<void>(resolve => { finishWrite = resolve; });
       committed = true;
-      const response = { data: { committed_book_ids: [7] }, status: 500, statusText: 'partial', headers: {}, config };
-      if (kind === 'partial reading') throw Object.assign(new Error('partial'), { isAxiosError: true, response });
-      return { ...response, status: 200 };
+      return { data: { committed_book_ids: [7] }, status: kind === 'partial reading' ? 500 : 200 };
     }
-    const id = Number(/series\/(\d+)\/context/.exec(config.url ?? '')?.[1]);
+    const id = Number(/series\/(\d+)\/context/.exec(path)?.[1]);
     if (id === 8 && committed) await new Promise<void>((_, reject) => { rejectRefresh = () => reject(new Error('old refresh failed')); });
-    return { data: { series: { id, title: { String: `Title ${id}`, Valid: true } }, books: [], metadata_version: `v${id}` }, status: 200, statusText: 'OK', headers: {}, config };
-  };
+    return { data: { series: { id, title: { String: `Title ${id}`, Valid: true } }, books: [], metadata_version: `v${id}` } };
+  });
   const showToast = vi.fn(); const t = (key: string) => key;
   const view = renderHook(({ id }) => {
     const ctx = useSeriesContext({ seriesId: id });
