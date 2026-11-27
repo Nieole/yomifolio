@@ -69,8 +69,8 @@ function mockApi() {
     return Promise.resolve({ data: url.endsWith('/context') ? CONTEXT : [] });
   }) as never);
   vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
-  // 标记已读走 fetch。
-  const stub = fetchStub().on('POST', '/api/books/bulk-progress', {});
+  // 标记已读与刮削源列表走 fetch。
+  const stub = fetchStub().on('POST', '/api/books/bulk-progress', {}).on('GET', '/api/metadata/providers', []);
   return () => stub.requests('POST', '/api/books/bulk-progress').map((req) => req.body);
 }
 
