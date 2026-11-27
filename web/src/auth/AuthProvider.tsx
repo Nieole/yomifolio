@@ -64,18 +64,6 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-// postSession 发出一个换取会话的 POST（setup / login / change-password），返回新会话。
-async function postSession(path: string, payload: object): Promise<SessionResponse> {
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as SessionResponse;
-}
-
 // failureBody 取出失败响应体里的字段；后端没答（断网、超时）或答的不是 JSON 对象时为空对象。
 function failureBody(error: unknown): Record<string, unknown> {
   if (!(error instanceof HttpError) || typeof error.body !== 'object' || error.body === null) return {};
@@ -165,11 +153,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setup = useCallback(async (username: string, password: string, displayName: string) => {
     try {
-      const data = await postSession('/api/auth/setup', {
-        username,
-        password,
-        display_name: displayName,
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ username, password, display_name: displayName }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as SessionResponse;
       applySession(data);
       setSetupNotice(data.warnings?.length ? 'claims' : null);
     } catch (error) {
@@ -180,20 +171,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSetupNotice('session');
       }
       // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始的 HttpError 里。
+      // 而状态码、响应体这些排查要用的信息都在原始错误里。
       throw new Error(getApiErrorMessage(error, 'setup failed'), { cause: error });
     }
   }, [applySession]);
 
   const login = useCallback(async (username: string, password: string) => {
     try {
-      const data = await postSession('/api/auth/login', { username, password });
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ username, password }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as SessionResponse;
       applySession(data);
       setSetupNotice(null);
       setPasswordLoginRequired(false);
     } catch (error) {
       // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始的 HttpError 里。
+      // 而状态码、响应体这些排查要用的信息都在原始错误里。
       throw new Error(getApiErrorMessage(error, 'login failed'), { cause: error });
     }
   }, [applySession]);
@@ -213,10 +211,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     try {
-      const data = await postSession('/api/auth/change-password', {
-        current_password: currentPassword,
-        new_password: newPassword,
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as SessionResponse;
       applySession(data);
     } catch (error) {
       const body = failureBody(error);
@@ -227,7 +229,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPasswordLoginRequired(true);
       }
       // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始的 HttpError 里。
+      // 而状态码、响应体这些排查要用的信息都在原始错误里。
       throw new Error(getApiErrorMessage(error, 'change password failed'), { cause: error });
     }
   }, [applySession]);
