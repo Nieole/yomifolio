@@ -20,5 +20,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.{test,spec}.{ts,tsx}', 'vite-plugins/**/*.test.ts'],
+    // jsdom 缺的 dialog 方法补桩；按文件切到 jsdom 的用例才用得上，node 环境下它什么都不做。
+    setupFiles: ['src/test/dialogStub.ts'],
   },
 })

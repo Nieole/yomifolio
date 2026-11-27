@@ -1,16 +1,19 @@
 /**
  * @vitest-environment jsdom
  *
- * 守共享弹窗壳 ModalShell 的键盘可达性，全站弹窗都套在它上面：打开时必须把焦点移进弹窗
- * （否则读屏软件读的还是背景那一页）；Tab 必须被困在弹窗内环绕（否则会走到背景里视觉被遮住
- * 却仍可聚焦的控件上）；关闭后焦点必须还给触发它的元素（否则下一次 Tab 要从整页开头重来）。
- * 外壳重渲染不得重设焦点；叠了多层时只有栈顶那层吃键盘、滚动锁在栈空时才解。
+ * 守共享弹窗壳 ModalShell 留给自己的那几条契约，全站弹窗都套在它上面：以原生模态 dialog 打开；
+ * 开没开只由调用方的 open 决定（Esc 与浏览器自己的关闭都转交 onClose，调用方不关就不关）；
+ * 打开时焦点落在第一个输入框、外壳重渲染不抢焦点；组字中的 Esc 归输入法；打开期间全局快捷键让位。
+ * 焦点限制、焦点归还、多层叠放与背后不滚动归浏览器，在真浏览器验收里验。
  */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { isShownModal } from '../../test/dialogStub';
 import { ModalShell } from './ModalShell';
+import { isAnyModalOpen } from './openModals';
 
 // ModalShell 依赖 useI18n 取关闭按钮的 aria-label；这里只需要一个能返回 key 的桩。
 vi.mock('../../i18n/LocaleProvider', () => ({
@@ -19,243 +22,207 @@ vi.mock('../../i18n/LocaleProvider', () => ({
 
 afterEach(cleanup);
 
-function renderModal(onClose = () => {}) {
-  return render(
-    <div>
-      <button type="button">background</button>
-      <ModalShell open onClose={onClose} title="标题">
-        <button type="button">first</button>
-        <button type="button">last</button>
-      </ModalShell>
-    </div>,
-  );
-}
-
-describe('ModalShell 的焦点管理', () => {
-  it('打开时把焦点移进弹窗', async () => {
-    renderModal();
-    // 内容是异步渲染的，聚焦排在下一帧。
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-
-    const active = document.activeElement as HTMLElement;
-    expect(active).not.toBeNull();
-    expect(active.closest('[role="dialog"]')).not.toBeNull();
-  });
-
-  // 注意：jsdom 不会真的按 Tab 移动焦点，所以「焦点仍在弹窗内」这种断言在没有陷阱时
-  // 也恒为真（什么都没发生，焦点自然还在原处），毫无判别力。这里断言的是**环绕**本身：
-  // 从最后一个控件按 Tab 必须落到第一个。没有陷阱时焦点纹丝不动，断言必红。
-  // 按 DOM 顺序取弹窗内的可聚焦控件。不硬编码「第一个是哪个按钮」：
-  // 关闭按钮在头部、内容在其后，改一次布局就会让硬编码的断言变成假绿。
-  function focusablesInDialog(): HTMLElement[] {
-    const dialog = screen.getByRole('dialog');
-    return Array.from(
-      dialog.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-  }
-
-  it('Tab 从最后一个控件环绕回第一个，而不是溜到背景里', async () => {
-    renderModal();
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-
-    const items = focusablesInDialog();
-    items[items.length - 1].focus();
-    fireEvent.keyDown(document, { key: 'Tab' });
-
-    expect(document.activeElement).toBe(items[0]);
-  });
-
-  it('Shift+Tab 从第一个控件环绕回最后一个', async () => {
-    renderModal();
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-
-    const items = focusablesInDialog();
-    items[0].focus();
-    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
-
-    expect(document.activeElement).toBe(items[items.length - 1]);
-  });
-
-  it('关闭后把焦点还给打开它的那个元素', async () => {
-    const trigger = document.createElement('button');
-    trigger.textContent = 'trigger';
-    document.body.appendChild(trigger);
-    trigger.focus();
-
-    const { rerender } = render(
+describe('ModalShell 的打开方式', () => {
+  it('以模态 dialog 打开，按标题命名', () => {
+    render(
       <ModalShell open onClose={() => {}} title="标题">
         <button type="button">inside</button>
       </ModalShell>,
     );
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    expect(document.activeElement).not.toBe(trigger);
 
-    rerender(
-      <ModalShell open={false} onClose={() => {}} title="标题">
-        <button type="button">inside</button>
-      </ModalShell>,
-    );
-
-    expect(document.activeElement).toBe(trigger);
-    trigger.remove();
-  });
-
-  it('Esc 关闭仍然可用', async () => {
-    const onClose = vi.fn();
-    renderModal(onClose);
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: '标题' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(isShownModal(dialog)).toBe(true);
   });
 });
 
 // 搜索弹窗与资料库表单都是这个形态：头部有关闭按钮，正文第一个控件是输入框。
-function renderInputModal(onClose = () => {}) {
-  return render(
-    <ModalShell open onClose={onClose} title="标题">
+function inputModal(onClose: () => void = () => {}, open = true) {
+  return (
+    <ModalShell open={open} onClose={onClose} title="标题">
       <input type="text" aria-label="关键词" />
       <button type="button">提交</button>
-    </ModalShell>,
+    </ModalShell>
   );
 }
 
-const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-
-describe('ModalShell 在外壳重渲染时的焦点', () => {
-  it('打开时焦点落在第一个可输入控件，而不是头部的关闭按钮', async () => {
-    renderInputModal();
-    await nextFrame();
+describe('ModalShell 的初始焦点', () => {
+  it('打开时焦点落在第一个可输入控件，而不是头部的关闭按钮', () => {
+    render(inputModal());
 
     expect(document.activeElement).toBe(screen.getByLabelText('关键词'));
   });
 
-  it('外层每次渲染都传一个新的 onClose，焦点也不会被从输入框抢走', async () => {
-    const { rerender } = renderInputModal(() => {});
-    await nextFrame();
-
-    const input = screen.getByLabelText('关键词') as HTMLInputElement;
-    input.focus();
-    fireEvent.change(input, { target: { value: 'xy' } });
-
-    // 搜索词是外壳的 state，打字必然让外壳重渲染，内联箭头每次都是新引用。
-    rerender(
-      <ModalShell open onClose={() => {}} title="标题">
-        <input type="text" aria-label="关键词" defaultValue="xy" />
-        <button type="button">提交</button>
+  it('没有输入控件时落在第一个可聚焦元素', () => {
+    render(
+      <ModalShell open onClose={() => {}} title="标题" showCloseButton={false}>
+        <button type="button">first</button>
+        <button type="button">last</button>
       </ModalShell>,
     );
-    await nextFrame();
 
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'first' }));
+  });
+
+  it('外层每次渲染都传一个新的 onClose，焦点也不会被从用户点进的控件上抢走', () => {
+    const { rerender } = render(inputModal(() => {}));
+
+    // 搜索词是外壳的 state，打字必然让外壳重渲染，内联箭头每次都是新引用。
+    const submit = screen.getByRole('button', { name: '提交' });
+    submit.focus();
+    rerender(inputModal(() => {}));
+
+    expect(document.activeElement).toBe(submit);
+  });
+});
+
+// 浏览器把 Esc（以及手机上的返回手势）变成 dialog 上的一次 cancel 事件；jsdom 不会，这里直接派发。
+function requestClose(dialog: HTMLElement): boolean {
+  return fireEvent(dialog, new Event('cancel', { cancelable: true }));
+}
+
+describe('ModalShell 的开关只由调用方的 open 决定', () => {
+  it('Esc 发出的 cancel 转交 onClose，调用方关掉后弹窗消失', () => {
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return inputModal(() => setOpen(false), open);
+    }
+    render(<Harness />);
+
+    const notPrevented = requestClose(screen.getByRole('dialog'));
+
+    expect(notPrevented).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('调用方不关，cancel 之后弹窗照样开着', () => {
+    const onClose = vi.fn();
+    render(inputModal(onClose));
+    const dialog = screen.getByRole('dialog');
+
+    requestClose(dialog);
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(isShownModal(dialog)).toBe(true);
+  });
+
+  it('浏览器绕过 cancel 直接关掉弹窗时也转交 onClose，调用方不关就重新以模态打开', async () => {
+    const onClose = vi.fn();
+    render(inputModal(onClose));
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+
+    await act(async () => {
+      dialog.close();
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(isShownModal(dialog)).toBe(true);
     expect(document.activeElement).toBe(screen.getByLabelText('关键词'));
+  });
+
+  it('StrictMode 下先拆再装一遍，弹窗不会把这次重装当成关闭', async () => {
+    const onClose = vi.fn();
+    render(<StrictMode>{inputModal(onClose)}</StrictMode>);
+
+    await act(async () => {});
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(isShownModal(screen.getByRole('dialog'))).toBe(true);
+  });
+
+  it('浏览器直接关掉、调用方也随之关闭时，弹窗消失且不再打开', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return inputModal(() => setOpen(false), open);
+    }
+    render(<Harness />);
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+
+    await act(async () => {
+      dialog.close();
+    });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(dialog.open).toBe(false);
   });
 });
 
 describe('ModalShell 在输入法组字期间', () => {
-  // isComposing 是 Chrome/Firefox 的标记；Safari 先派发 compositionend、再派发确认键，
-  // 那时 isComposing 已被清掉，只剩 keyCode 229。
-  it.each([
-    ['isComposing', { isComposing: true }],
-    ['keyCode 229', { keyCode: 229 }],
-  ])('带 %s 的 Esc 交给输入法，不关弹窗', async (_label, init) => {
+  it('从 compositionstart 到 compositionend 之间的 cancel 被拦下、不关弹窗，组字结束后照常转交', () => {
     const onClose = vi.fn();
-    renderInputModal(onClose);
-    await nextFrame();
-
+    render(inputModal(onClose));
+    const dialog = screen.getByRole('dialog');
     const input = screen.getByLabelText('关键词');
-    const notPrevented = fireEvent.keyDown(input, { key: 'Escape', ...init });
 
-    expect(onClose).not.toHaveBeenCalled();
-    expect(notPrevented).toBe(true);
-  });
-
-  it('从 compositionstart 到 compositionend 之间按 Esc 不关弹窗，组字结束后照常关闭', async () => {
-    const onClose = vi.fn();
-    renderInputModal(onClose);
-    await nextFrame();
-
-    const input = screen.getByLabelText('关键词');
+    // 不派发按键：组字中的关闭请求也可能来自返回手势，没有一个 isComposing 的 keydown 可看。
     fireEvent.compositionStart(input);
-    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(requestClose(dialog)).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
+    expect(isShownModal(dialog)).toBe(true);
 
     fireEvent.compositionEnd(input);
+    requestClose(dialog);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // Safari 先派发 compositionend、再派发确认用的按键，那时 isComposing 已被清掉，只剩 keyCode 229。
+  it('带 keyCode 229 的 Esc 之后的 cancel 归输入法，不关弹窗；按键交还输入法、不被 preventDefault', () => {
+    const onClose = vi.fn();
+    render(inputModal(onClose));
+    const dialog = screen.getByRole('dialog');
+    const input = screen.getByLabelText('关键词');
+
+    expect(fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 })).toBe(true);
+    requestClose(dialog);
+    expect(onClose).not.toHaveBeenCalled();
+
     fireEvent.keyDown(input, { key: 'Escape' });
+    requestClose(dialog);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('重新打开时从「未组字」起算：组字中被关掉的弹窗，下次打开 Esc 照常关闭', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(inputModal(onClose));
+    fireEvent.compositionStart(screen.getByLabelText('关键词'));
+
+    rerender(inputModal(onClose, false));
+    rerender(inputModal(onClose, true));
+    requestClose(screen.getByRole('dialog'));
+
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('ModalShell 的多层叠加', () => {
-  function renderTwoLayers(closeOuter: () => void, closeInner: () => void) {
-    return render(
-      <div>
-        <ModalShell open onClose={closeOuter} title="外层">
+describe('isAnyModalOpen', () => {
+  function twoLayers(outer: boolean, inner: boolean) {
+    return (
+      <>
+        <ModalShell open={outer} onClose={() => {}} title="外层">
           <button type="button">outer</button>
         </ModalShell>
-        <ModalShell open onClose={closeInner} title="内层">
+        <ModalShell open={inner} onClose={() => {}} title="内层">
           <button type="button">inner</button>
         </ModalShell>
-      </div>,
+      </>
     );
   }
 
-  it('一次 Esc 只关掉最上面那层', async () => {
-    const closeOuter = vi.fn();
-    const closeInner = vi.fn();
-    renderTwoLayers(closeOuter, closeInner);
-    await nextFrame();
+  it('有弹窗开着时为真，全部关掉、或开着的弹窗被卸载后为假', () => {
+    const { rerender, unmount } = render(twoLayers(false, false));
+    expect(isAnyModalOpen()).toBe(false);
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    rerender(twoLayers(true, true));
+    expect(isAnyModalOpen()).toBe(true);
 
-    expect(closeInner).toHaveBeenCalledTimes(1);
-    expect(closeOuter).not.toHaveBeenCalled();
-  });
+    rerender(twoLayers(true, false));
+    expect(isAnyModalOpen()).toBe(true);
 
-  it('叠加期间经历一次重渲染，全部关闭后页面滚动恢复', async () => {
-    document.body.style.overflow = '';
-    const { rerender } = renderTwoLayers(
-      () => {},
-      () => {},
-    );
-    await nextFrame();
-    expect(document.body.style.overflow).toBe('hidden');
+    rerender(twoLayers(false, false));
+    expect(isAnyModalOpen()).toBe(false);
 
-    // 外壳重渲染一次：React 先跑完所有 cleanup 再跑所有 setup，两层的还原值会互相污染。
-    rerender(
-      <div>
-        <ModalShell open onClose={() => {}} title="外层">
-          <button type="button">outer</button>
-        </ModalShell>
-        <ModalShell open onClose={() => {}} title="内层">
-          <button type="button">inner</button>
-        </ModalShell>
-      </div>,
-    );
-    await nextFrame();
-
-    rerender(
-      <div>
-        <ModalShell open onClose={() => {}} title="外层">
-          <button type="button">outer</button>
-        </ModalShell>
-        <ModalShell open={false} onClose={() => {}} title="内层">
-          <button type="button">inner</button>
-        </ModalShell>
-      </div>,
-    );
-    rerender(
-      <div>
-        <ModalShell open={false} onClose={() => {}} title="外层">
-          <button type="button">outer</button>
-        </ModalShell>
-        <ModalShell open={false} onClose={() => {}} title="内层">
-          <button type="button">inner</button>
-        </ModalShell>
-      </div>,
-    );
-
-    expect(document.body.style.overflow).toBe('');
+    rerender(twoLayers(true, false));
+    unmount();
+    expect(isAnyModalOpen()).toBe(false);
   });
 });
