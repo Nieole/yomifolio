@@ -5,10 +5,10 @@
  * 桩应答失真或漏报，迁到 fetch 的调用处就会带着 403 或错误的请求体通过测试。
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { csrfHeaders, getApiErrorMessage, HttpError, isCancel, localeHeaders, setRequestLocale, throwIfNotOk } from '../api/http';
 import { getCsrfToken, setCsrfToken } from '../utils/apiAuth';
-import { fetchStub, hang, jsonResponse, networkError, STUB_CSRF_TOKEN, STUB_LOCALE, timeoutError } from './fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, STUB_CSRF_TOKEN, STUB_LOCALE, timeoutError, type FetchStub } from './fetchStub';
 
 // 迁移后的调用处每个请求都展开 localeHeaders()，这里的请求照此带上；只有测语言检查的用例故意不带。
 function withLocale(init: RequestInit = {}): RequestInit {
@@ -367,6 +367,52 @@ describe('fetchStub failure modes', () => {
     stub.on('GET', '/api/x', () => { throw boom; });
 
     await expect(fetch('/api/x', withLocale())).rejects.toBe(boom);
+  });
+});
+
+describe('fetchStub called more than once', () => {
+  it('returns the installed stub within a test, so routes from every call answer', async () => {
+    const first = fetchStub();
+    first.on('GET', '/api/a', { from: 'first' });
+    const second = fetchStub();
+    second.on('GET', '/api/b', { from: 'second' });
+
+    expect(second).toBe(first);
+    expect(await (await fetch('/api/a', withLocale())).json()).toEqual({ from: 'first' });
+    expect(await (await fetch('/api/b', withLocale())).json()).toEqual({ from: 'second' });
+    expect(first.requests('GET', /^\/api\//)).toHaveLength(2);
+  });
+
+  describe('installed in beforeEach', () => {
+    let fromHook: FetchStub;
+    beforeEach(() => {
+      fromHook = fetchStub();
+      fromHook.on('GET', '/api/hook', { from: 'hook' });
+    });
+
+    it('is the same stub the test body gets', async () => {
+      const stub = fetchStub();
+      stub.on('GET', '/api/body', { from: 'body' });
+
+      expect(stub).toBe(fromHook);
+      expect(await (await fetch('/api/hook', withLocale())).json()).toEqual({ from: 'hook' });
+      expect(await (await fetch('/api/body', withLocale())).json()).toEqual({ from: 'body' });
+    });
+  });
+
+  let earlier: FetchStub | undefined;
+
+  it('registers a route in one test', () => {
+    earlier = fetchStub();
+    earlier.on('GET', '/api/carry', { carried: true });
+  });
+
+  it('starts the next test with a fresh stub and none of those routes', async () => {
+    const stub = fetchStub();
+
+    expect(stub).not.toBe(earlier);
+    await expect(fetch('/api/carry', withLocale())).rejects.toThrow(/GET \/api\/carry/);
+    expect(() => stub.verify()).toThrow(/GET \/api\/carry/);
   });
 });
 
