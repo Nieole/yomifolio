@@ -14,6 +14,7 @@ import { apiClient } from '../../api/client';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub } from '../../test/fetchStub';
 import Collections from './index';
 
 const MANUAL_VIEW = {
@@ -48,23 +49,22 @@ function AuthProbe() {
 }
 
 async function renderPage(role: 'admin' | 'regular') {
+  const status = {
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: role, role, display_name: role, must_change_password: false },
+  };
+  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
   vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: role, role, display_name: role, must_change_password: false },
-        },
-      });
-    }
-    if (url === '/api/collection-views') return Promise.resolve({ data: [MANUAL_VIEW, SMART_VIEW] });
-    if (url === '/api/collections/3/series') {
-      return Promise.resolve({ data: [{ series_id: 201, series_name: '手工系列 甲', cover_path: { String: '', Valid: false }, book_count: 1 }] });
-    }
+    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: status });
     return Promise.resolve({ data: [] });
   }) as never);
+  fetchStub()
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])
+    .on('GET', '/api/collections/3/series', [{ series_id: 201, series_name: '手工系列 甲', cover_path: { String: '', Valid: false }, book_count: 1 }])
+    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' });
   render(
     <BrowserRouter>
       <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>

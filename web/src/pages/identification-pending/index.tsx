@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { AwaitingPage } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useRequestLifetime } from '../../session/useRequestLifetime';
@@ -34,9 +34,12 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
 
   const load = useCallback(() => {
     setLoading(true);
-    const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE_SIZE) });
-    if (category) params.set('category', category);
-    void latest.run(async () => (await apiClient.get<AwaitingPage>(`/api/identification/pending?${params}`)).data, {
+    const search = query({ offset, limit: PAGE_SIZE, category: category || undefined });
+    void latest.run(async () => {
+      const res = await fetch(`/api/identification/pending${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      return (await res.json()) as AwaitingPage;
+    }, {
       onSuccess: (data) => {
         setPage(data);
         setError(null);
@@ -52,9 +55,10 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
 
   const refreshCounts = useCallback(() => {
     const alive = beginRequest();
-    apiClient
-      .get<AwaitingPage>('/api/identification/pending?limit=0')
-      .then(({ data }) => {
+    fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const data = (await res.json()) as AwaitingPage;
         if (alive()) setCounts(data);
       })
       .catch(() => {
