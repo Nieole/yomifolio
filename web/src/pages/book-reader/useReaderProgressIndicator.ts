@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { csrfHeaders, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 
 export type ProgressSyncStatus = 'idle' | 'syncing' | 'synced' | 'offline-queued';
 
@@ -81,7 +81,13 @@ export function useReaderProgressIndicator({
     inFlightRef.current += 1;
     setStatus('syncing');
 
-    apiClient.post(`/api/books/${bookId}/progress`, { page: pageNumber, updated_at: occurredAt })
+    fetch(`/api/books/${bookId}/progress`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({ page: pageNumber, updated_at: occurredAt }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+      .then(throwIfNotOk)
       .then(() => {
         if (generation !== viewGeneration.current) return;
         inFlightRef.current = Math.max(0, inFlightRef.current - 1);
@@ -97,7 +103,8 @@ export function useReaderProgressIndicator({
         }
       })
       .catch((err) => {
-        const networkFailure = !isAxiosError(err) || !err.response;
+        // 拿不到响应（断网、超时）就交给离线队列重放；后端答了错误则不重放。
+        const networkFailure = !(err instanceof HttpError);
         if (networkFailure) queueOfflineReaderProgress(pageNumber, occurredAt);
         if (generation !== viewGeneration.current) return;
         inFlightRef.current = Math.max(0, inFlightRef.current - 1);
