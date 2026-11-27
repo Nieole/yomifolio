@@ -3,7 +3,7 @@
  * 用法与各种失败的模拟方式见 fetchStub 的符号 doc。
  */
 
-import { onTestFinished, vi, type Mock } from 'vitest';
+import { expect, onTestFinished, vi, type Mock } from 'vitest';
 import { localeHeaders, setRequestLocale } from '../api/http';
 import { getCsrfToken, setCsrfToken } from '../utils/apiAuth';
 
@@ -69,6 +69,9 @@ interface Route {
  * fetchStub 用 vi.stubGlobal 把全局 fetch 换成桩，并装上 STUB_CSRF_TOKEN 与 STUB_LOCALE；测试结束时三者都换回，
  * 并自动 verify。只能在 test 或 beforeEach 里调用（靠 onTestFinished 收尾）。
  *
+ * 可以重复调用：同一个测试里（含它的 beforeEach）再调用，返回已经装好的那个桩，路由累积在它上面，
+ * 收尾照旧只做一次；下一个测试拿到的是新桩，不带前一个测试的路由与请求记录。
+ *
  * 注册应答（方法不分大小写；path 不含查询串）：
  *
  *     const stub = fetchStub();
@@ -101,6 +104,9 @@ interface Route {
  * 之后 `gate.resolve(jsonResponse(data))`。应答服从请求的 signal：中止后以中止原因失败。
  */
 export function fetchStub(): FetchStub {
+  const test = currentTestKey();
+  if (installed?.test === test) return installed.stub;
+
   const routes: Route[] = [];
   const calls: StubRequest[] = [];
   const previousFetch = globalThis.fetch;
@@ -140,6 +146,7 @@ export function fetchStub(): FetchStub {
   setCsrfToken(STUB_CSRF_TOKEN);
   setRequestLocale(STUB_LOCALE);
   onTestFinished(() => {
+    installed = undefined;
     vi.stubGlobal('fetch', previousFetch);
     setCsrfToken(previousToken);
     setRequestLocale(previousLocale);
@@ -166,7 +173,16 @@ export function fetchStub(): FetchStub {
       throw new Error(`fetchStub 发现请求问题：\n${report}`);
     },
   };
+  installed = { test, stub };
   return stub;
+}
+
+// installed 是当前测试已装好的桩；测试结束时清空。按测试标识认，收尾没跑（动态 skip）时也不会串到下一个测试。
+let installed: { readonly test: string; readonly stub: FetchStub } | undefined;
+
+function currentTestKey(): string {
+  const { testPath, currentTestName } = expect.getState();
+  return `${testPath ?? ''}\0${currentTestName ?? ''}`;
 }
 
 /** jsonResponse 造一个 JSON 响应，Content-Type 缺省为 application/json；init 同 Response 的第二个参数。 */
