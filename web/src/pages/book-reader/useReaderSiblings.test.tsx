@@ -9,39 +9,36 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiClient } from '../../api/client';
+import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
 import { useReaderSiblings } from './useReaderSiblings';
 
 const SERIES_ID = 7;
 
 const CONTEXT_PAYLOAD = {
-  data: {
-    series: { id: SERIES_ID },
-    books: [
-      { id: 1, name: '第 1 话', volume: '1' },
-      { id: 2, name: '第 2 话', volume: '1' },
-      { id: 3, name: '第 3 话', volume: '2' },
-    ],
-  },
+  series: { id: SERIES_ID },
+  books: [
+    { id: 1, name: '第 1 话', volume: '1' },
+    { id: 2, name: '第 2 话', volume: '1' },
+    { id: 3, name: '第 3 话', volume: '2' },
+  ],
 };
 
+const NEIGHBOURS = /^\/api\/book-(prev|next)\/\d+$/;
+
 // 前后书是另一条链路，这里一律按 404 回（阅读器把 404 当成「没有上一本/下一本」，不打日志）。
-function notFound() {
-  return Object.assign(new Error('not found'), { isAxiosError: true, response: { status: 404 } });
+function stubApi(): FetchStub {
+  return fetchStub().on('GET', NEIGHBOURS, jsonResponse({ error: 'not found' }, { status: 404 }));
 }
 
 let contextCalls = 0;
 
 function mockApi(failFirstContext: boolean) {
   contextCalls = 0;
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/series/')) {
-      contextCalls++;
-      if (failFirstContext && contextCalls === 1) return Promise.reject(new Error('network blip'));
-      return Promise.resolve(CONTEXT_PAYLOAD);
-    }
-    return Promise.reject(notFound());
-  }) as never);
+  stubApi().on('GET', `/api/series/${SERIES_ID}/context`, () => {
+    contextCalls++;
+    if (failFirstContext && contextCalls === 1) throw new TypeError('network blip');
+    return CONTEXT_PAYLOAD;
+  });
 }
 
 function renderSiblings(bookId: string) {
@@ -56,10 +53,8 @@ const OTHER_SERIES_ID = 8;
 
 // 另一个系列同样有「第 1 卷」——跨系列换书时最常见的形态。
 const OTHER_CONTEXT_PAYLOAD = {
-  data: {
-    series: { id: OTHER_SERIES_ID },
-    books: [{ id: 91, name: '别的系列 第 1 话', volume: '1' }],
-  },
+  series: { id: OTHER_SERIES_ID },
+  books: [{ id: 91, name: '别的系列 第 1 话', volume: '1' }],
 };
 
 beforeEach(() => {
@@ -74,15 +69,11 @@ describe('跨系列换书时的卷内章节列表', () => {
   it('新系列的上下文还没回来时，卷内章节列表不得列着旧系列的书', async () => {
     // 新系列的 /context 挂起，好把「请求发出去了、还没回来」这段窗口摊开。
     let releaseOther: (() => void) | null = null;
-    vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-      if (url === `/api/series/${SERIES_ID}/context`) return Promise.resolve(CONTEXT_PAYLOAD);
-      if (url === `/api/series/${OTHER_SERIES_ID}/context`) {
-        return new Promise((resolve) => {
-          releaseOther = () => resolve(OTHER_CONTEXT_PAYLOAD);
-        });
-      }
-      return Promise.reject(notFound());
-    }) as never);
+    stubApi()
+      .on('GET', `/api/series/${SERIES_ID}/context`, CONTEXT_PAYLOAD)
+      .on('GET', `/api/series/${OTHER_SERIES_ID}/context`, () => new Promise((resolve) => {
+        releaseOther = () => resolve(OTHER_CONTEXT_PAYLOAD);
+      }));
 
     const seriesIdRef = { current: SERIES_ID as number | null };
     const { result, rerender } = renderHook(
@@ -132,5 +123,42 @@ describe('useReaderSiblings 的系列上下文取数', () => {
     rerender({ id: '2' });
     await waitFor(() => expect(result.current.currentIndexInVolume).toBe(1));
     expect(contextCalls).toBe(1);
+  });
+});
+
+describe('上一本与下一本', () => {
+  const book = (id: number, name: string) => ({ id, name, title: { String: '', Valid: false }, volume: '1' });
+
+  it('取到前后书就列出它们', async () => {
+    fetchStub()
+      .on('GET', '/api/book-prev/2', book(1, '第 1 话'))
+      .on('GET', '/api/book-next/2', book(3, '第 3 话'))
+      .on('GET', `/api/series/${SERIES_ID}/context`, CONTEXT_PAYLOAD);
+    const { result } = renderSiblings('2');
+
+    await waitFor(() => expect(result.current.next?.id).toBe(3));
+    expect(result.current.prev).toEqual({ id: 1, name: '第 1 话', title: '第 1 话', volume: '1' });
+  });
+
+  it('404 就是没有上一本或下一本，不当成故障记日志', async () => {
+    mockApi(false);
+    const { result } = renderSiblings('1');
+
+    await waitFor(() => expect(result.current.allInVolume).toHaveLength(2));
+    expect(result.current.prev).toBeNull();
+    expect(result.current.next).toBeNull();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('其他失败同样不列前后书，但要记日志', async () => {
+    fetchStub()
+      .on('GET', '/api/book-prev/2', jsonResponse({ error: 'boom' }, { status: 500 }))
+      .on('GET', '/api/book-next/2', () => { throw new TypeError('Failed to fetch'); })
+      .on('GET', `/api/series/${SERIES_ID}/context`, CONTEXT_PAYLOAD);
+    const { result } = renderSiblings('2');
+
+    await waitFor(() => expect(console.error).toHaveBeenCalledTimes(2));
+    expect(result.current.prev).toBeNull();
+    expect(result.current.next).toBeNull();
   });
 });

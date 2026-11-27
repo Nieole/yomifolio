@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useSeriesProgress } from '../pages/series-detail/hooks/useSeriesProgress';
 import { apiClient } from '../api/client';
+import { fetchStub, jsonResponse } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -108,6 +109,11 @@ it.each(['edit', 'reading', 'partial reading'] as const)('%s retains its refresh
     if (config.url?.endsWith('/context') && committed) await new Promise<void>((_, reject) => pending.push(() => reject(new Error('refresh unavailable'))));
     return { data: { series: { id: 8, title: { String: 'Title', Valid: true } }, books: [], metadata_version: 'v1' }, status: 200, statusText: 'OK', headers: {}, config };
   };
+  // 标记已读走 fetch，答法同上面的 post 分支。
+  fetchStub().on('POST', '/api/books/bulk-progress', () => {
+    committed = true;
+    return jsonResponse({ committed_book_ids: [7] }, { status: kind === 'partial reading' ? 500 : 200 });
+  });
   const showToast = vi.fn(); const t = (key: string) => key;
   const view = renderHook(() => {
     const ctx = useSeriesContext({ seriesId: '8' });
@@ -152,6 +158,12 @@ it.each([
     if (id === 8 && committed) await new Promise<void>((_, reject) => { rejectRefresh = () => reject(new Error('old refresh failed')); });
     return { data: { series: { id, title: { String: `Title ${id}`, Valid: true } }, books: [], metadata_version: `v${id}` }, status: 200, statusText: 'OK', headers: {}, config };
   };
+  // 标记已读走 fetch，答法同上面的 post 分支。
+  fetchStub().on('POST', '/api/books/bulk-progress', async () => {
+    if (phase === 'write') await new Promise<void>(resolve => { finishWrite = resolve; });
+    committed = true;
+    return jsonResponse({ committed_book_ids: [7] }, { status: kind === 'partial reading' ? 500 : 200 });
+  });
   const showToast = vi.fn(); const t = (key: string) => key;
   const view = renderHook(({ id }) => {
     const ctx = useSeriesContext({ seriesId: id });

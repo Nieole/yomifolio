@@ -117,6 +117,15 @@ it('keeps franchise badges intact and derived collections read-only even for adm
   }
 });
 
+it('defers member covers until they scroll near the viewport', () => {
+  setup('en-US', names[0], {
+    seriesItems: [{ series_id: 201, series_name: 'Member series', cover_path: { String: 'series-201.jpg', Valid: true }, book_count: 1 }],
+  });
+  const cover = screen.getByRole('img', { name: 'Member series' });
+  expect(cover.getAttribute('src')).toBe('/api/thumbnails/series-201.jpg');
+  expect(cover.getAttribute('loading')).toBe('lazy');
+});
+
 it('preserves the loaded/total badge and pagination callback', () => {
   const { props, messages } = setup('en-US', names[0], { seriesTotal: 123, hasMore: true });
   const count = screen.getByText(messages['collections.loadedOfTotal'].replace('{{loaded}}', '1').replace('{{total}}', '123'));
