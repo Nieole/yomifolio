@@ -11,6 +11,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { getTaskActionHint, getTaskMessage, getTaskTypeLabel } from '../../i18n/task';
 import { runCardId } from '../../utils/runCard';
 import { isActiveRunStatus, isLiveRunStatus } from '../../utils/runStatus';
+import { isImeComposing } from '../../utils/keyboard';
 
 import type { RunEvent, RunEventsResponse, RunLive, RunPhaseSpan, RunSample, RunSamplesResponse, RunSnapshot, TaskSummary } from '../../features/task-observation/types';
 
@@ -283,7 +284,7 @@ function TaskFilters({
         <input
           value={filters.scopeId}
           onChange={(event) => onFilterChange({ scopeId: event.target.value.replace(/[^\d]/g, '') })}
-          onKeyDown={(event) => event.key === 'Enter' && onRefresh()}
+          onKeyDown={(event) => !isImeComposing(event) && event.key === 'Enter' && onRefresh()}
           inputMode="numeric"
           placeholder={t('logs.taskScopeIdPlaceholder')}
           className="rounded-lg border border-white/10 bg-gray-950 px-3 py-2 text-xs text-white"
@@ -294,7 +295,7 @@ function TaskFilters({
             <input
               value={filters.query}
               onChange={(event) => onFilterChange({ query: event.target.value })}
-              onKeyDown={(event) => event.key === 'Enter' && onRefresh()}
+              onKeyDown={(event) => !isImeComposing(event) && event.key === 'Enter' && onRefresh()}
               placeholder={t('logs.taskSearchPlaceholder')}
               className="w-full rounded-lg border border-white/10 bg-gray-950 py-2 pl-9 pr-3 text-xs text-white"
             />

@@ -177,4 +177,30 @@ describe('日志页的搜索框', () => {
     await waitFor(() => expect(logRequests()).toHaveLength(2));
     expect(logRequests()[1]).toContain('q=err');
   });
+
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }],
+  ])('组字中的回车（%s）交给输入法，不拿拼音去查', async (_label, composing) => {
+    mocks.get.mockImplementation((url: string) => {
+      if (url.startsWith('/api/system/logs')) {
+        return Promise.resolve({ data: { items: [], summary: { total: 0, by_level: {} } } });
+      }
+      return Promise.resolve({ data: null });
+    });
+
+    wrap(<Logs />);
+    await waitFor(() => expect(logRequests()).toHaveLength(1));
+
+    const box = screen.getByPlaceholderText('搜索日志关键字');
+    fireEvent.change(box, { target: { value: "cuo'wu" } });
+    expect(fireEvent.keyDown(box, { key: 'Enter', ...composing })).toBe(true);
+    await Promise.resolve();
+    expect(logRequests()).toHaveLength(1);
+
+    fireEvent.change(box, { target: { value: '错误' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(logRequests()).toHaveLength(2));
+    expect(logRequests()[1]).toContain(`q=${encodeURIComponent('错误')}`);
+  });
 });
