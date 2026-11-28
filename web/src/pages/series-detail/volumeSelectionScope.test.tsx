@@ -87,7 +87,9 @@ async function renderPage(search: string) {
       </ToastProvider>
     </LocaleProvider>,
   );
-  await screen.findByRole('button', { name: '进入批量选择' });
+  // 等页面落地按文本找：按角色找要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
+  // findBy 的期限。按钮的角色由 clickButton 里的 getByRole 同步再认一次。
+  await screen.findByText('进入批量选择');
 }
 
 function clickButton(name: string) {

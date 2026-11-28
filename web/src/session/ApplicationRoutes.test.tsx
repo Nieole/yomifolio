@@ -1,10 +1,11 @@
 /** @vitest-environment jsdom */
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import App from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
+import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { apiClient } from '../api/client';
 import { fetchStub } from '../test/fetchStub';
@@ -19,6 +20,11 @@ class Source {
   constructor() { Source.instances.push(this); }
   close() { this.closed = true; }
 }
+// 用例走过的三条懒加载路由，渲染前先把模块载好：等待期限只该覆盖会话与请求，不该替测试环境等 Vite
+// 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
+beforeAll(async () => {
+  await Promise.all([import('../pages/library'), import('../pages/BookReader'), import('../pages/franchise-graph')]);
+});
 const originalAdapter = apiClient.defaults.adapter;
 afterEach(() => { cleanup(); apiClient.defaults.adapter = originalAdapter; vi.unstubAllGlobals(); Source.instances = []; });
 function Navigation() {
@@ -41,7 +47,8 @@ it('actual navigation routes share the session, refresh the library and release 
   apiClient.defaults.adapter = async config => ({ data: serve(config.url ?? ''), status: 200, statusText: 'OK', headers: {}, config });
   const stub = fetchStub();
   for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) stub.on(method, /^\/api\//, req => serve(req.url.pathname + req.url.search));
-  render(<MemoryRouter initialEntries={['/library/1']}><LocaleProvider><ToastProvider><AuthProvider><Navigation /><App /></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
+  // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进随后的等待。
+  render(<MemoryRouter initialEntries={['/library/1']}><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider><Navigation /><App /></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
   await waitFor(() => expect(Source.instances).toHaveLength(1));
   await waitFor(() => expect(requests.some(url => url.includes('/api/series'))).toBe(true));
   const sidebarFilter = screen.getByPlaceholderText('搜索资料库...');

@@ -20,7 +20,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.{test,spec}.{ts,tsx}', 'vite-plugins/**/*.test.ts'],
-    // jsdom 缺的 dialog 方法补桩；按文件切到 jsdom 的用例才用得上，node 环境下它什么都不做。
-    setupFiles: ['src/test/dialogStub.ts'],
+    // 两份全局 setup 都只在按文件切到 jsdom 的用例里起作用，node 环境下什么都不做：
+    // dialogStub 补 jsdom 缺的 dialog 方法，quietPolling 让轮询途中落空的检查不再序列化整棵 DOM。
+    setupFiles: ['src/test/dialogStub.ts', 'src/test/quietPolling.ts'],
   },
 })
