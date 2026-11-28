@@ -7,6 +7,7 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { apiClient } from '../api/client';
+import { fetchStub } from '../test/fetchStub';
 class Source {
   static CLOSED = 2;
   static instances: Source[] = [];
@@ -28,16 +29,18 @@ it('actual navigation routes share the session, refresh the library and release 
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   const requests: string[] = [];
-  apiClient.defaults.adapter = async config => {
-    const url = config.url ?? '';
+  // Requests are moving from apiClient to fetch area by area; both transports serve the same answers.
+  const serve = (url: string): unknown => {
     requests.push(url);
-    let data: unknown = [];
-    if (url === '/api/auth/status') data = { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular', must_change_password: false } };
-    else if (url === '/api/libraries') data = Array.from({ length: 7 }, (_, index) => ({ id: index + 1, name: `My library ${index + 1}`, path: `/books/${index}` }));
-    else if (url.includes('/series') && !url.includes('/franchise')) data = { data: [], total: 0, items: [] };
-    else if (url.includes('/settings')) data = {};
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
+    if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular', must_change_password: false } };
+    if (url === '/api/libraries') return Array.from({ length: 7 }, (_, index) => ({ id: index + 1, name: `My library ${index + 1}`, path: `/books/${index}` }));
+    if (url.includes('/series') && !url.includes('/franchise')) return { data: [], total: 0, items: [] };
+    if (url.includes('/settings')) return {};
+    return [];
   };
+  apiClient.defaults.adapter = async config => ({ data: serve(config.url ?? ''), status: 200, statusText: 'OK', headers: {}, config });
+  const stub = fetchStub();
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) stub.on(method, /^\/api\//, req => serve(req.url.pathname + req.url.search));
   render(<MemoryRouter initialEntries={['/library/1']}><LocaleProvider><ToastProvider><AuthProvider><Navigation /><App /></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
   await waitFor(() => expect(Source.instances).toHaveLength(1));
   await waitFor(() => expect(requests.some(url => url.includes('/api/series'))).toBe(true));

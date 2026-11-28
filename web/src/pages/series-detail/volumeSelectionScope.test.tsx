@@ -70,7 +70,7 @@ function mockApi() {
   }) as never);
   vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
   // 标记已读走 fetch。
-  const stub = fetchStub().on('POST', '/api/books/bulk-progress', {});
+  const stub = fetchStub().on('POST', '/api/books/bulk-progress', {}).on('GET', '/api/auth/status', admin);
   return () => stub.requests('POST', '/api/books/bulk-progress').map((req) => req.body);
 }
 

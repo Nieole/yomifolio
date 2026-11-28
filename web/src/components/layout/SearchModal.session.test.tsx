@@ -8,6 +8,7 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { apiClient } from '../../api/client';
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import type { SearchHit } from './types';
 
 const original = apiClient.defaults.adapter;
@@ -16,16 +17,18 @@ function Path() { return <output data-testid="path">{useLocation().pathname}</ou
 function mount() {
   vi.stubGlobal('EventSource', class { close() {} });
   const pending: { signal: AbortSignal | undefined; url: string; finish: (hits: SearchHit[], more?: boolean, cursor?: string) => void; fail: (code?: string) => void }[] = [];
-  apiClient.defaults.adapter = config => {
-    if (config.url?.startsWith('/api/search?')) return new Promise((resolve, reject) => {
-      const signal = config.signal as AbortSignal | undefined;
-      config.signal = undefined; // The real axios client, with a deliberately uncancellable HTTP adapter.
-      pending.push({ signal, url: config.url!, finish: (hits, more = false, cursor = '') => resolve({ data: { hits, has_more: more, next_cursor: cursor }, status: 200, statusText: 'OK', headers: {}, config }), fail: code => reject(Object.assign(new Error('offline'), { response: { data: { code } } })) });
-    });
-    const data = config.url === '/api/auth/status'
-      ? { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular' } } : [];
-    return Promise.resolve({ data, status: 200, statusText: 'OK', headers: {}, config });
-  };
+  // The shell's other requests are answered on both transports while they move from apiClient to fetch.
+  apiClient.defaults.adapter = config => Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config });
+  const stub = fetchStub();
+  stub.on('GET', /^\/api\//, []);
+  stub.on('GET', '/api/auth/status', { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular' } });
+  stub.on('GET', '/api/search', req => {
+    const reply = Promise.withResolvers<Response>();
+    pending.push({ signal: req.signal, url: req.url.pathname + req.url.search,
+      finish: (hits, more = false, cursor = '') => reply.resolve(jsonResponse({ hits, has_more: more, next_cursor: cursor })),
+      fail: code => reply.resolve(code ? jsonResponse({ error: 'Search cursor is invalid; search again', code }, { status: 400 }) : jsonResponse({ error: 'offline' }, { status: 503 })) });
+    return reply.promise;
+  });
   render(<MemoryRouter><LocaleProvider><ToastProvider><AuthProvider>
     <ApplicationSessionProvider identity="reader-1" isAdmin={false}>
       <Path /><Routes><Route element={<Layout />}><Route path="*" element={<div>Page</div>} /></Route></Routes>
@@ -167,7 +170,7 @@ it('continues one batch at a time, keeps selection/cursor on failure, deduplicat
 
 
 for (const action of ['query', 'target', 'close', 'reset'] as const) {
-  it(`isolates an uncancellable old append after ${action}`, async () => {
+  it(`isolates an abandoned old append after ${action}`, async () => {
     const pending = mount();
     let input = await open();
     change(input, 'first');
