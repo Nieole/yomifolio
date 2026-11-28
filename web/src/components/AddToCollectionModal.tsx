@@ -71,7 +71,7 @@ export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: 
                         <p className="mt-2 text-xs text-gray-500">{t('addToCollection.emptyHint')}</p>
                     </div>
                 ) : (
-                    <div className={`${modalSectionClass} max-h-[58vh] space-y-2 overflow-y-auto pr-1 custom-scrollbar`}>
+                    <div className={`${modalSectionClass} max-h-[58dvh] space-y-2 overflow-y-auto pr-1 custom-scrollbar`}>
                         {collections.map(c => (
                             <button
                                 key={c.id}

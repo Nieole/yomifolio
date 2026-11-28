@@ -181,7 +181,7 @@ export function ReaderTopBar({
               <ListOrdered className="w-5 h-5" />
             </button>
             {popoverOpen && (
-              <div className="absolute right-0 top-full mt-2 w-[85vw] sm:w-72 max-h-[50vh] sm:max-h-[70vh] overflow-y-auto rounded-2xl border border-white/15 bg-komgaDark/95 backdrop-blur-sm p-2 shadow-2xl z-50">
+              <div className="absolute right-0 top-full mt-2 w-[85vw] sm:w-72 max-h-[50dvh] sm:max-h-[70dvh] overflow-y-auto rounded-2xl border border-white/15 bg-komgaDark/95 backdrop-blur-sm p-2 shadow-2xl z-50">
                 <ul className="space-y-1">
                   {allInVolume.map((book) => {
                     const active = book.id === currentBookId;
@@ -238,7 +238,7 @@ export function ReaderTopBar({
             <Ellipsis className="w-5 h-5" />
           </button>
           {moreOpen && (
-            <div id={moreId} role="group" aria-label={t('reader.moreActions')} className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-3rem)] max-h-[50vh] overflow-y-auto rounded-2xl border border-white/15 bg-komgaDark/95 backdrop-blur-sm p-2 shadow-2xl z-50">
+            <div id={moreId} role="group" aria-label={t('reader.moreActions')} className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-3rem)] max-h-[50dvh] overflow-y-auto rounded-2xl border border-white/15 bg-komgaDark/95 backdrop-blur-sm p-2 shadow-2xl z-50">
               {[...secondaryActions].sort((a, b) => Number(b.key === 'bookmark') - Number(a.key === 'bookmark')).map(action => (
                 <button
                   key={action.key}

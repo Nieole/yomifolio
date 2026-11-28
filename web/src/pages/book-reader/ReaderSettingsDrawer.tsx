@@ -184,7 +184,7 @@ export function ReaderSettingsDrawer({
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 max-h-[70vh] overflow-y-auto pr-1">
+      <div className="min-h-0 flex-1 max-h-[70dvh] overflow-y-auto pr-1">
         {activeTab === 'reading' && (
           <div className="space-y-4">
             <div>

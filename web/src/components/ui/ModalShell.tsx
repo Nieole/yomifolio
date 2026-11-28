@@ -101,13 +101,13 @@ export function ModalShell({
       />
       {/* 排版容器铺满整个 dialog、压在遮罩上面：它不接指针事件，面板以外的点击才落到遮罩上。 */}
       <div
-        className={`pointer-events-none relative flex min-h-full justify-center px-4 ${placement === 'top' ? 'items-start pt-[8vh] pb-6' : 'items-center py-4'}`}
+        className={`pointer-events-none relative flex min-h-full justify-center px-4 ${placement === 'top' ? 'items-start pt-[8dvh] pb-6' : 'items-center py-4'}`}
       >
         <div
           ref={panelRef}
           tabIndex={-1}
           onClick={(event) => event.stopPropagation()}
-          className={`pointer-events-auto relative flex w-full ${sizeClassMap[size]} max-h-[92vh] flex-col overflow-hidden rounded-[28px] border border-gray-800/90 shadow-[0_32px_110px_-34px_rgb(var(--theme-shadow)/0.92)] ${panelClassName}`}
+          className={`pointer-events-auto relative flex w-full ${sizeClassMap[size]} max-h-[92dvh] flex-col overflow-hidden rounded-[28px] border border-gray-800/90 shadow-[0_32px_110px_-34px_rgb(var(--theme-shadow)/0.92)] ${panelClassName}`}
           style={{
             background: 'linear-gradient(180deg, rgb(var(--theme-modal-top) / 0.98), rgb(var(--theme-modal-bottom) / 0.98))',
           }}
