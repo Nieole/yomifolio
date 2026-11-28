@@ -183,8 +183,7 @@ export default function Layout() {
 
     useLayoutShortcuts({
         onOpenSearch: () => setIsSearchModalOpen(true),
-        onToggleShortcuts: () => setShortcutsOpen((prev) => !prev),
-        onCloseShortcuts: () => setShortcutsOpen(false),
+        onOpenShortcuts: () => setShortcutsOpen(true),
         onToggleSidebar: toggleDesktopSidebar,
         onNavigate: navigate,
     });
