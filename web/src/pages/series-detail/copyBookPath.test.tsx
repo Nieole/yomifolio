@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { fetchStub } from '../../test/fetchStub';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { ToastProvider } from '../../components/ToastProvider';
@@ -30,7 +29,6 @@ const CONTEXT: SeriesContextResponse = {
   failed_tasks: [],
 };
 
-// 鉴权探测与刮削源迁到 fetch 之前仍走 axios：两边都桩同样的应答。
 function mockApi() {
   const status = {
     setup_required: false,
@@ -38,8 +36,6 @@ function mockApi() {
     csrf_token: 'csrf',
     user: { id: 1, username: 'reader', role: 'regular', display_name: 'reader', must_change_password: false },
   };
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) =>
-    Promise.resolve({ data: url.startsWith('/api/auth/status') ? status : [] })) as never);
   fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/metadata/providers', [])

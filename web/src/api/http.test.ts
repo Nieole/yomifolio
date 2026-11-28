@@ -13,6 +13,8 @@ describe('csrfHeaders', () => {
     { token: '  trimmed  ', expected: { 'X-CSRF-Token': 'trimmed' } },
     { token: '', expected: {} },
     { token: '   ', expected: {} },
+    { token: null, expected: {} },
+    { token: undefined, expected: {} },
   ])('token $token → $expected', ({ token, expected }) => {
     setCsrfToken(token);
     expect(csrfHeaders()).toEqual(expected);
@@ -173,11 +175,6 @@ describe('REQUEST_TIMEOUT_MS', () => {
   });
 });
 
-// axios.isAxiosError 只认 isAxiosError === true 这个标记，带标记的 Error 就是 AxiosError 的忠实替身。
-function axiosError(message: string, shape: Record<string, unknown> = {}) {
-  return Object.assign(new Error(message), { isAxiosError: true, ...shape });
-}
-
 describe('getApiErrorMessage', () => {
   it.each([
     { name: 'HttpError with an error field', error: new HttpError(404, { error: 'Book not found' }), expected: 'Book not found' },
@@ -195,12 +192,6 @@ describe('getApiErrorMessage', () => {
     { name: 'bare object', error: { foo: 1 }, expected: 'fallback' },
     { name: 'null', error: null, expected: 'fallback' },
     { name: 'undefined', error: undefined, expected: 'fallback' },
-    { name: 'axios error with an error field', error: axiosError('Request failed with status code 404', { response: { status: 404, data: { error: 'Book not found' } } }), expected: 'Book not found' },
-    { name: 'axios error with an empty error field', error: axiosError('Request failed with status code 500', { response: { status: 500, data: { error: '' } } }), expected: 'fallback' },
-    { name: 'axios error with a text body', error: axiosError('Request failed with status code 502', { response: { status: 502, data: '<html>' } }), expected: 'fallback' },
-    { name: 'axios network error', error: axiosError('Network Error', { code: 'ERR_NETWORK' }), expected: 'fallback' },
-    { name: 'axios timeout', error: axiosError('timeout of 30000ms exceeded', { code: 'ECONNABORTED' }), expected: 'fallback' },
-    { name: 'axios cancel', error: axiosError('canceled', { code: 'ERR_CANCELED', name: 'CanceledError' }), expected: 'fallback' },
   ])('$name → $expected', ({ error, expected }) => {
     expect(getApiErrorMessage(error, 'fallback')).toBe(expected);
   });

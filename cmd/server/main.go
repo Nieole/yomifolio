@@ -249,7 +249,7 @@ func main() {
 //     Bangumi）返回的远端封面 URL，这些主机随 provider 配置变化、无法枚举。
 //     只放行 https：provider 若返回 http:// 封面会裂图，但这是刻意的 —— https 部署下混合内容本就被
 //     浏览器拦截，加 http: 也无效，正解是由后端代理远端封面（另一个改动）。
-//   - connect-src 'self'：axios 不设 baseURL，EventSource 指向 /api/events，全部同源。
+//   - connect-src 'self'：前端 fetch 只发同源的 /api/... 路径，EventSource 指向 /api/events，全部同源。
 //
 // 刻意不写的：'unsafe-eval'（构建产物里无 eval / new Function / wasm）、font-src / media-src /
 // frame-src 的放宽（无自带字体文件、无音视频、无 iframe）。

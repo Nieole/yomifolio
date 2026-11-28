@@ -19,16 +19,6 @@ import { fetchStub, jsonResponse } from '../../test/fetchStub';
 
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
 
-// 阅读器的请求走 fetch；渲染树里仍有 axios 代码（LocaleProvider 写语言头、封面操作），api/client 照旧整模块替掉。
-vi.mock('../../api/client', () => ({
-  apiClient: {
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: (err: unknown) => Boolean((err as { isAxiosError?: boolean })?.isAxiosError),
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
-
 // 离线那一层整层替掉：本文件测的是取图缓存，不需要 Cache Storage。
 vi.mock('../../features/offline/offlineReader', () => ({
   supportsOfflineReaderCache: () => false,

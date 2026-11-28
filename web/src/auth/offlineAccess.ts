@@ -5,7 +5,6 @@
  * 设备上的另一个普通用户，不是设备持有者本人。真正的隔离得靠系统账户或浏览器配置分离。
  */
 
-import { isAxiosError } from '../api/client';
 import { HttpError } from '../api/http';
 import { hasOfflineOwner, isOfflineBookDownloaded } from '../features/offline/offlineReader';
 
@@ -13,9 +12,8 @@ import { hasOfflineOwner, isOfflineBookDownloaded } from '../features/offline/of
 //
 // 后端答了 4xx/5xx（HttpError）就不算：它能应答，就轮不到离线态。这也与 Service Worker 对齐——阅读类
 // 请求只在 fetch 抛错时才回落缓存，收到错误码是原样透传的，此时放行也读不到任何东西。
-// 断网、超时、中止都拿不到响应，算连不上。axios 错误看它带没带响应。
+// 断网、超时、中止都拿不到响应，算连不上。
 export function isBackendUnreachable(error: unknown): boolean {
-  if (isAxiosError(error)) return !error.response;
   return !(error instanceof HttpError);
 }
 

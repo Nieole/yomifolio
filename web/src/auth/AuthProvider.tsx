@@ -2,12 +2,11 @@
  * 本文件是前端多用户鉴权的全局状态层。应用启动时探测站点初始化与登录态（GET /api/auth/status），
  * 并提供 setup / login / logout / changePassword；探测连不上后端时另报 backendUnreachable。
  * 登录成功后把后端下发的 CSRF 令牌交给 apiAuth（供改写类请求携带），会话本身走 HttpOnly Cookie。
- * 还接住 401（apiClient 的响应拦截与 fetch 的 onUnauthorized）：会话过期时清空登录态，交由 AuthGate 回到登录页。
+ * 还经 onUnauthorized 接住 401：会话过期时清空登录态，交由 AuthGate 回到登录页。
  * 维护要点：CSRF 令牌只存内存；密码一律由用户在自己的界面输入，前端从不缓存明文。
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiClient, isAxiosError } from '../api/client';
 import {
   csrfHeaders,
   getApiErrorMessage,
@@ -125,31 +124,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   // 会话过期的全局兜底：任何请求返回 401（登录/状态探测除外）即清空登录态，回到登录页。
-  // 请求分走 apiClient 与 fetch 两条路，两条都要接：apiClient 挂响应拦截器，fetch 经 throwIfNotOk 通知 onUnauthorized。
-  useEffect(() => {
-    const expireSession = () => {
-      // 与状态探测答「未登录」同一件事：这次会话被拒，不是换了人，本机离线数据不动。
-      setCsrfToken('');
-      setUser(null);
-      // 收到 401 说明后端就在那儿并且拒绝了这次会话，不是断网。
-      setBackendUnreachable(false);
-    };
-    const id = apiClient.interceptors.response.use(
-      (r) => r,
-      (error: unknown) => {
-        if (isAxiosError(error) && error.response?.status === 401) {
-          const url = error.config?.url ?? '';
-          if (!url.includes('/api/auth/login') && !url.includes('/api/auth/status')) expireSession();
-        }
-        return Promise.reject(error);
-      },
-    );
-    const stopListening = onUnauthorized(expireSession);
-    return () => {
-      apiClient.interceptors.response.eject(id);
-      stopListening();
-    };
-  }, []);
+  // throwIfNotOk 遇到这样的 401 时通知 onUnauthorized。
+  useEffect(
+    () =>
+      onUnauthorized(() => {
+        // 与状态探测答「未登录」同一件事：这次会话被拒，不是换了人，本机离线数据不动。
+        setCsrfToken('');
+        setUser(null);
+        // 收到 401 说明后端就在那儿并且拒绝了这次会话，不是断网。
+        setBackendUnreachable(false);
+      }),
+    [],
+  );
 
   const setup = useCallback(async (username: string, password: string, displayName: string) => {
     try {

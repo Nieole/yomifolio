@@ -12,13 +12,11 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
-import { apiClient } from '../../api/client';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
 
 const LIBRARIES = [{ id: 1, name: 'Comics', path: '/comics' }];
 const ADMIN = { authenticated: true, setup_required: false, csrf_token: 'csrf', user: { id: 1, username: 'admin', role: 'admin', display_name: 'Admin', must_change_password: false } };
 
-const original = apiClient.defaults.adapter;
 let stub: FetchStub;
 
 beforeEach(() => {
@@ -28,14 +26,12 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
     x: 0, y: 0, left: 0, top: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON: () => ({}),
   });
-  // 资料库列表等外壳的其他请求过渡期分走 apiClient 与 fetch，两条路都答。
-  apiClient.defaults.adapter = (config) => Promise.resolve({ data: config.url === '/api/libraries' ? LIBRARIES : {}, status: 200, statusText: 'OK', headers: {}, config });
   stub = fetchStub();
   stub.on('GET', /^\/api\//, {});
   stub.on('GET', '/api/libraries', LIBRARIES);
   stub.on('GET', '/api/auth/status', ADMIN);
 });
-afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function mount() {
   render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>

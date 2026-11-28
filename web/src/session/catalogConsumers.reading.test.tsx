@@ -4,7 +4,6 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useSeriesProgress } from '../pages/series-detail/hooks/useSeriesProgress';
 import { useReadStateMutation } from '../reading/useReadStateMutation';
-import { apiClient } from '../api/client';
 import { fetchStub, hang, jsonResponse, networkError } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -20,13 +19,11 @@ class Source {
   constructor() { Source.current = this; }
   close() {}
 }
-const original = apiClient.defaults.adapter;
-afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 it('publishes known partial reading commits and retains the retry identity', async () => {
   vi.stubGlobal('EventSource', Source);
-  // 状态探测在 apiClient 与 fetch 两边都桩，都答不出。
-  apiClient.defaults.adapter = async () => { throw new SyntaxError('no status'); };
+  // 状态探测答不出。
   const stub = fetchStub().on('GET', '/api/auth/status', () => { throw new SyntaxError('no status'); });
   stub.on('POST', '/api/books/bulk-progress', () => jsonResponse(
     { committed_book_ids: [7], updated: 1, warnings: 0 },
@@ -47,12 +44,11 @@ it('publishes known partial reading commits and retains the retry identity', asy
 it('reading commits survive a failed detail refresh without reporting a failed write', async () => {
   vi.stubGlobal('EventSource', Source);
   let committed = false;
-  // 状态探测与系列上下文在 apiClient 与 fetch 两边都桩，答法相同。
+  // 状态探测与系列上下文答法相同。
   const getReply = () => {
     if (committed) throw new Error('refresh unavailable');
     return { series: { id: 8 }, books: [] };
   };
-  apiClient.defaults.adapter = async config => ({ data: getReply(), status: 200, statusText: 'OK', headers: {}, config });
   fetchStub()
     .on('GET', '/api/auth/status', getReply)
     .on('GET', '/api/series/8/context', getReply)
@@ -71,8 +67,7 @@ it('reading commits survive a failed detail refresh without reporting a failed w
 
 it('late reading completion cannot refresh or notify the newly selected series', async () => {
   vi.stubGlobal('EventSource', Source);
-  // 状态探测在 apiClient 与 fetch 两边都桩，一直不答。
-  apiClient.defaults.adapter = () => new Promise(() => {});
+  // 状态探测一直不答。
   const write = Promise.withResolvers<Response>();
   const stub = fetchStub().on('GET', '/api/auth/status', hang()).on('POST', '/api/books/bulk-progress', () => write.promise);
   const reload = vi.fn(); const showToast = vi.fn();
@@ -90,8 +85,7 @@ it('late reading completion cannot refresh or notify the newly selected series',
 
 it('failed reading requests without committed identities leave other projections unchanged', async () => {
   vi.stubGlobal('EventSource', Source);
-  // 状态探测在 apiClient 与 fetch 两边都桩，同样连不上。
-  apiClient.defaults.adapter = async () => { throw new Error('connection lost'); };
+  // 状态探测同样连不上。
   fetchStub()
     .on('GET', '/api/auth/status', networkError())
     .on('POST', '/api/books/bulk-progress', () => { throw new TypeError('connection lost'); });

@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -34,10 +33,7 @@ const ADMIN = {
   user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
 };
 
-// 鉴权探测与刮削源迁到 fetch 之前仍走 axios：两边都桩同样的应答。
 async function renderPage(): Promise<FetchStub> {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) =>
-    Promise.resolve({ data: url.startsWith('/api/auth/status') ? ADMIN : [] })) as never);
   const stub = fetchStub()
     .on('GET', '/api/auth/status', ADMIN)
     .on('GET', '/api/metadata/providers', [])
