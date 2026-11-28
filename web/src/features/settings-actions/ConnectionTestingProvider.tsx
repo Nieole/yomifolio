@@ -22,7 +22,11 @@ export function ConnectionTestingProvider({ children }: { children: ReactNode })
   const inputKey = JSON.stringify({ connection: config?.llm, prompt: llmTestPrompt });
   const latestInput = useRef(inputKey);
   latestInput.current = inputKey;
+  // testedInput 是最近一次测试发起时的输入。输入换掉时作废在途测试、清掉结果；但这个 effect 在提交之后才跑，
+  // 按钮随新输入出现、用户立刻点下的测试早于它发起，测的正是这份输入，不能被它作废。
+  const testedInput = useRef<string | null>(null);
   useEffect(() => {
+    if (testedInput.current === inputKey) return;
     request.current += 1;
     setLlmTestResult(null);
     setTestingLLM(false);
@@ -31,6 +35,7 @@ export function ConnectionTestingProvider({ children }: { children: ReactNode })
     if (!config) return;
     const alive = beginRequest();
     const id = ++request.current;
+    testedInput.current = inputKey;
     const current = () => alive() && id === request.current && inputKey === latestInput.current;
     setTestingLLM(true);
     setLlmTestResult(null);
