@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
@@ -70,30 +69,19 @@ function AuthProbe() {
 }
 
 function mockApi(role: 'admin' | 'regular') {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: role, role, display_name: role, must_change_password: false },
-        },
-      });
-    }
-    if (url.endsWith('/context')) return Promise.resolve({ data: CONTEXT });
-    if (url.endsWith('/review')) return Promise.resolve({ data: { exists: false, rating: null, review: '' } });
-    if (url === '/api/identification/series/1') {
-      return Promise.resolve({ data: { series_id: 1, library_id: 1, status: 'unprocessed', conclusions: [], excluded_candidates: [] } });
-    }
-    return Promise.resolve({ data: [] });
-  }) as never);
-  vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
-  vi.spyOn(apiClient, 'put').mockResolvedValue({ data: {} } as never);
-  // 状态探测与刮削源列表走 fetch：登录态由 fetchStub 再答一次，刮削源照旧答空。
+  const status = {
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: role, role, display_name: role, must_change_password: false },
+  };
   fetchStub()
-    .on('GET', '/api/auth/status', { setup_required: false, authenticated: true, csrf_token: 'csrf', user: { id: 1, username: role, role, display_name: role, must_change_password: false } })
-    .on('GET', '/api/metadata/providers', []);
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/series/1/context', CONTEXT)
+    .on('GET', '/api/series/1/franchise', [])
+    .on('GET', '/api/series/1/review', { exists: false, rating: null, review: '' })
+    .on('GET', '/api/identification/series/1', { series_id: 1, library_id: 1, status: 'unprocessed', conclusions: [], excluded_candidates: [] });
 }
 
 async function renderPage(role: 'admin' | 'regular') {

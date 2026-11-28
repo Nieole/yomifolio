@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { Loader2, Star } from 'lucide-react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 
@@ -31,11 +31,15 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
     // 用户点保存会把旧内容写到新系列（跨系列串写）。
     setRating(null);
     setReview('');
-    apiClient.get<ReviewResponse>(`/api/series/${seriesId}/review`)
-      .then((r) => {
+    fetch(`/api/series/${seriesId}/review`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        return (await res.json()) as ReviewResponse;
+      })
+      .then((data) => {
         if (cancelled) return;
-        setRating(r.data.rating ?? null);
-        setReview(r.data.review ?? '');
+        setRating(data.rating ?? null);
+        setReview(data.review ?? '');
       })
       .catch((err) => { if (!cancelled) showToast(getApiErrorMessage(err, t('seriesReview.loadFailed')), 'error'); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -45,7 +49,13 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
   const save = async () => {
     setSaving(true);
     try {
-      await apiClient.put(`/api/series/${seriesId}/review`, { rating, review: review.trim() });
+      const res = await fetch(`/api/series/${seriesId}/review`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ rating, review: review.trim() }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('seriesReview.saved'), 'success');
     } catch (err) {
       showToast(getApiErrorMessage(err, t('seriesReview.saveFailed')), 'error');

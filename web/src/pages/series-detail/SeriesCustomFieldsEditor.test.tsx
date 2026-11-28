@@ -1,0 +1,67 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * 守系列自定义字段的读写：打开时读出已有字段，保存时整体替换并跳过空字段名，失败时提示原因。
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+import { LocaleProvider } from '../../i18n/LocaleProvider';
+import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { ToastProvider } from '../../components/ToastProvider';
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { SeriesCustomFieldsEditor } from './SeriesCustomFieldsEditor';
+
+function renderEditor() {
+  render(
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider>
+        <SeriesCustomFieldsEditor seriesId={3} />
+      </ToastProvider>
+    </LocaleProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('SeriesCustomFieldsEditor', () => {
+  it('loads the saved fields and saves them back without the unnamed rows', async () => {
+    const stub = fetchStub()
+      .on('GET', '/api/series/3/custom-fields', [{ key: 'ISBN', value: '978-7' }])
+      .on('PUT', '/api/series/3/custom-fields', {});
+    renderEditor();
+    expect(await screen.findByDisplayValue('ISBN')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: zhCN['customFields.add'] }));
+    fireEvent.click(screen.getByRole('button', { name: zhCN['customFields.save'] }));
+
+    expect(await screen.findByText(zhCN['customFields.saved'])).toBeTruthy();
+    const [req] = stub.requests('PUT', '/api/series/3/custom-fields');
+    expect(req.headers.get('Content-Type')).toBe('application/json');
+    expect(req.body).toEqual({ fields: [{ key: 'ISBN', value: '978-7' }] });
+  });
+
+  it('starts empty when the fields cannot be read', async () => {
+    const stub = fetchStub().on('GET', '/api/series/3/custom-fields', jsonResponse({ error: 'boom' }, { status: 500 }));
+    renderEditor();
+
+    await vi.waitFor(() => expect(stub.requests('GET', '/api/series/3/custom-fields')).toHaveLength(1));
+    expect(screen.queryAllByPlaceholderText(zhCN['customFields.keyPlaceholder'])).toHaveLength(0);
+    expect(screen.queryByText('boom')).toBeNull();
+  });
+
+  it('reports why the save was refused', async () => {
+    fetchStub()
+      .on('GET', '/api/series/3/custom-fields', [])
+      .on('PUT', '/api/series/3/custom-fields', jsonResponse({ error: '字段名重复' }, { status: 400 }));
+    renderEditor();
+
+    fireEvent.click(screen.getByRole('button', { name: zhCN['customFields.save'] }));
+
+    expect(await screen.findByText('字段名重复')).toBeTruthy();
+  });
+});

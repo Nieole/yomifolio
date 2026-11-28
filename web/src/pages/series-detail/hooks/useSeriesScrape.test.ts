@@ -5,11 +5,10 @@
  * 不进审核队列；破了的话挑中的条目只变成一条待审提案，系列仍是未处理。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { apiClient } from '../../../api/client';
-import { fetchStub, jsonResponse } from '../../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
 import type { SearchResult, Series } from '../types';
 import { useSeriesScrape } from './useSeriesScrape';
@@ -38,25 +37,29 @@ function setup() {
   return { ...view, reload, showToast };
 }
 
-// 识别的读写（ownerPick，票 16）已改走 fetch，在 fetchStub 上应答；其余请求过渡期仍桩在 apiClient 上。
-function mockGet(identification: SeriesIdentification | null) {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url === '/api/identification/series/5') return identification ? Promise.resolve({ data: identification }) : Promise.reject(new Error('forbidden'));
-    return Promise.resolve({ data: { results: [RESULT], total: 1 } });
-  }) as never);
-  return fetchStub().on('GET', '/api/identification/series/5', identification ?? jsonResponse({ error: 'forbidden' }, { status: 403 }));
+let stub: FetchStub;
+
+// 识别的读写（ownerPick）在 fetchStub 上应答。
+function stubIdentification(identification: SeriesIdentification | null, pick: OwnerIdentification | Error) {
+  stub
+    .on('GET', '/api/identification/series/5', identification ?? jsonResponse({ error: 'forbidden' }, { status: 403 }))
+    .on('PUT', /^\/api\/identification\/series\/5\/conclusions\/\w+$/,
+      pick instanceof Error ? jsonResponse({ error: pick.message }, { status: 403 }) : pick);
+  return () => stub.requests('PUT', /^\/api\/identification\//).map((req) => ({ path: req.path, body: req.body }));
 }
+
+beforeEach(() => {
+  stub = fetchStub().on('GET', '/api/series/5/scrape-search', { results: [RESULT], total: 1 });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('useSeriesScrape', () => {
+describe('useSeriesScrape 挑中即识别', () => {
   it('records the pick as the owner identification and has the identification reread', async () => {
-    const stub = mockGet(IDENTIFIED);
     const answer: OwnerIdentification = { identification: { ...IDENTIFIED, conclusions: [] }, replaced: IDENTIFIED.conclusions[0], retraction_id: 'r', operation_id: 'o' };
-    stub.on('PUT', '/api/identification/series/5/conclusions/bangumi', answer);
-    const post = vi.spyOn(apiClient, 'post');
+    const picks = stubIdentification(IDENTIFIED, answer);
     const { result, reload, showToast } = setup();
 
     await act(async () => {
@@ -68,15 +71,15 @@ describe('useSeriesScrape', () => {
       await result.current.handleApplyMetadata(RESULT);
     });
 
-    expect(stub.requests('PUT', '/api/identification/series/5/conclusions/bangumi').map((req) => req.body)).toEqual([{ result: RESULT }]);
-    expect(post).not.toHaveBeenCalled();
+    expect(picks()).toEqual([{ path: '/api/identification/series/5/conclusions/bangumi', body: { result: RESULT } }]);
+    expect(stub.requests('POST', /^\/api\/series\/5\//)).toHaveLength(0);
     expect(showToast).toHaveBeenCalledWith('identification.pick.replaced {"title":"错的作品"}', 'success');
     expect(reload).toHaveBeenCalled();
     expect(result.current.identificationRevision).toBe(before + 1);
   });
 
   it('reports a refused pick and leaves the identification as it was', async () => {
-    mockGet(null).on('PUT', '/api/identification/series/5/conclusions/anilist', jsonResponse({ error: 'Identification unavailable' }, { status: 403 }));
+    stubIdentification(null, new Error('Identification unavailable'));
     const { result, reload, showToast } = setup();
 
     await act(async () => {
@@ -91,5 +94,88 @@ describe('useSeriesScrape', () => {
     expect(showToast).toHaveBeenCalledWith('Identification unavailable', 'error');
     expect(reload).not.toHaveBeenCalled();
     expect(result.current.identificationRevision).toBe(before);
+  });
+});
+
+// 不能记为识别的来源（老后端或自定义来源）：搜索与应用走 scrape-search / scrape-apply，不读识别。
+const PLAIN_PROVIDER = 'legacy';
+
+describe('useSeriesScrape 搜索与刮削', () => {
+  it('opens the search with the provider and series title, then re-searches the typed query from an offset', async () => {
+    const { result, showToast } = setup();
+
+    await act(async () => {
+      await result.current.handleScrape(PLAIN_PROVIDER);
+    });
+    const [first] = stub.requests('GET', '/api/series/5/scrape-search');
+    expect(Object.fromEntries(first.query)).toEqual({ provider: PLAIN_PROVIDER });
+    expect(result.current.showSearchModal).toBe(true);
+    expect(result.current.modalSearchQuery).toBe('Title 1');
+    expect(result.current.selectedSearchResult).toEqual(RESULT);
+
+    act(() => result.current.setModalSearchQuery('怪物 & 续'));
+    await act(async () => {
+      await result.current.handleModalReSearch(20);
+    });
+    const [, again] = stub.requests('GET', '/api/series/5/scrape-search');
+    expect(Object.fromEntries(again.query)).toEqual({ provider: PLAIN_PROVIDER, q: '怪物 & 续', offset: '20' });
+    expect(result.current.searchTotal).toBe(1);
+    expect(showToast).toHaveBeenLastCalledWith('series.toast.searchFound {"count":1}', 'success');
+  });
+
+  it('reports the server reason when the search is refused', async () => {
+    stub.on('GET', '/api/series/5/scrape-search', jsonResponse({ error: '来源未配置' }, { status: 400 }));
+    const { result, showToast } = setup();
+
+    await act(async () => {
+      await result.current.handleScrape(PLAIN_PROVIDER);
+    });
+
+    expect(result.current.showSearchModal).toBe(false);
+    expect(showToast).toHaveBeenCalledWith('series.toast.searchFailed: 来源未配置', 'error');
+  });
+
+  it('applies a result from a non-identification source through scrape-apply and reports the queued review', async () => {
+    stub.on('POST', '/api/series/5/scrape-apply', { success: true, outcome: 'queued', field_count: 3 });
+    const { result, reload, showToast } = setup();
+    await act(async () => {
+      await result.current.handleScrape(PLAIN_PROVIDER);
+    });
+
+    await act(async () => {
+      await result.current.handleApplyMetadata(RESULT);
+    });
+
+    const [req] = stub.requests('POST', '/api/series/5/scrape-apply');
+    expect(req.query.get('provider')).toBe(PLAIN_PROVIDER);
+    expect(req.headers.get('Content-Type')).toBe('application/json');
+    expect(req.body).toEqual(RESULT);
+    expect(showToast).toHaveBeenLastCalledWith('series.toast.metadataReviewQueued {"count":3}', 'success');
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('runs the LLM scrape directly and localizes its outcome', async () => {
+    stub.on('POST', '/api/series/5/scrape', { outcome: 'all_locked' });
+    const { result, showToast } = setup();
+
+    await act(async () => {
+      await result.current.handleScrape('llm');
+    });
+
+    const [req] = stub.requests('POST', '/api/series/5/scrape');
+    expect(req.body).toEqual({ provider: 'llm' });
+    expect(showToast).toHaveBeenCalledWith('series.toast.scrapeAllLocked', 'success');
+  });
+
+  it('shows the localized fallback when the LLM scrape never reaches the server', async () => {
+    stub.on('POST', '/api/series/5/scrape', networkError());
+    const { result, showToast } = setup();
+
+    await act(async () => {
+      await result.current.handleScrape('llm');
+    });
+
+    expect(showToast).toHaveBeenCalledWith('series.toast.scrapeFailed: series.toast.scrapeFailed', 'error');
+    expect(result.current.isScraping).toBe(false);
   });
 });
