@@ -90,8 +90,10 @@ function mockApi(role: 'admin' | 'regular') {
   }) as never);
   vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
   vi.spyOn(apiClient, 'put').mockResolvedValue({ data: {} } as never);
-  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
-  fetchStub().on('GET', '/api/auth/status', { setup_required: false, authenticated: true, csrf_token: 'csrf', user: { id: 1, username: role, role, display_name: role, must_change_password: false } });
+  // 状态探测与刮削源列表走 fetch：登录态由 fetchStub 再答一次，刮削源照旧答空。
+  fetchStub()
+    .on('GET', '/api/auth/status', { setup_required: false, authenticated: true, csrf_token: 'csrf', user: { id: 1, username: role, role, display_name: role, must_change_password: false } })
+    .on('GET', '/api/metadata/providers', []);
 }
 
 async function renderPage(role: 'admin' | 'regular') {

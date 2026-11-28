@@ -84,8 +84,8 @@ function mockApi() {
     return Promise.resolve({ data: [] });
   }) as never);
   vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
-  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
-  fetchStub().on('GET', '/api/auth/status', admin);
+  // 状态探测与刮削源列表走 fetch：登录态由 fetchStub 再答一次，刮削源照旧答空。
+  fetchStub().on('GET', '/api/auth/status', admin).on('GET', '/api/metadata/providers', []);
 }
 
 // 用例读回筛选状态，验证返回资料库后筛选与页码还在。
