@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { apiClient } from '../../../api/client';
-import { getApiErrorMessage } from '../../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 
 import type { Series } from '../types';
 
@@ -37,7 +36,13 @@ export function useLibraryCardActions({
       event.preventDefault();
       event.stopPropagation();
       try {
-        await apiClient.post('/api/series/bulk-update', { series_ids: [series.id], is_favorite: !series.is_favorite });
+        const res = await fetch('/api/series/bulk-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify({ series_ids: [series.id], is_favorite: !series.is_favorite }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
         invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
         patchSeries(series.id, { is_favorite: !series.is_favorite });
       } catch (err) {
@@ -54,7 +59,12 @@ export function useLibraryCardActions({
       event.stopPropagation();
       setRescanningId(series.id);
       try {
-        await apiClient.post(`/api/series/${series.id}/rescan?force=true`);
+        const res = await fetch(`/api/series/${series.id}/rescan${query({ force: true })}`, {
+          method: 'POST',
+          headers: { ...localeHeaders(), ...csrfHeaders() },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
         showToast(t('home.seriesRescanQueued'), 'success');
       } catch (err) {
         showToast(`${t('home.seriesRescanFailed')}: ${getApiErrorMessage(err, t('home.seriesRescanFailed'))}`, 'error');

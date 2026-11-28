@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { apiClient } from '../api/client';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { FolderHeart, Loader2 } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { modalPrimaryButtonClass, modalSectionClass } from './ui/modalStyles';
@@ -25,15 +25,24 @@ export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: 
     const [addingTo, setAddingTo] = useState<number | null>(null);
 
     useEffect(() => {
-        apiClient.get('/api/collections/')
-            .then(res => setCollections(res.data || []))
+        fetch('/api/collections/', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+            .then(async res => {
+                await throwIfNotOk(res);
+                setCollections(((await res.json()) as Collection[] | null) || []);
+            })
             .catch(err => console.error(err))
             .finally(() => setLoading(false));
     }, []);
 
     const handleAddToCollection = (collectionId: number) => {
         setAddingTo(collectionId);
-        apiClient.post(`/api/collections/${collectionId}/series`, { series_ids: seriesIds })
+        fetch(`/api/collections/${collectionId}/series`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+            body: JSON.stringify({ series_ids: seriesIds }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        })
+            .then(throwIfNotOk)
             .then(() => {
                 onSuccess();
                 setTimeout(() => onClose(), 500); // 稍微延迟关闭以显示反馈

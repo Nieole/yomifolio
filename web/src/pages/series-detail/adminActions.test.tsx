@@ -13,6 +13,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { apiClient } from '../../api/client';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
+import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
@@ -89,6 +90,10 @@ function mockApi(role: 'admin' | 'regular') {
   }) as never);
   vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
   vi.spyOn(apiClient, 'put').mockResolvedValue({ data: {} } as never);
+  // 状态探测与刮削源列表走 fetch：登录态由 fetchStub 再答一次，刮削源照旧答空。
+  fetchStub()
+    .on('GET', '/api/auth/status', { setup_required: false, authenticated: true, csrf_token: 'csrf', user: { id: 1, username: role, role, display_name: role, must_change_password: false } })
+    .on('GET', '/api/metadata/providers', []);
 }
 
 async function renderPage(role: 'admin' | 'regular') {

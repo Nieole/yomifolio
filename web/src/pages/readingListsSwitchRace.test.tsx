@@ -14,7 +14,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { REQUEST_TIMEOUT_MS } from '../api/http';
-import { fetchStub, hang } from '../test/fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, type StubHandler } from '../test/fetchStub';
 import ReadingLists from './ReadingLists';
 
 const mocks = vi.hoisted(() => ({ isAdmin: false }));
@@ -170,6 +170,21 @@ describe('阅读清单的系列搜索', () => {
     vi.useRealTimers();
 
     expect(await screen.findByText(zhCN['readingLists.toast.searchFailed'])).toBeTruthy();
+  });
+
+  it.each<[string, StubHandler]>([
+    ['服务端报错', () => jsonResponse({ error: 'search index unavailable' }, { status: 500 })],
+    ['断网', networkError()],
+  ])('%s时提示搜索失败，并清掉上一个词的命中', async (_name, failure) => {
+    stubSearchPage().on('GET', '/api/search', (req) => (req.query.get('q') === '孤' ? { hits: [{ id: 's_7', fields: { title: '孤独摇滚' } }] } : failure(req)));
+    const input = await searchBox();
+    fireEvent.change(input, { target: { value: '孤' } });
+    expect(await screen.findByText('孤独摇滚')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '孤独' } });
+
+    expect(await screen.findByText(zhCN['readingLists.toast.searchFailed'])).toBeTruthy();
+    expect(screen.queryByText('孤独摇滚')).toBeNull();
   });
 
   it('接着输入时静默放弃旧请求，只显示新词的命中', async () => {
