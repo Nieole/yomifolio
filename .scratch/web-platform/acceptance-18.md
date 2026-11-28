@@ -41,3 +41,32 @@
 - 用共享笔记里的 `browser/serve.mjs` 伺服本票分支的 `web/dist`（端口 4118，默认桩），再用 `browser/open.mjs` 在无头 Chrome 150 里打开 `/library/1`，等 3 秒。
 - 结果：资料库页正常渲染出 40 个系列；没有 console 输出，也没有未捕获异常；服务日志里没有 `MISS`。
 - 输出和截图在笔记目录的 `screens/18/` 下：`open-library.out`、`serve.log`、`library-desktop.png`。
+
+## 全量门禁（`scripts/check.sh --full`）
+
+### 2026-11-28，评审修复之后
+
+- 分支 `wp/review-fixes`，提交 `dac17cca`（基于集成分支 tip `fd752ee9`，含 18 张票与评审修复）。
+- 结果：`CHECK DONE exit=0`。
+
+| 步骤 | 结果 | 用时 |
+|---|---|---|
+| frontend（`npm ls`、lint、test、build） | ok | 94s |
+| gofmt | ok | 1s |
+| vet | ok | 12s |
+| golangci-lint | ok | 23s |
+| sqlc 生成物漂移 | ok | 8s |
+| tsgen 生成物漂移 | ok | 2s |
+| doc-style | ok | 15s |
+| license | ok | 0s |
+| scripts-test | ok | 6s |
+| go-test | ok | 200s |
+| race | ok | 1661s |
+| cgo-build | ok | 5s |
+| govulncheck | ok | 31s |
+| actionlint | ok | 5s |
+
+### 票 18 实现时
+
+- 分支 `wp/18-remove-axios`，在合进 `38ce401b` 之前跑过一次。
+- 结果：`CHECK DONE exit=0`，race 用了 1671s。
