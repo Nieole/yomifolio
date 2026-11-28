@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Layout from '../Layout';
 import { AuthProvider } from '../../auth/AuthProvider';
@@ -12,10 +12,16 @@ import { apiClient } from '../../api/client';
 import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import type { SearchHit } from './types';
 
+// Layout 懒加载搜索弹窗。渲染前先把它的模块载好，挂载再放进 async act：懒加载在 act 里就解析，不会先提交
+// Suspense 后备、再按 React 的 FALLBACK_THROTTLE_MS 节流空等才揭示；冷 worker 里首次渲染整个外壳的 CPU
+// 也不再挤在 open 那次 findBy 的期限里。
+beforeAll(async () => {
+  await import('./SearchModal');
+});
 const original = apiClient.defaults.adapter;
 afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); });
 function Path() { return <output data-testid="path">{useLocation().pathname}</output>; }
-function mount() {
+async function mount() {
   vi.stubGlobal('EventSource', class { close() {} });
   const pending: { signal: AbortSignal | undefined; url: string; finish: (hits: SearchHit[], more?: boolean, cursor?: string) => void; fail: (code?: string) => void }[] = [];
   // The shell's other requests are answered on both transports while they move from apiClient to fetch.
@@ -31,11 +37,11 @@ function mount() {
     return reply.promise;
   });
   // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进 open 的等待。
-  render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>
+  await act(async () => { render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>
     <ApplicationSessionProvider identity="reader-1" isAdmin={false}>
       <Path /><Routes><Route element={<Layout />}><Route path="*" element={<div>Page</div>} /></Route></Routes>
     </ApplicationSessionProvider>
-  </AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
+  </AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>); });
   return pending;
 }
 const hit = (id: string, title: string): SearchHit => ({ id, score: 0.5, fields: { id, cover_path: '', series_name: '', title, type: id.startsWith('s_') ? 'series' : 'book' } });
@@ -49,7 +55,7 @@ const change = (input: HTMLElement, value: string) => fireEvent.change(input, { 
 const key = (input: HTMLElement, value: string) => fireEvent.keyDown(input, { key: value });
 
 it('real layout/modal announces wait, failure and immediate retry; only successful zero is empty', async () => {
-  const pending = mount();
+  const pending = await mount();
   const input = await open();
   expect(screen.getByText('支持全局模糊检索、键盘上下方向键导航')).toBeTruthy();
   change(input, 'first');
@@ -71,7 +77,7 @@ it('real layout/modal announces wait, failure and immediate retry; only successf
 });
 
 it('real layout only navigates current hits, clamps keys and keeps series/book destinations', async () => {
-  const pending = mount();
+  const pending = await mount();
   let input = await open();
   change(input, 'first');
   await waitFor(() => expect(pending).toHaveLength(1));
@@ -102,7 +108,7 @@ it('real layout only navigates current hits, clamps keys and keeps series/book d
 });
 
 it('modal close/reopen, rapid typing and reset cannot be backfilled by late responses or errors', async () => {
-  const pending = mount();
+  const pending = await mount();
   let input = await open();
   change(input, 'before close');
   await waitFor(() => expect(pending).toHaveLength(1));
@@ -132,7 +138,7 @@ it('modal close/reopen, rapid typing and reset cannot be backfilled by late resp
 
 
 it('continues one batch at a time, keeps selection/cursor on failure, deduplicates and restarts invalid cursors explicitly', async () => {
-  const pending = mount();
+  const pending = await mount();
   const input = await open();
   change(input, 'needle');
   await waitFor(() => expect(pending).toHaveLength(1));
@@ -173,7 +179,7 @@ it('continues one batch at a time, keeps selection/cursor on failure, deduplicat
 
 for (const action of ['query', 'target', 'close', 'reset'] as const) {
   it(`isolates an abandoned old append after ${action}`, async () => {
-    const pending = mount();
+    const pending = await mount();
     let input = await open();
     change(input, 'first');
     await waitFor(() => expect(pending).toHaveLength(1));
@@ -205,7 +211,7 @@ it.each([
   ['isComposing', { isComposing: true }],
   ['keyCode 229', { keyCode: 229 }],
 ])('real layout leaves Enter, arrows and Escape to the input method while composing (%s)', async (_label, composing) => {
-  const pending = mount();
+  const pending = await mount();
   const input = await open();
   change(input, 'needle');
   await waitFor(() => expect(pending).toHaveLength(1));
