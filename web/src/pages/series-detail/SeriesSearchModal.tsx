@@ -172,7 +172,6 @@ export function SeriesSearchModal({
       description={t(identifying ? 'series.searchModal.identifyDescription' : 'series.searchModal.description', { provider: providerLabel || t('series.searchModal.externalSource') })}
       icon={<Globe className="h-5 w-5" />}
       size="wide"
-      zIndexClassName="z-60"
       panelClassName="max-w-7xl"
       bodyClassName="min-h-0 overflow-hidden p-0"
       headerContent={
@@ -464,7 +463,6 @@ export function SeriesSearchModal({
       <ConfirmDialog
         open={confirmingExcluded !== null}
         tone="warning"
-        zIndexClassName="z-70"
         title={t('series.searchModal.liftExclusionTitle')}
         description={t('series.searchModal.liftExclusionDescription', { title: confirmingExcluded?.Title ?? '' })}
         confirmLabel={t('series.searchModal.liftExclusionConfirm')}

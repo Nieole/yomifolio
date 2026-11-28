@@ -43,6 +43,8 @@ async function open() {
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
   return await screen.findByPlaceholderText('输入关键字搜索...');
 }
+// 弹窗里有两个 status：搜索自己的状态，和排在 dialog 最后的提示出口。
+const searchStatus = () => within(screen.getByRole('dialog')).getAllByRole('status')[0];
 const change = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
 const key = (input: HTMLElement, value: string) => fireEvent.keyDown(input, { key: value });
 
@@ -51,19 +53,19 @@ it('real layout/modal announces wait, failure and immediate retry; only successf
   const input = await open();
   expect(screen.getByText('支持全局模糊检索、键盘上下方向键导航')).toBeTruthy();
   change(input, 'first');
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('等待搜索');
+  expect(searchStatus().textContent).toContain('等待搜索');
   expect(screen.queryByText('未找到符合条件的漫画')).toBeNull();
   key(input, 'ArrowUp'); key(input, 'ArrowDown'); key(input, 'Enter');
   expect(screen.getByTestId('path').textContent).toBe('/');
   await waitFor(() => expect(pending).toHaveLength(1));
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('正在搜索');
+  expect(searchStatus().textContent).toContain('正在搜索');
   await act(async () => pending[0].fail());
   expect(screen.getByRole('alert').textContent).toContain('搜索失败');
   expect(screen.queryByText('未找到符合条件的漫画')).toBeNull();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '重试' })));
   expect(pending).toHaveLength(2); // no 300ms waitFor here
   await act(async () => pending[1].finish([]));
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('未找到符合条件的漫画');
+  expect(searchStatus().textContent).toContain('未找到符合条件的漫画');
   key(input, 'Enter');
   expect(screen.getByTestId('path').textContent).toBe('/');
 });
@@ -135,8 +137,8 @@ it('continues one batch at a time, keeps selection/cursor on failure, deduplicat
   change(input, 'needle');
   await waitFor(() => expect(pending).toHaveLength(1));
   await act(async () => pending[0].finish([hit('s_1', 'First'), hit('s_2', 'Selected')], true, 'cursor-one'));
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('已加载 2 条');
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('还有更多');
+  expect(searchStatus().textContent).toContain('已加载 2 条');
+  expect(searchStatus().textContent).toContain('还有更多');
   key(input, 'ArrowDown');
   const more = screen.getByRole('button', { name: '继续加载' });
   await act(async () => { fireEvent.click(more); fireEvent.click(more); });
@@ -151,7 +153,7 @@ it('continues one batch at a time, keeps selection/cursor on failure, deduplicat
   expect(pending[2].url).toContain('cursor=cursor-one');
   await act(async () => pending[2].finish([hit('s_2', 'Selected'), hit('b_3', 'Third')], true, 'cursor-two'));
   expect(screen.getAllByText('Selected')).toHaveLength(1);
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('已加载 3 条');
+  expect(searchStatus().textContent).toContain('已加载 3 条');
   expect(screen.getByText('Selected').closest('[role=option]')?.getAttribute('aria-selected')).toBe('true');
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '继续加载' })));
   expect(pending[3].url).toContain('cursor=cursor-two');
@@ -163,8 +165,8 @@ it('continues one batch at a time, keeps selection/cursor on failure, deduplicat
   expect(pending[4].url).not.toContain('cursor=');
   expect(screen.queryByText('Selected')).toBeNull();
   await act(async () => pending[4].finish([hit('s_4', 'Restarted')]));
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('已加载 1 条');
-  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('没有更多');
+  expect(searchStatus().textContent).toContain('已加载 1 条');
+  expect(searchStatus().textContent).toContain('没有更多');
   expect(screen.queryByRole('button', { name: '继续加载' })).toBeNull();
 });
 
