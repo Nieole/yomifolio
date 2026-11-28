@@ -24,9 +24,9 @@ describe('csrfHeaders', () => {
 describe('localeHeaders', () => {
   it.each([
     { name: 'no locale set yet', calls: [], expected: {} },
-    { name: 'zh-CN', calls: ['zh-CN'], expected: { 'X-App-Locale': 'zh-CN' } },
-    { name: 'switched to en-US', calls: ['zh-CN', 'en-US'], expected: { 'X-App-Locale': 'en-US' } },
-    { name: 'surrounding whitespace', calls: [' en-US '], expected: { 'X-App-Locale': 'en-US' } },
+    { name: 'zh-CN', calls: ['zh-CN'], expected: { 'X-App-Locale': 'zh-CN', 'Accept-Language': 'zh-CN' } },
+    { name: 'switched to en-US', calls: ['zh-CN', 'en-US'], expected: { 'X-App-Locale': 'en-US', 'Accept-Language': 'en-US' } },
+    { name: 'surrounding whitespace', calls: [' en-US '], expected: { 'X-App-Locale': 'en-US', 'Accept-Language': 'en-US' } },
     { name: 'cleared with an empty string', calls: ['zh-CN', ''], expected: {} },
     { name: 'cleared with null', calls: ['zh-CN', null], expected: {} },
   ])('$name → $expected', ({ calls, expected }) => {

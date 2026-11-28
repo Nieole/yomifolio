@@ -255,7 +255,7 @@ describe('fetchStub CSRF check', () => {
 describe('fetchStub locale check', () => {
   it('installs an app locale, so localeHeaders() has one to send', () => {
     fetchStub();
-    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE });
+    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE, 'Accept-Language': STUB_LOCALE });
   });
 
   it.each(['GET', 'POST'])('rejects and reports a %s without X-App-Locale', async (method) => {
@@ -480,13 +480,13 @@ describe('fetchStub lifecycle', () => {
     const stub = fetchStub();
     expect(globalThis.fetch).toBe(stub.fetch);
     expect(getCsrfToken()).toBe(STUB_CSRF_TOKEN);
-    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE });
+    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE, 'Accept-Language': STUB_LOCALE });
   });
 
   it('restores fetch, the CSRF token and the locale once the test is over', () => {
     expect(globalThis.fetch).toBe(originalFetch);
     expect(getCsrfToken()).toBe('app-token');
-    expect(localeHeaders()).toEqual({ 'X-App-Locale': 'en-US' });
+    expect(localeHeaders()).toEqual({ 'X-App-Locale': 'en-US', 'Accept-Language': 'en-US' });
     setCsrfToken('');
     setRequestLocale('');
   });

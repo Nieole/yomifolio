@@ -29,13 +29,14 @@ export function setRequestLocale(locale: string | undefined | null): void {
 }
 
 /**
- * localeHeaders 返回带界面语言的请求头；还没有语言时返回空对象。后端按它选 `{ error }` 文案的语言。
+ * localeHeaders 返回带界面语言的请求头：X-App-Locale 与 Accept-Language 都设成界面语言，后端按它选
+ * `{ error }` 文案的语言。还没有语言时返回空对象，Accept-Language 用浏览器自带的。
  *
  * 每个请求（含 GET）都展开它，改写类请求再展开 csrfHeaders()：`headers: { ...localeHeaders(), ...csrfHeaders() }`。
- * Accept-Language 由浏览器自带，不用设。测试里 fetchStub 默认检查：有语言时没带它的请求让测试失败。
+ * 测试里 fetchStub 默认检查：有语言时没带它的请求让测试失败。
  */
 export function localeHeaders(): Record<string, string> {
-  return requestLocale ? { 'X-App-Locale': requestLocale } : {};
+  return requestLocale ? { 'X-App-Locale': requestLocale, 'Accept-Language': requestLocale } : {};
 }
 
 /**
