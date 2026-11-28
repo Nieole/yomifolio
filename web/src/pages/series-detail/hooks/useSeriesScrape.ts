@@ -91,7 +91,14 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
 
       setIsScraping(true);
       try {
-        const data = await postScrape(`/api/series/${seriesId}/scrape`, { provider: providerKey });
+        const res = await fetch(`/api/series/${seriesId}/scrape`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify({ provider: providerKey }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
+        const data = (await res.json()) as ScrapeOutcomeResponse;
         // 依据后端稳定的 outcome 结果码决定提示级别并本地化文案，不解析 message 里的文本内容。
         const outcome = data.outcome;
         if (data.scraped || outcome === 'queued') {
@@ -145,7 +152,14 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
       setShowSearchModal(false);
       setIsScraping(true);
       try {
-        const data = await postScrape(`/api/series/${seriesId}/scrape-apply${query({ provider: searchProvider })}`, metadata);
+        const res = await fetch(`/api/series/${seriesId}/scrape-apply${query({ provider: searchProvider })}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify(metadata),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
+        const data = (await res.json()) as ScrapeOutcomeResponse;
         if (data.success) {
           if (data.queued || data.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
           const outcome = data.outcome;
@@ -240,15 +254,4 @@ export async function searchScrapeCandidates(
   });
   await throwIfNotOk(res);
   return (await res.json()) as ScrapeSearchResponse;
-}
-
-async function postScrape(url: string, payload: unknown): Promise<ScrapeOutcomeResponse> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as ScrapeOutcomeResponse;
 }

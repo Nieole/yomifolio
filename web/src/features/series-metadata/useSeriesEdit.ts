@@ -67,15 +67,19 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
     });
   }, [series, tags, authors, links, metadataVersion, isEditing]);
 
-  // 进入编辑时再加载全量 tags / authors；哪一份取不到就当空列表，另一份照常可选。
+  // 进入编辑时再加载全量 tags / authors；哪一份取不到或形状不对就当空列表，另一份照常可选。
   useEffect(() => {
     if (!isEditing) return;
     Promise.all([
-      fetchCandidates<MetaTag>('/api/tags/all'),
-      fetchCandidates<Author>('/api/authors/all'),
+      fetch('/api/tags/all', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as unknown; })
+        .catch(() => null),
+      fetch('/api/authors/all', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as unknown; })
+        .catch(() => null),
     ]).then(([tagList, authorList]) => {
-      setAllTags(tagList);
-      setAllAuthors(authorList);
+      setAllTags(Array.isArray(tagList) ? (tagList as MetaTag[]) : []);
+      setAllAuthors(Array.isArray(authorList) ? (authorList as Author[]) : []);
     });
   }, [isEditing]);
 
@@ -185,16 +189,4 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
     onFormChange,
     save,
   };
-}
-
-// fetchCandidates 取编辑器的全量候选；失败或形状不对时给空列表，编辑照常进行。
-async function fetchCandidates<T>(path: string): Promise<T[]> {
-  try {
-    const res = await fetch(path, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    await throwIfNotOk(res);
-    const data: unknown = await res.json();
-    return Array.isArray(data) ? (data as T[]) : [];
-  } catch {
-    return [];
-  }
 }

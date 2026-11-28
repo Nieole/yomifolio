@@ -38,15 +38,13 @@ function CredentialManager() {
   useEffect(() => {
     alive.current = true;
     let active = true;
-    const read = async <T,>(path: string): Promise<T> => {
-      const res = await fetch(path, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-      await throwIfNotOk(res);
-      return (await res.json()) as T;
-    };
     Promise.all([
-      read<Credential[]>('/api/mcp/credentials'),
-      read<{ id: number; username: string }[]>('/api/users'),
-      read<Choice[]>('/api/libraries'),
+      fetch('/api/mcp/credentials', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Credential[]; }),
+      fetch('/api/users', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as { id: number; username: string }[]; }),
+      fetch('/api/libraries', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Choice[]; }),
     ]).then(([credentials, accounts, libs]) => {
       if (!active) return;
       setRows(credentials);
