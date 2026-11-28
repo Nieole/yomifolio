@@ -6,9 +6,10 @@ import { identifyAsOwner, loadIdentification, ownerPickMessage } from '../../../
 import { isIdentificationSource } from '../../../features/identification/sources';
 import type { SearchResult, Series } from '../types';
 
+// ScrapeSearchResponse 是 scrape-search 的应答；来源没有匹配时 results 是 null。
 interface ScrapeSearchResponse {
-  results?: SearchResult[] | null;
-  total?: number;
+  results: SearchResult[] | null;
+  total: number;
 }
 
 // ScrapeOutcomeResponse 是 scrape 与 scrape-apply 共用的应答：outcome 是稳定的结果码，message 是老后端的兜底文案。
@@ -64,7 +65,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
         setIsScraping(true);
         try {
           const [data, identification] = await Promise.all([
-            searchScrape(seriesId, { provider: providerKey }),
+            searchScrapeCandidates(seriesId, { provider: providerKey }),
             isIdentificationSource(providerKey) ? loadIdentification(seriesId) : Promise.resolve(null),
           ]);
           setSearchIdentification(identification);
@@ -182,7 +183,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
       setIsScraping(true);
       setCurrentOffset(offset);
       try {
-        const data = await searchScrape(seriesId, { provider: searchProvider, q: modalSearchQuery, offset });
+        const data = await searchScrapeCandidates(seriesId, { provider: searchProvider, q: modalSearchQuery, offset });
         if (data.results && data.results.length > 0) {
           setSearchResults(data.results);
           setSelectedSearchResult(data.results[0]);
@@ -225,7 +226,14 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
   };
 }
 
-async function searchScrape(seriesId: string, params: { provider: string; q?: string; offset?: number }): Promise<ScrapeSearchResponse> {
+/**
+ * searchScrapeCandidates 向来源搜系列的候选，详情页与资料库网格的手动搜索弹窗共用。
+ * 不给 q 时后端按系列标题搜，不给 offset 时从第一条起。
+ */
+export async function searchScrapeCandidates(
+  seriesId: number | string,
+  params: { provider: string; q?: string; offset?: number },
+): Promise<ScrapeSearchResponse> {
   const res = await fetch(`/api/series/${seriesId}/scrape-search${query(params)}`, {
     headers: localeHeaders(),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

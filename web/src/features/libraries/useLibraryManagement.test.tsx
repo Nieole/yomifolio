@@ -50,6 +50,11 @@ it('navigates the directory browser by path',async()=>{
  act(()=>result.current.navigateDirectoryBrowser('/media/a b'));
  await waitFor(()=>expect(result.current.browseCurrent).toBe('/media/a b'));
  expect(result.current.browseDirs).toEqual([{name:'a b',path:'/media/a b'}]);
+ // 打开时不带 path；按路径翻时空路径也照常写出 path=。
+ act(()=>result.current.openDirectoryBrowser());
+ act(()=>result.current.navigateDirectoryBrowser(''));
+ await waitFor(()=>expect(stub.requests('GET','/api/browse-dirs')).toHaveLength(3));
+ expect(stub.requests('GET','/api/browse-dirs').map(req=>req.query.get('path'))).toEqual(['/media/a b',null,'']);
 });
 
 it('explains each validation issue the server reports for a new library',async()=>{
