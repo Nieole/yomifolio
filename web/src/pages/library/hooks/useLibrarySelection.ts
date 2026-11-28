@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { apiClient } from '../../../api/client';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { Series } from '../types';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 
@@ -104,10 +104,13 @@ export function useLibrarySelection({
     async (isFav: boolean) => {
       if (selectedSeries.length === 0) return;
       try {
-        await apiClient.post('/api/series/bulk-update', {
-          series_ids: selectedSeries,
-          is_favorite: isFav,
+        const res = await fetch('/api/series/bulk-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify({ series_ids: selectedSeries, is_favorite: isFav }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
+        await throwIfNotOk(res);
         invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
         if (active.current !== scope) return;
         clearSelection();

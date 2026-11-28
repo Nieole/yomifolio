@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter, Route, Routes, useParams } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
@@ -75,17 +74,13 @@ function mockApi() {
     csrf_token: 'csrf',
     user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
   };
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: admin });
-    if (url.includes('/context')) return Promise.resolve({ data: CONTEXT });
-    if (url.includes('/api/series/search')) {
-      return Promise.resolve({ data: { items: [CARD_SERIES], total: 1, next_cursor: '' } });
-    }
-    return Promise.resolve({ data: [] });
-  }) as never);
-  vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
-  // 状态探测走 fetch：同一份登录态由 fetchStub 再答一次。
-  fetchStub().on('GET', '/api/auth/status', admin);
+  const search = { items: [CARD_SERIES], total: 1, next_cursor: '' };
+  fetchStub()
+    .on('GET', '/api/auth/status', admin)
+    .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/series/search', search)
+    .on('GET', `/api/series/${SERIES_ID}/context`, CONTEXT)
+    .on('GET', `/api/series/${SERIES_ID}/franchise`, []);
 }
 
 // 用例读回筛选状态，验证返回资料库后筛选与页码还在。

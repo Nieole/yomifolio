@@ -1,8 +1,6 @@
 import { useCallback, useState } from 'react';
-import { apiClient } from '../../../api/client';
-import { getApiErrorMessage } from '../../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { SeriesFailedTask } from '../types';
-
 
 interface UseSeriesFailedTasksParams {
   seriesId: string | undefined;
@@ -18,11 +16,21 @@ export function useSeriesFailedTasks({ seriesId, setFailedTasks, showToast, t }:
     async (taskId: number) => {
       setRetryingTaskId(taskId);
       try {
-        await apiClient.post(`/api/system/tasks/${taskId}/retry`);
+        const retried = await fetch(`/api/system/tasks/${taskId}/retry`, {
+          method: 'POST',
+          headers: { ...localeHeaders(), ...csrfHeaders() },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(retried);
         showToast(t('series.toast.retryTaskQueued'), 'success');
         if (seriesId) {
-          const res = await apiClient.get(`/api/system/tasks?scope=series&scope_id=${seriesId}&status=failed&limit=5`);
-          setFailedTasks(Array.isArray(res.data) ? res.data : []);
+          const res = await fetch(`/api/system/tasks${query({ scope: 'series', scope_id: seriesId, status: 'failed', limit: 5 })}`, {
+            headers: localeHeaders(),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+          await throwIfNotOk(res);
+          const tasks: unknown = await res.json();
+          setFailedTasks(Array.isArray(tasks) ? (tasks as SeriesFailedTask[]) : []);
         }
       } catch (err) {
         showToast(getApiErrorMessage(err, t('series.toast.retryTaskFailed')), 'error');

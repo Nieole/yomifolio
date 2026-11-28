@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { csrfHeaders, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -15,6 +15,21 @@ interface Conflict {
 }
 interface DeleteResponse { deleted?: boolean; status?: string; warnings?: string[] }
 interface DeleteFailure extends DeleteResponse { code?: string; conflicts?: Conflict[]; cancellation_requested?: number[]; exited_runs?: number[]; cancellation_failed?: number[]; drain_timed_out?: boolean }
+
+async function deleteLibrary(id: string | number): Promise<DeleteResponse> {
+  const res = await fetch(`/api/libraries/${id}`, {
+    method: 'DELETE',
+    headers: { ...localeHeaders(), ...csrfHeaders() },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as DeleteResponse;
+}
+
+// deleteFailure 取出删除被拒时的错误体：已提交的删除、冲突与取消明细都在里面；拿不到响应时为 undefined。
+function deleteFailure(error: unknown): DeleteFailure | undefined {
+  return error instanceof HttpError && typeof error.body === 'object' && error.body !== null ? error.body as DeleteFailure : undefined;
+}
 
 export function DeleteLibraryDialog({ library, onClose, onDeleted }: {
   library: LibraryTarget | null;
@@ -44,13 +59,13 @@ export function DeleteLibraryDialog({ library, onClose, onDeleted }: {
     setConflicts([]);
     setRestoreFailed(false);
     setCancellation({});
-    void request.run(() => apiClient.delete<DeleteResponse>(`/api/libraries/${library.id}`), {
+    void request.run(() => deleteLibrary(library.id), {
       onSuccess: response => {
-        if (response.data.deleted || response.data.status === 'deleted') onDeleted(library, response.data.warnings ?? []);
+        if (response.deleted || response.status === 'deleted') onDeleted(library, response.warnings ?? []);
         else setFailure('layout.toast.deleteFailed');
       },
       onError: error => {
-        const data = isAxiosError<DeleteFailure>(error) ? error.response?.data : undefined;
+        const data = deleteFailure(error);
         if (data?.deleted) { onDeleted(library, data.warnings ?? []); return; }
         setFailure(data?.drain_timed_out ? 'libraryDelete.timedOut' : data?.code === 'library_busy' ? 'libraryDelete.busy' : data?.code === 'library_delete_cancelled' ? 'libraryDelete.cancelled' : 'layout.toast.deleteFailed');
         setCancellation(data ?? {});

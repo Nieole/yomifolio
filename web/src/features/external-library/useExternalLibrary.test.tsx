@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { apiClient } from '../../api/client';
+import { fetchStub, jsonResponse, type StubRequest } from '../../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 import { useExternalLibrary } from './useExternalLibrary';
 import type { PropsWithChildren } from 'react';
@@ -14,7 +14,10 @@ class Source {
   constructor() { Source.current = this; }
   close() {}
 }
-const adapter = apiClient.defaults.adapter;
+const SESSION_CREATE = /^\/api\/libraries\/\d+\/external-libraries\/session$/;
+const SESSION_READ = /^\/api\/libraries\/\d+\/external-libraries\/session\/[^/]+$/;
+const COVERAGE = /^\/api\/libraries\/\d+\/external-libraries\/session\/[^/]+\/series$/;
+const TRANSFER = /^\/api\/libraries\/\d+\/external-libraries\/session\/[^/]+\/transfer$/;
 const ids = [7];
 const onError = vi.fn();
 function wrapper({ children }: PropsWithChildren) { return <ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider>; }
@@ -25,22 +28,32 @@ function setup() {
     refresh: useLibraryRefresh({ libraryId: id }),
   }), { initialProps: { id: '1' }, wrapper });
 }
-afterEach(() => { cleanup(); apiClient.defaults.adapter = adapter; vi.unstubAllGlobals(); localStorage.clear(); onError.mockClear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); onError.mockClear(); });
+
+// stubReadySession 应答一个就绪的外部会话 s1：开扫描、传输与读会话都回它；覆盖结果与运行列表由用例给。
+function stubReadySession(coverage: (req: StubRequest) => unknown, tasks: unknown[] = []) {
+  const session = { session_id: 's1', library_id: 1, status: 'ready', external_path: '/device' };
+  return fetchStub()
+    .on('POST', SESSION_CREATE, { session, task_key: 'scan' })
+    .on('POST', TRANSFER, { task_key: 'transfer' })
+    .on('GET', SESSION_READ, session)
+    .on('GET', COVERAGE, coverage)
+    .on('GET', '/api/system/tasks', tasks);
+}
 
 it('keeps the transfer active through pause and resume, then refreshes committed coverage', async () => {
   let matched = 1;
-  apiClient.defaults.adapter = async config => {
-    const url = config.url ?? '';
-    const session = { session_id: 's1', library_id: 1, status: 'ready', external_path: '/device' };
-    const data = config.method === 'post' ? url.endsWith('/transfer') ? { task_key: 'transfer' } : { session, task_key: 'scan' }
-      : url.endsWith('/series') ? [{ series_id: 7, external_match_count: matched, external_total_count: 2, external_sync_status: matched === 2 ? 'complete' : 'partial' }] : session;
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  const stub = stubReadySession(() => [{ series_id: 7, external_match_count: matched, external_total_count: 2, external_sync_status: matched === 2 ? 'complete' : 'partial' }]);
   const view = setup();
   act(() => view.result.current.external.setExternalPath('/device'));
   await act(async () => view.result.current.external.startExternalLibraryScan());
   await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
   await waitFor(() => expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(1));
+  expect(stub.requests('POST', SESSION_CREATE).map(req => [req.path, req.body])).toEqual([['/api/libraries/1/external-libraries/session', { external_path: '/device', ignore_extension: false }]]);
+  expect(stub.requests('POST', TRANSFER).map(req => [req.path, req.body])).toEqual([['/api/libraries/1/external-libraries/session/s1/transfer', { series_ids: [7] }]]);
+  const [coverage] = stub.requests('GET', COVERAGE);
+  expect(coverage.query.get('ids')).toBe('7');
+  expect(coverage.query.get('_ts')).toMatch(/^\d+$/);
   const push = async (sequence: number, status: string) => {
     await act(async () => Source.current.onmessage?.({ data: 'run_snapshot:' + JSON.stringify({ sequence, prev: sequence - 1, run: { type: 'transfer_external_library', scope_id: 1, status, labels: { session_id: 's1' } } }) }));
   };
@@ -59,7 +72,7 @@ it.each([
   ['external_root_overlap', 'home.external.rootOverlap'],
   ['external_root_unresolvable', 'home.external.rootUnresolvable'],
 ])('explains %s without creating a session', async (code, message) => {
-  apiClient.defaults.adapter = async () => { throw { isAxiosError: true, response: { data: { code } } }; };
+  fetchStub().on('POST', SESSION_CREATE, jsonResponse({ error: code, code }, { status: 409 }));
   const view = setup();
   act(() => view.result.current.external.setExternalPath('/device'));
   await act(async () => { await view.result.current.external.startExternalLibraryScan(); });
@@ -68,10 +81,10 @@ it.each([
 });
 it('discards a scan start response after switching library and keeps device input', async () => {
   let finish: (() => void) | undefined;
-  apiClient.defaults.adapter = async config => {
+  fetchStub().on('POST', SESSION_CREATE, async () => {
     await new Promise<void>(resolve => { finish = resolve; });
-    return { data: { session: { session_id: 'old', library_id: 1, status: 'scanning' }, task_key: 'old' }, status: 200, statusText: 'OK', headers: {}, config };
-  };
+    return { session: { session_id: 'old', library_id: 1, status: 'scanning' }, task_key: 'old' };
+  });
   const view = setup();
   act(() => view.result.current.external.setExternalPath('/device/input'));
   let start: Promise<void>;
@@ -83,21 +96,14 @@ it('discards a scan start response after switching library and keeps device inpu
   expect(view.result.current.external.externalPath).toBe('/device/input');
 });
 it.each(['cancelled', 'failed'])('uses the session to refresh coverage and catalog after partial transfer %s', async status => {
-  const requests: string[] = [];
-  apiClient.defaults.adapter = async config => {
-    const url = config.url ?? ''; requests.push(url);
-    const session = { session_id: 's1', library_id: 1, status: 'ready', external_path: '/device' };
-    const data = config.method === 'post' ? url.endsWith('/transfer') ? { task_key: 'transfer' } : { session, task_key: 'scan' }
-      : url.endsWith('/series') ? [{ series_id: 7, external_match_count: 4, external_total_count: 4, external_sync_status: 'complete' }] : session;
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  const stub = stubReadySession(() => [{ series_id: 7, external_match_count: 4, external_total_count: 4, external_sync_status: 'complete' }]);
   const view = setup();
   act(() => view.result.current.external.setExternalPath('/device'));
   await act(async () => view.result.current.external.startExternalLibraryScan());
   await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
-  const before = requests.length;
+  const before = stub.calls.length;
   await act(async () => Source.current.onmessage?.({ data: 'run_snapshot:' + JSON.stringify({ sequence: 1, prev: 0, run: { type: 'transfer_external_library', status, labels: { session_id: 's1' }, message_params: { added: '1', committed_book_ids: '21' } } }) }));
-  expect(requests.slice(before).some(url => url.endsWith('/s1'))).toBe(true);
+  expect(stub.calls.slice(before).some(req => req.path.endsWith('/s1'))).toBe(true);
   expect(view.result.current.refresh).toBe(1);
   expect(view.result.current.external.externalTransferTaskKey).toBeNull();
   expect(view.result.current.external.externalSeriesMap[7]?.external_sync_status).toBe('complete');
@@ -105,16 +111,14 @@ it.each(['cancelled', 'failed'])('uses the session to refresh coverage and catal
 
 it('does not apply old-library coverage over a newly opened session', async () => {
   let finishOldCoverage: (() => void) | undefined;
-  apiClient.defaults.adapter = async config => {
-    const url = config.url ?? '';
-    const library = url.includes('/libraries/1/') ? 1 : 2;
-    let data: unknown = { session: { session_id: `s${library}`, library_id: library, status: 'ready' }, task_key: 'scan' };
-    if (url.endsWith('/series')) {
+  const libraryOf = (req: StubRequest) => req.path.includes('/libraries/1/') ? 1 : 2;
+  fetchStub()
+    .on('POST', SESSION_CREATE, req => ({ session: { session_id: `s${libraryOf(req)}`, library_id: libraryOf(req), status: 'ready' }, task_key: 'scan' }))
+    .on('GET', COVERAGE, async req => {
+      const library = libraryOf(req);
       if (library === 1) await new Promise<void>(resolve => { finishOldCoverage = resolve; });
-      data = [{ series_id: 7, external_match_count: library, external_total_count: 4, external_sync_status: 'partial' }];
-    }
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+      return [{ series_id: 7, external_match_count: library, external_total_count: 4, external_sync_status: 'partial' }];
+    });
   const view = setup();
   act(() => view.result.current.external.setExternalPath('/device'));
   await act(async () => view.result.current.external.startExternalLibraryScan());
@@ -127,23 +131,36 @@ it('does not apply old-library coverage over a newly opened session', async () =
   expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(2);
 });
 it('recovers a missed transfer terminal after reconnect without a snapshot DOM bridge', async () => {
-  const requests: string[] = [];
-  apiClient.defaults.adapter = async config => {
-    const url = config.url ?? ''; requests.push(url);
-    const session = { session_id: 's1', library_id: 1, status: 'ready' };
-    const data = config.method === 'post' ? url.endsWith('/transfer') ? { task_key: 'transfer' } : { session, task_key: 'scan' }
-      : url.startsWith('/api/system/tasks?') ? [{ run_id: 8, task_id: 3, scope_id: 1, type: 'transfer_external_library', status: 'failed', labels: { session_id: 's1' } }]
-        : url.endsWith('/series') ? [] : session;
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  const stub = stubReadySession(() => [], [{ run_id: 8, task_id: 3, scope_id: 1, type: 'transfer_external_library', status: 'failed', labels: { session_id: 's1' } }]);
   const view = setup();
   act(() => Source.current.onopen?.());
   act(() => view.result.current.external.setExternalPath('/device'));
   await act(async () => view.result.current.external.startExternalLibraryScan());
   await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
-  const before = requests.length;
+  const before = stub.calls.length;
   await act(async () => Source.current.onopen?.());
   expect(view.result.current.external.externalTransferTaskKey).toBeNull();
   expect(view.result.current.refresh).toBe(1);
-  expect(requests.slice(before).filter(url => url.endsWith('/s1'))).toHaveLength(1);
+  expect(stub.calls.slice(before).filter(req => req.path.endsWith('/s1'))).toHaveLength(1);
+  const [tasks] = stub.requests('GET', '/api/system/tasks');
+  expect(Object.fromEntries(tasks.query)).toEqual({ type: 'transfer_external_library', scope: 'library', scope_id: '1', limit: '20' });
+});
+
+it('browses device directories by path and deletes the server session when cleared', async () => {
+  const stub = stubReadySession(() => [])
+    .on('GET', '/api/browse-dirs', req => ({ current: req.query.get('path') ?? '/', parent: '/', dirs: [], drives: [] }))
+    .on('DELETE', SESSION_READ, { deleted: true });
+  const view = setup();
+  act(() => view.result.current.external.openExternalDirectoryBrowser());
+  await waitFor(() => expect(view.result.current.external.externalBrowseCurrent).toBe('/'));
+  act(() => view.result.current.external.navigateExternalDirectoryBrowser('/media/My Device'));
+  await waitFor(() => expect(view.result.current.external.externalBrowseCurrent).toBe('/media/My Device'));
+  expect(stub.requests('GET', '/api/browse-dirs').map(req => req.query.get('path'))).toEqual([null, '/media/My Device']);
+
+  act(() => view.result.current.external.chooseCurrentExternalDirectory());
+  await act(async () => view.result.current.external.startExternalLibraryScan());
+  expect(view.result.current.external.externalSession?.session_id).toBe('s1');
+  await act(async () => view.result.current.external.clearExternalSession());
+  expect(view.result.current.external.externalSession).toBeNull();
+  expect(stub.requests('DELETE', SESSION_READ).map(req => req.path)).toEqual(['/api/libraries/1/external-libraries/session/s1']);
 });

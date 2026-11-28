@@ -11,13 +11,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
+import { fetchStub } from '../../test/fetchStub';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import { fetchStub } from '../../test/fetchStub';
 import type { Book, SeriesContextResponse } from './types';
 import SeriesDetailPage from './index';
 
@@ -64,13 +63,12 @@ function mockApi() {
     csrf_token: 'csrf',
     user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
   };
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: admin });
-    return Promise.resolve({ data: url.endsWith('/context') ? CONTEXT : [] });
-  }) as never);
-  vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
-  // 标记已读走 fetch。
-  const stub = fetchStub().on('POST', '/api/books/bulk-progress', {}).on('GET', '/api/auth/status', admin);
+  const stub = fetchStub()
+    .on('GET', '/api/auth/status', admin)
+    .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/series/1/context', CONTEXT)
+    .on('GET', '/api/series/1/franchise', [])
+    .on('POST', '/api/books/bulk-progress', {});
   return () => stub.requests('POST', '/api/books/bulk-progress').map((req) => req.body);
 }
 

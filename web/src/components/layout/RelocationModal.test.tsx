@@ -4,9 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchStub, jsonResponse, type FetchStub, type StubReply } from '../../test/fetchStub';
 import { RelocationModal } from './RelocationModal';
 
-// 目录浏览（useDirectoryBrowser）还走 apiClient：过渡期两条路都答同一份目录。
-const { browse } = vi.hoisted(() => ({ browse: vi.fn() }));
-vi.mock('../../api/client', () => ({ apiClient: { get: browse }, isAxiosError: () => false }));
 vi.mock('../../i18n/LocaleProvider', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 const directory = { current: '/new', parent: '/', dirs: [], drives: [] };
 const notFound = () => jsonResponse({ error: 'not found' }, { status: 404 });
@@ -40,7 +37,6 @@ it('never presents a restoration check as a migration confirmation', async () =>
 });
 
 beforeEach(() => {
-  browse.mockReset().mockResolvedValue({ data: directory });
   stub = fetchStub();
   answerGets((url) => {
     if (url.includes('latest')) return notFound();

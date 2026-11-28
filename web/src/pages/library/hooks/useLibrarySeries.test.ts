@@ -9,7 +9,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiClient } from '../../../api/client';
+import { fetchStub, type FetchStub } from '../../../test/fetchStub';
 import type { Series } from '../types';
 import { EMPTY_ADVANCED_FILTERS } from './libraryFilterParams';
 import { useLibrarySeries } from './useLibrarySeries';
@@ -22,6 +22,7 @@ let serverSeries: Series[] = [];
 // 假后端每页给哪几条；默认按 limit 等分，去重用例改成相邻两屏重叠。
 let pageItemsFor: (page: number, limit: number) => Series[];
 const requests: string[] = [];
+let stub: FetchStub;
 
 function seriesOf(id: number, readCount = 0): Series {
   return {
@@ -52,21 +53,17 @@ const pagesRequested = () => requests.map((q) => new URLSearchParams(q).get('pag
  * （后端不做 COUNT）；游标 cur-N 表示「第 N 页的起点」，与真实游标链一致。
  */
 function mockSeriesSearch() {
-  vi.spyOn(apiClient, 'get').mockImplementation((async (url: string) => {
-    const query = url.replace('/api/series/search?', '');
-    requests.push(query);
-    const params = new URLSearchParams(query);
-    const limit = Number(params.get('limit') || PAGE_SIZE);
-    const cursor = params.get('cursor');
-    const page = cursor ? Number(cursor.replace('cur-', '')) : Number(params.get('page') || '1');
+  stub.on('GET', '/api/series/search', (req) => {
+    requests.push(req.url.search.slice(1));
+    const limit = Number(req.query.get('limit') || PAGE_SIZE);
+    const cursor = req.query.get('cursor');
+    const page = cursor ? Number(cursor.replace('cur-', '')) : Number(req.query.get('page') || '1');
     return {
-      data: {
-        items: pageItemsFor(page, limit).map((s) => ({ ...s })),
-        total: cursor ? 0 : serverSeries.length,
-        next_cursor: `cur-${page + 1}`,
-      },
+      items: pageItemsFor(page, limit).map((s) => ({ ...s })),
+      total: cursor ? 0 : serverSeries.length,
+      next_cursor: `cur-${page + 1}`,
     };
-  }) as never);
+  });
 }
 
 interface HarnessProps {
@@ -99,7 +96,7 @@ function renderSeries(props: HarnessProps) {
   );
 }
 
-// 推进请求 promise 与在途去重表的 100ms 清理窗口，直到列表静止。
+// 推进请求与响应体的读取，直到列表静止。
 async function settle() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(200);
@@ -115,6 +112,7 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  stub = fetchStub();
   requests.length = 0;
   serverSeries = Array.from({ length: 9 }, (_, i) => seriesOf(i + 1));
   pageItemsFor = (page, limit) => serverSeries.slice((page - 1) * limit, page * limit);
@@ -233,5 +231,32 @@ describe('资料库列表按识别状态筛选', () => {
     const query = new URLSearchParams(requests[0]);
     expect(query.get('identification')).toBe('not_found');
     expect(query.get('status')).toBe('ongoing');
+  });
+});
+
+describe('资料库系列搜索去重', () => {
+  it('两个同时发起的相同搜索只发一次请求，两边拿到同一份数据', async () => {
+    const params = {
+      libId: 'dedup',
+      page: 1,
+      pageSize: PAGE_SIZE,
+      activeTag: null,
+      activeAuthor: null,
+      activeStatus: null,
+      activeLetter: null,
+      advanced: EMPTY_ADVANCED_FILTERS,
+      sortByField: 'name',
+      sortDir: 'asc',
+      refreshTrigger: 0,
+      enabled: true,
+    };
+    const view = renderHook(() => ({ first: useLibrarySeries(params), second: useLibrarySeries(params) }));
+    await settle();
+
+    expect(stub.requests('GET', '/api/series/search')).toHaveLength(1);
+    expect(idsOf(view.result.current.first.allSeries)).toEqual([1, 2, 3]);
+    // Response 的 body 只能读一次：共享的若是 Response，后到的那一边读不出数据、报成失败。
+    expect(idsOf(view.result.current.second.allSeries)).toEqual([1, 2, 3]);
+    expect(view.result.current.second.error).toBeNull();
   });
 });

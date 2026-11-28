@@ -27,11 +27,9 @@ const SIGNED_OUT = { setup_required: false, authenticated: false };
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 it('library query retries and projection patches preserve filters and selection without write effects', async () => {
   vi.stubGlobal('EventSource', Source);
-  const urls: string[] = [];
-  apiClient.defaults.adapter = async config => {
-    urls.push(config.url ?? '');
-    return { data: { items: [{ id: 8, name: 'Filtered series' }], total: 1 }, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  const page = { items: [{ id: 8, name: 'Filtered series' }], total: 1 };
+  apiClient.defaults.adapter = async config => ({ data: page, status: 200, statusText: 'OK', headers: {}, config });
+  const stub = fetchStub().on('GET', '/api/series/search', page).on('GET', '/api/auth/status', SIGNED_OUT);
   const view = renderHook(() => {
     const list = useLibrarySeries({ libId: '1', page: 1, pageSize: 30, activeTag: 'chosen', activeAuthor: null, activeStatus: null, activeLetter: null, advanced: EMPTY_ADVANCED_FILTERS, sortByField: 'name', sortDir: 'asc', refreshTrigger: 0, enabled: true });
     const selection = useLibrarySelection({ libId: '1', allSeries: list.allSeries, onChanged: list.refreshLoadedSeries, onError: () => {} });
@@ -45,7 +43,9 @@ it('library query retries and projection patches preserve filters and selection 
   act(() => view.result.current.list.patchSeries(8, { is_favorite: true }));
   expect(view.result.current.selection.selectedSeries).toEqual([8]);
   expect(view.result.current.revision).toBe(0);
-  expect(urls.filter(url => url.includes('/series/search?')).every(url => url.includes('tags=chosen'))).toBe(true);
+  const searches = stub.requests('GET', '/api/series/search');
+  expect(searches.length).toBeGreaterThan(0);
+  expect(searches.every(req => req.query.get('tags') === 'chosen')).toBe(true);
 });
 
 it('partial reading failure preserves the library selection and exposes committed work', async () => {

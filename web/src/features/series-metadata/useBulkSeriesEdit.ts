@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { apiClient, getApiErrorMessage, isAxiosError } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 
 export interface SelectionEdit {
@@ -31,16 +31,23 @@ export function useBulkSeriesEdit() {
     let data: SelectionResponse;
     let laterError: string | undefined;
     try {
-      const response = await apiClient.post<SelectionResponse>('/api/series/bulk-edit', {
-        series_ids: input.seriesIds,
-        add_tags: input.addTags,
-        remove_tags: input.removeTags,
-        status: input.status,
-        publisher: input.publisher,
+      const res = await fetch('/api/series/bulk-edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({
+          series_ids: input.seriesIds,
+          add_tags: input.addTags,
+          remove_tags: input.removeTags,
+          status: input.status,
+          publisher: input.publisher,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      data = response.data;
+      await throwIfNotOk(res);
+      data = (await res.json()) as SelectionResponse;
     } catch (err) {
-      const response = isAxiosError<SelectionResponse>(err) ? err.response?.data : undefined;
+      // 失败响应体里仍可能报出已提交的那部分：照它刷新，并把后续步骤的报错交给调用方。
+      const response = err instanceof HttpError ? (err.body as SelectionResponse | null) : undefined;
       if (!response || (!response.committed && !response.committed_series_ids?.length)) throw err;
       data = response;
       laterError = getApiErrorMessage(err, '');

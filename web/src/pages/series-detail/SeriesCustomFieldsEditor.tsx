@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { Loader2, Plus, Save, X } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -29,9 +29,12 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
   useEffect(() => {
     if (!seriesId) return;
     setLoading(true);
-    apiClient
-      .get<FieldRow[]>(`/api/series/${seriesId}/custom-fields`)
-      .then((res) => setRows(res.data || []))
+    fetch(`/api/series/${seriesId}/custom-fields`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        return (await res.json()) as FieldRow[] | null;
+      })
+      .then((fields) => setRows(fields || []))
       .catch(() => setRows([]))
       .finally(() => setLoading(false));
   }, [seriesId]);
@@ -44,9 +47,13 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
     if (!seriesId) return;
     setSaving(true);
     try {
-      await apiClient.put(`/api/series/${seriesId}/custom-fields`, {
-        fields: rows.filter((row) => row.key.trim() !== ''),
+      const res = await fetch(`/api/series/${seriesId}/custom-fields`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ fields: rows.filter((row) => row.key.trim() !== '') }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
       showToast(t('customFields.saved'), 'success');
     } catch (err) {
       showToast(getApiErrorMessage(err, t('customFields.saveFailed')), 'error');

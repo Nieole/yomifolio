@@ -1,12 +1,25 @@
 import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { apiClient } from '../../../api/client';
-import { getApiErrorMessage } from '../../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { SeriesIdentification } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification, ownerPickMessage } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
 import type { SearchResult, Series } from '../types';
 
+interface ScrapeSearchResponse {
+  results?: SearchResult[] | null;
+  total?: number;
+}
+
+// ScrapeOutcomeResponse 是 scrape 与 scrape-apply 共用的应答：outcome 是稳定的结果码，message 是老后端的兜底文案。
+interface ScrapeOutcomeResponse {
+  success?: boolean;
+  scraped?: boolean;
+  queued?: boolean;
+  outcome?: string;
+  field_count?: number;
+  message?: string;
+}
 
 interface UseSeriesScrapeParams {
   seriesId: string | undefined;
@@ -50,8 +63,8 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
       if (providerKey !== 'llm') {
         setIsScraping(true);
         try {
-          const [res, identification] = await Promise.all([
-            apiClient.get(`/api/series/${seriesId}/scrape-search?provider=${providerKey}`),
+          const [data, identification] = await Promise.all([
+            searchScrape(seriesId, { provider: providerKey }),
             isIdentificationSource(providerKey) ? loadIdentification(seriesId) : Promise.resolve(null),
           ]);
           setSearchIdentification(identification);
@@ -59,9 +72,9 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           setModalSearchQuery(series?.title?.Valid && series.title.String ? series.title.String : series?.name || '');
           setShowSearchModal(true);
 
-          if (res.data.results && res.data.results.length > 0) {
-            setSearchResults(res.data.results);
-            setSelectedSearchResult(res.data.results[0]);
+          if (data.results && data.results.length > 0) {
+            setSearchResults(data.results);
+            setSelectedSearchResult(data.results[0]);
           } else {
             setSearchResults([]);
             setSelectedSearchResult(null);
@@ -77,12 +90,12 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
 
       setIsScraping(true);
       try {
-        const res = await apiClient.post(`/api/series/${seriesId}/scrape`, { provider: providerKey });
+        const data = await postScrape(`/api/series/${seriesId}/scrape`, { provider: providerKey });
         // 依据后端稳定的 outcome 结果码决定提示级别并本地化文案，不解析 message 里的文本内容。
-        const outcome = res.data.outcome as string | undefined;
-        if (res.data.scraped || outcome === 'queued') {
+        const outcome = data.outcome;
+        if (data.scraped || outcome === 'queued') {
           invalidateLibrary({ areas: ['reviews'] });
-          showToast(t('series.toast.metadataReviewQueued', { count: res.data.field_count ?? 0 }), 'success');
+          showToast(t('series.toast.metadataReviewQueued', { count: data.field_count ?? 0 }), 'success');
           await reload();
         } else if (outcome === 'no_changes') {
           showToast(t('series.toast.noMetadataReviewChanges'), 'success');
@@ -96,7 +109,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           showToast(t('series.toast.scrapeAllLocked'), 'success');
         } else {
           // outcome === 'not_found'，或老后端未返回 outcome 时兜底显示后端 message。
-          showToast(res.data.message || t('series.toast.metadataNotFound'), 'error');
+          showToast(data.message || t('series.toast.metadataNotFound'), 'error');
         }
       } catch (err) {
         showToast(`${t('series.toast.scrapeFailed')}: ${getApiErrorMessage(err, t('series.toast.scrapeFailed'))}`, 'error');
@@ -131,13 +144,13 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
       setShowSearchModal(false);
       setIsScraping(true);
       try {
-        const res = await apiClient.post(`/api/series/${seriesId}/scrape-apply?provider=${searchProvider}`, metadata);
-        if (res.data.success) {
-          if (res.data.queued || res.data.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
-          const outcome = res.data.outcome as string | undefined;
+        const data = await postScrape(`/api/series/${seriesId}/scrape-apply${query({ provider: searchProvider })}`, metadata);
+        if (data.success) {
+          if (data.queued || data.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
+          const outcome = data.outcome;
           let msg: string;
-          if (res.data.queued || outcome === 'queued') {
-            msg = t('series.toast.metadataReviewQueued', { count: res.data.field_count || 0 });
+          if (data.queued || outcome === 'queued') {
+            msg = t('series.toast.metadataReviewQueued', { count: data.field_count || 0 });
           } else if (outcome === 'duplicate_ignored') {
             msg = t('series.toast.scrapeDuplicate');
           } else if (outcome === 'no_changes') {
@@ -147,7 +160,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           } else if (outcome === 'all_locked') {
             msg = t('series.toast.scrapeAllLocked');
           } else {
-            msg = res.data.message || t('series.toast.noMetadataReviewChanges');
+            msg = data.message || t('series.toast.noMetadataReviewChanges');
           }
           showToast(msg, 'success');
           await reload();
@@ -169,14 +182,12 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
       setIsScraping(true);
       setCurrentOffset(offset);
       try {
-        const res = await apiClient.get(
-          `/api/series/${seriesId}/scrape-search?provider=${searchProvider}&q=${encodeURIComponent(modalSearchQuery)}&offset=${offset}`,
-        );
-        if (res.data.results && res.data.results.length > 0) {
-          setSearchResults(res.data.results);
-          setSelectedSearchResult(res.data.results[0]);
-          setSearchTotal(res.data.total || 0);
-          showToast(t('series.toast.searchFound', { count: res.data.results.length }), 'success');
+        const data = await searchScrape(seriesId, { provider: searchProvider, q: modalSearchQuery, offset });
+        if (data.results && data.results.length > 0) {
+          setSearchResults(data.results);
+          setSelectedSearchResult(data.results[0]);
+          setSearchTotal(data.total || 0);
+          showToast(t('series.toast.searchFound', { count: data.results.length }), 'success');
         } else {
           setSearchResults([]);
           setSelectedSearchResult(null);
@@ -212,4 +223,24 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
     handleApplyMetadata,
     handleModalReSearch,
   };
+}
+
+async function searchScrape(seriesId: string, params: { provider: string; q?: string; offset?: number }): Promise<ScrapeSearchResponse> {
+  const res = await fetch(`/api/series/${seriesId}/scrape-search${query(params)}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as ScrapeSearchResponse;
+}
+
+async function postScrape(url: string, payload: unknown): Promise<ScrapeOutcomeResponse> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as ScrapeOutcomeResponse;
 }
