@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
 /**
- * 守 quietPolling 只省轮询途中那些被丢弃的 DOM 转储：同步查询落空与等待超时的报错仍要带上 DOM，
- * 否则红了没人看得出页面停在哪。testing-library 哪天撤了它的私有标记，轮询报错会重新带上 DOM，
- * 这里第一条断言随之变红，提醒 quietPolling 已经不起作用。
+ * 守全局 setup 里的 quietPolling 只省轮询途中那些被丢弃的 DOM 转储：同步查询落空与等待超时的报错仍要
+ * 带上 DOM，否则红了没人看得出页面停在哪。setup 没装上，或 testing-library 撤了它的私有标记，轮询报错
+ * 会重新带上 DOM，这里第一条断言随之变红，提醒 quietPolling 已经不起作用。
  */
 
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { quietPolling } from './quietPolling';
 
-quietPolling();
 afterEach(cleanup);
 
 const MARKER = 'rendered-marker';

@@ -10,9 +10,6 @@ import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { apiClient } from '../../api/client';
 import type { SearchHit } from './types';
-import { quietPolling } from '../../test/quietPolling';
-
-quietPolling();
 
 const original = apiClient.defaults.adapter;
 afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); });

@@ -16,9 +16,6 @@ import { AuthProvider } from './AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
-import { quietPolling } from '../test/quietPolling';
-
-quietPolling();
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), del: vi.fn() }));
 

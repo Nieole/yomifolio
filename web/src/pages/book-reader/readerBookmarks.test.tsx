@@ -5,9 +5,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fetchStub } from '../../test/fetchStub';
 import { BookmarkPanel } from './BookmarkPanel';
 import { useReaderBookmarks } from './useReaderBookmarks';
-import { quietPolling } from '../../test/quietPolling';
-
-quietPolling();
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 

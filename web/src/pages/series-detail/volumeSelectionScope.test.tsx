@@ -20,9 +20,6 @@ import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProvide
 import { fetchStub } from '../../test/fetchStub';
 import type { Book, SeriesContextResponse } from './types';
 import SeriesDetailPage from './index';
-import { quietPolling } from '../../test/quietPolling';
-
-quietPolling();
 
 function makeBook(id: number, volume: string): Book {
   return {

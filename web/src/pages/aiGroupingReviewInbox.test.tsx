@@ -14,9 +14,6 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub } from '../test/fetchStub';
 import AIGroupingReviews from './AIGroupingReviews';
-import { quietPolling } from '../test/quietPolling';
-
-quietPolling();
 
 const LIMIT = 20;
 const TOTAL = 40;
