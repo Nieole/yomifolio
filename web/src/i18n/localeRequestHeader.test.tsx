@@ -6,6 +6,7 @@
  */
 
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, expect, it } from 'vitest';
 
 import { localeHeaders, setRequestLocale } from '../api/http';
@@ -43,6 +44,35 @@ it('sends the app locale, and follows a locale switch', async () => {
   act(() => screen.getByText('to-zh').click());
   await waitFor(() => expect(screen.getByTestId('locale').textContent).toBe('zh-CN'));
   act(() => screen.getByText('load').click());
+
+  await waitFor(() => expect(stub.requests('GET', '/api/series')).toHaveLength(2));
+  expect(stub.requests('GET', '/api/series').map((req) => req.headers.get('X-App-Locale'))).toEqual(['en-US', 'zh-CN']);
+});
+
+// 子组件的 effect 先于 LocaleProvider 的 effect 跑：挂载时取数、随语言重新取数的请求，都得已经带上新语言。
+function RefetchOnLocale() {
+  const { locale, setLocale } = useI18n();
+  useEffect(() => {
+    void fetch('/api/series', { headers: localeHeaders() });
+  }, [locale]);
+  return (
+    <div>
+      <span data-testid="locale">{locale}</span>
+      <button type="button" onClick={() => setLocale('zh-CN')}>to-zh</button>
+    </div>
+  );
+}
+
+it('requests fired by effects on mount and on a locale switch already carry the new locale', async () => {
+  const stub = fetchStub();
+  stub.on('GET', '/api/series', { items: [] });
+  render(
+    <LocaleProvider initialLocale="en-US" initialMessages={enUS} fallbackMessages={zhCN}>
+      <RefetchOnLocale />
+    </LocaleProvider>,
+  );
+
+  act(() => screen.getByText('to-zh').click());
 
   await waitFor(() => expect(stub.requests('GET', '/api/series')).toHaveLength(2));
   expect(stub.requests('GET', '/api/series').map((req) => req.headers.get('X-App-Locale'))).toEqual(['en-US', 'zh-CN']);
