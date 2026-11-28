@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../../../api/client';
+import { getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import { useLibraryRefresh } from '../../../session/ApplicationSessionProvider';
 import type {
   Author,
@@ -85,9 +85,13 @@ export function useSeriesContext({ seriesId, refreshTrigger }: UseSeriesContextP
       if (!silent) setLoading(true);
       setError(null);
       try {
-        const res = await apiClient.get<SeriesContextResponse>(`/api/series/${seriesId}/context`);
+        const res = await fetch(`/api/series/${seriesId}/context`, {
+          headers: localeHeaders(),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
+        const data = (await res.json()) as SeriesContextResponse;
         if (requestID !== latestRequestIDRef.current || activeScope.current !== scope) return;
-        const data = res.data;
         setSeries(data.series);
         setBooks(Array.isArray(data.books) ? data.books : []);
         setTags(Array.isArray(data.tags) ? data.tags : []);

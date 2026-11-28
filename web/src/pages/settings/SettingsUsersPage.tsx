@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, ShieldCheck, Trash2, UserPlus, KeyRound } from 'lucide-react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useAuth, type UserRole } from '../../auth/AuthProvider';
@@ -37,9 +37,11 @@ export function SettingsUsersPage() {
 
   const load = () => {
     setLoading(true);
-    apiClient
-      .get<UserRow[]>('/api/users')
-      .then((res) => setUsers(res.data || []))
+    fetch('/api/users', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        setUsers(((await res.json()) as UserRow[] | null) || []);
+      })
       .catch((err) => showToast(getApiErrorMessage(err, t('settingsUsers.loadFailed')), 'error'))
       .finally(() => setLoading(false));
   };
@@ -56,12 +58,19 @@ export function SettingsUsersPage() {
     if (!form.username.trim() || form.password.length < 8) return;
     setCreating(true);
     try {
-      const { data } = await apiClient.post<UserRow>('/api/users', {
-        username: form.username,
-        password: form.password,
-        display_name: form.display_name.trim(),
-        role: form.role,
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({
+          username: form.username,
+          password: form.password,
+          display_name: form.display_name.trim(),
+          role: form.role,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as UserRow;
       showToast(t('settingsUsers.created'), 'success');
       setForm({ username: '', password: '', display_name: '', role: 'regular' });
       setUsers((current) => [...current, data]);
@@ -76,7 +85,14 @@ export function SettingsUsersPage() {
     if (u.role === role) return;
     setBusyId(u.id);
     try {
-      const { data } = await apiClient.patch<UserRow>(`/api/users/${u.id}`, { display_name: u.display_name, role });
+      const res = await fetch(`/api/users/${u.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ display_name: u.display_name, role }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as UserRow;
       setUsers((current) => current.map((item) => item.id === data.id ? data : item));
       if (currentUser?.id === data.id) {
         try { await refreshAuth(); } catch {
@@ -94,7 +110,14 @@ export function SettingsUsersPage() {
     if (!resetTarget || resetPassword.length < 8) return;
     setBusyId(resetTarget.id);
     try {
-      const { data } = await apiClient.post<{ user: UserRow }>(`/api/users/${resetTarget.id}/password`, { password: resetPassword });
+      const res = await fetch(`/api/users/${resetTarget.id}/password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ password: resetPassword }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as { user: UserRow };
       setUsers((current) => current.map((item) => item.id === data.user.id ? data.user : item));
       showToast(t('settingsUsers.resetSuccess'), 'success');
       setResetTarget(null);
@@ -115,7 +138,12 @@ export function SettingsUsersPage() {
     if (!deleteTarget) return;
     setBusyId(deleteTarget.id);
     try {
-      await apiClient.delete(`/api/users/${deleteTarget.id}`);
+      const res = await fetch(`/api/users/${deleteTarget.id}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('settingsUsers.deleted'), 'success');
       setDeleteTarget(null);
       setUsers((current) => current.filter((item) => item.id !== deleteTarget.id));

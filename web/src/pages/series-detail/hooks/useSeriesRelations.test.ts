@@ -1,0 +1,120 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * 守侧栏「系列关系」的请求：候选搜索只在本资料库里找、去掉自己与已关联的系列，增删改各打对应的端点。
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+
+import { fetchStub, jsonResponse } from '../../../test/fetchStub';
+import type { SeriesRelation } from '../types';
+import { useSeriesRelations } from './useSeriesRelations';
+
+const EXISTING: SeriesRelation = { id: 5, target_series_id: 2, target_series_name: '续作', relation_type: 'sequel' };
+
+function setup(relations: SeriesRelation[] = [EXISTING]) {
+  const setRelations = vi.fn();
+  const showToast = vi.fn();
+  const view = renderHook(() => useSeriesRelations({
+    seriesId: '1', libraryId: 3, relations, setRelations, showToast, t: (key: string) => key,
+  }));
+  return { ...view, setRelations, showToast };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('useSeriesRelations', () => {
+  it('searches candidates in this library and leaves out the series itself and existing relations', async () => {
+    const stub = fetchStub().on('GET', '/api/series/search', {
+      items: [{ id: 1, name: '自己' }, { id: 2, name: '续作' }, { id: 7, name: '外传' }],
+    });
+    const { result } = setup();
+
+    act(() => result.current.onSearchChange(' 外传 '));
+
+    await waitFor(() => expect(result.current.relationCandidates.map((c) => c.id)).toEqual([7]));
+    const [req] = stub.requests('GET', '/api/series/search');
+    expect(Object.fromEntries(req.query)).toEqual({ libraryId: '3', q: '外传', limit: '20', page: '1', sortBy: 'name_asc' });
+    expect(result.current.isLoadingCandidates).toBe(false);
+  });
+
+  it('shows no candidates when the search fails', async () => {
+    const stub = fetchStub().on('GET', '/api/series/search', jsonResponse({ error: 'boom' }, { status: 500 }));
+    const { result } = setup();
+
+    act(() => result.current.onSearchChange('外传'));
+
+    await waitFor(() => expect(stub.requests('GET', '/api/series/search')).toHaveLength(1));
+    await waitFor(() => expect(result.current.isLoadingCandidates).toBe(false));
+    expect(result.current.relationCandidates).toEqual([]);
+  });
+
+  it('adds the selected relation, then rereads the relation list', async () => {
+    const reread: SeriesRelation[] = [EXISTING, { id: 6, target_series_id: 7, target_series_name: '外传', relation_type: 'spinoff' }];
+    const stub = fetchStub()
+      .on('GET', '/api/series/search', { items: [{ id: 7, name: '外传' }] })
+      .on('POST', '/api/series/1/relations', {})
+      .on('GET', '/api/series/1/relations', reread);
+    const { result, setRelations, showToast } = setup();
+    act(() => result.current.onSearchChange('外传'));
+    await waitFor(() => expect(result.current.relationCandidates).toHaveLength(1));
+    act(() => result.current.onSelectTarget(7));
+    act(() => result.current.setRelationType('spinoff'));
+
+    await act(async () => result.current.addRelation());
+
+    const [req] = stub.requests('POST', '/api/series/1/relations');
+    expect(req.headers.get('Content-Type')).toBe('application/json');
+    expect(req.body).toEqual({ target_series_id: 7, relation_type: 'spinoff' });
+    expect(setRelations).toHaveBeenCalledWith(reread);
+    expect(showToast).toHaveBeenCalledWith('series.toast.relationAdded', 'success');
+    expect(result.current.selectedTargetId).toBeNull();
+  });
+
+  it('reports the server reason when adding is refused and keeps the selection', async () => {
+    const stub = fetchStub()
+      .on('GET', '/api/series/search', { items: [{ id: 7, name: '外传' }] })
+      .on('POST', '/api/series/1/relations', jsonResponse({ error: '关系已存在' }, { status: 409 }));
+    const { result, setRelations, showToast } = setup();
+    act(() => result.current.onSearchChange('外传'));
+    await waitFor(() => expect(result.current.relationCandidates).toHaveLength(1));
+    act(() => result.current.onSelectTarget(7));
+
+    await act(async () => result.current.addRelation());
+
+    expect(showToast).toHaveBeenCalledWith('关系已存在', 'error');
+    expect(stub.requests('GET', '/api/series/1/relations')).toHaveLength(0);
+    expect(setRelations).not.toHaveBeenCalled();
+    expect(result.current.selectedTargetId).toBe(7);
+  });
+
+  it('deletes and retypes a relation through its own endpoint', async () => {
+    const stub = fetchStub()
+      .on('DELETE', '/api/relations/5', {})
+      .on('PUT', '/api/relations/5', {});
+    const { result, setRelations, showToast } = setup();
+
+    await act(async () => result.current.updateRelation(EXISTING, 'prequel'));
+    await act(async () => result.current.deleteRelation(EXISTING));
+
+    expect(stub.requests('PUT', '/api/relations/5')[0].body).toEqual({ relation_type: 'prequel' });
+    expect(stub.requests('DELETE', '/api/relations/5')).toHaveLength(1);
+    const [[retype], [drop]] = setRelations.mock.calls as [[(prev: SeriesRelation[]) => SeriesRelation[]], [(prev: SeriesRelation[]) => SeriesRelation[]]];
+    expect(retype([EXISTING])).toEqual([{ ...EXISTING, relation_type: 'prequel' }]);
+    expect(drop([EXISTING])).toEqual([]);
+    expect(showToast.mock.calls).toEqual([['series.toast.relationUpdated', 'success'], ['series.toast.relationDeleted', 'success']]);
+  });
+
+  it('keeps the relation when deleting fails', async () => {
+    fetchStub().on('DELETE', '/api/relations/5', jsonResponse({ error: '无权删除' }, { status: 403 }));
+    const { result, setRelations, showToast } = setup();
+
+    await act(async () => result.current.deleteRelation(EXISTING));
+
+    expect(setRelations).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith('无权删除', 'error');
+  });
+});

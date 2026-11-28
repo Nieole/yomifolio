@@ -9,11 +9,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import { apiClient } from '../api/client';
 import { ToastProvider } from '../components/ToastProvider';
 import { SettingsProvider } from '../features/settings-editor';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
+import { fetchStub, jsonResponse, networkError } from '../test/fetchStub';
 import Logs from './Logs';
 import { McpSetupGuide } from './settings/McpSetupGuide';
 import { SettingsConnectionsPage } from './settings/SettingsConnectionsPage';
@@ -55,8 +55,7 @@ const CONFIG = {
   mcp: { public_url: '', allow_lan_http: false },
 };
 
-const ROUTES: Record<string, unknown> = {
-  '/api/system/config': { config: CONFIG, validation: { valid: true, issues: [] }, capabilities: {} },
+const ROUTES: Record<string, object> = {
   '/api/system/client-connections': {
     base_url: 'http://192.168.1.5:8080',
     endpoints: [{
@@ -83,27 +82,26 @@ const ROUTES: Record<string, unknown> = {
     stats: { configured: true, has_password: false, has_valid_sync_key: true, username: 'reader', total_books: 0, hashed_books: 0, unmatched_progress_count: 0, matched_progress_count: 0 },
   },
   '/api/system/koreader/accounts': [{ id: 1, username: 'reader', sync_key: 'sync-key-1', enabled: true, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }],
-  '/api/system/koreader/devices?limit=20': {
+  '/api/system/koreader/devices': {
     summary: { device_count: 0, healthy_devices: 0, attention_devices: 0, total_records: 0, matched_records: 0, unmatched_records: 0, conflict_count: 0, error_conflict_count: 0 },
     devices: [],
     conflicts: [],
   },
 };
 
-function mockApi() {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/system/logs')) {
-      return Promise.resolve({
-        data: { items: [{ time: '2026-01-01T00:00:00Z', level: 'INFO', msg: 'scan done', raw: '{"msg":"scan done"}' }], summary: { total: 1, by_level: { INFO: 1 } } },
-      });
-    }
-    if (url === '/api/system/performance') return Promise.reject(new Error('not needed'));
-    return Promise.resolve({ data: url in ROUTES ? ROUTES[url] : [], headers: { etag: '"one"' } });
-  }) as never);
+function stubApi() {
+  const stub = fetchStub();
+  for (const [path, body] of Object.entries(ROUTES)) stub.on('GET', path, body);
+  stub.on('GET', '/api/system/config', jsonResponse({ config: CONFIG, validation: { valid: true, issues: [] }, capabilities: {} }, { headers: { ETag: '"one"' } }));
+  stub.on('GET', '/api/system/logs', {
+    items: [{ time: '2026-01-01T00:00:00Z', level: 'INFO', msg: 'scan done', raw: '{"msg":"scan done"}' }],
+    summary: { total: 1, by_level: { INFO: 1 } },
+  });
+  stub.on('GET', '/api/system/performance', networkError());
 }
 
 function wrap(node: React.ReactNode) {
-  mockApi();
+  stubApi();
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>{node}</ToastProvider>

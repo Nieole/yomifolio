@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import type { Credential, IssuedCredential, Restrictions } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -38,16 +38,21 @@ function CredentialManager() {
   useEffect(() => {
     alive.current = true;
     let active = true;
+    const read = async <T,>(path: string): Promise<T> => {
+      const res = await fetch(path, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      return (await res.json()) as T;
+    };
     Promise.all([
-      apiClient.get<Credential[]>('/api/mcp/credentials'),
-      apiClient.get<{ id: number; username: string }[]>('/api/users'),
-      apiClient.get<Choice[]>('/api/libraries'),
+      read<Credential[]>('/api/mcp/credentials'),
+      read<{ id: number; username: string }[]>('/api/users'),
+      read<Choice[]>('/api/libraries'),
     ]).then(([credentials, accounts, libs]) => {
       if (!active) return;
-      setRows(credentials.data);
-      setUsers(accounts.data.map((u) => ({ id: u.id, name: u.username })));
-      setLibraries(libs.data);
-      setForm((current) => ({ ...current, user_id: accounts.data[0]?.id || 0 }));
+      setRows(credentials);
+      setUsers(accounts.map((u) => ({ id: u.id, name: u.username })));
+      setLibraries(libs);
+      setForm((current) => ({ ...current, user_id: accounts[0]?.id || 0 }));
     }).catch((err) => { if (active) setError(getApiErrorMessage(err, t('mcp.failed'))); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; alive.current = false; };
@@ -58,13 +63,23 @@ function CredentialManager() {
     if (busy) return;
     setBusy(true); setError(''); setSecret('');
     try {
+      const init = (method: string): RequestInit => ({
+        method,
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify(form),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       if (editing) {
-        const { data } = await apiClient.patch<Credential>(`/api/mcp/credentials/${editing.id}`, form);
+        const res = await fetch(`/api/mcp/credentials/${editing.id}`, init('PATCH'));
+        await throwIfNotOk(res);
+        const data = (await res.json()) as Credential;
         if (!alive.current) return;
         setRows((current) => current.map((row) => row.id === data.id ? data : row));
         setEditing(null);
       } else {
-        const { data } = await apiClient.post<IssuedCredential>('/api/mcp/credentials', form);
+        const res = await fetch('/api/mcp/credentials', init('POST'));
+        await throwIfNotOk(res);
+        const data = (await res.json()) as IssuedCredential;
         if (!alive.current) return;
         const { token, ...credential } = data;
         setRows((current) => [credential, ...current]); setSecret(token);
@@ -77,7 +92,12 @@ function CredentialManager() {
     if (!revoke || busy) return;
     setBusy(true); setError('');
     try {
-      await apiClient.delete(`/api/mcp/credentials/${revoke.id}`);
+      const res = await fetch(`/api/mcp/credentials/${revoke.id}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       if (!alive.current) return;
       setRows((current) => current.map((row) => row.id === revoke.id ? { ...row, revoked: true } : row));
       setRevoke(null); setSecret('');

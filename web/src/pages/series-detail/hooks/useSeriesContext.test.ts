@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { apiClient } from '../../../api/client';
+import { fetchStub, type FetchStub } from '../../../test/fetchStub';
 import type { MetadataReview, SeriesContextResponse } from '../types';
 import { useSeriesContext } from './useSeriesContext';
 import { useSeriesEdit } from '../../../features/series-metadata/useSeriesEdit';
@@ -53,25 +53,25 @@ function contextOf(seriesId: number): SeriesContextResponse {
 
 // /context 一律挂起，由用例决定哪个系列的响应先到——这就是本文件要复现的那个顺序。
 interface PendingRequest {
-  url: string;
+  path: string;
   settle: () => void;
 }
 
 let pending: PendingRequest[] = [];
 
-function mockGet() {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) =>
+function stubContext(): FetchStub {
+  return fetchStub().on('GET', /^\/api\/series\/\d+\/context$/, (req) =>
     new Promise((resolve) => {
-      const id = Number(/^\/api\/series\/(\d+)\/context$/.exec(url)?.[1]);
-      pending.push({ url, settle: () => resolve({ data: Number.isNaN(id) ? [] : contextOf(id) }) });
-    })) as never);
+      const id = Number(/^\/api\/series\/(\d+)\/context$/.exec(req.path)?.[1]);
+      pending.push({ path: req.path, settle: () => resolve(contextOf(id)) });
+    }));
 }
 
 /** 放行某个系列此刻在飞的 /context，模拟它的响应到达。 */
 async function deliver(seriesId: number) {
-  const url = `/api/series/${seriesId}/context`;
-  const hits = pending.filter((p) => p.url === url);
-  pending = pending.filter((p) => p.url !== url);
+  const path = `/api/series/${seriesId}/context`;
+  const hits = pending.filter((p) => p.path === path);
+  pending = pending.filter((p) => p.path !== path);
   await act(async () => {
     hits.forEach((p) => p.settle());
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -91,7 +91,7 @@ afterEach(() => {
 
 describe('useSeriesContext 快速切换系列', () => {
   it('A 的响应晚于 B 到达时，页面内容仍属于 B', async () => {
-    mockGet();
+    stubContext();
     const { result, rerender } = renderContext('1');
 
     // A 还没回来就跳到 B
@@ -108,7 +108,7 @@ describe('useSeriesContext 快速切换系列', () => {
   });
 
   it('切系列期间处于加载态，且不再挂着上一个系列的内容', async () => {
-    mockGet();
+    stubContext();
     const { result, rerender } = renderContext('1');
     await deliver(1);
     expect(result.current.loading).toBe(false);
@@ -132,8 +132,7 @@ describe('useSeriesContext 快速切换系列', () => {
   });
 
   it('切系列后新上下文未到达时，保存不会把上一个系列的内容打到新系列 id 上', async () => {
-    mockGet();
-    const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ data: {} } as never);
+    const stub = stubContext().on('PUT', /^\/api\/series\/info\/\d+$/, {});
     const showToast = vi.fn();
     const { result, rerender } = renderHook(
       ({ id }: { id: string }) => {
@@ -161,6 +160,6 @@ describe('useSeriesContext 快速切换系列', () => {
       void result.current.edit.save();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(put).not.toHaveBeenCalled();
+    expect(stub.requests('PUT', /^\/api\/series\/info\//)).toHaveLength(0);
   });
 });

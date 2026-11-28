@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Info, RefreshCw, Search, Terminal } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
-import { apiClient, getApiErrorMessage } from '../api/client';
+import { REQUEST_TIMEOUT_MS, getApiErrorMessage, localeHeaders, query as queryString, throwIfNotOk } from '../api/http';
 import { isImeComposing } from '../utils/keyboard';
 import { copyFailureKey } from '../utils/clipboard';
 
@@ -77,22 +77,28 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ limit: '300', level: filterLevel });
-      if (appliedQuery) params.set('q', appliedQuery);
-      if (runID) params.set('run_id', runID);
-      // 走 apiClient 而非裸 fetch：后者绕过 401 全局登出与 locale 头。
-      const [logsResp, perfResp] = await Promise.all([
-        apiClient.get<LogsResponse>(`/api/system/logs?${params.toString()}`),
-        apiClient.get('/api/system/performance').catch(() => null),
+      const init = { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
+      // 性能摘要是附带的：它失败不影响日志本身，只是不显示。
+      const [logsData, perfData] = await Promise.all([
+        fetch(`/api/system/logs${queryString({ limit: 300, level: filterLevel, q: appliedQuery || undefined, run_id: runID || undefined })}`, init)
+          .then(async (res) => {
+            await throwIfNotOk(res);
+            return (await res.json()) as LogsResponse;
+          }),
+        fetch('/api/system/performance', init)
+          .then(async (res) => {
+            await throwIfNotOk(res);
+            return (await res.json()) as LogsPerformanceSummary;
+          })
+          .catch(() => null),
       ]);
       if (requestID !== requestIDRef.current) return;
 
-      const logsData = logsResp.data;
       setLogs(logsData.items || []);
       setSummary(logsData.summary || { total: 0, by_level: { DEBUG: 0, ERROR: 0, WARN: 0, INFO: 0 } });
 
-      if (perfResp) {
-        setPerformance(perfResp.data);
+      if (perfData) {
+        setPerformance(perfData);
       }
     } catch (err) {
       if (requestID !== requestIDRef.current) return;

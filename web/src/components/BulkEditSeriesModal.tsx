@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { apiClient, getApiErrorMessage } from '../api/client';
+import { getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useBulkSeriesEdit, type SelectionOutcome } from '../features/series-metadata/useBulkSeriesEdit';
 import { Tags, Loader2, X } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
@@ -35,9 +35,12 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    apiClient
-      .get<{ name: string }[]>('/api/tags/all')
-      .then((res) => setAllTags((res.data || []).map((tag) => tag.name)))
+    fetch('/api/tags/all', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        return (await res.json()) as { name: string }[] | null;
+      })
+      .then((tags) => setAllTags((tags || []).map((tag) => tag.name)))
       .catch(() => setAllTags([]));
   }, []);
 

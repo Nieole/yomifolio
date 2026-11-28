@@ -24,8 +24,7 @@ type HarnessProps = { modalOpen?: boolean } & Partial<Parameters<typeof useLayou
 function Harness({ modalOpen = false, ...handlers }: HarnessProps) {
   useLayoutShortcuts({
     onOpenSearch: () => {},
-    onToggleShortcuts: () => {},
-    onCloseShortcuts: () => {},
+    onOpenShortcuts: () => {},
     onToggleSidebar: () => {},
     onNavigate: () => {},
     ...handlers,
@@ -71,25 +70,25 @@ describe('useLayoutShortcuts 与弹窗的关系', () => {
 describe('useLayoutShortcuts 与键盘布局的关系', () => {
   it('/ 要按 Shift 才打得出的布局上（德语 QWERTZ 的 Shift+7），/ 打开搜索而不是快捷键面板', () => {
     const onOpenSearch = vi.fn();
-    const onToggleShortcuts = vi.fn();
-    render(<Harness onOpenSearch={onOpenSearch} onToggleShortcuts={onToggleShortcuts} />);
+    const onOpenShortcuts = vi.fn();
+    render(<Harness onOpenSearch={onOpenSearch} onOpenShortcuts={onOpenShortcuts} />);
 
     fireEvent.keyDown(document.body, { key: '/', code: 'Digit7', shiftKey: true });
 
     expect(onOpenSearch).toHaveBeenCalledTimes(1);
-    expect(onToggleShortcuts).not.toHaveBeenCalled();
+    expect(onOpenShortcuts).not.toHaveBeenCalled();
   });
 
-  it('真打出问号时开关快捷键面板，无论该布局拿哪个物理键打出它', () => {
+  it('真打出问号时打开快捷键面板，无论该布局拿哪个物理键打出它', () => {
     const onOpenSearch = vi.fn();
-    const onToggleShortcuts = vi.fn();
-    render(<Harness onOpenSearch={onOpenSearch} onToggleShortcuts={onToggleShortcuts} />);
+    const onOpenShortcuts = vi.fn();
+    render(<Harness onOpenSearch={onOpenSearch} onOpenShortcuts={onOpenShortcuts} />);
 
     // 美式 QWERTY 的 Shift+/ 与德语 QWERTZ 的 Shift+ß，key 都是 ?，差别只在物理键 code 上。
     fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true });
     fireEvent.keyDown(document.body, { key: '?', code: 'Minus', shiftKey: true });
 
-    expect(onToggleShortcuts).toHaveBeenCalledTimes(2);
+    expect(onOpenShortcuts).toHaveBeenCalledTimes(2);
     expect(onOpenSearch).not.toHaveBeenCalled();
   });
 });
@@ -97,13 +96,13 @@ describe('useLayoutShortcuts 与键盘布局的关系', () => {
 describe('useLayoutShortcuts 的让位与前缀边界', () => {
   it('焦点在输入框里时，/ ? [ 与 g s 都不触发快捷键', () => {
     const onOpenSearch = vi.fn();
-    const onToggleShortcuts = vi.fn();
+    const onOpenShortcuts = vi.fn();
     const onToggleSidebar = vi.fn();
     const onNavigate = vi.fn();
     render(
       <Harness
         onOpenSearch={onOpenSearch}
-        onToggleShortcuts={onToggleShortcuts}
+        onOpenShortcuts={onOpenShortcuts}
         onToggleSidebar={onToggleSidebar}
         onNavigate={onNavigate}
       />,
@@ -118,7 +117,7 @@ describe('useLayoutShortcuts 的让位与前缀边界', () => {
     fireEvent.keyDown(input, { key: 's' });
 
     expect(onOpenSearch).not.toHaveBeenCalled();
-    expect(onToggleShortcuts).not.toHaveBeenCalled();
+    expect(onOpenShortcuts).not.toHaveBeenCalled();
     expect(onToggleSidebar).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
   });

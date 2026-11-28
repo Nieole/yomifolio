@@ -6,7 +6,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 
 import { useTaskBubbles } from './useTaskBubbles';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
-import { apiClient } from '../../api/client';
+import { fetchStub } from '../../test/fetchStub';
 import { createElement, type PropsWithChildren } from 'react';
 
 class Source {
@@ -92,8 +92,8 @@ describe('useTaskBubbles 的终态清理', () => {
 it('recovers a missed terminal frame for an existing bubble and still expires it', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('EventSource', Source);
-  const adapter = apiClient.defaults.adapter;
-  apiClient.defaults.adapter = async config => ({ data: [{ task_id: TASK_ID, run_id: 9, type: 'scan_library', status: 'completed' }], status: 200, statusText: 'OK', headers: {}, config });
+  const stub = fetchStub();
+  stub.on('GET', '/api/system/tasks', [{ task_id: TASK_ID, run_id: 9, type: 'scan_library', status: 'completed' }]);
   try {
     const { result, unmount } = renderHook(() => useTaskBubbles(), { wrapper });
     act(() => push({ task_id: TASK_ID, run_id: 9, status: 'running' }));
@@ -101,12 +101,13 @@ it('recovers a missed terminal frame for an existing bubble and still expires it
       Source.instances.at(-1)?.onmessage?.({ data: 'run_live:{"sequence":4,"prev":3}' });
     });
     expect(result.current.entries[TASK_ID]?.status).toBe('completed');
+    const [recovery] = stub.requests('GET', '/api/system/tasks');
+    expect(Object.fromEntries(recovery.query)).toEqual({ task_id: String(TASK_ID), limit: '1' });
     act(() => vi.advanceTimersByTime(8000));
     expect(result.current.entries[TASK_ID]).toBeUndefined();
     unmount();
   } finally {
     cleanup();
-    apiClient.defaults.adapter = adapter;
     vi.useRealTimers();
     vi.unstubAllGlobals();
     Source.instances = [];

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { HttpError, localeHeaders, query as searchQuery, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { SearchResult } from '../../api/generated';
 import { useSessionActive, useSessionQueryScope } from '../../session/ApplicationSessionProvider';
+import { isAnyModalOpen } from '../ui/openModals';
 import type { SearchHit } from './types';
 
 export type SearchStatus = 'idle' | 'debouncing' | 'loading' | 'success' | 'error';
@@ -83,6 +84,8 @@ export function useGlobalSearch() {
   const setIsSearchModalOpen = (open: boolean) => setSession(value => value.open === open ? value : { ...value, open, immediate: false });
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // 和其它全局快捷键一样，有弹窗打开时让位，不再叠一个搜索弹窗。
+      if (isAnyModalOpen()) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
         setSession(value => value.open ? value : { ...value, open: true, immediate: false });

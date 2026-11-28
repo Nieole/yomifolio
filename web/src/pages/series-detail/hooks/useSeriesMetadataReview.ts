@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { apiClient } from '../../../api/client';
-import { getApiErrorMessage } from '../../../api/client';
-
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 
 interface UseSeriesMetadataReviewParams {
   seriesId: string | undefined;
@@ -29,19 +27,20 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
       scope.pending = true;
       setBusy({ scope, reviewId });
       try {
-        const response = await apiClient.post(`/api/metadata/reviews/${reviewId}/apply`);
+        const res = await postReviewDecision(reviewId, 'apply');
+        const { applied } = (await res.json()) as { applied?: boolean };
         try {
           if (activeScope.current !== scope) return;
           try {
             await reload(true);
           } catch {
-            if (activeScope.current === scope) showToast(t(response.data.applied ? 'series.toast.savedRefreshFailed' : 'series.content.loadFailed'), 'error');
+            if (activeScope.current === scope) showToast(t(applied ? 'series.toast.savedRefreshFailed' : 'series.content.loadFailed'), 'error');
             return;
           }
           if (activeScope.current === scope) showToast(t('series.toast.metadataReviewApplied'), 'success');
         } finally {
           // A known commit outlives this view; publish only after our refresh settles.
-          if (response.data.applied) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats', 'reading-lists', 'reviews'] });
+          if (applied) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats', 'reading-lists', 'reviews'] });
         }
       } catch (err) {
         if (activeScope.current !== scope) return;
@@ -60,7 +59,7 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
       scope.pending = true;
       setBusy({ scope, reviewId });
       try {
-        await apiClient.post(`/api/metadata/reviews/${reviewId}/reject`);
+        await postReviewDecision(reviewId, 'reject');
         try {
           if (activeScope.current !== scope) return;
           try {
@@ -85,4 +84,15 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
   );
 
   return { busyMetadataReviewId, apply, reject };
+}
+
+// postReviewDecision 提交对一条提案的裁决；后端拒绝时抛 HttpError。
+async function postReviewDecision(reviewId: number, decision: 'apply' | 'reject'): Promise<Response> {
+  const res = await fetch(`/api/metadata/reviews/${reviewId}/${decision}`, {
+    method: 'POST',
+    headers: { ...localeHeaders(), ...csrfHeaders() },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return res;
 }
