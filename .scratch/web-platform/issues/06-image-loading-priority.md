@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 合集详情的封面网格、合集快照弹窗的列表、阅读清单列表的封面，加上 `loading="lazy"`。
-- [ ] 系列详情页的大封面加上 `fetchpriority="high"`，不支持的浏览器会忽略它。
-- [ ] 仪表盘、两个搜索弹窗、阅读器的图片不动。
-- [ ] 前端门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。
+- [x] 合集详情的封面网格、合集快照弹窗的列表、阅读清单列表的封面，加上 `loading="lazy"`。
+- [x] 系列详情页的大封面加上 `fetchpriority="high"`，不支持的浏览器会忽略它。
+- [x] 仪表盘、两个搜索弹窗、阅读器的图片不动。
+- [x] 前端门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。

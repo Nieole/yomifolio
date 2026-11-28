@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 新增共享函数 `randomId()`，返回 UUID v4 字符串：有 `crypto.randomUUID` 时用它，没有就用 `crypto.getRandomValues` 拼出来。
-- [ ] 撤销的请求键、清理的请求键，以及离线阅读进度 `fact_id` 的兜底写法，都改用 `randomId()`。智能书架筛选条件用的本地 ID 不动。
-- [ ] 测试：在去掉 `crypto.randomUUID` 的环境里，元数据操作页点「撤销」和「清理」，仍然会发出带 `request_key` 的请求，且键是 1–80 个可打印 ASCII 字符；离线进度条目带有 `fact_id`，不超过 128 个可打印 ASCII 字符。
-- [ ] CHANGELOG 记一条：局域网 HTTP 下可以撤销和清理。
-- [ ] 前端门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。
+- [x] 新增共享函数 `randomId()`，返回 UUID v4 字符串：有 `crypto.randomUUID` 时用它，没有就用 `crypto.getRandomValues` 拼出来。
+- [x] 撤销的请求键、清理的请求键，以及离线阅读进度 `fact_id` 的兜底写法，都改用 `randomId()`。智能书架筛选条件用的本地 ID 不动。
+- [x] 测试：在去掉 `crypto.randomUUID` 的环境里，元数据操作页点「撤销」和「清理」，仍然会发出带 `request_key` 的请求，且键是 1–80 个可打印 ASCII 字符；离线进度条目带有 `fact_id`，不超过 128 个可打印 ASCII 字符。
+- [x] CHANGELOG 记一条：局域网 HTTP 下可以撤销和清理。
+- [x] 前端门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。

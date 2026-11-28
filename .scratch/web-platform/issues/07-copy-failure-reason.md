@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 复制失败时给出反馈。已经用 toast 提示的地方继续用 toast；日志原文和 MCP 接入指南这两处原本只在按钮上显示「已复制」，失败时也在按钮原位显示失败状态。MCP 接入指南不再静默失败，日志原文不再只打 console。
-- [ ] 失败且 `!isSecureContext` 时，用一条新词条说明原因，中英两份都要加；否则沿用现有的失败文案。
-- [ ] 不引入 `execCommand` 兜底。
-- [ ] 组件测试：去掉剪贴板、把 `isSecureContext` 设为 false，断言提示的是具体原因；在安全上下文里让 `writeText` 被拒绝，断言提示的是通用失败文案。
-- [ ] CHANGELOG 记一条：复制失败时说明原因。
-- [ ] 前端门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。
+- [x] 复制失败时给出反馈。已经用 toast 提示的地方继续用 toast；日志原文和 MCP 接入指南这两处原本只在按钮上显示「已复制」，失败时也在按钮原位显示失败状态。MCP 接入指南不再静默失败，日志原文不再只打 console。
+- [x] 失败且 `!isSecureContext` 时，用一条新词条说明原因，中英两份都要加；否则沿用现有的失败文案。
+- [x] 不引入 `execCommand` 兜底。
+- [x] 组件测试：去掉剪贴板、把 `isSecureContext` 设为 false，断言提示的是具体原因；在安全上下文里让 `writeText` 被拒绝，断言提示的是通用失败文案。
+- [x] CHANGELOG 记一条：复制失败时说明原因。
+- [x] 前端门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。
