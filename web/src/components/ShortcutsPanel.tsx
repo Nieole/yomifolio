@@ -93,10 +93,11 @@ export function ShortcutsPanel({ open, onClose }: ShortcutsPanelProps) {
         onClick={onClose}
         onKeyDown={handleKeyDown}
       >
-        {/* 可被点击聚焦：点在面板的文字上时焦点留在面板里，? 仍由这里接住。 */}
+        {/* 可被点击聚焦：点在面板的文字上时焦点留在面板里，? 仍由这里接住。它也是打开时浏览器给焦点的落点，
+            本身不可操作，不画焦点框。 */}
         <div
           tabIndex={-1}
-          className="w-full h-[100dvh] sm:h-auto max-w-3xl sm:max-h-[90vh] flex flex-col sm:rounded-2xl border-0 sm:border border-gray-800 bg-gray-950 shadow-2xl overflow-hidden"
+          className="w-full h-[100dvh] sm:h-auto max-w-3xl sm:max-h-[90vh] flex flex-col sm:rounded-2xl border-0 sm:border border-gray-800 bg-gray-950 shadow-2xl overflow-hidden outline-none"
           onClick={(e) => e.stopPropagation()}
         >
           <header className="flex items-center justify-between border-b border-gray-800 px-5 py-4">
