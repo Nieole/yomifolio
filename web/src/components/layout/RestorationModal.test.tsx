@@ -16,9 +16,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+// 放行按钮在页脚里从第一帧就在（加载时禁用着），等它等于什么都没等：随后对事实与设置的同步断言就和读数据的
+// 那次重渲染赛跑。等保护事实渲染出来，再按角色同步取按钮。
+async function loadedRelease() {
+  await screen.findByText('restoration.originalSettings');
+  return screen.getByRole('button', { name: 'restoration.release' });
+}
+
 it('keeps a clean recheck protected until the administrator explicitly releases with selected settings', async () => {
   render(<RestorationModal library={library} onClose={vi.fn()} />);
-  const release = await screen.findByRole('button', { name: 'restoration.release' });
+  const release = await loadedRelease();
   expect((release as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText('restoration.originalSettings')).toBeTruthy();
   expect((screen.getByLabelText('restoration.scanMode') as HTMLSelectElement).value).toBe('watch');
@@ -35,7 +42,7 @@ it('keeps a clean recheck protected until the administrator explicitly releases 
 it('requires separate loss-risk consent for remaining anomalies and clears both consents when settings change', async () => {
   get.mockImplementation((url: string) => Promise.resolve({ data: url.includes('details') ? { items: [], total: 0 } : { protection, check: { ...plan, anomaly_count: 1 } } }));
   render(<RestorationModal library={library} onClose={vi.fn()} />);
-  const release = await screen.findByRole('button', { name: 'restoration.release' });
+  const release = await loadedRelease();
   fireEvent.click(screen.getByLabelText('restoration.confirm'));
   expect((release as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByLabelText('restoration.acceptLossRisk'));
@@ -59,7 +66,9 @@ it('starts a fresh read-only check, clears consent, shows bounded current detail
   fireEvent.click(screen.getByRole('button', { name: 'restoration.recheck' }));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/api/libraries/1/relocation-restoration/checks', {}));
   expect((screen.getByLabelText('restoration.confirm') as HTMLInputElement).checked).toBe(false);
-  const cancel = await screen.findByRole('button', { name: 'relocation.cancelCheck' });
+  // 等按钮出现按文本找：按角色找要给整个弹窗每个按钮算可访问名，机器一忙，单次落空的检查就能耗光期限。
+  await screen.findByText('relocation.cancelCheck');
+  const cancel = screen.getByRole('button', { name: 'relocation.cancelCheck' });
   fireEvent.click(cancel);
   await waitFor(() => expect(post).toHaveBeenCalledWith('/api/system/runs/41/cancel'));
   expect(post.mock.calls.some(([url]) => String(url).endsWith('/release'))).toBe(false);
@@ -68,7 +77,7 @@ it('starts a fresh read-only check, clears consent, shows bounded current detail
 it('blocks a rejected stale confirmation until a new check and never retries release automatically', async () => {
   post.mockRejectedValue({ response: { status: 409, data: { code: 'facts_changed' } } });
   render(<RestorationModal library={library} onClose={vi.fn()} />);
-  const release = await screen.findByRole('button', { name: 'restoration.release' });
+  const release = await loadedRelease();
   fireEvent.click(screen.getByLabelText('restoration.confirm'));
   fireEvent.click(release);
   await screen.findByText('restoration.error.facts_changed');

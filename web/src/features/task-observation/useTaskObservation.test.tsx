@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { apiClient } from '../../api/client';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
+import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { useTaskObservation } from './useTaskObservation';
@@ -37,7 +38,8 @@ function Probe() {
 }
 function start(identity = '1:admin') {
   vi.stubGlobal('EventSource', Source);
-  return render(<LocaleProvider><ToastProvider><ApplicationSessionProvider identity={identity} isAdmin><Probe /></ApplicationSessionProvider></ToastProvider></LocaleProvider>);
+  // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进随后的等待。
+  return render(<LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><ApplicationSessionProvider identity={identity} isAdmin><Probe /></ApplicationSessionProvider></ToastProvider></LocaleProvider>);
 }
 function push(frame: object) { act(() => Source.instances.at(-1)?.onmessage?.({ data: 'run_live:' + JSON.stringify(frame) })); }
 function setup() {

@@ -5,8 +5,8 @@
  * 取不到时留着上一次的计数，不清零冒充「已处理完」。
  */
 
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -14,6 +14,12 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, networkError } from '../test/fetchStub';
 import ReviewCenter from './ReviewCenter';
+
+// 三个标签页都是懒加载的，渲染前先把模块载好：等待期限只该覆盖计数与列表的请求，不该替测试环境等 Vite
+// 现场转换并执行整个标签页——机器一忙，单这一步就耗光 findBy 的期限，页面一直停在加载中。
+beforeAll(async () => {
+  await Promise.all([import('./MetadataReviews'), import('./AIGroupingReviews'), import('./identification-pending')]);
+});
 
 beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -47,7 +53,10 @@ it('shows the pending count of each tab', async () => {
     .on('GET', '/api/metadata/reviews', { items: [], total: 0, limit: 30, offset: 0 });
   renderPage();
 
-  await waitFor(() => expect(within(tab('reviewCenter.tab.identification')).getByText('4')).toBeTruthy());
+  // 等计数落地按文本找：tab() 按角色找，要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
+  // 期限。计数落在哪个标签上由随后的 tab() 同步再认。
+  await screen.findByText('4');
+  expect(within(tab('reviewCenter.tab.identification')).getByText('4')).toBeTruthy();
   expect(within(tab('reviewCenter.tab.metadata')).getByText('3')).toBeTruthy();
   expect(within(tab('reviewCenter.tab.aiGrouping')).getByText('2')).toBeTruthy();
   expect(stub.requests('GET', '/api/identification/pending').map((req) => Object.fromEntries(req.query))).toEqual([{ limit: '0' }]);
