@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { HttpError, localeHeaders, query as searchQuery, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { SearchResult } from '../../api/generated';
 import { useSessionActive, useSessionQueryScope } from '../../session/ApplicationSessionProvider';
 import { isAnyModalOpen } from '../ui/openModals';
@@ -30,38 +30,49 @@ export function useGlobalSearch() {
     let current = true;
     let pending = false;
     let state: Response = { owner: session, scope, hits: [], status: 'loading', appendStatus: 'idle', hasMore: false, cursor: '' };
-    const controller = new AbortController();
+    // Each request owns its controller, aborted either by cleanup (new input, close, session change)
+    // or by its own timeout timer. current tells them apart: cleanup clears it before aborting.
+    // The timer never aborts a shared controller, so a retried continuation starts unaborted.
+    let inflight: AbortController | undefined;
     const publish = () => setResponse({ ...state });
     const request = (append: boolean) => {
       if (pending || !current || !active()) return;
       pending = true; // synchronous guard also covers multiple clicks before React renders
       if (append) state.appendStatus = 'loading';
       publish();
-      const cursor = append ? `&cursor=${encodeURIComponent(state.cursor)}` : '';
-      apiClient.get<SearchResult>(`/api/search?q=${encodeURIComponent(query)}&target=${session.target}${cursor}`, { signal: controller.signal })
-        .then(res => {
+      const controller = new AbortController();
+      inflight = controller;
+      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const url = `/api/search${searchQuery({ q: query, target: session.target, cursor: append ? state.cursor : undefined })}`;
+      fetch(url, { headers: localeHeaders(), signal: controller.signal })
+        .then(async (res) => {
+          await throwIfNotOk(res);
+          return (await res.json()) as SearchResult;
+        })
+        .then(data => {
           if (!current || !active()) return;
           const hits = append ? [...state.hits] : [];
           const seen = new Set(hits.map(hit => hit.id));
-          for (const hit of res.data?.hits ?? []) {
+          for (const hit of data?.hits ?? []) {
             if (!seen.has(hit.id)) { seen.add(hit.id); hits.push(hit); }
           }
-          state = { ...state, hits, status: 'success', appendStatus: 'idle', hasMore: res.data?.has_more ?? false, cursor: res.data?.next_cursor ?? '' };
+          state = { ...state, hits, status: 'success', appendStatus: 'idle', hasMore: data?.has_more ?? false, cursor: data?.next_cursor ?? '' };
           publish();
           if (!append) setSelectedIndex(0);
-        }).catch((error: { response?: { data?: { code?: string } } }) => {
-          if (!current || !active()) return;
-          if (append) state.appendStatus = error.response?.data?.code === 'invalid_search_cursor' ? 'invalid' : 'error';
+        }).catch((error: unknown) => {
+          if (!current || !active()) return; // abandoned requests fail silently; a timeout leaves current set
+          const code = error instanceof HttpError ? (error.body as { code?: unknown } | null)?.code : undefined;
+          if (append) state.appendStatus = code === 'invalid_search_cursor' ? 'invalid' : 'error';
           else state.status = 'error';
           publish(); // append failures retain the accepted hits and unconsumed cursor
-        }).finally(() => { pending = false; });
+        }).finally(() => { clearTimeout(timeout); pending = false; });
     };
     continuation.current = { owner: session, scope, load: () => {
       if (state.status === 'success' && state.hasMore && state.cursor && state.appendStatus !== 'invalid') request(true);
     } };
     const timer = session.immediate ? undefined : setTimeout(() => request(false), 300);
     if (session.immediate) request(false);
-    return () => { current = false; controller.abort(); clearTimeout(timer); };
+    return () => { current = false; inflight?.abort(); clearTimeout(timer); };
   }, [session, scope, active]);
 
   const loadMore = () => {

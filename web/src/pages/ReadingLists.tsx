@@ -130,10 +130,10 @@ export default function ReadingLists() {
         setSeriesResults(data.hits || []);
       })
       .catch((error) => {
-        if (timedOut) {
-          setSeriesResults([]);
-          showToast(t('readingLists.toast.searchFailed'), 'error');
-        } else if (!isCancel(error)) setSeriesResults([]);
+        // 被新输入打断的静默放弃；超时、服务端报错、断网都按失败提示。
+        if (!timedOut && isCancel(error)) return;
+        setSeriesResults([]);
+        showToast(t('readingLists.toast.searchFailed'), 'error');
       })
       .finally(() => clearTimeout(timer));
     return () => {

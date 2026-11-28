@@ -22,6 +22,8 @@ class Source {
 }
 const original = apiClient.defaults.adapter;
 afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); localStorage.clear(); });
+// 状态探测走 fetch；这几例不看登录态，答未登录。
+const SIGNED_OUT = { setup_required: false, authenticated: false };
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
 it('session refresh preserves the series draft and its original save version', async () => {
@@ -110,7 +112,7 @@ it.each(['edit', 'reading', 'partial reading'] as const)('%s retains its refresh
     return { data: { series: { id: 8, title: { String: 'Title', Valid: true } }, books: [], metadata_version: 'v1' }, status: 200, statusText: 'OK', headers: {}, config };
   };
   // 标记已读走 fetch，答法同上面的 post 分支。
-  fetchStub().on('POST', '/api/books/bulk-progress', () => {
+  fetchStub().on('GET', '/api/auth/status', SIGNED_OUT).on('POST', '/api/books/bulk-progress', () => {
     committed = true;
     return jsonResponse({ committed_book_ids: [7] }, { status: kind === 'partial reading' ? 500 : 200 });
   });
@@ -159,7 +161,7 @@ it.each([
     return { data: { series: { id, title: { String: `Title ${id}`, Valid: true } }, books: [], metadata_version: `v${id}` }, status: 200, statusText: 'OK', headers: {}, config };
   };
   // 标记已读走 fetch，答法同上面的 post 分支。
-  fetchStub().on('POST', '/api/books/bulk-progress', async () => {
+  fetchStub().on('GET', '/api/auth/status', SIGNED_OUT).on('POST', '/api/books/bulk-progress', async () => {
     if (phase === 'write') await new Promise<void>(resolve => { finishWrite = resolve; });
     committed = true;
     return jsonResponse({ committed_book_ids: [7] }, { status: kind === 'partial reading' ? 500 : 200 });

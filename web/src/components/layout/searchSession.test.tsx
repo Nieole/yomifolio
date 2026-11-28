@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { apiClient } from '../../api/client';
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import { useGlobalSearch } from './useGlobalSearch';
 
-const original = apiClient.defaults.adapter;
-afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 it('distinguishes waiting/loading/error/empty and retries the same query without debounce', async () => {
   vi.useFakeTimers();
   const replies: { fail: () => void; empty: () => void }[] = [];
-  apiClient.defaults.adapter = config => new Promise((resolve, reject) => {
-    replies.push({ fail: () => reject(new Error('offline')), empty: () => resolve({ data: { hits: [] }, status: 200, statusText: 'OK', headers: {}, config }) });
+  fetchStub().on('GET', '/api/search', () => {
+    const reply = Promise.withResolvers<Response>();
+    replies.push({ fail: () => reply.reject(new TypeError('Failed to fetch')), empty: () => reply.resolve(jsonResponse({ hits: [] })) });
+    return reply.promise;
   });
   const { result } = renderHook(() => useGlobalSearch());
   expect(result.current.searchStatus).toBe('idle');
