@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { errorCode, localeHeaders, query as searchQuery, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { errorCode, isCancel, localeHeaders, query as searchQuery, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { SearchResult } from '../../api/generated';
 import { useSessionActive, useSessionQueryScope } from '../../session/ApplicationSessionProvider';
 import { isAnyModalOpen } from '../ui/openModals';
@@ -31,7 +31,7 @@ export function useGlobalSearch() {
     let pending = false;
     let state: Response = { owner: session, scope, hits: [], status: 'loading', appendStatus: 'idle', hasMore: false, cursor: '' };
     // Each request owns its controller, aborted either by cleanup (new input, close, session change)
-    // or by its own timeout timer. current tells them apart: cleanup clears it before aborting.
+    // or by its own timeout timer; timedOut records which, rather than the abort reason.
     // The timer never aborts a shared controller, so a retried continuation starts unaborted.
     let inflight: AbortController | undefined;
     const publish = () => setResponse({ ...state });
@@ -42,7 +42,8 @@ export function useGlobalSearch() {
       publish();
       const controller = new AbortController();
       inflight = controller;
-      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      let timedOut = false;
+      const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, REQUEST_TIMEOUT_MS);
       const url = `/api/search${searchQuery({ q: query, target: session.target, cursor: append ? state.cursor : undefined })}`;
       fetch(url, { headers: localeHeaders(), signal: controller.signal })
         .then(async (res) => {
@@ -60,7 +61,9 @@ export function useGlobalSearch() {
           publish();
           if (!append) setSelectedIndex(0);
         }).catch((error: unknown) => {
-          if (!current || !active()) return; // abandoned requests fail silently; a timeout leaves current set
+          // An abort without timedOut is cleanup abandoning the request, and anything settling after
+          // cleanup or a session change is stale: both fail silently. A timeout is reported.
+          if ((isCancel(error) && !timedOut) || !current || !active()) return;
           const code = errorCode(error);
           if (append) state.appendStatus = code === 'invalid_search_cursor' ? 'invalid' : 'error';
           else state.status = 'error';
