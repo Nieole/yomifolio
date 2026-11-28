@@ -6,7 +6,7 @@
  * 的响应后到，不能盖掉按新关键词取回的那一份——否则框里写着 scan，列出来的是 sca 的结果。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -14,22 +14,9 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ApplicationSessionProvider } from '../session/ApplicationSessionProvider';
+import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import BackgroundTasks from './BackgroundTasks';
 import Logs from './Logs';
-
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }));
-
-vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    delete: mocks.del,
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: () => false,
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
 
 // 任务清单一行：搜索框筛的就是它，行上那句文案取自这个任务最近一次运行。
 function taskSummary(taskId: number, message: string) {
@@ -66,18 +53,24 @@ function taskSummary(taskId: number, message: string) {
 
 const emptyLive = { active: 0, queued: 0, slots: 2, paused: false, paused_all: false, runs: [] };
 
+let stub: FetchStub;
+
 // 搜索框驱动的是任务清单那条取数：实况帧不带筛选，因此不该数进来。
 function taskRequests() {
-  return mocks.get.mock.calls
-    .map((call) => String(call[0]))
-    .filter((url) => url.startsWith('/api/system/tasks/summary'));
+  return stub.requests('GET', '/api/system/tasks/summary');
 }
 
 function logRequests() {
-  return mocks.get.mock.calls
-    .map((call) => String(call[0]))
-    .filter((url) => url.startsWith('/api/system/logs'));
+  return stub.requests('GET', '/api/system/logs');
 }
+
+beforeEach(() => {
+  stub = fetchStub();
+  stub.on('GET', '/api/system/tasks/live', emptyLive);
+  stub.on('GET', '/api/system/tasks/summary', []);
+  stub.on('GET', '/api/system/logs', { items: [], summary: { total: 0, by_level: {} } });
+  stub.on('GET', '/api/system/performance', jsonResponse({ error: 'not ready' }, { status: 503 }));
+});
 
 function wrap(node: React.ReactNode) {
   vi.stubGlobal('EventSource', class { close() {} });
@@ -92,19 +85,12 @@ function wrap(node: React.ReactNode) {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe('任务中心的搜索框', () => {
   it('逐字符打字不发请求，回车才发一次并带上关键词', async () => {
-    mocks.get.mockImplementation((url: string) => {
-      if (url.startsWith('/api/system/tasks/live')) return Promise.resolve({ data: emptyLive });
-      if (url.startsWith('/api/system/tasks')) return Promise.resolve({ data: [] });
-      return Promise.resolve({ data: null });
-    });
-
     wrap(<BackgroundTasks />);
     await waitFor(() => expect(taskRequests()).toHaveLength(1));
 
@@ -117,23 +103,20 @@ describe('任务中心的搜索框', () => {
 
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(taskRequests()).toHaveLength(2));
-    expect(taskRequests()[1]).toContain('q=scan');
+    expect(taskRequests()[1].query.get('q')).toBe('scan');
+    expect(taskRequests()[1].query.get('limit')).toBe('50');
   });
 
   it('慢网下先提交的关键词响应后到，不会盖掉后提交那一次的结果', async () => {
     let releaseSca: (() => void) | null = null;
-    mocks.get.mockImplementation((url: string) => {
-      if (url.startsWith('/api/system/tasks/live')) return Promise.resolve({ data: emptyLive });
-      if (url.startsWith('/api/system/tasks')) {
-        if (url.includes('q=sca&') || url.endsWith('q=sca')) {
-          return new Promise((resolve) => {
-            releaseSca = () => resolve({ data: [taskSummary(1, '过期的 sca 结果')] });
-          });
-        }
-        if (url.includes('q=scan')) return Promise.resolve({ data: [taskSummary(2, '最新的 scan 结果')] });
-        return Promise.resolve({ data: [] });
+    stub.on('GET', '/api/system/tasks/summary', (req) => {
+      const q = req.query.get('q');
+      if (q === 'sca') {
+        return new Promise<Response>((resolve) => {
+          releaseSca = () => resolve(jsonResponse([taskSummary(1, '过期的 sca 结果')]));
+        });
       }
-      return Promise.resolve({ data: null });
+      return q === 'scan' ? [taskSummary(2, '最新的 scan 结果')] : [];
     });
 
     wrap(<BackgroundTasks />);
@@ -156,13 +139,6 @@ describe('任务中心的搜索框', () => {
 
 describe('日志页的搜索框', () => {
   it('逐字符打字不发请求，回车才发一次并带上关键词', async () => {
-    mocks.get.mockImplementation((url: string) => {
-      if (url.startsWith('/api/system/logs')) {
-        return Promise.resolve({ data: { items: [], summary: { total: 0, by_level: {} } } });
-      }
-      return Promise.resolve({ data: null });
-    });
-
     wrap(<Logs />);
     await waitFor(() => expect(logRequests()).toHaveLength(1));
 
@@ -175,20 +151,13 @@ describe('日志页的搜索框', () => {
 
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(logRequests()).toHaveLength(2));
-    expect(logRequests()[1]).toContain('q=err');
+    expect(Object.fromEntries(logRequests()[1].query)).toEqual({ limit: '300', level: 'ALL', q: 'err' });
   });
 
   it.each([
     ['isComposing', { isComposing: true }],
     ['keyCode 229', { keyCode: 229 }],
   ])('组字中的回车（%s）交给输入法，不拿拼音去查', async (_label, composing) => {
-    mocks.get.mockImplementation((url: string) => {
-      if (url.startsWith('/api/system/logs')) {
-        return Promise.resolve({ data: { items: [], summary: { total: 0, by_level: {} } } });
-      }
-      return Promise.resolve({ data: null });
-    });
-
     wrap(<Logs />);
     await waitFor(() => expect(logRequests()).toHaveLength(1));
 
@@ -201,6 +170,6 @@ describe('日志页的搜索框', () => {
     fireEvent.change(box, { target: { value: '错误' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(logRequests()).toHaveLength(2));
-    expect(logRequests()[1]).toContain(`q=${encodeURIComponent('错误')}`);
+    expect(logRequests()[1].query.get('q')).toBe('错误');
   });
 });

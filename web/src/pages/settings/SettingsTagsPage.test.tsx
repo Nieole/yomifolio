@@ -5,26 +5,23 @@
  */
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { apiClient } from '../../api/client';
 import { ToastProvider } from '../../components/ToastProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
 import { SettingsTagsPage } from './SettingsTagsPage';
 
-const originalAdapter = apiClient.defaults.adapter;
-let writes: { method: string; url: string; data: unknown }[] = [];
+let stub: FetchStub;
+const writes = () => stub.calls.filter((req) => req.method !== 'GET').map(({ method, path, body }) => ({ method, path, body }));
 
 beforeEach(() => {
-  writes = [];
-  apiClient.defaults.adapter = async (config) => {
-    if (config.method !== 'get') writes.push({ method: config.method ?? '', url: config.url ?? '', data: JSON.parse(String(config.data)) });
-    const data = config.url === '/api/tags/all' ? [{ id: 1, name: '热血', series_count: 3 }] : {};
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  stub = fetchStub();
+  stub.on('GET', '/api/tags/all', [{ id: 1, name: '热血', series_count: 3 }, { id: 2, name: '燃', series_count: 1 }]);
+  stub.on('PATCH', '/api/tags/1', {});
 });
-afterEach(() => { cleanup(); apiClient.defaults.adapter = originalAdapter; });
+afterEach(cleanup);
 
 async function startRename() {
   render(
@@ -32,7 +29,8 @@ async function startRename() {
       <ToastProvider><SettingsTagsPage /></ToastProvider>
     </LocaleProvider>,
   );
-  fireEvent.click(await screen.findByTitle(zhCN['settingsTags.rename']));
+  const [renameFirst] = await screen.findAllByTitle(zhCN['settingsTags.rename']);
+  fireEvent.click(renameFirst);
   const input = screen.getByDisplayValue('热血');
   fireEvent.change(input, { target: { value: "re'xue" } });
   return input;
@@ -48,11 +46,11 @@ it.each([
   expect(fireEvent.keyDown(input, { key: 'Escape', ...composing })).toBe(true);
 
   expect(screen.getByDisplayValue("re'xue")).toBe(input);
-  expect(writes).toEqual([]);
+  expect(writes()).toEqual([]);
 
   fireEvent.keyDown(input, { key: 'Escape' });
   expect(screen.queryByDisplayValue("re'xue")).toBeNull();
-  expect(writes).toEqual([]);
+  expect(writes()).toEqual([]);
 });
 
 it('submits the rename on a plain Enter', async () => {
@@ -61,5 +59,36 @@ it('submits the rename on a plain Enter', async () => {
 
   fireEvent.keyDown(input, { key: 'Enter' });
 
-  await waitFor(() => expect(writes).toEqual([{ method: 'patch', url: '/api/tags/1', data: { name: '燃' } }]));
+  await waitFor(() => expect(writes()).toEqual([{ method: 'PATCH', path: '/api/tags/1', body: { name: '燃' } }]));
+});
+
+it('shows the server explanation when the new name is already taken', async () => {
+  stub.on('PATCH', '/api/tags/1', jsonResponse({ error: '标签「燃」已存在，请改用合并' }, { status: 409 }));
+  const input = await startRename();
+  fireEvent.change(input, { target: { value: '燃' } });
+
+  fireEvent.keyDown(input, { key: 'Enter' });
+
+  expect(await screen.findByText('标签「燃」已存在，请改用合并')).toBeTruthy();
+  expect(screen.getByDisplayValue('燃')).toBe(input);
+});
+
+it('merges a tag into the chosen target and deletes a tag after confirmation', async () => {
+  stub.on('POST', '/api/tags/1/merge', {});
+  stub.on('DELETE', '/api/tags/2', {});
+  render(
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider><SettingsTagsPage /></ToastProvider>
+    </LocaleProvider>,
+  );
+  const [mergeFirst] = await screen.findAllByTitle(zhCN['settingsTags.merge']);
+  fireEvent.click(mergeFirst);
+  fireEvent.change(screen.getByPlaceholderText(zhCN['settingsTags.mergeTargetPlaceholder']), { target: { value: '燃' } });
+  fireEvent.click(screen.getByText(zhCN['settingsTags.mergeConfirm']));
+  await waitFor(() => expect(writes()).toEqual([{ method: 'POST', path: '/api/tags/1/merge', body: { target_id: 2 } }]));
+
+  const deletes = screen.getAllByTitle(zhCN['settingsTags.delete']);
+  fireEvent.click(deletes[deletes.length - 1]);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: zhCN['settingsTags.delete'] }));
+  await waitFor(() => expect(writes()).toContainEqual({ method: 'DELETE', path: '/api/tags/2', body: undefined }));
 });

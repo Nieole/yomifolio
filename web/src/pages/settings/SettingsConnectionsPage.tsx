@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { HttpError, REQUEST_TIMEOUT_MS, localeHeaders, throwIfNotOk } from '../../api/http';
 import { Activity, AlertTriangle, CheckCircle2, Clock3, Copy, ExternalLink, Layers3, Link2, PlugZap, QrCode, RefreshCw, Server, TabletSmartphone, Wifi, XCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettings } from '../../features/settings-editor';
@@ -67,8 +67,9 @@ export function SettingsConnectionsPage() {
   const loadConnections = async () => {
     setLoading(true);
     try {
-      const res = await apiClient.get<ClientConnectionsResponse>('/api/system/client-connections');
-      setData(res.data);
+      const res = await fetch('/api/system/client-connections', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      setData((await res.json()) as ClientConnectionsResponse);
     } catch (error) {
       console.error(error);
       showToast(t('settings.connections.loadFailed'), 'error');
@@ -169,7 +170,7 @@ export function SettingsConnectionsPage() {
       console.error(error);
       // 422 单独归类：连接页没有任何字段级错误 UI，混进泛化的「保存失败」里
       // 用户完全无从判断是配置不合法还是服务端出错。
-      if (isAxiosError(error) && error.response?.status === 422) {
+      if (error instanceof HttpError && error.status === 422) {
         showToast(t('settings.toast.configInvalid'), 'error');
       } else {
         showToast(t('settings.toast.configSaveFailed'), 'error');

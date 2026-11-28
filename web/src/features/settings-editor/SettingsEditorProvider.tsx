@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { HttpError, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useRequestLifetime } from '../../session/useRequestLifetime';
@@ -40,6 +40,21 @@ interface EditorValue {
 const EditorContext = createContext<EditorValue | null>(null);
 const validResult: ValidationResult = { valid: true, issues: [] };
 
+// saveInit 是带版本前提的保存请求：If-Match 不是服务端当前的版本时，后端答 409。
+function saveInit(payload: unknown, version: string): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'If-Match': version, ...localeHeaders(), ...csrfHeaders() },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  };
+}
+
+// rejectedValidation 取 422 响应体里的字段级校验结果；响应体不带它时为 undefined。
+function rejectedValidation(error: HttpError): ValidationResult | undefined {
+  return (error.body as { validation?: ValidationResult } | null)?.validation;
+}
+
 export function SettingsEditorProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { showToast } = useToast();
@@ -70,14 +85,19 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
   const fetchConfig = useCallback(async () => {
     const requestIsCurrent = beginRequest();
     const request = ++reads.current;
-    const res = await apiClient.get<ConfigEnvelope>('/api/system/config');
+    const res = await fetch('/api/system/config', {
+      headers: localeHeaders(),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    await throwIfNotOk(res);
+    const data = (await res.json()) as ConfigEnvelope;
     if (!requestIsCurrent() || request !== reads.current) return false;
-    session.receive(res.data.config, res.headers.etag || res.data.publication?.version || '');
+    session.receive(data.config, res.headers.get('etag') || data.publication?.version || '');
     publishConfig(session.draft);
-    setValidation(res.data.validation);
-    setCapabilities(res.data.capabilities);
-    setFieldEffects(res.data.field_effects ?? []);
-    setConfigPublication(res.data.publication ?? null);
+    setValidation(data.validation);
+    setCapabilities(data.capabilities);
+    setFieldEffects(data.field_effects ?? []);
+    setConfigPublication(data.publication ?? null);
     return true;
   }, [beginRequest, session]);
 
@@ -103,24 +123,27 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const requestIsCurrent = beginRequest();
     markSaving(section, true);
     try {
-      const res = await apiClient.post<ConfigSaveResponse>('/api/system/config', request.payload, { headers: { 'If-Match': request.version } });
+      const res = await fetch('/api/system/config', saveInit(request.payload, request.version));
+      await throwIfNotOk(res);
+      const data = (await res.json()) as ConfigSaveResponse;
       if (!requestIsCurrent()) return;
-      session.acknowledge(section, request.sent, res.data.config || request.payload, res.headers.etag || res.data.publication?.version || request.version);
+      session.acknowledge(section, request.sent, data.config || request.payload, res.headers.get('etag') || data.publication?.version || request.version);
       publishConfig(session.draft);
-      setValidation(res.data.validation);
-      if (res.data.publication) { setLastPublication(res.data.publication); setConfigPublication(res.data.publication); }
-      const message = res.data.publication?.restart_required.length ? t('settings.toast.configSavedRestart')
-        : res.data.publication?.next_operation.length ? t('settings.toast.configSavedNext') : res.data.message || successMessage;
+      setValidation(data.validation);
+      if (data.publication) { setLastPublication(data.publication); setConfigPublication(data.publication); }
+      const message = data.publication?.restart_required.length ? t('settings.toast.configSavedRestart')
+        : data.publication?.next_operation.length ? t('settings.toast.configSavedNext') : data.message || successMessage;
       showToast(message, 'success');
       await refreshAfterSave();
     } catch (error) {
       if (!requestIsCurrent()) return;
       console.error(error);
-      if (isAxiosError(error) && error.response?.status === 409) {
+      if (error instanceof HttpError && error.status === 409) {
         session.reject(section);
         showToast(t('settings.toast.configChanged'), 'error');
-      } else if (isAxiosError(error) && error.response?.status === 422) {
-        if (error.response.data?.validation) setValidation(error.response.data.validation);
+      } else if (error instanceof HttpError && error.status === 422) {
+        const rejected = rejectedValidation(error);
+        if (rejected) setValidation(rejected);
         showToast(t('settings.toast.configInvalid'), 'error');
       } else showToast(t('settings.toast.configSaveFailed'), 'error');
     } finally { if (requestIsCurrent()) markSaving(section, false); }
@@ -135,12 +158,14 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const payload = applySectionSnapshot(server, draft, 'connections');
     markSaving('connections', true);
     try {
-      const res = await apiClient.post<ConfigSaveResponse>('/api/system/config', payload, { headers: { 'If-Match': request.version } });
+      const res = await fetch('/api/system/config', saveInit(payload, request.version));
+      await throwIfNotOk(res);
+      const data = (await res.json()) as ConfigSaveResponse;
       if (!requestIsCurrent()) return { committed: false };
-      session.acknowledge('connections', request.sent, res.data.config || payload, res.headers.etag || res.data.publication?.version || request.version);
+      session.acknowledge('connections', request.sent, data.config || payload, res.headers.get('etag') || data.publication?.version || request.version);
       publishConfig(session.draft);
-      setValidation(res.data.validation);
-      if (res.data.publication) { setLastPublication(res.data.publication); setConfigPublication(res.data.publication); }
+      setValidation(data.validation);
+      if (data.publication) { setLastPublication(data.publication); setConfigPublication(data.publication); }
       await refreshAfterSave();
       return { committed: true };
     } finally { if (requestIsCurrent()) markSaving('connections', false); }
@@ -159,26 +184,29 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const previous = session.server?.koreader;
     markSaving('koreader', true);
     try {
-      const res = await apiClient.post<KOReaderStatus>('/api/system/koreader', request.sent.koreader, { headers: { 'If-Match': request.version } });
+      const res = await fetch('/api/system/koreader', saveInit(request.sent.koreader, request.version));
+      await throwIfNotOk(res);
+      const status = (await res.json()) as KOReaderStatus;
       if (!requestIsCurrent()) return { committed: false, requiresMaintenance: false };
       const saved: Config = { ...request.payload, koreader: {
-        enabled: res.data.enabled, base_path: res.data.base_path, allow_registration: res.data.allow_registration,
-        match_mode: res.data.match_mode, path_ignore_extension: res.data.path_ignore_extension,
+        enabled: status.enabled, base_path: status.base_path, allow_registration: status.allow_registration,
+        match_mode: status.match_mode, path_ignore_extension: status.path_ignore_extension,
       } };
-      session.acknowledge('koreader', request.sent, saved, res.headers.etag || request.version);
+      session.acknowledge('koreader', request.sent, saved, res.headers.get('etag') || request.version);
       publishConfig(session.draft);
       setKOReaderValidation(validResult);
       showToast(t('settings.toast.koreaderSaved'), 'success');
       await refreshAfterSave();
-      return { committed: true, requiresMaintenance: previous?.match_mode !== saved.koreader.match_mode || previous?.path_ignore_extension !== saved.koreader.path_ignore_extension, status: res.data };
+      return { committed: true, requiresMaintenance: previous?.match_mode !== saved.koreader.match_mode || previous?.path_ignore_extension !== saved.koreader.path_ignore_extension, status };
     } catch (error) {
       if (requestIsCurrent()) {
         console.error(error);
-        if (isAxiosError(error) && error.response?.status === 409) {
+        if (error instanceof HttpError && error.status === 409) {
           session.reject('koreader');
           showToast(t('settings.toast.configChanged'), 'error');
-        } else if (isAxiosError(error) && error.response?.status === 422) {
-          if (error.response.data?.validation) setKOReaderValidation(error.response.data.validation);
+        } else if (error instanceof HttpError && error.status === 422) {
+          const rejected = rejectedValidation(error);
+          if (rejected) setKOReaderValidation(rejected);
           showToast(t('settings.toast.koreaderInvalid'), 'error');
         } else showToast(t('settings.toast.koreaderSaveFailed'), 'error');
       }

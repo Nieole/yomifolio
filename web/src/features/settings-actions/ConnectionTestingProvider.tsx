@@ -1,5 +1,5 @@
 import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import { getClientLocale, translateInLocale, useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useSettings } from '../settings-editor/SettingsEditorProvider';
@@ -35,18 +35,20 @@ export function ConnectionTestingProvider({ children }: { children: ReactNode })
     setTestingLLM(true);
     setLlmTestResult(null);
     try {
-      const res = await apiClient.post('/api/system/test-llm', {
-        ...config.llm,
-        prompt: llmTestPrompt,
+      const res = await fetch('/api/system/test-llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ ...config.llm, prompt: llmTestPrompt }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as { response: string };
       if (!current()) return;
-      setLlmTestResult(res.data.response);
+      setLlmTestResult(data.response);
       showToast(t('settings.toast.llmTestSucceeded'), 'success');
     } catch (error: unknown) {
       if (!current()) return;
-      const message = isAxiosError(error)
-        ? error.response?.data?.error || error.message || t('settings.toast.llmTestFallback')
-        : t('settings.toast.llmTestFallback');
+      const message = getApiErrorMessage(error, t('settings.toast.llmTestFallback'));
       setLlmTestResult(`${t('common.errorPrefix')}: ${message}`);
       showToast(t('settings.toast.llmTestFailed'), 'error');
     } finally {

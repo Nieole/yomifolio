@@ -12,16 +12,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { ApplicationSessionProvider } from '../session/ApplicationSessionProvider';
 import type { RunPush } from '../api/generated';
 import { ToastProvider } from '../components/ToastProvider';
+import { fetchStub, type FetchStub } from '../test/fetchStub';
 import BackgroundTasks from './BackgroundTasks';
-
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }));
-
-vi.mock('../api/client', () => ({
-  apiClient: { get: mocks.get, post: mocks.post, delete: mocks.del },
-  isAxiosError: () => false,
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
 
 // 词条只要能渲染出来即可：本文件断言的是发了几个请求，与译文无关。
 // 这一份必须是**同一个对象**：取数闭包把 t 收在依赖里，每次渲染换一个新的会让 effect 反复重挂，
@@ -56,18 +48,21 @@ function push(frame: RunPush) {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
   vi.unstubAllGlobals();
   Source.instances = [];
 });
 
 describe('任务中心的序号缺口', () => {
+  let stub: FetchStub;
+  // seen 是上一次清点时已收到的请求数；since() 只列它之后新发的请求路径。
+  let seen = 0;
+  const since = () => stub.calls.slice(seen).map((req) => req.path);
+
   async function renderPage() {
     vi.stubGlobal('EventSource', Source);
-    mocks.get.mockImplementation((url: string) => {
-      if (url.startsWith('/api/system/tasks/live')) return Promise.resolve({ data: EMPTY_LIVE });
-      return Promise.resolve({ data: [] });
-    });
+    stub = fetchStub();
+    stub.on('GET', '/api/system/tasks/live', EMPTY_LIVE);
+    stub.on('GET', '/api/system/tasks/summary', []);
     render(
       <ToastProvider>
         <MemoryRouter>
@@ -76,8 +71,8 @@ describe('任务中心的序号缺口', () => {
       </ToastProvider>,
     );
     // 进页面先各取一次：实况帧与任务清单。
-    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
-    mocks.get.mockClear();
+    await waitFor(() => expect(stub.calls).toHaveLength(2));
+    seen = stub.calls.length;
   }
 
   it('接得上上一帧就一个请求都不多发 —— 序号本来就会跳号', async () => {
@@ -87,22 +82,21 @@ describe('任务中心的序号缺口', () => {
     // 中间那几号被节流水位吞掉了，从没送出来过：链是接着的，不是缺口。
     push({ sequence: 900, prev: 811, live: { active: 2, queued: 0, slots: 2, paused: false, paused_all: false } });
 
-    expect(mocks.get).not.toHaveBeenCalled();
+    expect(since()).toEqual([]);
   });
 
   it('接不上就整份重拉一次：实况帧与任务清单各取一遍', async () => {
     await renderPage();
 
     push({ sequence: 811, prev: 0, live: { active: 1, queued: 0, slots: 2, paused: false, paused_all: false } });
-    expect(mocks.get).not.toHaveBeenCalled();
+    expect(since()).toEqual([]);
 
     // 手里是 811，来的这一帧却说它前面是 813 —— 中间掉了东西。
     push({ sequence: 814, prev: 813, live: { active: 0, queued: 0, slots: 2, paused: false, paused_all: false } });
 
     await waitFor(() => {
-      const urls = mocks.get.mock.calls.map((call) => String(call[0]));
-      expect(urls.some((url) => url.startsWith('/api/system/tasks/live'))).toBe(true);
-      expect(urls.some((url) => url.startsWith('/api/system/tasks/summary'))).toBe(true);
+      expect(since()).toContain('/api/system/tasks/live');
+      expect(since()).toContain('/api/system/tasks/summary');
     });
   });
 
@@ -111,10 +105,10 @@ describe('任务中心的序号缺口', () => {
 
     push({ sequence: 811, prev: 0, live: { active: 1, queued: 0, slots: 2, paused: false, paused_all: false } });
     push({ sequence: 814, prev: 813, live: { active: 0, queued: 0, slots: 2, paused: false, paused_all: false } });
-    await waitFor(() => expect(mocks.get).toHaveBeenCalled());
-    mocks.get.mockClear();
+    await waitFor(() => expect(since()).not.toEqual([]));
+    seen = stub.calls.length;
 
     push({ sequence: 815, prev: 814, live: { active: 1, queued: 0, slots: 2, paused: false, paused_all: false } });
-    expect(mocks.get).not.toHaveBeenCalled();
+    expect(since()).toEqual([]);
   });
 });

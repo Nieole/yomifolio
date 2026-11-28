@@ -5,13 +5,8 @@ import { SettingsMCPPage } from './SettingsMCPPage';
 import { SettingsProvider } from '../../features/settings-editor';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/en-US';
+import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), remove: vi.fn() }));
-vi.mock('../../api/client', () => ({
-  apiClient: { defaults: { headers: { common: {} } }, get: mocks.get, post: mocks.post, patch: mocks.patch, delete: mocks.remove },
-  getApiErrorMessage: () => 'Restrictions changed; reload and retry',
-  isAxiosError: () => false,
-}));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: true, user: { id: 1 } }) }));
 vi.mock('../../features/mcp-docs', () => ({ docHtml: (locale: string) => (locale === 'zh-CN' ? '<h1>客户端配置说明</h1>' : '<h1>Client setup guide</h1><p>Wire the client.</p>') }));
 
@@ -29,19 +24,22 @@ const config = {
   mcp: { public_url: 'https://library.example.com', allow_lan_http: false },
 };
 
-function configResponse(overrides: Record<string, unknown> = {}) {
-  return { data: { config: { ...config, ...overrides }, validation: { valid: true, issues: [] }, capabilities: {} }, headers: { etag: '"one"' } };
+function configResponse(overrides: Record<string, unknown> = {}, validation: object = { valid: true, issues: [] }) {
+  return jsonResponse({ config: { ...config, ...overrides }, validation, capabilities: {} }, { headers: { ETag: '"one"' } });
 }
 
+let stub: FetchStub;
+const saves = () => stub.requests('POST', '/api/system/config');
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.get.mockImplementation(async (path: string) => {
-    if (path === '/api/system/config') return configResponse();
-    if (path === '/api/users') return { data: [{ id: 1, username: 'owner' }] };
-    if (path === '/api/libraries') return { data: [{ id: 7, name: 'Comics' }] };
-    return { data: [], headers: {} };
-  });
-  mocks.post.mockResolvedValue({ data: { config, validation: { valid: true, issues: [] } }, headers: { etag: '"two"' } });
+  stub = fetchStub();
+  stub.on('GET', '/api/system/config', configResponse());
+  stub.on('GET', '/api/system/koreader', config.koreader);
+  stub.on('GET', '/api/system/koreader/accounts', []);
+  stub.on('GET', '/api/mcp/credentials', []);
+  stub.on('GET', '/api/users', [{ id: 1, username: 'owner' }]);
+  stub.on('GET', '/api/libraries', [{ id: 7, name: 'Comics' }]);
+  stub.on('POST', '/api/system/config', jsonResponse({ config, validation: { valid: true, issues: [] } }, { headers: { ETag: '"two"' } }));
 });
 
 afterEach(() => { cleanup(); window.localStorage.clear(); });
@@ -74,19 +72,17 @@ it('saves only the mcp section with the published version as precondition', asyn
   const input = await screen.findByDisplayValue('https://library.example.com');
   fireEvent.change(input, { target: { value: 'https://books.example.net/' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save server settings' }));
-  await waitFor(() => expect(mocks.post).toHaveBeenCalled());
-  const [path, body, options] = mocks.post.mock.calls[0] as [string, Record<string, unknown>, { headers: Record<string, string> }];
-  expect(path).toBe('/api/system/config');
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  const [save] = saves();
+  const body = save.body as Record<string, unknown>;
   expect(body.mcp).toEqual({ public_url: 'https://books.example.net', allow_lan_http: false });
   // 其他分区来自服务端基线，不能被这张卡片顺手写回。
   expect(body.llm).toEqual(config.llm);
-  expect(options.headers['If-Match']).toBe('"one"');
+  expect(save.headers.get('If-Match')).toBe('"one"');
 });
 
 it('accepts a typed URL without swallowing the scheme slashes', async () => {
-  mocks.get.mockImplementation(async (path: string) => path === '/api/system/config'
-    ? configResponse({ mcp: { public_url: '', allow_lan_http: false } })
-    : { data: [] });
+  stub.on('GET', '/api/system/config', configResponse({ mcp: { public_url: '', allow_lan_http: false } }));
   setup();
   const input = (await screen.findByPlaceholderText('https://library.example.com')) as HTMLInputElement;
   const target = 'https://books.example.net';
@@ -106,22 +102,18 @@ it('keeps the plaintext LAN switch next to its risk and saves the flag', async (
   expect(screen.getByText(/credential is sent unencrypted/i)).toBeTruthy();
   fireEvent.click(toggle);
   fireEvent.click(screen.getByRole('button', { name: 'Save server settings' }));
-  await waitFor(() => expect(mocks.post).toHaveBeenCalled());
-  expect((mocks.post.mock.calls[0][1] as { mcp: { allow_lan_http: boolean } }).mcp.allow_lan_http).toBe(true);
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  expect((saves()[0].body as { mcp: { allow_lan_http: boolean } }).mcp.allow_lan_http).toBe(true);
 });
 
 it('surfaces server validation for the public URL', async () => {
-  mocks.get.mockImplementation(async (path: string) => path === '/api/system/config'
-    ? { data: { config, validation: { valid: false, issues: [{ field: 'mcp.public_url', message: 'must be an absolute https URL' }] }, capabilities: {} }, headers: { etag: '"one"' } }
-    : { data: [] });
+  stub.on('GET', '/api/system/config', configResponse({}, { valid: false, issues: [{ field: 'mcp.public_url', message: 'must be an absolute https URL' }] }));
   setup();
   expect(await screen.findByText('must be an absolute https URL')).toBeTruthy();
 });
 
 it('explains that /mcp answers 404 while no public URL is configured', async () => {
-  mocks.get.mockImplementation(async (path: string) => path === '/api/system/config'
-    ? configResponse({ mcp: { public_url: '', allow_lan_http: false } })
-    : { data: [] });
+  stub.on('GET', '/api/system/config', configResponse({ mcp: { public_url: '', allow_lan_http: false } }));
   setup();
   expect(await screen.findByText(/returns 404/i)).toBeTruthy();
 });
