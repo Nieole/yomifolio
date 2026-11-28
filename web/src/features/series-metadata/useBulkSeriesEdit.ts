@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorBody, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 
 export interface SelectionEdit {
@@ -47,7 +47,7 @@ export function useBulkSeriesEdit() {
       data = (await res.json()) as SelectionResponse;
     } catch (err) {
       // 失败响应体里仍可能报出已提交的那部分：照它刷新，并把后续步骤的报错交给调用方。
-      const response = err instanceof HttpError ? (err.body as SelectionResponse | null) : undefined;
+      const response = errorBody<SelectionResponse>(err);
       if (!response || (!response.committed && !response.committed_series_ids?.length)) throw err;
       data = response;
       laterError = getApiErrorMessage(err, '');

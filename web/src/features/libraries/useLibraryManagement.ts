@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
-import { csrfHeaders, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorBody, errorCode, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useLibraryInvalidation, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
@@ -12,7 +12,7 @@ import type { Library } from './types';
 
 const EMPTY: LibraryFormValues = { name: '', path: '', scanMode: 'none', koreaderSyncEnabled: true, scanInterval: DEFAULT_SCAN_INTERVAL, scanFormats: DEFAULT_SCAN_FORMATS };
 interface SaveResult { saved: boolean; warnings?: string[]; initial_scan?: { admitted: boolean; run_id?: number; status?: string } }
-interface SaveFailure { code?: string; error?: string; validation?: { issues?: { field: string; message: string }[] } }
+interface SaveFailure { error?: string; validation?: { issues?: { field: string; message: string }[] } }
 
 async function fetchLibraryList(): Promise<Library[]> {
   const res = await fetch('/api/libraries', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
@@ -33,10 +33,6 @@ async function saveLibrary(method: 'POST' | 'PUT', url: string, values: LibraryF
   });
   await throwIfNotOk(res);
   return (await res.json()) as SaveResult;
-}
-// saveFailure 取出保存被拒时的错误体；拿不到响应或响应体不是对象时为 undefined。
-function saveFailure(error: unknown): SaveFailure | undefined {
-  return error instanceof HttpError && typeof error.body === 'object' && error.body !== null ? error.body as SaveFailure : undefined;
 }
 
 export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string, path: string) => void) {
@@ -98,9 +94,9 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
     try { writePreference(PREFERENCE_KEYS.recentLibraryPaths, JSON.stringify(next)); } catch { /* The save remains committed if local preferences cannot be written. */ }
   };
   const errorMessage = (error: unknown, fallback: string) => {
-    const failure = saveFailure(error);
+    const failure = errorBody<SaveFailure>(error);
     if (!failure) return fallback;
-    if (failure.code === 'library_unavailable') return t('librarySave.unavailable');
+    if (errorCode(error) === 'library_unavailable') return t('librarySave.unavailable');
     const issues = failure.validation?.issues;
     return Array.isArray(issues) && issues.length ? issues.map(issue => `${issue.field}: ${issue.message}`).join('\n') : failure.error || fallback;
   };
@@ -127,7 +123,7 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
       if (!result.saved) throw new Error('Library was not saved');
       setShowEditModal(false); await afterSave(result, editForm.values.path);
     } catch (error) {
-      const code = saveFailure(error)?.code;
+      const code = errorCode(error);
       if (code === 'relocation_required') { setShowEditModal(false); onRelocation(editLibId, editForm.values.path); showToast(t('relocation.editRedirect')); }
       else showToast(code === 'relocation_protected' ? t('relocation.protection.explanation') : errorMessage(error, t('layout.toast.editLibraryFailed')), 'error');
     } finally { editForm.setSubmitting(false); }

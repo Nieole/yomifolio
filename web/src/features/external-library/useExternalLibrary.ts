@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { BrowseDirEntry, BrowseDrive } from '../../components/layout/types';
 import {
@@ -306,7 +306,7 @@ export function useExternalLibrary({
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Failed to start external scan', err);
-      const code = err instanceof HttpError ? (err.body as { code?: string } | null)?.code : undefined;
+      const code = errorCode(err);
       onError(code === 'external_root_overlap' ? 'home.external.rootOverlap' : code === 'external_root_unresolvable' ? 'home.external.rootUnresolvable' : 'home.external.scanStartFailed');
     } finally {
       if (isCurrent()) setStartingExternalScan(false);

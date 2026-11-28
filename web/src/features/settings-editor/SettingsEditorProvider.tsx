@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { HttpError, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
+import { errorBody, HttpError, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useRequestLifetime } from '../../session/useRequestLifetime';
@@ -52,7 +52,7 @@ function saveInit(payload: unknown, version: string): RequestInit {
 
 // rejectedValidation 取 422 响应体里的字段级校验结果；响应体不带它时为 undefined。
 function rejectedValidation(error: HttpError): ValidationResult | undefined {
-  return (error.body as { validation?: ValidationResult } | null)?.validation;
+  return errorBody<{ validation?: ValidationResult }>(error)?.validation;
 }
 
 export function SettingsEditorProvider({ children }: { children: ReactNode }) {

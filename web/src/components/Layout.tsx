@@ -2,7 +2,7 @@ import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
-import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { Library, SearchHit } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
@@ -218,7 +218,7 @@ export default function Layout() {
             showToast(t('layout.toast.cleanupQueued'), 'success');
         } catch (error) {
             console.error("Trigger cleanup failed", error);
-            const protectedLibrary = error instanceof HttpError && (error.body as { code?: string } | null)?.code === 'relocation_protected';
+            const protectedLibrary = errorCode(error) === 'relocation_protected';
             showToast(t(protectedLibrary ? 'relocation.protection.explanation' : 'layout.toast.cleanupFailed'), 'error');
         }
     };

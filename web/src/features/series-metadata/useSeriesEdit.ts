@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorBody, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 import type { Author, MetaTag, Series, SeriesLink } from './types';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
@@ -162,7 +162,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       // 弹窗与用户敲进去的内容一律不动——保存没成功，输入就不该消失；把服务端给的最新版本记为
       // 新基线，用户看过提示后再点一次保存即以自己这份为准。
       if (err instanceof HttpError && err.status === 409) {
-        const current = (err.body as { current_version?: unknown } | null)?.current_version;
+        const current = errorBody(err)?.current_version;
         if (typeof current === 'string' && current) formVersionRef.current = current;
         setHasConflict(true);
         showToast(t('series.toast.saveConflict'), 'error');

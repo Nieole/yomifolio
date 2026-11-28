@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { HttpError, localeHeaders, query as searchQuery, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { errorCode, localeHeaders, query as searchQuery, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { SearchResult } from '../../api/generated';
 import { useSessionActive, useSessionQueryScope } from '../../session/ApplicationSessionProvider';
 import { isAnyModalOpen } from '../ui/openModals';
@@ -61,7 +61,7 @@ export function useGlobalSearch() {
           if (!append) setSelectedIndex(0);
         }).catch((error: unknown) => {
           if (!current || !active()) return; // abandoned requests fail silently; a timeout leaves current set
-          const code = error instanceof HttpError ? (error.body as { code?: unknown } | null)?.code : undefined;
+          const code = errorCode(error);
           if (append) state.appendStatus = code === 'invalid_search_cursor' ? 'invalid' : 'error';
           else state.status = 'error';
           publish(); // append failures retain the accepted hits and unconsumed cursor

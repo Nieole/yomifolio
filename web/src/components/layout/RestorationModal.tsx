@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationDetails, RelocationOperation, RelocationPlan, RelocationRestoration, RunLive, RunSnapshot } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
@@ -175,7 +175,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
       if (data.status === 'completed') completed.current?.();
     } catch (err) {
       if (generation.current !== token) return;
-      const code = err instanceof HttpError ? (err.body as { code?: string } | null)?.code : undefined;
+      const code = errorCode(err);
       resetConsent(); setStale(true); setError(code ? `restoration.error.${code}` : 'restoration.releaseError');
     } finally { if (generation.current === token) setSubmitting(false); }
   };

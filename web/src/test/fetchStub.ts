@@ -84,7 +84,7 @@ interface Route {
  *     stub.on('GET', /^\/api\/series\/\d+$/, (req) => seriesFixture(req.path));     // 按请求应答
  *     stub.on('PUT', '/api/config', jsonResponse(saved, { headers: { ETag: '"v2"' } }));
  *     stub.on('POST', '/api/libraries/7/delete',
- *       jsonResponse({ error: '资料库正忙', code: 'library_busy' }, { status: 409 })); // 走 HttpError.body.code 分支
+ *       jsonResponse({ error: '资料库正忙', code: 'library_busy' }, { status: 409 })); // errorCode(err) 是 'library_busy'
  *     stub.on('GET', '/api/books/1', jsonResponse({ error: 'unauthorized' }, { status: 401 })); // 会话过期：throwIfNotOk 通知 onUnauthorized
  *     stub.on('GET', '/api/search', networkError());    // 断网：TypeError
  *     stub.on('GET', '/api/search', timeoutError());    // 超时：TimeoutError
@@ -143,10 +143,10 @@ export function fetchStub(): FetchStub {
   };
 
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-    const read = Promise.withResolvers<void>();
-    const req = toStubRequest(input, init, read.promise);
+    let markRead!: () => void;
+    const req = toStubRequest(input, init, new Promise<void>((resolve) => { markRead = resolve; }));
     calls.push(req);
-    return abortable(handle(req).then((res) => observeReads(res, read.resolve)), req.signal);
+    return abortable(handle(req).then((res) => observeReads(res, markRead)), req.signal);
   });
 
   vi.stubGlobal('fetch', fetchMock);

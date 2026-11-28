@@ -41,9 +41,9 @@ export function localeHeaders(): Record<string, string> {
 /**
  * HttpError 是后端答了非 2xx 的那一类失败：请求走到了后端，后端拒绝了它。
  *
- * body 是响应体：能解析成 JSON 就是解析后的值（任意 JSON，读字段要可选链），否则是原文，读不出来是空串。
- * 按状态码和错误码分流：`if (err instanceof HttpError && err.status === 409) { const code = (err.body as { code?: string } | null)?.code }`。
- * 「拿不到响应」（断网、超时、中止）不是 HttpError。
+ * body 是响应体：能解析成 JSON 就是解析后的值（任意 JSON），否则是原文，读不出来是空串。
+ * 按状态码和错误码分流：`if (err instanceof HttpError && err.status === 409 && errorCode(err) === 'library_busy')`；
+ * 读别的字段用 errorBody。「拿不到响应」（断网、超时、中止）不是 HttpError。
  */
 export class HttpError extends Error {
   readonly status: number;
@@ -55,6 +55,23 @@ export class HttpError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+/**
+ * errorBody 返回 HttpError 的响应体，前提是它解析成了 JSON 对象；不是 HttpError、响应体是原文或 null 时为 undefined。
+ *
+ * T 是调用方声明的响应体形状，不做校验，字段照旧按可选读：`errorBody<SaveFailure>(err)?.validation?.issues`。
+ * 只要错误码时用 errorCode。
+ */
+export function errorBody<T extends object = Record<string, unknown>>(err: unknown): T | undefined {
+  if (!(err instanceof HttpError) || typeof err.body !== 'object' || err.body === null) return undefined;
+  return err.body as T;
+}
+
+/** errorCode 返回 HttpError 响应体里字符串型的 code；拿不到响应、没有 code 或 code 不是字符串时为 undefined。 */
+export function errorCode(err: unknown): string | undefined {
+  const code = errorBody(err)?.code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 const unauthorizedListeners = new Set<() => void>();

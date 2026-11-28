@@ -9,8 +9,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   csrfHeaders,
+  errorBody,
   getApiErrorMessage,
-  HttpError,
   localeHeaders,
   onUnauthorized,
   REQUEST_TIMEOUT_MS,
@@ -62,12 +62,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-// failureBody 取出失败响应体里的字段；后端没答（断网、超时）或答的不是 JSON 对象时为空对象。
-function failureBody(error: unknown): Record<string, unknown> {
-  if (!(error instanceof HttpError) || typeof error.body !== 'object' || error.body === null) return {};
-  return error.body as Record<string, unknown>;
-}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
@@ -150,7 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       applySession(data);
       setSetupNotice(data.warnings?.length ? 'claims' : null);
     } catch (error) {
-      if (failureBody(error).account_committed === true) {
+      if (errorBody(error)?.account_committed === true) {
         setSetupRequired(false);
         setUser(null);
         setCsrfToken('');
@@ -207,8 +201,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = (await res.json()) as SessionResponse;
       applySession(data);
     } catch (error) {
-      const body = failureBody(error);
-      if (body.password_committed === true && body.login_required === true) {
+      const body = errorBody(error);
+      if (body?.password_committed === true && body.login_required === true) {
         setCsrfToken('');
         setUser(null);
         setBackendUnreachable(false);
