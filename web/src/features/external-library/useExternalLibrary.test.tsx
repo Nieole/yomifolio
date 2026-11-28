@@ -155,7 +155,10 @@ it('browses device directories by path and deletes the server session when clear
   await waitFor(() => expect(view.result.current.external.externalBrowseCurrent).toBe('/'));
   act(() => view.result.current.external.navigateExternalDirectoryBrowser('/media/My Device'));
   await waitFor(() => expect(view.result.current.external.externalBrowseCurrent).toBe('/media/My Device'));
-  expect(stub.requests('GET', '/api/browse-dirs').map(req => req.query.get('path'))).toEqual([null, '/media/My Device']);
+  // 空路径与不给路径一样，不带 path。
+  act(() => view.result.current.external.navigateExternalDirectoryBrowser(''));
+  await waitFor(() => expect(view.result.current.external.externalBrowseCurrent).toBe('/'));
+  expect(stub.requests('GET', '/api/browse-dirs').map(req => req.query.get('path'))).toEqual([null, '/media/My Device', null]);
 
   act(() => view.result.current.external.chooseCurrentExternalDirectory());
   await act(async () => view.result.current.external.startExternalLibraryScan());

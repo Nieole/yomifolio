@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { csrfHeaders, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorBody, errorCode, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -14,7 +14,8 @@ interface Conflict {
   reason?: string;
 }
 interface DeleteResponse { deleted?: boolean; status?: string; warnings?: string[] }
-interface DeleteFailure extends DeleteResponse { code?: string; conflicts?: Conflict[]; cancellation_requested?: number[]; exited_runs?: number[]; cancellation_failed?: number[]; drain_timed_out?: boolean }
+// DeleteFailure 是删除被拒时的错误体：已提交的删除、冲突与取消明细都在里面。
+interface DeleteFailure extends DeleteResponse { conflicts?: Conflict[]; cancellation_requested?: number[]; exited_runs?: number[]; cancellation_failed?: number[]; drain_timed_out?: boolean }
 
 async function deleteLibrary(id: string | number): Promise<DeleteResponse> {
   const res = await fetch(`/api/libraries/${id}`, {
@@ -24,11 +25,6 @@ async function deleteLibrary(id: string | number): Promise<DeleteResponse> {
   });
   await throwIfNotOk(res);
   return (await res.json()) as DeleteResponse;
-}
-
-// deleteFailure 取出删除被拒时的错误体：已提交的删除、冲突与取消明细都在里面；拿不到响应时为 undefined。
-function deleteFailure(error: unknown): DeleteFailure | undefined {
-  return error instanceof HttpError && typeof error.body === 'object' && error.body !== null ? error.body as DeleteFailure : undefined;
 }
 
 export function DeleteLibraryDialog({ library, onClose, onDeleted }: {
@@ -65,9 +61,10 @@ export function DeleteLibraryDialog({ library, onClose, onDeleted }: {
         else setFailure('layout.toast.deleteFailed');
       },
       onError: error => {
-        const data = deleteFailure(error);
+        const data = errorBody<DeleteFailure>(error);
         if (data?.deleted) { onDeleted(library, data.warnings ?? []); return; }
-        setFailure(data?.drain_timed_out ? 'libraryDelete.timedOut' : data?.code === 'library_busy' ? 'libraryDelete.busy' : data?.code === 'library_delete_cancelled' ? 'libraryDelete.cancelled' : 'layout.toast.deleteFailed');
+        const code = errorCode(error);
+        setFailure(data?.drain_timed_out ? 'libraryDelete.timedOut' : code === 'library_busy' ? 'libraryDelete.busy' : code === 'library_delete_cancelled' ? 'libraryDelete.cancelled' : 'layout.toast.deleteFailed');
         setCancellation(data ?? {});
         setConflicts(Array.isArray(data?.conflicts) ? data.conflicts : []);
         setRestoreFailed(data?.warnings?.includes('watcher_restore_failed') ?? false);

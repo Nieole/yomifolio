@@ -29,21 +29,22 @@ export function setRequestLocale(locale: string | undefined | null): void {
 }
 
 /**
- * localeHeaders 返回带界面语言的请求头；还没有语言时返回空对象。后端按它选 `{ error }` 文案的语言。
+ * localeHeaders 返回带界面语言的请求头：X-App-Locale 与 Accept-Language 都设成界面语言，后端按它选
+ * `{ error }` 文案的语言。还没有语言时返回空对象，Accept-Language 用浏览器自带的。
  *
  * 每个请求（含 GET）都展开它，改写类请求再展开 csrfHeaders()：`headers: { ...localeHeaders(), ...csrfHeaders() }`。
- * Accept-Language 由浏览器自带，不用设。测试里 fetchStub 默认检查：有语言时没带它的请求让测试失败。
+ * 测试里 fetchStub 默认检查：有语言时没带它的请求让测试失败。
  */
 export function localeHeaders(): Record<string, string> {
-  return requestLocale ? { 'X-App-Locale': requestLocale } : {};
+  return requestLocale ? { 'X-App-Locale': requestLocale, 'Accept-Language': requestLocale } : {};
 }
 
 /**
  * HttpError 是后端答了非 2xx 的那一类失败：请求走到了后端，后端拒绝了它。
  *
- * body 是响应体：能解析成 JSON 就是解析后的值（任意 JSON，读字段要可选链），否则是原文，读不出来是空串。
- * 按状态码和错误码分流：`if (err instanceof HttpError && err.status === 409) { const code = (err.body as { code?: string } | null)?.code }`。
- * 「拿不到响应」（断网、超时、中止）不是 HttpError。
+ * body 是响应体：能解析成 JSON 就是解析后的值（任意 JSON），否则是原文，读不出来是空串。
+ * 按状态码和错误码分流：`if (err instanceof HttpError && err.status === 409 && errorCode(err) === 'library_busy')`；
+ * 读别的字段用 errorBody。「拿不到响应」（断网、超时、中止）不是 HttpError。
  */
 export class HttpError extends Error {
   readonly status: number;
@@ -55,6 +56,23 @@ export class HttpError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+/**
+ * errorBody 返回 HttpError 的响应体，前提是它解析成了 JSON 对象；不是 HttpError、响应体是原文或 null 时为 undefined。
+ *
+ * T 是调用方声明的响应体形状，不做校验，字段照旧按可选读：`errorBody<SaveFailure>(err)?.validation?.issues`。
+ * 只要错误码时用 errorCode。
+ */
+export function errorBody<T extends object = Record<string, unknown>>(err: unknown): T | undefined {
+  if (!(err instanceof HttpError) || typeof err.body !== 'object' || err.body === null) return undefined;
+  return err.body as T;
+}
+
+/** errorCode 返回 HttpError 响应体里字符串型的 code；拿不到响应、没有 code 或 code 不是字符串时为 undefined。 */
+export function errorCode(err: unknown): string | undefined {
+  const code = errorBody(err)?.code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 const unauthorizedListeners = new Set<() => void>();

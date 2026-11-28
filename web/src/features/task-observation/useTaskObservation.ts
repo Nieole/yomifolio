@@ -116,19 +116,13 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     const requestID = detailRequestIDRef.current + 1;
     detailRequestIDRef.current = requestID;
     setDetail({ cardId, loading: true });
-    const readPart = async <T,>(part: 'events' | 'samples'): Promise<T | undefined> => {
-      try {
-        const res = await fetch(`/api/system/runs/${runID}/${part}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-        await throwIfNotOk(res);
-        return (await res.json()) as T;
-      } catch (error) {
-        console.error(error);
-        return undefined;
-      }
-    };
     const [events, samples] = await Promise.all([
-      readPart<RunEventsResponse>('events'),
-      readPart<RunSamplesResponse>('samples'),
+      fetch(`/api/system/runs/${runID}/events`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RunEventsResponse; })
+        .catch((error: unknown) => { console.error(error); return undefined; }),
+      fetch(`/api/system/runs/${runID}/samples`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RunSamplesResponse; })
+        .catch((error: unknown) => { console.error(error); return undefined; }),
     ]);
     if (requestID !== detailRequestIDRef.current) return;
     if (!events && !samples) {

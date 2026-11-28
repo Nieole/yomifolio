@@ -8,9 +8,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { csrfHeaders, getApiErrorMessage, HttpError, isCancel, localeHeaders, setRequestLocale, throwIfNotOk } from '../api/http';
 import { getCsrfToken, setCsrfToken } from '../utils/apiAuth';
-import { fetchStub, hang, jsonResponse, networkError, STUB_CSRF_TOKEN, STUB_LOCALE, timeoutError, type FetchStub } from './fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, responseHandled, STUB_CSRF_TOKEN, STUB_LOCALE, timeoutError, type FetchStub } from './fetchStub';
 
-// 迁移后的调用处每个请求都展开 localeHeaders()，这里的请求照此带上；只有测语言检查的用例故意不带。
+// 调用处每个请求都展开 localeHeaders()，这里的请求照此带上；只有测语言检查的用例故意不带。
 function withLocale(init: RequestInit = {}): RequestInit {
   return { ...init, headers: { ...localeHeaders(), ...(init.headers as Record<string, string> | undefined) } };
 }
@@ -145,6 +145,47 @@ describe('fetchStub recorded requests', () => {
   });
 });
 
+describe('fetchStub response reads', () => {
+  it.each(['json', 'text', 'arrayBuffer'] as const)('settles responseRead once the caller has read the body with %s()', async (reader) => {
+    const stub = fetchStub();
+    stub.on('GET', '/api/x', { ok: true });
+
+    const res = await fetch('/api/x', withLocale());
+    await res[reader]();
+
+    await expect(stub.requests('GET', '/api/x')[0].responseRead).resolves.toBeUndefined();
+  });
+
+  it('settles responseRead when the read fails too', async () => {
+    const stub = fetchStub();
+    stub.on('GET', '/api/x', new Response('not json'));
+
+    const res = await fetch('/api/x', withLocale());
+    await expect(res.json()).rejects.toThrow();
+
+    await expect(stub.requests('GET', '/api/x')[0].responseRead).resolves.toBeUndefined();
+  });
+
+  it('responseHandled waits for the caller to read the body and finish what follows the read', async () => {
+    const stub = fetchStub();
+    stub.on('GET', '/api/x', { ok: true });
+    const steps: string[] = [];
+
+    // 调用处拿到响应后隔一个定时器才读，读完再经几步微任务落地：只看「应答到了」的等法会早退。
+    void fetch('/api/x', withLocale())
+      .then(async (res) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        steps.push('reading');
+        return res.json();
+      })
+      .then((body) => Promise.resolve(body))
+      .then(() => { steps.push('handled'); });
+    await responseHandled(stub.requests('GET', '/api/x')[0]);
+
+    expect(steps).toEqual(['reading', 'handled']);
+  });
+});
+
 describe('fetchStub CSRF check', () => {
   const MUTATING = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
@@ -214,7 +255,7 @@ describe('fetchStub CSRF check', () => {
 describe('fetchStub locale check', () => {
   it('installs an app locale, so localeHeaders() has one to send', () => {
     fetchStub();
-    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE });
+    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE, 'Accept-Language': STUB_LOCALE });
   });
 
   it.each(['GET', 'POST'])('rejects and reports a %s without X-App-Locale', async (method) => {
@@ -439,13 +480,13 @@ describe('fetchStub lifecycle', () => {
     const stub = fetchStub();
     expect(globalThis.fetch).toBe(stub.fetch);
     expect(getCsrfToken()).toBe(STUB_CSRF_TOKEN);
-    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE });
+    expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE, 'Accept-Language': STUB_LOCALE });
   });
 
   it('restores fetch, the CSRF token and the locale once the test is over', () => {
     expect(globalThis.fetch).toBe(originalFetch);
     expect(getCsrfToken()).toBe('app-token');
-    expect(localeHeaders()).toEqual({ 'X-App-Locale': 'en-US' });
+    expect(localeHeaders()).toEqual({ 'X-App-Locale': 'en-US', 'Accept-Language': 'en-US' });
     setCsrfToken('');
     setRequestLocale('');
   });

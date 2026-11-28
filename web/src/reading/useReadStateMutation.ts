@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
-import { csrfHeaders, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { csrfHeaders, errorBody, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 
 interface MarkResponse { committed_book_ids?: number[]; updated?: number; warnings?: number }
 export interface MarkOutcome { committed: boolean; incomplete: boolean; warnings: boolean }
@@ -39,7 +39,7 @@ export function useReadStateMutation() {
       await throwIfNotOk(res);
       data = (await res.json()) as MarkResponse;
     } catch (err) {
-      const response = err instanceof HttpError ? (err.body as MarkResponse | null) : undefined;
+      const response = errorBody<MarkResponse>(err);
       if (!response?.committed_book_ids?.length) throw err;
       data = response;
       incomplete = true;

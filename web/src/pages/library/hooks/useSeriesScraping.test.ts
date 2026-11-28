@@ -251,3 +251,25 @@ describe('useSeriesScraping 挑中即识别', () => {
     expect(identificationPuts()).toEqual([]);
   });
 });
+
+describe('useSeriesScraping 搜候选', () => {
+  it('按系列名搜第一页，重搜带上改过的关键词与偏移', async () => {
+    onSeriesReads((req) => bodyFor(req.path));
+    const { result } = renderScraping();
+
+    await act(async () => {
+      await result.current.startScrape(makeCard(3), 'legacy');
+    });
+    act(() => result.current.setScrapeModalSearchQuery('怪物 & 续'));
+    await act(async () => {
+      await result.current.reSearch(20);
+    });
+
+    expect(stub.requests('GET', /\/scrape-search$/).map((req) => [req.path, Object.fromEntries(req.query)])).toEqual([
+      ['/api/series/3/scrape-search', { provider: 'legacy', q: '系列3', offset: '0' }],
+      ['/api/series/3/scrape-search', { provider: 'legacy', q: '怪物 & 续', offset: '20' }],
+    ]);
+    expect(result.current.scrapeOffset).toBe(20);
+    expect(result.current.scrapeSearchResults.map((item) => item.Title)).toEqual(['系列3候选']);
+  });
+});

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorCode, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationSourceRoots, RelocationOperation, RelocationDetail, RelocationDetails, RelocationPlan, RelocationPolicy, RunLive, RunSnapshot } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
@@ -174,7 +174,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
       setOperation(data);
       if (data.status === 'completed') onCompleted?.();
     } catch (err: unknown) {
-      const code = err instanceof HttpError ? (err.body as { code?: string } | null)?.code : '';
+      const code = errorCode(err);
       setNeedsRecheck(Boolean(code));
       setError(code ? `relocation.commitError.${code}` : 'relocation.commitError.generic');
     } finally { setSubmitting(false); }

@@ -27,7 +27,12 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
       scope.pending = true;
       setBusy({ scope, reviewId });
       try {
-        const res = await postReviewDecision(reviewId, 'apply');
+        const res = await fetch(`/api/metadata/reviews/${reviewId}/apply`, {
+          method: 'POST',
+          headers: { ...localeHeaders(), ...csrfHeaders() },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
         const { applied } = (await res.json()) as { applied?: boolean };
         try {
           if (activeScope.current !== scope) return;
@@ -59,7 +64,12 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
       scope.pending = true;
       setBusy({ scope, reviewId });
       try {
-        await postReviewDecision(reviewId, 'reject');
+        const res = await fetch(`/api/metadata/reviews/${reviewId}/reject`, {
+          method: 'POST',
+          headers: { ...localeHeaders(), ...csrfHeaders() },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        await throwIfNotOk(res);
         try {
           if (activeScope.current !== scope) return;
           try {
@@ -84,15 +94,4 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
   );
 
   return { busyMetadataReviewId, apply, reject };
-}
-
-// postReviewDecision 提交对一条提案的裁决；后端拒绝时抛 HttpError。
-async function postReviewDecision(reviewId: number, decision: 'apply' | 'reject'): Promise<Response> {
-  const res = await fetch(`/api/metadata/reviews/${reviewId}/${decision}`, {
-    method: 'POST',
-    headers: { ...localeHeaders(), ...csrfHeaders() },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return res;
 }

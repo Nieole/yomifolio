@@ -12,7 +12,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
-import { fetchStub } from '../test/fetchStub';
+import { fetchStub, responseHandled } from '../test/fetchStub';
 import Organize from './Organize';
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
@@ -78,10 +78,11 @@ describe('整理工作台切换资料库', () => {
     fireEvent.change(select, { target: { value: '2' } });
     await screen.findByText('乙库的问题系列');
 
-    // 放行后让出一轮宏任务，迟到的响应体读完、该落地的都已落地，再断言。
+    // 放行甲库的响应，等页面读完它、处理完，再断言它被整份丢弃。
+    const late = stub.requests('GET', '/api/health/report').find((req) => req.query.get('library_id') === '1')!;
     await act(async () => {
       first.settle(report('甲库', '甲库的问题系列'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(late);
     });
 
     expect(screen.queryByText('甲库的问题系列')).toBeNull();

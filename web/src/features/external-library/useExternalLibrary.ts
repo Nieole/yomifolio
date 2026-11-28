@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { listDirectory } from '../libraries/useDirectoryBrowser';
 import type { BrowseDirEntry, BrowseDrive } from '../../components/layout/types';
 import {
   type ExternalSession,
@@ -17,13 +18,6 @@ import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/br
 
 const RECENT_PATHS_KEY = PREFERENCE_KEYS.recentExternalPaths;
 const IGNORE_EXT_KEY = PREFERENCE_KEYS.externalIgnoreExtension;
-
-interface BrowseResponse {
-  dirs?: BrowseDirEntry[];
-  current: string;
-  parent: string;
-  drives?: BrowseDrive[];
-}
 
 function sessionPath(libId: string, sessionId: string) {
   return `/api/libraries/${libId}/external-libraries/session/${sessionId}`;
@@ -86,15 +80,6 @@ async function fetchTransferRuns(libId: string): Promise<RunSnapshot[] | null> {
   });
   await throwIfNotOk(res);
   return (await res.json()) as RunSnapshot[] | null;
-}
-
-async function browseDevice(path?: string): Promise<BrowseResponse> {
-  const res = await fetch(`/api/browse-dirs${query({ path: path || undefined })}`, {
-    headers: localeHeaders(),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as BrowseResponse;
 }
 
 interface UseExternalLibraryParams {
@@ -306,7 +291,7 @@ export function useExternalLibrary({
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Failed to start external scan', err);
-      const code = err instanceof HttpError ? (err.body as { code?: string } | null)?.code : undefined;
+      const code = errorCode(err);
       onError(code === 'external_root_overlap' ? 'home.external.rootOverlap' : code === 'external_root_unresolvable' ? 'home.external.rootUnresolvable' : 'home.external.scanStartFailed');
     } finally {
       if (isCurrent()) setStartingExternalScan(false);
@@ -333,7 +318,8 @@ export function useExternalLibrary({
   }, [libId, externalSession?.session_id, sessionRequest, coverageRequest]);
 
   const browse = useCallback((path?: string) => {
-    void browserRequest.run(() => browseDevice(path), {
+    // 空路径与不给路径一样，从服务端的默认位置列起。
+    void browserRequest.run(() => listDirectory(path || undefined), {
       onSuccess: data => {
         if (!isCurrent()) return;
         setExternalBrowseDirs(data.dirs || []);

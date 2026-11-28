@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorBody, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 import type { Author, MetaTag, Series, SeriesLink } from './types';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
@@ -67,15 +67,19 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
     });
   }, [series, tags, authors, links, metadataVersion, isEditing]);
 
-  // 进入编辑时再加载全量 tags / authors；哪一份取不到就当空列表，另一份照常可选。
+  // 进入编辑时再加载全量 tags / authors；哪一份取不到或形状不对就当空列表，另一份照常可选。
   useEffect(() => {
     if (!isEditing) return;
     Promise.all([
-      fetchCandidates<MetaTag>('/api/tags/all'),
-      fetchCandidates<Author>('/api/authors/all'),
+      fetch('/api/tags/all', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as unknown; })
+        .catch(() => null),
+      fetch('/api/authors/all', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as unknown; })
+        .catch(() => null),
     ]).then(([tagList, authorList]) => {
-      setAllTags(tagList);
-      setAllAuthors(authorList);
+      setAllTags(Array.isArray(tagList) ? (tagList as MetaTag[]) : []);
+      setAllAuthors(Array.isArray(authorList) ? (authorList as Author[]) : []);
     });
   }, [isEditing]);
 
@@ -162,7 +166,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       // 弹窗与用户敲进去的内容一律不动——保存没成功，输入就不该消失；把服务端给的最新版本记为
       // 新基线，用户看过提示后再点一次保存即以自己这份为准。
       if (err instanceof HttpError && err.status === 409) {
-        const current = (err.body as { current_version?: unknown } | null)?.current_version;
+        const current = errorBody(err)?.current_version;
         if (typeof current === 'string' && current) formVersionRef.current = current;
         setHasConflict(true);
         showToast(t('series.toast.saveConflict'), 'error');
@@ -185,16 +189,4 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
     onFormChange,
     save,
   };
-}
-
-// fetchCandidates 取编辑器的全量候选；失败或形状不对时给空列表，编辑照常进行。
-async function fetchCandidates<T>(path: string): Promise<T[]> {
-  try {
-    const res = await fetch(path, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    await throwIfNotOk(res);
-    const data: unknown = await res.json();
-    return Array.isArray(data) ? (data as T[]) : [];
-  } catch {
-    return [];
-  }
 }

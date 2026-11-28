@@ -11,7 +11,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
-import { fetchStub, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, responseHandled, type FetchStub } from '../../test/fetchStub';
 import Collections from './index';
 
 const SMART_TOTAL = 42;
@@ -191,10 +191,11 @@ describe('合集页右栏的成员加载', () => {
     });
 
     // 智能书架的响应此刻才到：标题是手工精选，网格也必须还是手工精选的成员。
-    // 放行后让出一轮宏任务，迟到的响应体读完、该落地的都已落地，再断言。
+    // 放行后等页面读完它、处理完，再断言。
+    const [late] = seriesRequests();
     await act(async () => {
       pendingSmart?.();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(late);
     });
     expect(seriesRequests()).toHaveLength(1);
     expect(screen.queryAllByText(/^智能系列 /)).toHaveLength(0);

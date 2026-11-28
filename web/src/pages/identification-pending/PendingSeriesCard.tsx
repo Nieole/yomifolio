@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, BookOpen, CheckCircle2, ExternalLink, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorCode, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { Escalation, EvidenceCandidate, OwnerIdentified, AwaitingSeries, ResearchResult, SeriesIdentification } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -19,7 +19,7 @@ const CONFLICT_CODES = new Set(['not_pending', 'candidate_unavailable', 'not_a_n
 
 function conflictCode(error: unknown) {
   if (!(error instanceof HttpError) || error.status !== 409) return null;
-  const code = (error.body as { code?: string } | null)?.code;
+  const code = errorCode(error);
   return code && CONFLICT_CODES.has(code) ? code : 'not_pending';
 }
 

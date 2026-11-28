@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守「fetch 请求带的是界面语言」：后端按 X-App-Locale 选 `{ error }` 文案的语言。没跟上界面语言时，
+ * 守「fetch 请求带的是界面语言」：后端按 X-App-Locale（其次 Accept-Language）选 `{ error }` 文案的语言。没跟上界面语言时，
  * 界面选了中文、浏览器是英文的用户会看到英文报错。
  */
 
@@ -47,6 +47,7 @@ it('sends the app locale, and follows a locale switch', async () => {
 
   await waitFor(() => expect(stub.requests('GET', '/api/series')).toHaveLength(2));
   expect(stub.requests('GET', '/api/series').map((req) => req.headers.get('X-App-Locale'))).toEqual(['en-US', 'zh-CN']);
+  expect(stub.requests('GET', '/api/series').map((req) => req.headers.get('Accept-Language'))).toEqual(['en-US', 'zh-CN']);
 });
 
 // 子组件的 effect 先于 LocaleProvider 的 effect 跑：挂载时取数、随语言重新取数的请求，都得已经带上新语言。

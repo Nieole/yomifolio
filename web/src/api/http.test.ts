@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '../utils/apiAuth';
-import { csrfHeaders, getApiErrorMessage, HttpError, isCancel, localeHeaders, onUnauthorized, query, REQUEST_TIMEOUT_MS, setRequestLocale, throwIfNotOk } from './http';
+import { csrfHeaders, errorBody, errorCode, getApiErrorMessage, HttpError, isCancel, localeHeaders, onUnauthorized, query, REQUEST_TIMEOUT_MS, setRequestLocale, throwIfNotOk } from './http';
 
 afterEach(() => {
   setCsrfToken('');
@@ -24,9 +24,9 @@ describe('csrfHeaders', () => {
 describe('localeHeaders', () => {
   it.each([
     { name: 'no locale set yet', calls: [], expected: {} },
-    { name: 'zh-CN', calls: ['zh-CN'], expected: { 'X-App-Locale': 'zh-CN' } },
-    { name: 'switched to en-US', calls: ['zh-CN', 'en-US'], expected: { 'X-App-Locale': 'en-US' } },
-    { name: 'surrounding whitespace', calls: [' en-US '], expected: { 'X-App-Locale': 'en-US' } },
+    { name: 'zh-CN', calls: ['zh-CN'], expected: { 'X-App-Locale': 'zh-CN', 'Accept-Language': 'zh-CN' } },
+    { name: 'switched to en-US', calls: ['zh-CN', 'en-US'], expected: { 'X-App-Locale': 'en-US', 'Accept-Language': 'en-US' } },
+    { name: 'surrounding whitespace', calls: [' en-US '], expected: { 'X-App-Locale': 'en-US', 'Accept-Language': 'en-US' } },
     { name: 'cleared with an empty string', calls: ['zh-CN', ''], expected: {} },
     { name: 'cleared with null', calls: ['zh-CN', null], expected: {} },
   ])('$name → $expected', ({ calls, expected }) => {
@@ -194,5 +194,40 @@ describe('getApiErrorMessage', () => {
     { name: 'undefined', error: undefined, expected: 'fallback' },
   ])('$name → $expected', ({ error, expected }) => {
     expect(getApiErrorMessage(error, 'fallback')).toBe(expected);
+  });
+});
+
+describe('errorCode', () => {
+  it.each([
+    { name: 'HttpError with a string code', error: new HttpError(409, { error: '资料库正忙', code: 'library_busy' }), expected: 'library_busy' },
+    { name: 'HttpError with an empty code', error: new HttpError(409, { code: '' }), expected: '' },
+    { name: 'HttpError without a code', error: new HttpError(409, { error: 'busy' }), expected: undefined },
+    { name: 'HttpError with a non-string code', error: new HttpError(409, { code: 7 }), expected: undefined },
+    { name: 'HttpError with an array body', error: new HttpError(400, ['code']), expected: undefined },
+    { name: 'HttpError with a text body', error: new HttpError(502, '502 Bad Gateway'), expected: undefined },
+    { name: 'HttpError with a null body', error: new HttpError(500, null), expected: undefined },
+    { name: 'TypeError (network down)', error: new TypeError('Failed to fetch'), expected: undefined },
+    { name: 'plain Error', error: new Error('boom'), expected: undefined },
+    { name: 'bare object with a code', error: { body: { code: 'library_busy' } }, expected: undefined },
+    { name: 'undefined', error: undefined, expected: undefined },
+  ])('$name → $expected', ({ error, expected }) => {
+    expect(errorCode(error)).toBe(expected);
+  });
+});
+
+describe('errorBody', () => {
+  const body = { code: 'relocation_required', validation: { issues: [] } };
+  const list = ['x'];
+  it.each([
+    { name: 'HttpError with an object body', error: new HttpError(422, body), expected: body },
+    { name: 'HttpError with an array body', error: new HttpError(400, list), expected: list },
+    { name: 'HttpError with a text body', error: new HttpError(502, '502 Bad Gateway'), expected: undefined },
+    { name: 'HttpError with a number body', error: new HttpError(500, 42), expected: undefined },
+    { name: 'HttpError with a null body', error: new HttpError(500, null), expected: undefined },
+    { name: 'TimeoutError', error: new DOMException('signal timed out', 'TimeoutError'), expected: undefined },
+    { name: 'bare object with a body', error: { body }, expected: undefined },
+    { name: 'null', error: null, expected: undefined },
+  ])('$name → $expected', ({ error, expected }) => {
+    expect(errorBody(error)).toBe(expected);
   });
 });

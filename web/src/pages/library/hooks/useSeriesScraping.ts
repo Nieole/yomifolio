@@ -4,13 +4,9 @@ import { csrfHeaders, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } f
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
+import { searchScrapeCandidates } from '../../series-detail/hooks/useSeriesScrape';
 import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
 import type { Series } from '../types';
-
-interface ScrapeSearchResponse {
-  results?: SearchResult[];
-  total?: number;
-}
 
 interface ScrapeApplyResponse {
   queued?: boolean;
@@ -28,15 +24,6 @@ async function fetchSeriesTags(seriesId: number): Promise<MetaTag[]> {
   const res = await fetch(`/api/series/${seriesId}/tags`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   await throwIfNotOk(res);
   return (await res.json()) as MetaTag[];
-}
-
-async function searchCandidates(seriesId: number, provider: string, q: string, offset: number): Promise<ScrapeSearchResponse> {
-  const res = await fetch(`/api/series/${seriesId}/scrape-search${query({ provider, q, offset })}`, {
-    headers: localeHeaders(),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as ScrapeSearchResponse;
 }
 
 interface UseSeriesScrapingParams {
@@ -115,7 +102,7 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
         const [detail, tags, search, identification] = await Promise.all([
           fetchSeriesDetail(series.id),
           fetchSeriesTags(series.id).catch(() => [] as MetaTag[]),
-          searchCandidates(series.id, providerKey, series.title?.Valid ? series.title.String : series.name, 0),
+          searchScrapeCandidates(series.id, { provider: providerKey, q: series.title?.Valid ? series.title.String : series.name, offset: 0 }),
           isIdentificationSource(providerKey) ? loadIdentification(series.id) : Promise.resolve(null),
         ]);
         if (requestID !== latestRequestIDRef.current) return;
@@ -149,7 +136,7 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
       latestRequestIDRef.current = requestID;
       setIsScraping(true);
       try {
-        const search = await searchCandidates(scrapingSeries.id, scrapeProvider, scrapeModalSearchQuery, offset);
+        const search = await searchScrapeCandidates(scrapingSeries.id, { provider: scrapeProvider, q: scrapeModalSearchQuery, offset });
         if (requestID !== latestRequestIDRef.current) return;
         setScrapeSearchResults(search?.results || []);
         setScrapeTotal(search?.total || 0);

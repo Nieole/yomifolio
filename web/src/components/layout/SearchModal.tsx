@@ -56,7 +56,7 @@ export function SearchModal({
       size="standard"
       placement="top"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
-      panelClassName="max-h-[78vh]"
+      panelClassName="max-h-[78dvh]"
     >
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center border-b border-gray-800 px-4 shrink-0">

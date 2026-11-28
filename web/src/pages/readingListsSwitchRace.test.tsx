@@ -14,7 +14,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { REQUEST_TIMEOUT_MS } from '../api/http';
-import { fetchStub, hang, jsonResponse, networkError, type StubHandler } from '../test/fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, responseHandled, type StubHandler } from '../test/fetchStub';
 import ReadingLists from './ReadingLists';
 
 const mocks = vi.hoisted(() => ({ isAdmin: false }));
@@ -69,7 +69,7 @@ describe('阅读清单切换取数', () => {
   it('慢网下先选的清单响应后到，也不会盖掉已经切过去的那个清单的成员', async () => {
     // 甲的成员响应先挂起，等乙的成员已经落地之后再兑现它。
     let releaseA: (() => void) | null = null;
-    fetchStub()
+    const stub = fetchStub()
       .on('GET', '/api/reading-lists/', [LIST_A, LIST_B])
       .on('GET', '/api/reading-lists/1/items', () => new Promise((resolve) => {
         releaseA = () => resolve([item(1, '甲的系列')]);
@@ -84,10 +84,11 @@ describe('阅读清单切换取数', () => {
     fireEvent.click(screen.getByText('清单乙'));
     await waitFor(() => expect(screen.getByText('乙的系列')).toBeTruthy());
 
-    // 迟到的甲响应必须整份丢弃：右栏还是乙的成员。放行后让出一轮宏任务，等它的响应体读完。
+    // 迟到的甲响应必须整份丢弃：右栏还是乙的成员。放行后等页面读完它、处理完，再断言。
+    const [late] = stub.requests('GET', '/api/reading-lists/1/items');
     await act(async () => {
       releaseA!();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(late);
     });
     expect(screen.queryByText('甲的系列')).toBeNull();
     expect(screen.getByText('乙的系列')).toBeTruthy();
