@@ -8,9 +8,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { csrfHeaders, getApiErrorMessage, HttpError, isCancel, localeHeaders, setRequestLocale, throwIfNotOk } from '../api/http';
 import { getCsrfToken, setCsrfToken } from '../utils/apiAuth';
-import { fetchStub, hang, jsonResponse, networkError, STUB_CSRF_TOKEN, STUB_LOCALE, timeoutError, type FetchStub } from './fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, responseHandled, STUB_CSRF_TOKEN, STUB_LOCALE, timeoutError, type FetchStub } from './fetchStub';
 
-// 迁移后的调用处每个请求都展开 localeHeaders()，这里的请求照此带上；只有测语言检查的用例故意不带。
+// 调用处每个请求都展开 localeHeaders()，这里的请求照此带上；只有测语言检查的用例故意不带。
 function withLocale(init: RequestInit = {}): RequestInit {
   return { ...init, headers: { ...localeHeaders(), ...(init.headers as Record<string, string> | undefined) } };
 }
@@ -142,6 +142,47 @@ describe('fetchStub recorded requests', () => {
     expect(stub.requests('GET', '/api/a').map((req) => req.url.search)).toEqual(['', '?page=2']);
     expect(stub.requests('GET', /^\/api\//)).toHaveLength(3);
     expect(stub.requests('POST', '/api/a')).toHaveLength(0);
+  });
+});
+
+describe('fetchStub response reads', () => {
+  it.each(['json', 'text', 'arrayBuffer'] as const)('settles responseRead once the caller has read the body with %s()', async (reader) => {
+    const stub = fetchStub();
+    stub.on('GET', '/api/x', { ok: true });
+
+    const res = await fetch('/api/x', withLocale());
+    await res[reader]();
+
+    await expect(stub.requests('GET', '/api/x')[0].responseRead).resolves.toBeUndefined();
+  });
+
+  it('settles responseRead when the read fails too', async () => {
+    const stub = fetchStub();
+    stub.on('GET', '/api/x', new Response('not json'));
+
+    const res = await fetch('/api/x', withLocale());
+    await expect(res.json()).rejects.toThrow();
+
+    await expect(stub.requests('GET', '/api/x')[0].responseRead).resolves.toBeUndefined();
+  });
+
+  it('responseHandled waits for the caller to read the body and finish what follows the read', async () => {
+    const stub = fetchStub();
+    stub.on('GET', '/api/x', { ok: true });
+    const steps: string[] = [];
+
+    // 调用处拿到响应后隔一个定时器才读，读完再经几步微任务落地：只看「应答到了」的等法会早退。
+    void fetch('/api/x', withLocale())
+      .then(async (res) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        steps.push('reading');
+        return res.json();
+      })
+      .then((body) => Promise.resolve(body))
+      .then(() => { steps.push('handled'); });
+    await responseHandled(stub.requests('GET', '/api/x')[0]);
+
+    expect(steps).toEqual(['reading', 'handled']);
   });
 });
 

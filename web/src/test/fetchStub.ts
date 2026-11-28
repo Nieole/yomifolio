@@ -30,6 +30,11 @@ export interface StubRequest {
    */
   readonly body: unknown;
   readonly signal: AbortSignal | undefined;
+  /**
+   * 调用处读完这次应答的响应体之后兑现：json()、text() 等任一个的 Promise 落定（成功或失败）。
+   * 没有应答（失败、中止、卡住）或调用处没读，就一直挂着。等「读完之后的处理」用 responseHandled。
+   */
+  readonly responseRead: Promise<void>;
 }
 
 /** StubHandler 按请求给出应答：返回 Response 或可序列化成 JSON 的值（可以是 Promise）；抛错即 fetch 失败。 */
@@ -102,6 +107,7 @@ interface Route {
  * 控制应答时机：处理函数返回一个由测试决定何时兑现的 Promise，例如
  * `const gate = Promise.withResolvers<Response>(); stub.on('GET', '/api/x', () => gate.promise)`，
  * 之后 `gate.resolve(jsonResponse(data))`。应答服从请求的 signal：中止后以中止原因失败。
+ * 放行后要断言「这份应答被丢弃」，先 `await responseHandled(req)` 等调用处处理完它。
  */
 export function fetchStub(): FetchStub {
   const test = currentTestKey();
@@ -137,9 +143,10 @@ export function fetchStub(): FetchStub {
   };
 
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-    const req = toStubRequest(input, init);
+    const read = Promise.withResolvers<void>();
+    const req = toStubRequest(input, init, read.promise);
     calls.push(req);
-    return abortable(handle(req), req.signal);
+    return abortable(handle(req).then((res) => observeReads(res, read.resolve)), req.signal);
   });
 
   vi.stubGlobal('fetch', fetchMock);
@@ -217,7 +224,22 @@ export function hang(): StubHandler {
   return () => new Promise<never>(() => {});
 }
 
-function toStubRequest(input: RequestInfo | URL, init: RequestInit | undefined): StubRequest {
+/**
+ * responseHandled 等调用处读完 req 的响应体，再让出一轮宏任务后兑现：读完之后只经微任务的处理
+ * （判世代号、写状态）这时都已跑完。用来断言「迟到的响应被丢弃」这类看不到变化的结果：
+ *
+ *     const [late] = stub.requests('GET', '/api/x');
+ *     await act(async () => { gate.resolve(jsonResponse(stale)); await responseHandled(late); });
+ *     expect(screen.queryByText('迟到的内容')).toBeNull();
+ *
+ * 读完之后还要等定时器或另一个请求的处理，不在它的保证之内；它本身要一轮真定时器，假定时器下会挂住。
+ */
+export async function responseHandled(req: StubRequest): Promise<void> {
+  await req.responseRead;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function toStubRequest(input: RequestInfo | URL, init: RequestInit | undefined, responseRead: Promise<void>): StubRequest {
   const request = input instanceof Request ? input : undefined;
   const url = new URL(request ? request.url : String(input), globalThis.location?.href ?? 'http://localhost/');
   const headers = new Headers(request?.headers);
@@ -230,7 +252,28 @@ function toStubRequest(input: RequestInfo | URL, init: RequestInit | undefined):
     headers,
     body: parseBody(init?.body, headers),
     signal: init?.signal ?? request?.signal ?? undefined,
+    responseRead,
   };
+}
+
+const BODY_READERS = ['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text'] as const;
+
+// observeReads 把应答上读响应体的方法换成照常读、并在读取落定时通知的版本，StubRequest.responseRead 靠它兑现。
+// 通知先于调用处的 await 登记，所以等 responseRead 的一方醒来时，调用处读完之后的那一步已经排进了微任务队列。
+function observeReads(response: Response, onRead: () => void): Response {
+  for (const name of BODY_READERS) {
+    const read = response[name] as (() => Promise<unknown>) | undefined;
+    if (typeof read !== 'function') continue;
+    Object.defineProperty(response, name, {
+      configurable: true,
+      value: () => {
+        const result = read.call(response);
+        result.then(() => onRead(), () => onRead());
+        return result;
+      },
+    });
+  }
+  return response;
 }
 
 function parseBody(body: BodyInit | null | undefined, headers: Headers): unknown {
