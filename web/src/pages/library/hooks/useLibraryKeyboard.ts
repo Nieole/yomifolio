@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { isAnyModalOpen } from '../../../components/ui/modalStack';
+import { isAnyModalOpen } from '../../../components/ui/openModals';
 import { isImeComposing } from '../../../utils/keyboard';
 
 interface UseLibraryKeyboardParams {

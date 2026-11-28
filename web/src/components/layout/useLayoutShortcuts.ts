@@ -1,12 +1,12 @@
 /**
  * 本文件是应用外壳的全局键盘快捷键 hook，统一处理搜索（⌘K / /）、快捷键面板（?）、
  * 侧栏折叠（[）、以及 g 前缀跳转（gh/gr/go/gc/gl/gs/gf）。可编辑元素聚焦时、以及有弹窗打开时
- * （见 `modalStack`）都整体让位。维护时应关注前缀超时清理、修饰键组合与目标可编辑判定。
+ * （见 `isAnyModalOpen`）都整体让位。维护时应关注前缀超时清理、修饰键组合与目标可编辑判定。
  */
 
 import { useEffect, useRef } from 'react';
 
-import { isAnyModalOpen } from '../ui/modalStack';
+import { isAnyModalOpen } from '../ui/openModals';
 
 interface LayoutShortcutHandlers {
   onOpenSearch: () => void;

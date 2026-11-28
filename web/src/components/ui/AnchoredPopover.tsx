@@ -135,7 +135,7 @@ export function AnchoredPopover({ anchor, label, onClose, className, children }:
                 <div ref={contentRef}>{children}</div>
             </div>
         </>,
-        // 锚点在弹窗里就挂进那一层（ModalShell 的 data-modal-layer），浮层才显示在弹窗之上；否则挂到 body。
-        anchor.closest<HTMLElement>('[data-modal-layer]') ?? document.body
+        // 锚点在模态弹窗里就挂进那个 dialog：dialog 以外都被浏览器设为不可操作，浮层也才显示在弹窗之上。否则挂到 body。
+        anchor.closest<HTMLElement>('dialog') ?? document.body
     );
 }

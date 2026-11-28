@@ -54,7 +54,8 @@ it.each(['zh-CN', 'en-US'] as const)('preserves typing, keyboard navigation, res
   fireEvent.click(screen.getByText('Science fiction'));
   expect(props.onSelectResult).toHaveBeenCalledWith(props.searchResults[0]);
   expect(props.onClose).not.toHaveBeenCalled();
-  fireEvent.keyDown(input, { key: 'Escape' });
+  // Esc 由浏览器变成 dialog 上的 cancel；jsdom 不会，这里直接派发。
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 

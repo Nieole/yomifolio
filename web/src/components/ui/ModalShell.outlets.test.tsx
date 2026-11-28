@@ -63,9 +63,9 @@ function outletOf(text: string): HTMLElement | null {
   return screen.getByText(text).closest<HTMLElement>('[aria-live]');
 }
 
-// 弹窗那一层：打开时铺满视口、装着遮罩与面板的根元素。
+// 弹窗那一层：以模态打开、铺满视口、装着遮罩与面板的原生 dialog。
 function layerOf(dialogTitle: string): HTMLElement | null {
-  return screen.getByRole('dialog', { name: dialogTitle }).closest<HTMLElement>('[data-modal-layer]');
+  return screen.getByRole('dialog', { name: dialogTitle }).closest<HTMLElement>('dialog');
 }
 
 function isAnnounced(text: string): boolean {

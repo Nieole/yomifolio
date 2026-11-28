@@ -114,7 +114,6 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
       description={t('bulkEdit.description', { count: seriesIds.length })}
       icon={<Tags className="h-5 w-5" />}
       size="compact"
-      zIndexClassName="z-100"
     >
       <datalist id="bulk-edit-tag-options">
         {allTags.map((tag) => (
