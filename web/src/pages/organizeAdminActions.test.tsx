@@ -16,19 +16,7 @@ import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import Organize from './Organize';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), isAdmin: { value: false } }));
-
-// 去重面板（票 14）过渡期仍走 apiClient：它的取数在这层答空，同时在 fetchStub 上也备好同一条路由。
-vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: () => false,
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
+const mocks = vi.hoisted(() => ({ isAdmin: { value: false } }));
 
 // 只替掉「当前登录的是谁」，页面自己的判定照跑。
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.isAdmin.value }) }));
@@ -47,7 +35,6 @@ let stub: FetchStub;
 
 function renderOrganize(isAdmin: boolean) {
   mocks.isAdmin.value = isAdmin;
-  mocks.get.mockResolvedValue({ data: {} });
   stub = fetchStub()
     .on('GET', '/api/libraries', [{ id: 1, name: '主库' }])
     .on('GET', '/api/health/report', { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 })

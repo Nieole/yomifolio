@@ -14,9 +14,6 @@ describe('isBackendUnreachable', () => {
     { name: 'fetch TypeError (network down)', error: new TypeError('Failed to fetch'), expected: true },
     { name: 'TimeoutError', error: new DOMException('signal timed out', 'TimeoutError'), expected: true },
     { name: 'AbortError', error: new DOMException('This operation was aborted', 'AbortError'), expected: true },
-    { name: 'axios error without a response', error: { isAxiosError: true, message: 'Network Error' }, expected: true },
-    { name: 'axios timeout', error: { isAxiosError: true, code: 'ECONNABORTED', message: 'timeout of 30000ms exceeded' }, expected: true },
-    { name: 'axios error with a response', error: { isAxiosError: true, response: { status: 500 } }, expected: false },
   ])('$name → $expected', ({ error, expected }) => {
     expect(isBackendUnreachable(error)).toBe(expected);
   });

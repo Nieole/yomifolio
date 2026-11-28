@@ -20,26 +20,6 @@ const BOOKS_KEY = 'manga-manager:offline-books';
 const OWNER_KEY = 'manga-manager:offline-owner';
 const BOOK_CACHE = 'manga-manager-offline-books-v1';
 
-const mocks = vi.hoisted(() => ({
-  // 还走 apiClient 的请求，401 兜底挂在它的响应拦截器上：接住它才能模拟这条路上「后端拒绝了这次会话」。
-  rejected: { current: null as null | ((error: unknown) => unknown) },
-}));
-
-vi.mock('../api/client', () => ({
-  apiClient: {
-    interceptors: {
-      response: {
-        use: (_ok: unknown, onRejected: (error: unknown) => unknown) => {
-          mocks.rejected.current = onRejected;
-          return 1;
-        },
-        eject: () => {},
-      },
-    },
-  },
-  isAxiosError: (error: unknown) => Boolean(error && typeof error === 'object' && 'isAxiosError' in error),
-}));
-
 const UNAUTHENTICATED = { setup_required: false, authenticated: false };
 const AUTHENTICATED_A = {
   setup_required: false,
@@ -106,7 +86,6 @@ async function renderProvider() {
 
 beforeEach(() => {
   localStorage.clear();
-  mocks.rejected.current = null;
   stub = fetchStub();
 });
 
@@ -133,23 +112,7 @@ describe('会话过期不是换人', () => {
     expect(deleted).toEqual([]);
   });
 
-  // 请求过渡期分走 apiClient 与 fetch 两条路，两条路上的 401 都要走同一个兜底。
-  it.each([
-    {
-      transport: 'fetch',
-      reject: async () => {
-        stub.on('GET', '/api/books/1/progress', jsonResponse({ error: 'unauthorized' }, { status: 401 }));
-        const res = await fetch('/api/books/1/progress', { headers: { ...localeHeaders(), ...csrfHeaders() } });
-        await throwIfNotOk(res);
-      },
-    },
-    {
-      transport: 'apiClient',
-      reject: async () => {
-        await mocks.rejected.current?.({ isAxiosError: true, response: { status: 401 }, config: { url: '/api/books/1/progress' } });
-      },
-    },
-  ])('任意请求收到 401 后（$transport），同样不动本机的离线数据', async ({ reject }) => {
+  it('任意请求收到 401 后，同样不动本机的离线数据', async () => {
     const deleted = stubCacheStorage();
     seedOwnedOfflineData();
     stub.on('GET', '/api/auth/status', AUTHENTICATED_A);
@@ -157,8 +120,10 @@ describe('会话过期不是换人', () => {
     await renderProvider();
     expect(screen.getByTestId('state').textContent).toBe('a');
 
+    stub.on('GET', '/api/books/1/progress', jsonResponse({ error: 'unauthorized' }, { status: 401 }));
     await act(async () => {
-      await reject().catch(() => {});
+      const res = await fetch('/api/books/1/progress', { headers: { ...localeHeaders(), ...csrfHeaders() } });
+      await throwIfNotOk(res).catch(() => {});
     });
 
     // 登录态照旧清空，回到登录页；离线数据不跟着陪葬。

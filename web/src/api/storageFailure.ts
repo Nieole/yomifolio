@@ -6,7 +6,6 @@
  * 认不出时返回 null，调用方回退到自己原有的错误文案——旧端点仍只发 { error }。
  */
 
-import { isAxiosError } from './client';
 import { HttpError } from './http';
 import type { StorageFailureResponse } from './generated';
 
@@ -34,12 +33,10 @@ function isStorageFailureBody(data: unknown): data is StorageFailureResponse {
 /**
  * storageFailureFromError 从一次失败的请求里取出存储失败分类；不是这一类则返回 null。
  *
- * 分类在响应体里：fetch 的失败看 HttpError.body，axios 的失败看 response.data；拿不到响应的失败没有分类。
+ * 分类在 HttpError 的响应体里；拿不到响应的失败没有分类。
  */
 export function storageFailureFromError(error: unknown): StorageFailureResponse | null {
-  let body: unknown;
-  if (error instanceof HttpError) body = error.body;
-  else if (isAxiosError(error)) body = error.response?.data;
+  const body = error instanceof HttpError ? error.body : undefined;
   return isStorageFailureBody(body) ? body : null;
 }
 

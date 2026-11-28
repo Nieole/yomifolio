@@ -6,7 +6,6 @@ import App from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
-import { apiClient } from '../api/client';
 import { fetchStub } from '../test/fetchStub';
 class Source {
   static CLOSED = 2;
@@ -19,8 +18,7 @@ class Source {
   constructor() { Source.instances.push(this); }
   close() { this.closed = true; }
 }
-const originalAdapter = apiClient.defaults.adapter;
-afterEach(() => { cleanup(); apiClient.defaults.adapter = originalAdapter; vi.unstubAllGlobals(); Source.instances = []; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); Source.instances = []; });
 function Navigation() {
   const navigate = useNavigate();
   return <><button onClick={() => navigate('/library/1')}>library</button><button onClick={() => navigate('/reader/1')}>reader</button><button onClick={() => navigate('/series/1/franchise-graph')}>graph</button></>;
@@ -29,7 +27,6 @@ it('actual navigation routes share the session, refresh the library and release 
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   const requests: string[] = [];
-  // Requests are moving from apiClient to fetch area by area; both transports serve the same answers.
   const serve = (url: string): unknown => {
     requests.push(url);
     if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular', must_change_password: false } };
@@ -38,7 +35,6 @@ it('actual navigation routes share the session, refresh the library and release 
     if (url.includes('/settings')) return {};
     return [];
   };
-  apiClient.defaults.adapter = async config => ({ data: serve(config.url ?? ''), status: 200, statusText: 'OK', headers: {}, config });
   const stub = fetchStub();
   for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) stub.on(method, /^\/api\//, req => serve(req.url.pathname + req.url.search));
   render(<MemoryRouter initialEntries={['/library/1']}><LocaleProvider><ToastProvider><AuthProvider><Navigation /><App /></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);

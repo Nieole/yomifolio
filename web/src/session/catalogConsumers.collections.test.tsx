@@ -2,7 +2,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { apiClient } from '../api/client';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -17,19 +16,13 @@ class Source {
   constructor() { Source.current = this; }
   close() {}
 }
-const original = apiClient.defaults.adapter;
-afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
 it('scan refresh updates selected collection members and preserves the unsaved creation form', async () => {
   vi.stubGlobal('EventSource', Source);
   let title = 'Original member';
   const status = { authenticated: true, setup_required: false, user: { id: 1, role: 'admin' } };
-  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
-  apiClient.defaults.adapter = async config => {
-    const data = config.url === '/api/auth/status' ? status : [];
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
   const stub = fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/collection-views', [{ view_id: 'collection:3', kind: 'collection', numeric_id: 3, name: 'Chosen collection', series_count: 1 }])

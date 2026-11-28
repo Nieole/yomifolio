@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
@@ -38,11 +37,6 @@ const ADMIN_STATUS = {
 
 // stubPage 桩好页面首屏要的请求；新建那一下的应答由用例自己注册。
 function stubPage(): FetchStub {
-  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: ADMIN_STATUS });
-    return Promise.resolve({ data: [] });
-  }) as never);
   return fetchStub()
     .on('GET', '/api/auth/status', ADMIN_STATUS)
     .on('GET', '/api/collection-views', [MANUAL_VIEW])

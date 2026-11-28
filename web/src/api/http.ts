@@ -149,12 +149,9 @@ const TRANSPORT_ERROR_NAMES = new Set(['TypeError', 'TimeoutError', 'AbortError'
  * getApiErrorMessage 给出失败请求的提示文案：后端给了 `{ error }` 就用它，其余一律用调用方的本地化兜底。
  *
  * HttpError 取响应体的 error 字段；断网、超时、中止取兜底；其他 Error 取 message。
- * 仍走 apiClient 的调用处抛 axios 错误，按同一规则处理：有响应看 error 字段，没响应取兜底。
  */
 export function getApiErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof HttpError) return errorField(err.body) || fallback;
-  const axios = axiosFailure(err);
-  if (axios) return errorField(axios.response?.data) || fallback;
   if (TRANSPORT_ERROR_NAMES.has(errorName(err) ?? '')) return fallback;
   if (err instanceof Error) return err.message || fallback;
   return fallback;
@@ -164,10 +161,4 @@ function errorField(body: unknown): string | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
   const error = (body as { error?: unknown }).error;
   return typeof error === 'string' ? error : undefined;
-}
-
-// axiosFailure 与 axios.isAxiosError 同判据（只看 isAxiosError === true 标记），本模块因此不依赖 axios。
-function axiosFailure(err: unknown): { response?: { data?: unknown } } | undefined {
-  if (typeof err !== 'object' || err === null) return undefined;
-  return (err as { isAxiosError?: unknown }).isAxiosError === true ? (err as { response?: { data?: unknown } }) : undefined;
 }

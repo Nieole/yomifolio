@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -55,11 +54,6 @@ async function renderPage(role: 'admin' | 'regular') {
     csrf_token: 'csrf',
     user: { id: 1, username: role, role, display_name: role, must_change_password: false },
   };
-  // 状态探测归票 12：过渡期 apiClient 与 fetch 两边都桩，哪边先迁走都不红。
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: status });
-    return Promise.resolve({ data: [] });
-  }) as never);
   fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])

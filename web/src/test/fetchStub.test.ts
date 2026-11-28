@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * 守 fetchStub 这个桩本身：各调用处的测试靠它断言「发出了什么请求」，并默认抓漏带 CSRF 头的改写请求。
- * 桩应答失真或漏报，迁到 fetch 的调用处就会带着 403 或错误的请求体通过测试。
+ * 桩应答失真或漏报，调用处就会带着 403 或错误的请求体通过测试。
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';

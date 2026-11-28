@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiClient } from '../api/client';
 import { setRequestLocale } from '../api/http';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type AppLocale, type MessageCatalog } from './core';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
@@ -237,12 +236,9 @@ export function LocaleProvider({
   }, [locale]);
 
   // 请求语言必须在 layout effect 里同步：passive effect 先子后父，子组件挂载或随语言重新取数的请求
-  // 会抢在这里之前发出，带上旧语言或干脆不带。fetch 经 localeHeaders() 取它；apiClient 是独立实例，
-  // 不继承全局 axios.defaults，头要设在它自己身上。
+  // 会抢在这里之前发出，带上旧语言或干脆不带。请求经 localeHeaders() 取它。
   useLayoutEffect(() => {
     setRequestLocale(locale);
-    apiClient.defaults.headers.common['X-App-Locale'] = locale;
-    apiClient.defaults.headers.common['Accept-Language'] = locale;
   }, [locale]);
 
   useEffect(() => {

@@ -7,18 +7,12 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 
 import { csrfHeaders, localeHeaders, throwIfNotOk } from '../api/http';
 import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import { getCsrfToken } from '../utils/apiAuth';
 import { AuthProvider, useAuth } from './AuthProvider';
-
-// AuthProvider 仍在 apiClient 上挂 401 拦截器，这一层只需让它挂得上。
-vi.mock('../api/client', () => ({
-  apiClient: { interceptors: { response: { use: () => 1, eject: () => {} } } },
-  isAxiosError: () => false,
-}));
 
 const AUTHENTICATED = {
   setup_required: false,

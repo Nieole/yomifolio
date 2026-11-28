@@ -7,18 +7,14 @@ import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
-import { apiClient } from '../../api/client';
 import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import type { SearchHit } from './types';
 
-const original = apiClient.defaults.adapter;
-afterEach(() => { cleanup(); apiClient.defaults.adapter = original; vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function Path() { return <output data-testid="path">{useLocation().pathname}</output>; }
 function mount() {
   vi.stubGlobal('EventSource', class { close() {} });
   const pending: { signal: AbortSignal | undefined; url: string; finish: (hits: SearchHit[], more?: boolean, cursor?: string) => void; fail: (code?: string) => void }[] = [];
-  // The shell's other requests are answered on both transports while they move from apiClient to fetch.
-  apiClient.defaults.adapter = config => Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config });
   const stub = fetchStub();
   stub.on('GET', /^\/api\//, []);
   stub.on('GET', '/api/auth/status', { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular' } });
