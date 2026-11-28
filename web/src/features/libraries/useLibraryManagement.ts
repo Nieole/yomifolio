@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
-import { apiClient, isAxiosError } from '../../api/client';
+import { csrfHeaders, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useLibraryInvalidation, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
@@ -12,6 +12,32 @@ import type { Library } from './types';
 
 const EMPTY: LibraryFormValues = { name: '', path: '', scanMode: 'none', koreaderSyncEnabled: true, scanInterval: DEFAULT_SCAN_INTERVAL, scanFormats: DEFAULT_SCAN_FORMATS };
 interface SaveResult { saved: boolean; warnings?: string[]; initial_scan?: { admitted: boolean; run_id?: number; status?: string } }
+interface SaveFailure { code?: string; error?: string; validation?: { issues?: { field: string; message: string }[] } }
+
+async function fetchLibraryList(): Promise<Library[]> {
+  const res = await fetch('/api/libraries', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  await throwIfNotOk(res);
+  return (await res.json()) as Library[];
+}
+async function fetchCapabilities(): Promise<{ default_scan_formats?: string } | null> {
+  const res = await fetch('/api/system/capabilities', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  await throwIfNotOk(res);
+  return (await res.json()) as { default_scan_formats?: string } | null;
+}
+async function saveLibrary(method: 'POST' | 'PUT', url: string, values: LibraryFormValues): Promise<SaveResult> {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+    body: JSON.stringify(libraryFormPayload(values)),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as SaveResult;
+}
+// saveFailure 取出保存被拒时的错误体；拿不到响应或响应体不是对象时为 undefined。
+function saveFailure(error: unknown): SaveFailure | undefined {
+  return error instanceof HttpError && typeof error.body === 'object' && error.body !== null ? error.body as SaveFailure : undefined;
+}
 
 export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string, path: string) => void) {
   const { t } = useI18n();
@@ -36,8 +62,8 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   const fetchLibraries = async () => {
     setLoading(true); setLibrariesError(false);
     let failed = false;
-    await navigation.run(() => apiClient.get<Library[]>('/api/libraries'), {
-      onSuccess: result => setLibraries(result.data),
+    await navigation.run(fetchLibraryList, {
+      onSuccess: setLibraries,
       onError: () => { failed = true; setLibrariesError(true); },
       onSettled: () => setLoading(false),
     });
@@ -50,8 +76,8 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh, navigation]);
   useEffect(() => {
-    if (isAdmin) void apiClient.get('/api/system/capabilities').then(response => {
-      const formats = response.data?.default_scan_formats;
+    if (isAdmin) void fetchCapabilities().then(capabilities => {
+      const formats = capabilities?.default_scan_formats;
       if (formats) { setSupportedScanFormats(formats); addForm.setScanFormats(formats); editForm.setScanFormats(formats); }
     }).catch(() => {});
   // Defaults are loaded once per authenticated role; user drafts are preserved afterwards.
@@ -72,10 +98,11 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
     try { writePreference(PREFERENCE_KEYS.recentLibraryPaths, JSON.stringify(next)); } catch { /* The save remains committed if local preferences cannot be written. */ }
   };
   const errorMessage = (error: unknown, fallback: string) => {
-    if (!isAxiosError(error)) return fallback;
-    if (error.response?.data?.code === 'library_unavailable') return t('librarySave.unavailable');
-    const issues = error.response?.data?.validation?.issues;
-    return Array.isArray(issues) && issues.length ? issues.map((issue: {field: string; message: string}) => `${issue.field}: ${issue.message}`).join('\n') : error.response?.data?.error || fallback;
+    const failure = saveFailure(error);
+    if (!failure) return fallback;
+    if (failure.code === 'library_unavailable') return t('librarySave.unavailable');
+    const issues = failure.validation?.issues;
+    return Array.isArray(issues) && issues.length ? issues.map(issue => `${issue.field}: ${issue.message}`).join('\n') : failure.error || fallback;
   };
   const afterSave = async (result: SaveResult, path: string) => {
     rememberPath(path); invalidate();
@@ -86,22 +113,23 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   const handleAddLibrary = async (event: React.FormEvent) => {
     event.preventDefault(); addForm.setSubmitting(true);
     try {
-      const response = await apiClient.post<SaveResult>('/api/libraries', libraryFormPayload(addForm.values));
-      if (!response.data.saved) throw new Error('Library was not saved');
+      const result = await saveLibrary('POST', '/api/libraries', addForm.values);
+      if (!result.saved) throw new Error('Library was not saved');
       setShowAddModal(false); addForm.reset(EMPTY);
-      await afterSave(response.data, addForm.values.path);
+      await afterSave(result, addForm.values.path);
     } catch (error) { showToast(errorMessage(error, t('layout.toast.addLibraryFailed')), 'error'); }
     finally { addForm.setSubmitting(false); }
   };
   const handleEditLibrarySubmit = async (event: React.FormEvent) => {
     event.preventDefault(); editForm.setSubmitting(true);
     try {
-      const response = await apiClient.put<SaveResult>(`/api/libraries/${editLibId}`, libraryFormPayload(editForm.values));
-      if (!response.data.saved) throw new Error('Library was not saved');
-      setShowEditModal(false); await afterSave(response.data, editForm.values.path);
+      const result = await saveLibrary('PUT', `/api/libraries/${editLibId}`, editForm.values);
+      if (!result.saved) throw new Error('Library was not saved');
+      setShowEditModal(false); await afterSave(result, editForm.values.path);
     } catch (error) {
-      if (isAxiosError(error) && error.response?.data?.code === 'relocation_required') { setShowEditModal(false); onRelocation(editLibId, editForm.values.path); showToast(t('relocation.editRedirect')); }
-      else showToast(isAxiosError(error) && error.response?.data?.code === 'relocation_protected' ? t('relocation.protection.explanation') : errorMessage(error, t('layout.toast.editLibraryFailed')), 'error');
+      const code = saveFailure(error)?.code;
+      if (code === 'relocation_required') { setShowEditModal(false); onRelocation(editLibId, editForm.values.path); showToast(t('relocation.editRedirect')); }
+      else showToast(code === 'relocation_protected' ? t('relocation.protection.explanation') : errorMessage(error, t('layout.toast.editLibraryFailed')), 'error');
     } finally { editForm.setSubmitting(false); }
   };
   return { libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, ...directory };

@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Copy, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from './ToastProvider';
@@ -44,9 +44,12 @@ export function DuplicatesPanel() {
 
   const load = () => {
     setLoading(true);
-    apiClient
-      .get<{ groups: DupGroup[] }>('/api/books/duplicates')
-      .then((res) => setGroups(res.data?.groups || []))
+    fetch('/api/books/duplicates', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then(async (res) => {
+        await throwIfNotOk(res);
+        const data = (await res.json()) as { groups?: DupGroup[] } | null;
+        setGroups(data?.groups || []);
+      })
       .catch((err) => showToast(getApiErrorMessage(err, t('dedup.loadFailed')), 'error'))
       .finally(() => setLoading(false));
   };
@@ -68,11 +71,15 @@ export function DuplicatesPanel() {
     setConfirming(false);
     setRemoving(true);
     try {
-      const res = await apiClient.post<{ removed: number; failed: number }>('/api/books/remove', {
-        book_ids: [...selected],
-        move_to_trash: moveToTrash,
+      const res = await fetch('/api/books/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ book_ids: [...selected], move_to_trash: moveToTrash }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      showToast(t('dedup.removed', { count: res.data?.removed ?? 0 }), res.data?.failed ? 'error' : 'success');
+      await throwIfNotOk(res);
+      const outcome = (await res.json()) as { removed?: number; failed?: number } | null;
+      showToast(t('dedup.removed', { count: outcome?.removed ?? 0 }), outcome?.failed ? 'error' : 'success');
       setSelected(new Set());
       load();
     } catch (err) {

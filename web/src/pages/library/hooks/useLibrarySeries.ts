@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessionQueryScope } from '../../../session/ApplicationSessionProvider';
-import { apiClient, getApiErrorMessage } from '../../../api/client';
-import { type AxiosResponse } from 'axios';
+import { getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import {
   type Series,
   type SeriesSearchResponse,
@@ -44,21 +43,31 @@ interface UseLibrarySeriesResult {
   patchSeries: (id: number, partial: Partial<Series>) => void;
 }
 
-const inflightSeriesSearchRequests = new WeakMap<object, Map<string, Promise<AxiosResponse<SeriesSearchResponse>>>>();
+// 在途表存的是解析后的数据：Response 的 body 只能读一次，共享它的话后到的那一方读不出东西。
+const inflightSeriesSearchRequests = new WeakMap<object, Map<string, Promise<SeriesSearchResponse>>>();
 
 const NO_CURSORS: Record<number, string> = {};
 
-function requestSeriesSearch(scope: object, revision: number, query: string, fresh = false) {
+async function fetchSeriesSearch(search: string): Promise<SeriesSearchResponse> {
+  const res = await fetch(`/api/series/search${search}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as SeriesSearchResponse;
+}
+
+function requestSeriesSearch(scope: object, revision: number, search: string, fresh = false) {
   let requests = inflightSeriesSearchRequests.get(scope);
   if (!requests) {
     requests = new Map();
     inflightSeriesSearchRequests.set(scope, requests);
   }
   const cache = requests;
-  const key = `${revision}:${query}`;
+  const key = `${revision}:${search}`;
   const existing = cache.get(key);
   if (existing && !fresh) return existing;
-  const request = apiClient.get<SeriesSearchResponse>(`/api/series/search?${query}`).finally(() => {
+  const request = fetchSeriesSearch(search).finally(() => {
     if (cache.get(key) === request) cache.delete(key);
   });
   cache.set(key, request);
@@ -101,27 +110,26 @@ export function useLibrarySeries({
   // buildSearchQuery 是 /api/series/search 查询串的唯一拼装口：翻页与刷新必须带同一套筛选条件，
   // 各拼各的就会出现「刷新回来的那一页不属于当前筛选」。cursor 为空即走 offset 分页。
   const buildSearchQuery = useCallback(
-    (pageNumber: number, cursor: string) => {
-      const params = new URLSearchParams();
-      params.append('libraryId', libId ?? '');
-      params.append('limit', pageSize.toString());
-      params.append('page', pageNumber.toString());
-      if (cursor) params.append('cursor', cursor);
-      if (activeTag) params.append('tags', activeTag);
-      if (activeAuthor) params.append('authors', activeAuthor);
-      if (activeStatus) params.append('status', activeStatus);
-      if (activeIdentification) params.append('identification', activeIdentification);
-      if (activeLetter) params.append('letter', activeLetter);
-      if (advanced.readState) params.append('readState', advanced.readState);
-      if (advanced.minRating !== null) params.append('minRating', String(advanced.minRating));
-      if (advanced.maxRating !== null) params.append('maxRating', String(advanced.maxRating));
-      if (advanced.minProgress !== null) params.append('minProgress', String(advanced.minProgress));
-      if (advanced.maxProgress !== null) params.append('maxProgress', String(advanced.maxProgress));
-      if (advanced.addedWithinDays !== null) params.append('addedWithinDays', String(advanced.addedWithinDays));
-      if (sortByField && sortDir) params.append('sortBy', `${sortByField}_${sortDir}`);
-      if (keyword) params.append('q', keyword);
-      return params.toString();
-    },
+    (pageNumber: number, cursor: string) =>
+      query({
+        libraryId: libId ?? '',
+        limit: pageSize,
+        page: pageNumber,
+        cursor: cursor || undefined,
+        tags: activeTag || undefined,
+        authors: activeAuthor || undefined,
+        status: activeStatus || undefined,
+        identification: activeIdentification || undefined,
+        letter: activeLetter || undefined,
+        readState: advanced.readState || undefined,
+        minRating: advanced.minRating,
+        maxRating: advanced.maxRating,
+        minProgress: advanced.minProgress,
+        maxProgress: advanced.maxProgress,
+        addedWithinDays: advanced.addedWithinDays,
+        sortBy: sortByField && sortDir ? `${sortByField}_${sortDir}` : undefined,
+        q: keyword || undefined,
+      }),
     [
       libId,
       pageSize,
@@ -160,10 +168,10 @@ export function useLibrarySeries({
       const requestID = latestRequestIDRef.current + 1;
       latestRequestIDRef.current = requestID;
       requestSeriesSearch(queryScope, refreshTrigger, buildSearchQuery(pageNumber, cursor || ''), silent)
-        .then((res) => {
+        .then((data) => {
           if (requestID !== latestRequestIDRef.current || active.current !== scope) return;
-          const items = res.data.items || [];
-          const total = res.data.total || 0;
+          const items = data.items || [];
+          const total = data.total || 0;
           // 无限滚动往前滚（page>1）时按 id 合并：更新已存在项的最新数据、追加新增项，
           // 顺序保持不变，于是滚动加载会累积而不是整屏替换。
           // 筛选/排序变化会把 page 重置为 1，届时走替换分支，自然清空累积列表。
@@ -189,8 +197,8 @@ export function useLibrarySeries({
           } else {
             setTotalSeries(total);
           }
-          if (res.data.next_cursor && supportsCursorPagination(sortByField)) {
-            const nextCursor = res.data.next_cursor;
+          if (data.next_cursor && supportsCursorPagination(sortByField)) {
+            const nextCursor = data.next_cursor;
             // 闭包里的 cursorScope 是发这次请求时的作用域：与缓存里的对不上就另起一张表，
             // 免得把这条游标混进别的作用域。
             setCursorCache((prev) => ({
@@ -231,12 +239,12 @@ export function useLibrarySeries({
         .then((responses) => {
           if (requestID !== latestRequestIDRef.current || active.current !== scope) return;
           const incoming = new Map<number, Series>();
-          for (const res of responses) {
-            for (const item of res.data.items || []) incoming.set(item.id, item);
+          for (const data of responses) {
+            for (const item of data.items || []) incoming.set(item.id, item);
           }
           setAllSeries((prev) => prev.map((s) => incoming.get(s.id) ?? s));
           // 第 1 页是 offset 请求，带真实 total。
-          setTotalSeries(responses[0]?.data.total || 0);
+          setTotalSeries(responses[0]?.total || 0);
         })
         .catch((err) => {
           if (requestID !== latestRequestIDRef.current || active.current !== scope) return;
@@ -247,14 +255,14 @@ export function useLibrarySeries({
     [libId, buildSearchQuery, queryScope, refreshTrigger, scope],
   );
 
-  const lastQuery = useRef({ query: '', refresh: refreshTrigger });
+  const lastQuery = useRef({ search: '', refresh: refreshTrigger });
 
   // Query changes fetch the selected page; consistency refreshes preserve all loaded pages.
   useEffect(() => {
     if (!enabled || !libId) return;
-    const query = buildSearchQuery(page, '');
-    const sharedRefresh = lastQuery.current.query === query && lastQuery.current.refresh !== refreshTrigger;
-    lastQuery.current = { query, refresh: refreshTrigger };
+    const search = buildSearchQuery(page, '');
+    const sharedRefresh = lastQuery.current.search === search && lastQuery.current.refresh !== refreshTrigger;
+    lastQuery.current = { search, refresh: refreshTrigger };
     if (sharedRefresh && appendMode && page > 1) refreshLoadedPages(page);
     else fetchPage(page, sharedRefresh);
     // eslint-disable-next-line react-hooks/exhaustive-deps

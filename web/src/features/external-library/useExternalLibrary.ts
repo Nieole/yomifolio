@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { csrfHeaders, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { BrowseDirEntry, BrowseDrive } from '../../components/layout/types';
 import {
@@ -17,6 +17,85 @@ import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/br
 
 const RECENT_PATHS_KEY = PREFERENCE_KEYS.recentExternalPaths;
 const IGNORE_EXT_KEY = PREFERENCE_KEYS.externalIgnoreExtension;
+
+interface BrowseResponse {
+  dirs?: BrowseDirEntry[];
+  current: string;
+  parent: string;
+  drives?: BrowseDrive[];
+}
+
+function sessionPath(libId: string, sessionId: string) {
+  return `/api/libraries/${libId}/external-libraries/session/${sessionId}`;
+}
+
+// 读会话与覆盖都带 _ts：轮询期间同一地址反复请求，不能让中间缓存回旧结果。
+async function fetchSession(libId: string, sessionId: string): Promise<ExternalSession> {
+  const res = await fetch(`${sessionPath(libId, sessionId)}${query({ _ts: Date.now() })}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as ExternalSession;
+}
+
+async function fetchSeriesStatus(libId: string, sessionId: string, ids: number[]): Promise<ExternalSeriesStatus[] | null> {
+  const res = await fetch(`${sessionPath(libId, sessionId)}/series${query({ ids: ids.join(','), _ts: Date.now() })}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as ExternalSeriesStatus[] | null;
+}
+
+async function createSession(libId: string, externalPath: string, ignoreExtension: boolean): Promise<ExternalSessionCreateResponse> {
+  const res = await fetch(`/api/libraries/${libId}/external-libraries/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+    body: JSON.stringify({ external_path: externalPath, ignore_extension: ignoreExtension }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as ExternalSessionCreateResponse;
+}
+
+async function deleteSession(libId: string, sessionId: string): Promise<void> {
+  const res = await fetch(sessionPath(libId, sessionId), {
+    method: 'DELETE',
+    headers: { ...localeHeaders(), ...csrfHeaders() },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+}
+
+async function startTransfer(libId: string, sessionId: string, seriesIds: number[]): Promise<ExternalTransferResponse> {
+  const res = await fetch(`${sessionPath(libId, sessionId)}/transfer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+    body: JSON.stringify({ series_ids: seriesIds }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as ExternalTransferResponse;
+}
+
+async function fetchTransferRuns(libId: string): Promise<RunSnapshot[] | null> {
+  const res = await fetch(`/api/system/tasks${query({ type: 'transfer_external_library', scope: 'library', scope_id: libId, limit: 20 })}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as RunSnapshot[] | null;
+}
+
+async function browseDevice(path?: string): Promise<BrowseResponse> {
+  const res = await fetch(`/api/browse-dirs${query({ path: path || undefined })}`, {
+    headers: localeHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as BrowseResponse;
+}
 
 interface UseExternalLibraryParams {
   libId: string | undefined;
@@ -149,10 +228,7 @@ export function useExternalLibrary({
     async (sessionId: string | undefined): Promise<ExternalSession | null> => {
       if (!libId || !sessionId) return null;
       const session = await sessionRequest.run(
-        () => apiClient.get<ExternalSession>(
-          `/api/libraries/${libId}/external-libraries/session/${sessionId}`,
-          { params: { _ts: Date.now() } },
-        ).then((res) => res.data),
+        () => fetchSession(libId, sessionId),
         {
           onSuccess: (data) => { if (isCurrent()) setExternalSession(data); },
           onError: (err) => {
@@ -169,13 +245,8 @@ export function useExternalLibrary({
   );
 
   const requestSeriesStatus = useCallback(
-    async (sessionId: string, ids: number[]): Promise<ExternalSeriesStatus[]> => {
-      const res = await apiClient.get<ExternalSeriesStatus[]>(
-        `/api/libraries/${libId}/external-libraries/session/${sessionId}/series`,
-        { params: { ids: ids.join(','), _ts: Date.now() } },
-      );
-      return res.data || [];
-    },
+    async (sessionId: string, ids: number[]): Promise<ExternalSeriesStatus[]> =>
+      (await fetchSeriesStatus(libId ?? '', sessionId, ids)) || [],
     [libId],
   );
 
@@ -225,23 +296,17 @@ export function useExternalLibrary({
     }
     setStartingExternalScan(true);
     try {
-      const res = await apiClient.post<ExternalSessionCreateResponse>(
-        `/api/libraries/${libId}/external-libraries/session`,
-        {
-          external_path: externalPath.trim(),
-          ignore_extension: externalIgnoreExtension,
-        },
-      );
+      const created = await createSession(libId, externalPath.trim(), externalIgnoreExtension);
       if (!isCurrent()) return;
       sessionRequest.invalidate();
       coverageRequest.invalidate();
-      setExternalSession(res.data.session);
-      setExternalScanTaskKey(res.data.task_key);
+      setExternalSession(created.session);
+      setExternalScanTaskKey(created.task_key);
       saveRecentExternalPath(externalPath.trim());
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Failed to start external scan', err);
-      const code = isAxiosError<{ code?: string }>(err) ? err.response?.data.code : undefined;
+      const code = err instanceof HttpError ? (err.body as { code?: string } | null)?.code : undefined;
       onError(code === 'external_root_overlap' ? 'home.external.rootOverlap' : code === 'external_root_unresolvable' ? 'home.external.rootUnresolvable' : 'home.external.scanStartFailed');
     } finally {
       if (isCurrent()) setStartingExternalScan(false);
@@ -261,20 +326,20 @@ export function useExternalLibrary({
     setStartingTransfer(false);
     if (!libId || !sessionId) return;
     try {
-      await apiClient.delete(`/api/libraries/${libId}/external-libraries/session/${sessionId}`);
+      await deleteSession(libId, sessionId);
     } catch (err) {
       console.warn('Failed to delete external session', err);
     }
   }, [libId, externalSession?.session_id, sessionRequest, coverageRequest]);
 
   const browse = useCallback((path?: string) => {
-    void browserRequest.run(() => apiClient.get(path ? `/api/browse-dirs?path=${encodeURIComponent(path)}` : '/api/browse-dirs'), {
-      onSuccess: res => {
+    void browserRequest.run(() => browseDevice(path), {
+      onSuccess: data => {
         if (!isCurrent()) return;
-        setExternalBrowseDirs(res.data.dirs || []);
-        setExternalBrowseCurrent(res.data.current);
-        setExternalBrowseParent(res.data.parent);
-        setExternalBrowseDrives(res.data.drives || []);
+        setExternalBrowseDirs(data.dirs || []);
+        setExternalBrowseCurrent(data.current);
+        setExternalBrowseParent(data.parent);
+        setExternalBrowseDrives(data.drives || []);
       },
       onError: err => { if (isCurrent()) console.error('Failed to browse external directory', err); },
     });
@@ -300,12 +365,9 @@ export function useExternalLibrary({
       }
       setStartingTransfer(true);
       try {
-        const res = await apiClient.post<ExternalTransferResponse>(
-          `/api/libraries/${libId}/external-libraries/session/${externalSession.session_id}/transfer`,
-          { series_ids: seriesIds },
-        );
+        const started = await startTransfer(libId, externalSession.session_id, seriesIds);
         if (!isCurrent() || activeSessionId.current !== externalSession.session_id) return;
-        setExternalTransferTaskKey(res.data.task_key ?? null);
+        setExternalTransferTaskKey(started.task_key ?? null);
         onSuccess();
       } catch (err) {
         if (!isCurrent()) return;
@@ -346,7 +408,7 @@ export function useExternalLibrary({
       return;
     }
     try {
-      const { data } = await apiClient.get<RunSnapshot[]>(`/api/system/tasks?type=transfer_external_library&scope=library&scope_id=${libId}&limit=20`);
+      const data = await fetchTransferRuns(libId);
       if (!isCurrent()) return;
       const run = Array.isArray(data) ? data.find(item => (item.labels?.session_id ?? item.params?.session_id) === externalSession.session_id) : undefined;
       if (run && isTerminalRunStatus(run.status)) await receiveRun(run, true);
