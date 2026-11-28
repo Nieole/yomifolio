@@ -1,8 +1,8 @@
 # Collected dependency manifest
 
-Generated 2026-11-16; inventory revised 2026-11-27 with upstream texts retrieved 2026-11-23 and 2026-11-26. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
+Generated 2026-11-16; inventory revised 2026-11-28 with upstream texts retrieved 2026-11-23 and 2026-11-26. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
 
-Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locations, one Go 1.27.4 runtime); 401 legal files including root LICENSE/NOTICE and four upstream codec texts. Superseded Go 1.26.10 runtime texts are not included. NPM `installed` records directory presence, not a complete installation; absent optional/platform locations carry no local verification.
+Current inventory: 358 package entries (54 Go modules, 303 NPM dependency locations, one Go 1.27.4 runtime); 376 legal files including root LICENSE/NOTICE and four upstream codec texts. Superseded Go 1.26.10 runtime texts are not included. NPM `installed` records directory presence, not a complete installation; absent optional/platform locations carry no local verification.
 
 | Ecosystem | Package/version | Scope | Source | Texts |
 |---|---|---|---|---|
@@ -184,14 +184,11 @@ Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locati
 | NPM | @yui540/comimi-react 0.3.0 | production or optional transitive | https://registry.npmjs.org/@yui540/comimi-react/-/comimi-react-0.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/@yui540/comimi-react/0.3.0/LICENSE) |
 | NPM | acorn 8.19.0 | dev/build-only possible | https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz | [LICENSE](LICENSES/npm/node_modules/acorn/8.19.0/LICENSE) |
 | NPM | acorn-jsx 5.3.2 | dev/build-only possible | https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz | [LICENSE](LICENSES/npm/node_modules/acorn-jsx/5.3.2/LICENSE) |
-| NPM | agent-base 6.0.2 | production or optional transitive | https://registry.npmjs.org/agent-base/-/agent-base-6.0.2.tgz | [LICENSE-EXTRACT.txt](LICENSES/npm/node_modules/agent-base/6.0.2/LICENSE-EXTRACT.txt) |
 | NPM | ajv 6.15.0 | dev/build-only possible | https://registry.npmjs.org/ajv/-/ajv-6.15.0.tgz | [LICENSE](LICENSES/npm/node_modules/ajv/6.15.0/LICENSE) |
 | NPM | ansi-regex 5.0.1 | dev/build-only possible | https://registry.npmjs.org/ansi-regex/-/ansi-regex-5.0.1.tgz | [license](LICENSES/npm/node_modules/ansi-regex/5.0.1/license) |
 | NPM | ansi-styles 5.2.0 | dev/build-only possible | https://registry.npmjs.org/ansi-styles/-/ansi-styles-5.2.0.tgz | [license](LICENSES/npm/node_modules/ansi-styles/5.2.0/license) |
 | NPM | aria-query 5.3.0 | dev/build-only possible | https://registry.npmjs.org/aria-query/-/aria-query-5.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/aria-query/5.3.0/LICENSE) |
 | NPM | assertion-error 2.0.1 | dev/build-only possible | https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/assertion-error/2.0.1/LICENSE) |
-| NPM | asynckit 0.4.0 | production or optional transitive | https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz | [LICENSE](LICENSES/npm/node_modules/asynckit/0.4.0/LICENSE) |
-| NPM | axios 1.21.1 | production or optional transitive | https://registry.npmjs.org/axios/-/axios-1.21.1.tgz | [LICENSE](LICENSES/npm/node_modules/axios/1.21.1/LICENSE) |
 | NPM | balanced-match 4.0.4 | dev/build-only possible | https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz | [LICENSE.md](LICENSES/npm/node_modules/balanced-match/4.0.4/LICENSE.md) |
 | NPM | baseline-browser-mapping 2.11.37 | dev/build-only possible | https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.37.tgz | [LICENSE.txt](LICENSES/npm/node_modules/baseline-browser-mapping/2.11.37/LICENSE.txt) |
 | NPM | bcp-47 2.1.2 | dev/build-only possible | https://registry.npmjs.org/bcp-47/-/bcp-47-2.1.2.tgz | [license](LICENSES/npm/node_modules/bcp-47/2.1.2/license) |
@@ -199,11 +196,9 @@ Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locati
 | NPM | brace-expansion 5.0.13 | dev/build-only possible | https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.0.13.tgz | [LICENSE](LICENSES/npm/node_modules/brace-expansion/5.0.13/LICENSE) |
 | NPM | browserslist 4.29.5 | dev/build-only possible | https://registry.npmjs.org/browserslist/-/browserslist-4.29.5.tgz | [LICENSE](LICENSES/npm/node_modules/browserslist/4.29.5/LICENSE) |
 | NPM | cacheable 2.5.0 | dev/build-only possible | https://registry.npmjs.org/cacheable/-/cacheable-2.5.0.tgz | [LICENSE](LICENSES/npm/node_modules/cacheable/2.5.0/LICENSE) |
-| NPM | call-bind-apply-helpers 1.0.2 | production or optional transitive | https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz | [LICENSE](LICENSES/npm/node_modules/call-bind-apply-helpers/1.0.2/LICENSE) |
 | NPM | caniuse-lite 1.0.30001826 | dev/build-only possible | https://registry.npmjs.org/caniuse-lite/-/caniuse-lite-1.0.30001826.tgz | [LICENSE](LICENSES/npm/node_modules/caniuse-lite/1.0.30001826/LICENSE) |
 | NPM | chai 6.3.0 | dev/build-only possible | https://registry.npmjs.org/chai/-/chai-6.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/chai/6.3.0/LICENSE) |
 | NPM | classcat 5.0.5 | production or optional transitive | https://registry.npmjs.org/classcat/-/classcat-5.0.5.tgz | [LICENSE.md](LICENSES/npm/node_modules/classcat/5.0.5/LICENSE.md) |
-| NPM | combined-stream 1.0.8 | production or optional transitive | https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz | [License](LICENSES/npm/node_modules/combined-stream/1.0.8/License) |
 | NPM | convert-source-map 2.0.0 | dev/build-only possible | https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz | [LICENSE](LICENSES/npm/node_modules/convert-source-map/2.0.0/LICENSE) |
 | NPM | cookie 1.1.1 | production or optional transitive | https://registry.npmjs.org/cookie/-/cookie-1.1.1.tgz | [LICENSE](LICENSES/npm/node_modules/cookie/1.1.1/LICENSE) |
 | NPM | cross-spawn 7.0.6 | dev/build-only possible | https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz | [LICENSE](LICENSES/npm/node_modules/cross-spawn/7.0.6/LICENSE) |
@@ -218,22 +213,16 @@ Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locati
 | NPM | d3-transition 3.0.2 | production or optional transitive | https://registry.npmjs.org/d3-transition/-/d3-transition-3.0.2.tgz | [LICENSE](LICENSES/npm/node_modules/d3-transition/3.0.2/LICENSE) |
 | NPM | d3-zoom 3.0.1 | production or optional transitive | https://registry.npmjs.org/d3-zoom/-/d3-zoom-3.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/d3-zoom/3.0.1/LICENSE) |
 | NPM | data-urls 8.0.0 | dev/build-only possible | https://registry.npmjs.org/data-urls/-/data-urls-8.0.0.tgz | [LICENSE.txt](LICENSES/npm/node_modules/data-urls/8.0.0/LICENSE.txt) |
-| NPM | debug 4.4.3 | production or optional transitive | https://registry.npmjs.org/debug/-/debug-4.4.3.tgz | [LICENSE](LICENSES/npm/node_modules/debug/4.4.3/LICENSE) |
+| NPM | debug 4.4.3 | dev/build-only possible | https://registry.npmjs.org/debug/-/debug-4.4.3.tgz | [LICENSE](LICENSES/npm/node_modules/debug/4.4.3/LICENSE) |
 | NPM | decimal.js 10.6.0 | dev/build-only possible | https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz | [LICENCE.md](LICENSES/npm/node_modules/decimal.js/10.6.0/LICENCE.md) |
 | NPM | deep-is 0.1.4 | dev/build-only possible | https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz | [LICENSE](LICENSES/npm/node_modules/deep-is/0.1.4/LICENSE) |
-| NPM | delayed-stream 1.0.0 | production or optional transitive | https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz | [License](LICENSES/npm/node_modules/delayed-stream/1.0.0/License) |
 | NPM | dequal 2.0.3 | dev/build-only possible | https://registry.npmjs.org/dequal/-/dequal-2.0.3.tgz | [license](LICENSES/npm/node_modules/dequal/2.0.3/license) |
 | NPM | detect-libc 2.1.2 | dev/build-only possible | https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz | [LICENSE](LICENSES/npm/node_modules/detect-libc/2.1.2/LICENSE) |
 | NPM | dom-accessibility-api 0.5.16 | dev/build-only possible | https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.5.16.tgz | [LICENSE.md](LICENSES/npm/node_modules/dom-accessibility-api/0.5.16/LICENSE.md) |
-| NPM | dunder-proto 1.0.1 | production or optional transitive | https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/dunder-proto/1.0.1/LICENSE) |
 | NPM | electron-to-chromium 1.5.486 | dev/build-only possible | https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.486.tgz | [LICENSE](LICENSES/npm/node_modules/electron-to-chromium/1.5.486/LICENSE) |
 | NPM | enhanced-resolve 5.27.0 | dev/build-only possible | https://registry.npmjs.org/enhanced-resolve/-/enhanced-resolve-5.27.0.tgz | [LICENSE](LICENSES/npm/node_modules/enhanced-resolve/5.27.0/LICENSE) |
 | NPM | entities 9.0.0 | dev/build-only possible | https://registry.npmjs.org/entities/-/entities-9.0.0.tgz | [LICENSE](LICENSES/npm/node_modules/entities/9.0.0/LICENSE) |
-| NPM | es-define-property 1.0.1 | production or optional transitive | https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/es-define-property/1.0.1/LICENSE) |
-| NPM | es-errors 1.3.0 | production or optional transitive | https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/es-errors/1.3.0/LICENSE) |
 | NPM | es-module-lexer 2.3.2 | dev/build-only possible | https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-2.3.2.tgz | [LICENSE](LICENSES/npm/node_modules/es-module-lexer/2.3.2/LICENSE) |
-| NPM | es-object-atoms 1.1.2 | production or optional transitive | https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz | [LICENSE](LICENSES/npm/node_modules/es-object-atoms/1.1.2/LICENSE) |
-| NPM | es-set-tostringtag 2.1.0 | production or optional transitive | https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz | [LICENSE](LICENSES/npm/node_modules/es-set-tostringtag/2.1.0/LICENSE) |
 | NPM | escalade 3.2.0 | dev/build-only possible | https://registry.npmjs.org/escalade/-/escalade-3.2.0.tgz | [license](LICENSES/npm/node_modules/escalade/3.2.0/license) |
 | NPM | escape-string-regexp 4.0.0 | dev/build-only possible | https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-4.0.0.tgz | [license](LICENSES/npm/node_modules/escape-string-regexp/4.0.0/license) |
 | NPM | eslint 10.15.0 | dev/build-only possible | https://registry.npmjs.org/eslint/-/eslint-10.15.0.tgz | [LICENSE](LICENSES/npm/node_modules/eslint/10.15.0/LICENSE) |
@@ -256,26 +245,16 @@ Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locati
 | NPM | find-up 5.0.0 | dev/build-only possible | https://registry.npmjs.org/find-up/-/find-up-5.0.0.tgz | [license](LICENSES/npm/node_modules/find-up/5.0.0/license) |
 | NPM | flat-cache 6.1.23 | dev/build-only possible | https://registry.npmjs.org/flat-cache/-/flat-cache-6.1.23.tgz | [LICENSE](LICENSES/npm/node_modules/flat-cache/6.1.23/LICENSE) |
 | NPM | flatted 3.4.4 | dev/build-only possible | https://registry.npmjs.org/flatted/-/flatted-3.4.4.tgz | [LICENSE](LICENSES/npm/node_modules/flatted/3.4.4/LICENSE) |
-| NPM | follow-redirects 1.16.3 | production or optional transitive | https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.16.3.tgz | [LICENSE](LICENSES/npm/node_modules/follow-redirects/1.16.3/LICENSE) |
-| NPM | form-data 4.0.6 | production or optional transitive | https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz | [License](LICENSES/npm/node_modules/form-data/4.0.6/License) |
 | NPM | fsevents 2.3.3 | dev/build-only possible | https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz | not installed (optional/platform entry) |
-| NPM | function-bind 1.1.2 | production or optional transitive | https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz | [LICENSE](LICENSES/npm/node_modules/function-bind/1.1.2/LICENSE) |
 | NPM | gensync 1.0.0-beta.2 | dev/build-only possible | https://registry.npmjs.org/gensync/-/gensync-1.0.0-beta.2.tgz | [LICENSE](LICENSES/npm/node_modules/gensync/1.0.0-beta.2/LICENSE) |
-| NPM | get-intrinsic 1.3.0 | production or optional transitive | https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/get-intrinsic/1.3.0/LICENSE) |
-| NPM | get-proto 1.0.1 | production or optional transitive | https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/get-proto/1.0.1/LICENSE) |
 | NPM | glob-parent 6.0.2 | dev/build-only possible | https://registry.npmjs.org/glob-parent/-/glob-parent-6.0.2.tgz | [LICENSE](LICENSES/npm/node_modules/glob-parent/6.0.2/LICENSE) |
 | NPM | globals 17.14.0 | dev/build-only possible | https://registry.npmjs.org/globals/-/globals-17.14.0.tgz | [license](LICENSES/npm/node_modules/globals/17.14.0/license) |
-| NPM | gopd 1.2.0 | production or optional transitive | https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz | [LICENSE](LICENSES/npm/node_modules/gopd/1.2.0/LICENSE) |
 | NPM | graceful-fs 4.2.12 | dev/build-only possible | https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.12.tgz | [LICENSE.md](LICENSES/npm/node_modules/graceful-fs/4.2.12/LICENSE.md) |
-| NPM | has-symbols 1.1.0 | production or optional transitive | https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz | [LICENSE](LICENSES/npm/node_modules/has-symbols/1.1.0/LICENSE) |
-| NPM | has-tostringtag 1.0.2 | production or optional transitive | https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz | [LICENSE](LICENSES/npm/node_modules/has-tostringtag/1.0.2/LICENSE) |
 | NPM | hashery 1.5.1 | dev/build-only possible | https://registry.npmjs.org/hashery/-/hashery-1.5.1.tgz | [LICENSE](LICENSES/npm/node_modules/hashery/1.5.1/LICENSE) |
-| NPM | hasown 2.0.4 | production or optional transitive | https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz | [LICENSE](LICENSES/npm/node_modules/hasown/2.0.4/LICENSE) |
 | NPM | hermes-estree 0.25.1 | dev/build-only possible | https://registry.npmjs.org/hermes-estree/-/hermes-estree-0.25.1.tgz | [LICENSE](LICENSES/npm/node_modules/hermes-estree/0.25.1/LICENSE) |
 | NPM | hermes-parser 0.25.1 | dev/build-only possible | https://registry.npmjs.org/hermes-parser/-/hermes-parser-0.25.1.tgz | [LICENSE](LICENSES/npm/node_modules/hermes-parser/0.25.1/LICENSE) |
 | NPM | hookified 1.15.1 | dev/build-only possible | https://registry.npmjs.org/hookified/-/hookified-1.15.1.tgz | [LICENSE](LICENSES/npm/node_modules/hookified/1.15.1/LICENSE) |
 | NPM | html-encoding-sniffer 7.0.0 | dev/build-only possible | https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-7.0.0.tgz | [LICENSE.txt](LICENSES/npm/node_modules/html-encoding-sniffer/7.0.0/LICENSE.txt) |
-| NPM | https-proxy-agent 5.0.1 | production or optional transitive | https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-5.0.1.tgz | [LICENSE-EXTRACT.txt](LICENSES/npm/node_modules/https-proxy-agent/5.0.1/LICENSE-EXTRACT.txt) |
 | NPM | ignore 5.3.2 | dev/build-only possible | https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz | [LICENSE-MIT](LICENSES/npm/node_modules/ignore/5.3.2/LICENSE-MIT) |
 | NPM | imurmurhash 0.1.4 | dev/build-only possible | https://registry.npmjs.org/imurmurhash/-/imurmurhash-0.1.4.tgz | [LICENSE-EXTRACT.txt](LICENSES/npm/node_modules/imurmurhash/0.1.4/LICENSE-EXTRACT.txt) |
 | NPM | is-alphabetical 2.0.1 | dev/build-only possible | https://registry.npmjs.org/is-alphabetical/-/is-alphabetical-2.0.1.tgz | [license](LICENSES/npm/node_modules/is-alphabetical/2.0.1/license) |
@@ -313,11 +292,8 @@ Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locati
 | NPM | lz-string 1.5.0 | dev/build-only possible | https://registry.npmjs.org/lz-string/-/lz-string-1.5.0.tgz | [LICENSE](LICENSES/npm/node_modules/lz-string/1.5.0/LICENSE) |
 | NPM | magic-string 1.4.5 | dev/build-only possible | https://registry.npmjs.org/magic-string/-/magic-string-1.4.5.tgz | [LICENSE](LICENSES/npm/node_modules/magic-string/1.4.5/LICENSE) |
 | NPM | marked 18.3.0 | dev/build-only possible | https://registry.npmjs.org/marked/-/marked-18.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/marked/18.3.0/LICENSE) |
-| NPM | math-intrinsics 1.1.0 | production or optional transitive | https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz | [LICENSE](LICENSES/npm/node_modules/math-intrinsics/1.1.0/LICENSE) |
-| NPM | mime-db 1.52.0 | production or optional transitive | https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz | [LICENSE](LICENSES/npm/node_modules/mime-db/1.52.0/LICENSE) |
-| NPM | mime-types 2.1.35 | production or optional transitive | https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz | [LICENSE](LICENSES/npm/node_modules/mime-types/2.1.35/LICENSE) |
 | NPM | minimatch 11.0.8 | dev/build-only possible | https://registry.npmjs.org/minimatch/-/minimatch-11.0.8.tgz | [LICENSE.md](LICENSES/npm/node_modules/minimatch/11.0.8/LICENSE.md) |
-| NPM | ms 2.1.3 | production or optional transitive | https://registry.npmjs.org/ms/-/ms-2.1.3.tgz | [license.md](LICENSES/npm/node_modules/ms/2.1.3/license.md) |
+| NPM | ms 2.1.3 | dev/build-only possible | https://registry.npmjs.org/ms/-/ms-2.1.3.tgz | [license.md](LICENSES/npm/node_modules/ms/2.1.3/license.md) |
 | NPM | nanoid 3.3.20 | dev/build-only possible | https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz | [LICENSE](LICENSES/npm/node_modules/nanoid/3.3.20/LICENSE) |
 | NPM | natural-compare 1.4.0 | dev/build-only possible | https://registry.npmjs.org/natural-compare/-/natural-compare-1.4.0.tgz | [README.md](LICENSES/npm/node_modules/natural-compare/1.4.0/README.md), [author-mit-license.txt](LICENSES/npm/node_modules/natural-compare/1.4.0/author-mit-license.txt) |
 | NPM | node-releases 2.0.64 | dev/build-only possible | https://registry.npmjs.org/node-releases/-/node-releases-2.0.64.tgz | [LICENSE](LICENSES/npm/node_modules/node-releases/2.0.64/LICENSE) |
@@ -334,7 +310,6 @@ Current inventory: 383 package entries (54 Go modules, 328 NPM dependency locati
 | NPM | postcss 8.5.33 | dev/build-only possible | https://registry.npmjs.org/postcss/-/postcss-8.5.33.tgz | [LICENSE](LICENSES/npm/node_modules/postcss/8.5.33/LICENSE) |
 | NPM | prelude-ls 1.2.1 | dev/build-only possible | https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz | [LICENSE](LICENSES/npm/node_modules/prelude-ls/1.2.1/LICENSE) |
 | NPM | pretty-format 27.5.1 | dev/build-only possible | https://registry.npmjs.org/pretty-format/-/pretty-format-27.5.1.tgz | [LICENSE](LICENSES/npm/node_modules/pretty-format/27.5.1/LICENSE) |
-| NPM | proxy-from-env 2.1.0 | production or optional transitive | https://registry.npmjs.org/proxy-from-env/-/proxy-from-env-2.1.0.tgz | [LICENSE](LICENSES/npm/node_modules/proxy-from-env/2.1.0/LICENSE) |
 | NPM | punycode 2.3.1 | dev/build-only possible | https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz | [LICENSE-MIT.txt](LICENSES/npm/node_modules/punycode/2.3.1/LICENSE-MIT.txt) |
 | NPM | qified 0.10.1 | dev/build-only possible | https://registry.npmjs.org/qified/-/qified-0.10.1.tgz | [LICENSE](LICENSES/npm/node_modules/qified/0.10.1/LICENSE) |
 | NPM | hookified 2.2.0 | dev/build-only possible | https://registry.npmjs.org/hookified/-/hookified-2.2.0.tgz | [LICENSE](LICENSES/npm/node_modules/qified/node_modules/hookified/2.2.0/LICENSE) |
