@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsProvider, useSettings } from '../../features/settings-editor';
@@ -81,6 +81,26 @@ it.each([
  fireEvent.click(await screen.findByText('Test connection'));
  await waitFor(() => expect(screen.getByLabelText('Connection result').textContent).toBe(shown));
  expect(mocks.toast).toHaveBeenCalledWith('settings.toast.llmTestFailed', 'error');
+});
+
+// StartOnArrival 在配置到达的那次提交里、被动 effect 运行之前发起连接测试：用户在按钮刚出现时就点下去，就是这个时序。
+function StartOnArrival() {
+ const { config } = useSettings();
+ const { handleTestLLM, llmTestResult } = useConnectionTest();
+ const started = useRef(false);
+ useLayoutEffect(() => {
+  if (!config || started.current) return;
+  started.current = true;
+  void handleTestLLM();
+ }, [config, handleTestLLM]);
+ return <output aria-label="Connection result">{llmTestResult}</output>;
+}
+it('keeps a connection test started right as its input appears', async () => {
+ stub.on('POST', '/api/system/test-llm', { response: 'pong' });
+ render(<SettingsProvider><StartOnArrival /></SettingsProvider>);
+ await waitFor(() => expect(stub.requests('POST', '/api/system/test-llm')).toHaveLength(1));
+ await waitFor(() => expect(screen.getByLabelText('Connection result').textContent).toBe('pong'));
+ expect(mocks.toast).toHaveBeenCalledWith('settings.toast.llmTestSucceeded', 'success');
 });
 
 it('keeps the latest device diagnostics when earlier requests finish late', async () => {

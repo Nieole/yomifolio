@@ -66,7 +66,9 @@ async function renderPage(role: 'admin' | 'regular') {
     </LocaleProvider>,
   );
   await screen.findByText(role === 'admin' ? '管理员' : '普通用户');
-  await screen.findByRole('button', { name: '批量操作' });
+  // 等系列列表落地按文本找：按角色找要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
+  // findBy 的期限。按钮的角色由 enterSelection 里的 getByRole 同步再认一次。
+  await screen.findByText('批量操作');
 }
 
 // 底部选择栏在未进入批量模式时不渲染，先照用户的顺序把它唤出来。

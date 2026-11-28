@@ -7,7 +7,7 @@
  * 判据必须问真的 App 路由表与真的 Layout 侧栏——复刻一份守卫逻辑来测，等于不测。
  */
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -54,18 +54,22 @@ function mockApi(role: 'admin' | 'regular') {
   stub.on('GET', '/api/libraries', []);
 }
 
-function renderApp(path: string) {
-  return render(
-    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </MemoryRouter>
-      </ToastProvider>
-    </LocaleProvider>,
-  );
+// 渲染放进 async act：act 等 React 把读桩、解析懒加载路由这些能做完的都做完才返回，冷 worker 里首次渲染整个
+// 外壳的 CPU 因此不再挤在随后 findBy 的期限里——机器一忙，那一段就能耗光它。
+async function renderApp(path: string) {
+  await act(async () => {
+    render(
+      <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </MemoryRouter>
+        </ToastProvider>
+      </LocaleProvider>,
+    );
+  });
 }
 
 // 侧栏入口按可点的链接找：分组标题与页面标题也可能是同一串文字，只有 <a> 才是「点得到的入口」。
@@ -87,7 +91,7 @@ afterEach(() => {
 describe('管理端点撑起来的页面', () => {
   it('普通用户的侧边栏没有「任务与日志」与「系统设置」入口', async () => {
     mockApi('regular');
-    renderApp('/');
+    await renderApp('/');
     await screen.findByText('home-page');
 
     expect(sidebarLink('任务与日志')).toHaveLength(0);
@@ -102,7 +106,7 @@ describe('管理端点撑起来的页面', () => {
 
   it('普通用户直接输 /ops 会被送回首页，并被告知这是管理员页面', async () => {
     mockApi('regular');
-    renderApp('/ops');
+    await renderApp('/ops');
 
     expect(await screen.findByText('home-page')).toBeTruthy();
     expect(screen.queryByText('ops-page')).toBeNull();
@@ -111,7 +115,7 @@ describe('管理端点撑起来的页面', () => {
 
   it('普通用户走旧书签 /logs 也进不去任务与日志', async () => {
     mockApi('regular');
-    renderApp('/logs');
+    await renderApp('/logs');
 
     expect(await screen.findByText('home-page')).toBeTruthy();
     expect(screen.queryByText('ops-page')).toBeNull();
@@ -119,7 +123,7 @@ describe('管理端点撑起来的页面', () => {
 
   it('普通用户直接输 /reviews 会被送回首页，并被告知这是管理员页面', async () => {
     mockApi('regular');
-    renderApp('/reviews');
+    await renderApp('/reviews');
 
     expect(await screen.findByText('home-page')).toBeTruthy();
     expect(screen.queryByText('reviews-page')).toBeNull();
@@ -128,7 +132,7 @@ describe('管理端点撑起来的页面', () => {
 
   it('普通用户直接输 /settings 会被送回首页', async () => {
     mockApi('regular');
-    renderApp('/settings');
+    await renderApp('/settings');
 
     expect(await screen.findByText('home-page')).toBeTruthy();
     expect(screen.queryByText('settings-page')).toBeNull();
@@ -136,7 +140,7 @@ describe('管理端点撑起来的页面', () => {
 
   it('普通用户加载外壳时不会去问管理端点', async () => {
     mockApi('regular');
-    renderApp('/');
+    await renderApp('/');
     await screen.findByText('home-page');
 
     const requested = () => stub.calls.map((req) => req.path);
@@ -146,7 +150,7 @@ describe('管理端点撑起来的页面', () => {
 
   it('管理员一切照旧：两个入口都在，两条路由都进得去', async () => {
     mockApi('admin');
-    renderApp('/ops');
+    await renderApp('/ops');
 
     expect(await screen.findByText('ops-page')).toBeTruthy();
     expect(sidebarLink('任务与日志').length).toBeGreaterThan(0);
@@ -155,11 +159,11 @@ describe('管理端点撑起来的页面', () => {
     expect(screen.queryByRole('button', { name: '系统' })).toBeTruthy();
 
     cleanup();
-    renderApp('/settings');
+    await renderApp('/settings');
     expect(await screen.findByText('settings-page')).toBeTruthy();
 
     cleanup();
-    renderApp('/reviews');
+    await renderApp('/reviews');
     expect(await screen.findByText('reviews-page')).toBeTruthy();
   });
 });
