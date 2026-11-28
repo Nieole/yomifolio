@@ -8,7 +8,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { fetchStub } from '../../../test/fetchStub';
+import { fetchStub, responseHandled } from '../../../test/fetchStub';
 import type { SavedSmartFilter } from '../types';
 import { useSmartFilters } from './useSmartFilters';
 
@@ -76,7 +76,12 @@ describe('智能视图列表切库', () => {
     rerender({ id: LIB_B });
     await waitFor(() => expect(result.current.savedSmartFilters.map((item) => item.name)).toEqual(['乙库的视图']));
 
-    await act(async () => { slowA.settle([view('甲库的视图')]); });
+    // 放行甲库的响应，等面板读完它、处理完，再断言它被丢弃。
+    const late = stub.requests('GET', SMART_FILTERS).find((req) => req.path.includes(`/api/libraries/${LIB_A}/`))!;
+    await act(async () => {
+      slowA.settle([view('甲库的视图')]);
+      await responseHandled(late);
+    });
 
     expect(result.current.savedSmartFilters.map((item) => item.name)).toEqual(['乙库的视图']);
   });

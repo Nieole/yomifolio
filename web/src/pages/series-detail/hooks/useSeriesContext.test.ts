@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { fetchStub, type FetchStub } from '../../../test/fetchStub';
+import { fetchStub, responseHandled, type FetchStub, type StubRequest } from '../../../test/fetchStub';
 import type { MetadataReview, SeriesContextResponse } from '../types';
 import { useSeriesContext } from './useSeriesContext';
 import { useSeriesEdit } from '../../../features/series-metadata/useSeriesEdit';
@@ -53,7 +53,7 @@ function contextOf(seriesId: number): SeriesContextResponse {
 
 // /context 一律挂起，由用例决定哪个系列的响应先到——这就是本文件要复现的那个顺序。
 interface PendingRequest {
-  path: string;
+  req: StubRequest;
   settle: () => void;
 }
 
@@ -63,18 +63,18 @@ function stubContext(): FetchStub {
   return fetchStub().on('GET', /^\/api\/series\/\d+\/context$/, (req) =>
     new Promise((resolve) => {
       const id = Number(/^\/api\/series\/(\d+)\/context$/.exec(req.path)?.[1]);
-      pending.push({ path: req.path, settle: () => resolve(contextOf(id)) });
+      pending.push({ req, settle: () => resolve(contextOf(id)) });
     }));
 }
 
-/** 放行某个系列此刻在飞的 /context，模拟它的响应到达。 */
+/** 放行某个系列此刻在飞的 /context，模拟它的响应到达，并等页面读完、处理完它。 */
 async function deliver(seriesId: number) {
   const path = `/api/series/${seriesId}/context`;
-  const hits = pending.filter((p) => p.path === path);
-  pending = pending.filter((p) => p.path !== path);
+  const hits = pending.filter((p) => p.req.path === path);
+  pending = pending.filter((p) => p.req.path !== path);
   await act(async () => {
     hits.forEach((p) => p.settle());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all(hits.map((p) => responseHandled(p.req)));
   });
 }
 
@@ -114,6 +114,8 @@ describe('useSeriesContext 快速切换系列', () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.series?.id).toBe(1);
 
+    // A 刷新到一半就跳到 B：这份 A 的响应会迟到。
+    act(() => { void result.current.reload(); });
     rerender({ id: '2' });
     // 详情页的加载判据是 loading && !series：两者都必须到位，否则用户看到的是 A 的内容
     // 且没有任何加载指示，完全不知道页面在切换。
