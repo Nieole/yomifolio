@@ -2,7 +2,7 @@
 id: mm-adr-0018
 type: architecture-design
 title: 浏览器兼容下限
-status: draft
+status: active
 parent: mm-architecture
 references: [mm-web]
 ---

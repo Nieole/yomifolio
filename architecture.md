@@ -56,7 +56,7 @@ Yomifolio 的 Go 模块为 `yomifolio`。单进程 Go 服务使用 chi 接收 HT
 
 领域概念只在 `mm-domain-language` 定义；跨功能的身份、准入、恢复、事务裁决、宿主装配及内容发布理由归本节点引用的 ADR，不另复制论证。
 
-`mm-adr-0008` 已实施，重启入参与声明标签的边界及逐次有损合并事件保证归该决定。`mm-adr-0002` 已被 `mm-adr-0005` 取代，以 deprecated 节点保留历史且不作为当前约束。`mm-adr-0016`、`mm-adr-0017` 与 `mm-adr-0018` 均为 draft；`mm-adr-0016` 中内部模型额度委托的部分已随 `internal_llm` 下线失效（deprecated，后继为 `mm-adr-0017`），清理自主权部分仍有效。`.scratch/` 中的实施规划和验收记录作为输入，不提升为长期节点。
+`mm-adr-0008` 已实施，重启入参与声明标签的边界及逐次有损合并事件保证归该决定。`mm-adr-0002` 已被 `mm-adr-0005` 取代，以 deprecated 节点保留历史且不作为当前约束。`mm-adr-0016` 与 `mm-adr-0017` 均为 draft；`mm-adr-0016` 中内部模型额度委托的部分已随 `internal_llm` 下线失效（deprecated，后继为 `mm-adr-0017`），清理自主权部分仍有效。`.scratch/` 中的实施规划和验收记录作为输入，不提升为长期节点。
 
 ## MCP 委托访问边界
 
