@@ -44,6 +44,7 @@ Run the backend after building initial dist. For live UI development use `cd web
 ```bash
 scripts/check.sh          # frontend, static analysis, generated-code drift, docs and notices
 scripts/check.sh --full   # adds full tests, race tests, CGO build, govulncheck and actionlint
+scripts/check.sh --stress # adds repeated runs of changed frontend tests under CPU contention (Linux only)
 ```
 
 The script reproduces the [CI workflow](../.github/workflows/ci.yml) locally and takes tool versions from it. CI also runs native tests on Windows and macOS ARM64; platform differences cannot be reproduced locally. Release builds first depend on the reusable CI gate.

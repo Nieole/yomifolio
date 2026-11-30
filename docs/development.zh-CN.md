@@ -44,6 +44,7 @@ go build -o build/yomifolio.exe ./cmd/server
 ```bash
 scripts/check.sh          # 前端、静态分析、生成物漂移、文档与许可检查
 scripts/check.sh --full   # 再加全量测试、race、CGO 构建、govulncheck 与 actionlint
+scripts/check.sh --stress # 再在 CPU 争抢下连跑改过的前端测试（仅 Linux）
 ```
 
 脚本照 [CI 工作流](../.github/workflows/ci.yml) 复现检查，工具版本以工作流为准。CI 另在 Windows 与 macOS ARM64 上跑原生测试，平台差异本地复现不了。发布构建依赖复用 CI gate。

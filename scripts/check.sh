@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# 在本地复现 .github/workflows/ci.yml 的检查。用法：scripts/check.sh [--full]
+# 在本地复现 .github/workflows/ci.yml 的检查。用法：scripts/check.sh [--full] [--stress]
 # 默认档跑前端、静态分析、生成物漂移、文档与许可检查；--full 再加全量测试、race、CGO 构建、
-# govulncheck 与 actionlint，推 main 或交付一批票前跑这一档。每步的完整输出写进
-# .tmp/check/<步骤>.log，终端只打印失败步骤的摘要；最后一行固定是 `CHECK DONE exit=<n>`。
+# govulncheck 与 actionlint，推 main 或交付一批票前跑这一档；--stress 再在 CPU 争抢下连跑改过的前端
+# 测试（scripts/stress-web-tests.sh）。每步的完整输出写进 .tmp/check/<步骤>.log，终端只打印失败步骤的
+# 摘要；最后一行固定是 `CHECK DONE exit=<n>`。
 
 set -uo pipefail
 
-full=0
-case "${1:-}" in
-  "") ;;
-  --full) full=1 ;;
-  *) echo "用法：scripts/check.sh [--full]" >&2; exit 2 ;;
-esac
+full=0 stress=0
+for arg in "$@"; do
+  case "$arg" in
+    --full) full=1 ;;
+    --stress) stress=1 ;;
+    *) echo "用法：scripts/check.sh [--full] [--stress]" >&2; exit 2 ;;
+  esac
+done
 
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
@@ -98,6 +101,9 @@ frontend() {
 
 # 前端先跑：它产出 Go 侧 go:embed 需要的 web/dist。
 step frontend frontend
+if ((stress)); then
+  step stress scripts/stress-web-tests.sh
+fi
 step gofmt gofmt_clean
 step vet go vet ./...
 step golangci-lint golangci-lint run --allow-serial-runners
