@@ -65,7 +65,7 @@ After a failed upgrade, fix the reported error and rerun startup migration; its 
 
 ### Generated code
 
-- SQL query/schema changes: run `sqlc generate` (CI uses sqlc v1.31.1), verify generated files under `internal/database`, and include them with the source change. On Windows run sqlc in PowerShell/cmd rather than a Git Bash shim, which can report a false failure. SQL sources in `sql/query.sql` must remain ASCII; follow [AGENTS.md](../AGENTS.md) for sqlc caveats.
+- SQL query/schema changes: run `sqlc generate` (CI uses sqlc v1.31.1), verify generated files under `internal/database`, and include them with the source change. On Windows run sqlc in PowerShell/cmd rather than a Git Bash shim, which can report a false failure. SQL sources in `sql/query.sql` must remain ASCII; see [sql/README.md](../sql/README.md) for sqlc caveats.
 - Backend response contracts exported by tsgen: run `go run ./cmd/tsgen` and include the resulting `web/src/api/generated.ts` changes. Do not hand-edit generated contracts.
 - Follow the documented ownership and generation conventions in [AGENTS.md](../AGENTS.md), [architecture](../architecture.md), and [documentation style](agents/doc-style.md). The internal engineering issue/spec workflow remains `.scratch/`; public GitHub issue intake does not replace it.
 

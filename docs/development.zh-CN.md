@@ -59,7 +59,7 @@ GOCACHE="$(pwd)/.gocache" GOTMPDIR="$(pwd)/.tmp" go test ./...
 
 ### 生成代码与工程约定
 
-- SQL 查询/结构变动后执行 `sqlc generate`，检查并随源文件交付 `internal/database` 的生成结果。Windows 应在 PowerShell/cmd 运行 sqlc，Git Bash shim 可能报告假失败。`sql/query.sql` 保持 ASCII；工具版本及 caveat 见 AGENTS / CI。
+- SQL 查询/结构变动后执行 `sqlc generate`，检查并随源文件交付 `internal/database` 的生成结果。Windows 应在 PowerShell/cmd 运行 sqlc，Git Bash shim 可能报告假失败。`sql/query.sql` 保持 ASCII；sqlc 的坑见 [sql/README.md](../sql/README.md)，工具版本见 CI。
 - 导出的后端响应契约变动后执行 `go run ./cmd/tsgen`，交付 `web/src/api/generated.ts`，不要手工改生成契约。
 - 所有权、架构与文档约定见 [AGENTS.md](../AGENTS.md)、[architecture.md](../architecture.md)、[文档风格](agents/doc-style.md)。内部工程问题与规格仍按 `.scratch/` 管理，公开 GitHub 反馈入口不改变约定。
 

@@ -35,9 +35,12 @@ command -v taskset >/dev/null 2>&1 || { echo "需要 taskset（Linux 的 util-li
 
 if ((${#files[@]} == 0)); then
   fork=$(git merge-base "$base" HEAD) || { echo "找不到 $base 与 HEAD 的分叉点，用 --base 指定"; done_with 2; }
-  # 已提交、未提交、未跟踪的都算：交付前跑它时，改动往往还没提交。
-  mapfile -t files < <({ git diff --name-only --diff-filter=d "$fork"; git ls-files --others --exclude-standard; } |
-    grep -E '^web/(src|vite-plugins)/.*\.test\.tsx?$' | sort -u | sed 's#^web/##')
+  # 已提交、未提交、未跟踪的都算：交付前跑它时，改动往往还没提交。哪些文件算前端测试以 vitest
+  # 自己的 include 为准（vitest list），不在这里另记一份规则。
+  tests=$(cd web && npx vitest list --filesOnly) || { echo "vitest list 失败，列不出前端测试文件"; done_with 2; }
+  mapfile -t files < <(comm -12 \
+    <({ git diff --name-only --diff-filter=d "$fork"; git ls-files --others --exclude-standard; } | sed -n 's#^web/##p' | sort -u) \
+    <(printf '%s\n' "$tests" | sort -u))
   if ((${#files[@]} == 0)); then
     echo "相对 $base 没有改过的前端测试文件"
     done_with 0
