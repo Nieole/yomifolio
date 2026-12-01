@@ -21,4 +21,4 @@
 - [x] 这些位置为塞刷新水位加的 `exhaustive-deps` 豁免删除，改为声明刷新作用域。
 - [x] 调用处照旧直接写 `fetch`。
 - [x] 现有的竞态测试（`*SwitchRace*`、`*LateReport*` 一类）照旧通过。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
