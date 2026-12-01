@@ -21,4 +21,4 @@
 - [x] 这些位置为塞刷新水位加的 `exhaustive-deps` 豁免删除。
 - [x] 调用处照旧直接写 `fetch`。
 - [x] 现有的任务中心、全局搜索、迁移弹窗测试照旧通过；全局搜索补一条「超时提示、打断静默」的测试。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
