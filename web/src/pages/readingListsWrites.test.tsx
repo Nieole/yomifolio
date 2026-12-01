@@ -14,6 +14,7 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
 import { readingList } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import ReadingLists from './ReadingLists';
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: true }) }));
@@ -43,7 +44,7 @@ function stubPage() {
 
 describe('阅读清单的写入失败', () => {
   it('新建失败且服务端没给说明时，用页面的兜底提示，弹窗与输入都留着', async () => {
-    stubPage().on('POST', '/api/reading-lists/', jsonResponse({ code: 'internal' }, { status: 500 }));
+    stubPage().on('POST', '/api/reading-lists/', jsonResponse(refusal('internal'), { status: 500 }));
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: zhCN['readingLists.create'] }));
@@ -56,7 +57,7 @@ describe('阅读清单的写入失败', () => {
   });
 
   it('改名时清单已被别人删掉，照服务端的说明提示', async () => {
-    stubPage().on('PUT', '/api/reading-lists/1', jsonResponse({ code: 'reading_list_not_found', error: '阅读清单不存在，可能已被删除。' }, { status: 404 }));
+    stubPage().on('PUT', '/api/reading-lists/1', jsonResponse(refusal('reading_list_not_found', '阅读清单不存在，可能已被删除。'), { status: 404 }));
     renderPage();
 
     fireEvent.click(await screen.findByTitle(zhCN['common.edit']));
@@ -69,7 +70,7 @@ describe('阅读清单的写入失败', () => {
   });
 
   it('删除失败时照服务端的说明提示，清单还在', async () => {
-    stubPage().on('DELETE', '/api/reading-lists/1', jsonResponse({ code: 'admin_required', error: '仅管理员可执行此操作。' }, { status: 403 }));
+    stubPage().on('DELETE', '/api/reading-lists/1', jsonResponse(refusal('admin_required', '仅管理员可执行此操作。'), { status: 403 }));
     renderPage();
 
     fireEvent.click(await screen.findByTitle(zhCN['common.delete']));
@@ -80,7 +81,7 @@ describe('阅读清单的写入失败', () => {
   });
 
   it('清单列表取不到时提示加载失败，而不是显示成一份清单都没有', async () => {
-    fetchStub().on('GET', '/api/reading-lists/', jsonResponse({ code: 'internal' }, { status: 500 }));
+    fetchStub().on('GET', '/api/reading-lists/', jsonResponse(refusal('internal'), { status: 500 }));
     renderPage();
 
     expect(await screen.findByText(zhCN['readingLists.toast.listFailed'])).toBeTruthy();

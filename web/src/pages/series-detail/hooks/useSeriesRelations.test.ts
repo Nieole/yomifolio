@@ -10,6 +10,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { fetchStub, hang, jsonResponse } from '../../../test/fetchStub';
 import type { SeriesRelation } from '../../../api/generated';
 import { seriesRelation } from '../../../test/fixtures';
+import { refusal } from '../../../test/libraryFixtures';
 import { useSeriesRelations } from './useSeriesRelations';
 
 const EXISTING = seriesRelation(5, 2, { target_series_name: '续作' });
@@ -105,7 +106,7 @@ describe('useSeriesRelations', () => {
   it('reports the server reason when adding is refused and keeps the selection', async () => {
     const stub = fetchStub()
       .on('GET', '/api/series/search', { items: [{ id: 7, name: '外传' }] })
-      .on('POST', '/api/series/1/relations', jsonResponse({ code: 'series_not_found', error: '系列不存在。' }, { status: 404 }));
+      .on('POST', '/api/series/1/relations', jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }));
     const { result, setRelations, showToast } = setup();
     act(() => result.current.onSearchChange('外传'));
     await waitFor(() => expect(result.current.relationCandidates).toHaveLength(1));
@@ -137,7 +138,7 @@ describe('useSeriesRelations', () => {
   });
 
   it('keeps the relation when deleting fails', async () => {
-    fetchStub().on('DELETE', '/api/relations/5', jsonResponse({ code: 'relation_not_found', error: '这条关联不存在，可能已被删除。' }, { status: 404 }));
+    fetchStub().on('DELETE', '/api/relations/5', jsonResponse(refusal('relation_not_found', '这条关联不存在，可能已被删除。'), { status: 404 }));
     const { result, setRelations, showToast } = setup();
 
     await act(async () => result.current.deleteRelation(EXISTING));
