@@ -6,6 +6,7 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, Filter, Layers3, Loader2, Pencil, Save, Sparkles, X, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
+import { REVIEWS_REFRESH } from '../session/refreshScopes';
 
 interface LibraryOption {
   id: number | string;
@@ -114,7 +115,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   const hasMoreRef = useRef(true);
   const requestBusyRef = useRef(false);
   // 审核区的刷新重取第一页。
-  const reviewsRequest = useLatestRequest({ refresh: { area: 'reviews' }, onRefresh: () => { void loadReviews(true); } });
+  const reviewsRequest = useLatestRequest({ refresh: REVIEWS_REFRESH, onRefresh: () => { void loadReviews(true); } });
 
   const limit = 20;
   const activeReview = useMemo(

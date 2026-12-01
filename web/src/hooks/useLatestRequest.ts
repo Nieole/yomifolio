@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { REQUEST_TIMEOUT_MS } from '../api/http';
-import { useLibraryRefresh, useSessionActive, type LibraryRefreshScope } from '../session/ApplicationSessionProvider';
+import { refreshScopeList, useLibraryRefresh, useSessionActive, type LibraryRefreshScopes } from '../session/ApplicationSessionProvider';
 
 /**
  * Load 是一次取数：把 signal 原样交给 fetch，`fetch(url, { signal, headers: localeHeaders() })`。
@@ -36,11 +36,12 @@ export interface LatestRequest {
 }
 
 /**
- * RefreshSubscription 声明这个消费者关心的刷新作用域。作用域命中的水位推进时原语调用 onRefresh，通常就是
- * 用 run 静默重取一遍；不命中的推进不调用。作用域本身换了（比如换了系列）不算刷新，那次取数由消费者自己发。
+ * RefreshSubscription 声明这个消费者关心的刷新作用域，可以是一个或几个。任一作用域命中的水位推进时原语调用
+ * onRefresh，一次推进命中几个也只调用一次，通常就是用 run 静默重取一遍；不命中的推进不调用。作用域本身换了
+ * （比如换了系列）不算刷新，那次取数由消费者自己发。
  */
 export interface RefreshSubscription {
-  refresh: LibraryRefreshScope;
+  refresh: LibraryRefreshScopes;
   onRefresh: () => void;
 }
 
@@ -119,7 +120,7 @@ function isAbortFailure(error: unknown): boolean {
 function useRefreshSubscription(subscription: RefreshSubscription | undefined) {
   const scope = subscription?.refresh;
   const watermark = useLibraryRefresh(scope);
-  const scopeKey = scope ? [scope.area ?? 'catalog', scope.libraryId ?? '', scope.seriesId ?? ''].join('\0') : '';
+  const scopeKey = scope ? refreshScopeList(scope).map((s) => [s.area ?? 'catalog', s.libraryId ?? '', s.seriesId ?? ''].join('\0')).join('\n') : '';
   const onRefresh = useRef(subscription?.onRefresh);
   onRefresh.current = subscription?.onRefresh;
   const seen = useRef({ scopeKey, watermark });

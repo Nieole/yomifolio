@@ -14,7 +14,7 @@ import {
   mergeBulkOutcomes,
   type MetadataBulkResponse,
 } from './metadataReviewBulk';
-import { SERIES_LISTING_AREAS } from '../session/refreshScopes';
+import { REVIEWS_REFRESH, SERIES_LISTING_AREAS } from '../session/refreshScopes';
 
 interface LibraryOption {
   id: number | string;
@@ -73,7 +73,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   const hasMoreRef = useRef(true);
   const requestBusyRef = useRef(false);
   // 审核区的刷新重取第一页。
-  const reviewsRequest = useLatestRequest({ refresh: { area: 'reviews' }, onRefresh: () => { void loadReviews(true); } });
+  const reviewsRequest = useLatestRequest({ refresh: REVIEWS_REFRESH, onRefresh: () => { void loadReviews(true); } });
 
   const limit = 30;
   const providers = useMemo(() => Array.from(new Set(items.map((item) => item.provider).filter(Boolean))).sort(), [items]);

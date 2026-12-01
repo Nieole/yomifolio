@@ -21,3 +21,7 @@
 - [x] 前端反复出现的区域数组（如「目录、合集、编排、统计」那一组）收成具名常量，本地写入的失效行为不变。
 - [x] 前端测试断言：某系列的作用域刷新推进该系列页的水位，另一个系列页不重取。
 - [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：会改变待审队列的发布点都带 reviews，横幅同时跟随 stats 与 reviews。
