@@ -16,7 +16,7 @@
 - [x] 阅读器取书信息的地方改用生成类型，`pages/book-reader` 里手写的书类型删除。
 - [x] 后端测试穿过 `Host.SetupRoutes`。
 - [x] CHANGELOG 记一条：0 页的书不再出错。另给写 `/api` 脚本的人记两条：书信息字段已裁剪；删除了 `/api/books/{seriesId}` 与页清单的 `url`。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
