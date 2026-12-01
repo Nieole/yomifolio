@@ -75,11 +75,12 @@ func (c *libraryHTTP) deleteLibrary(r *http.Request) (LibraryDeletion, error) {
 		return LibraryDeletion{}, err
 	}
 	result, err := c.libraryManagement.Delete(r.Context(), id)
+	deletion := LibraryDeletion(result)
 	if err != nil {
 		slog.WarnContext(r.Context(), "library not deleted", "library_id", id, "err", err)
-		return LibraryDeletion(result), &libraryNotDeleted{result: LibraryDeletion(result), err: err}
+		return deletion, &libraryNotDeleted{result: deletion, err: err}
 	}
-	return LibraryDeletion(result), nil
+	return deletion, nil
 }
 
 // LibraryDeletion is what a library deletion did, whether it deleted the library or kept it.

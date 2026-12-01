@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import type { LibraryConflict, LibraryIssue } from '../../api/generated';
+import type { LibraryConflict, LibraryInput, LibraryIssue } from '../../api/generated';
 
 export interface LibraryFormValues {
   name: string;
@@ -84,7 +84,7 @@ export function useLibraryForm(initial: LibraryFormValues): LibraryFormState {
 
 // libraryFormPayload 把表单值转成后端契约的字段名。
 // 新增与编辑发的是同一份载荷（只是方法与 URL 不同），字段名转换不得在调用点各写一份，否则漂移。
-export function libraryFormPayload(values: LibraryFormValues) {
+export function libraryFormPayload(values: LibraryFormValues): LibraryInput {
   return {
     name: values.name,
     path: values.path,
