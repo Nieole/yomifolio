@@ -65,7 +65,7 @@ func (c *ReaderHTTP) mihonProgressError(w http.ResponseWriter, status int, code,
 
 func (c *ReaderHTTP) mihonGetProgress(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		c.mihonProgressError(w, 400, "invalid_sync", "Invalid book ID")
 		return
@@ -104,7 +104,7 @@ func validMihonFactID(id string) bool {
 func (c *ReaderHTTP) mihonUpdateProgress(w http.ResponseWriter, r *http.Request) {
 	received := c.mihonNow()
 	w.Header().Set("Cache-Control", "no-store")
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		c.mihonProgressError(w, 400, "invalid_sync", "Invalid book ID")
 		return

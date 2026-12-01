@@ -55,6 +55,7 @@ export function DeleteLibraryDialog({ library, onClose, onDeleted }: {
     setConflicts([]);
     setRestoreFailed(false);
     setCancellation({});
+    // 删除是写请求，不接原语的 signal：换了目标或关掉弹窗只丢弃迟到的结果，已经发出的删除照常走完。
     void request.run(() => deleteLibrary(library.id), {
       onSuccess: response => {
         if (response.deleted || response.status === 'deleted') onDeleted(library, response.warnings ?? []);

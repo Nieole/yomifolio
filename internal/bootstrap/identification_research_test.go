@@ -52,7 +52,7 @@ func (w *identificationWeb) research(series int64, body string, want int) resear
 		w.t.Fatalf("research %d %s: %d %s", series, body, rec.Code, rec.Body)
 	}
 	var out researchResult
-	if want == http.StatusOK {
+	if want == http.StatusAccepted {
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			w.t.Fatalf("research %s: %v", rec.Body, err)
 		}
@@ -102,7 +102,7 @@ func TestOwnerResearchMergesNewCandidatesIntoThePacket(t *testing.T) {
 	web.prefetch("{}")
 
 	before := time.Now().UTC().Add(-time.Second)
-	out := web.research(series, `{"query":"  キロ   Kilo  "}`, http.StatusOK)
+	out := web.research(series, `{"query":"  キロ   Kilo  "}`, http.StatusAccepted)
 	if out.Status != "completed" || out.SeriesID != series || out.Query != "キロ Kilo" || out.RunID == 0 {
 		t.Fatalf("research outcome %+v", out)
 	}
@@ -236,7 +236,7 @@ func TestResearchLeavesOutExcludedCandidates(t *testing.T) {
 	web.prefetch("{}")
 
 	// The excluded entry never takes one of the source's three places: the next entry gets it.
-	out := web.research(series, `{"query":"ノベンバー"}`, http.StatusOK)
+	out := web.research(series, `{"query":"ノベンバー"}`, http.StatusAccepted)
 	if want := []string{"bangumi:901", "bangumi:903", "bangumi:904"}; out.Status != "completed" || !slices.Equal(out.Added, want) || !slices.Equal(candidateIDs(out.Packet), want) {
 		t.Fatalf("research %+v want %q", out, want)
 	}
@@ -280,7 +280,7 @@ func TestResearchSurvivesSourceFailures(t *testing.T) {
 	mu.Lock()
 	down["bangumi"] = true
 	mu.Unlock()
-	out := web.research(series, `{"query":"Oscar Story"}`, http.StatusOK)
+	out := web.research(series, `{"query":"Oscar Story"}`, http.StatusAccepted)
 	if out.Status != "completed" || !slices.Equal(out.Added, []string{"anilist:2001"}) || !slices.Equal(candidateIDs(out.Packet), []string{"bangumi:1001", "anilist:2001"}) {
 		t.Fatalf("partial research %+v", out)
 	}
@@ -292,7 +292,7 @@ func TestResearchSurvivesSourceFailures(t *testing.T) {
 	mu.Lock()
 	down = map[string]bool{"bangumi": true, "anilist": true, "mangadex": true}
 	mu.Unlock()
-	failed := web.research(series, `{"query":"Oscar Mangadex"}`, http.StatusOK)
+	failed := web.research(series, `{"query":"Oscar Mangadex"}`, http.StatusAccepted)
 	if failed.Status != "failed" || failed.RunID == 0 || len(failed.Added) != 0 || len(failed.Packet.Searches) != 1 || len(failed.Packet.Candidates) != 2 {
 		t.Fatalf("unanswered research %+v", failed)
 	}
@@ -304,7 +304,7 @@ func TestResearchSurvivesSourceFailures(t *testing.T) {
 	mu.Lock()
 	down = map[string]bool{}
 	mu.Unlock()
-	again := web.research(series, `{"query":"Oscar Mangadex"}`, http.StatusOK)
+	again := web.research(series, `{"query":"Oscar Mangadex"}`, http.StatusAccepted)
 	if again.Status != "completed" || !slices.Equal(again.Added, []string{"mangadex:0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"}) || statusOf(again.Packet, "mangadex") != "available" {
 		t.Fatalf("retried research %+v", again)
 	}
@@ -455,7 +455,7 @@ func TestResearchTermsAreBounded(t *testing.T) {
 	}
 	// The longest allowed term is searched as given, apart from collapsed whitespace.
 	longest := strings.Repeat("长", 100)
-	if out := web.research(series, `{"query":"`+longest+`"}`, http.StatusOK); out.Status != "completed" {
+	if out := web.research(series, `{"query":"`+longest+`"}`, http.StatusAccepted); out.Status != "completed" {
 		t.Fatalf("longest term %+v", out)
 	}
 	if got := sources.queries("bangumi"); !slices.Contains(got, longest) {
@@ -491,7 +491,7 @@ func TestResearchBuildsAMissingPacketFromTheDerivedTermsFirst(t *testing.T) {
 		t.Fatalf("prefetch picked an identified series %+v", launch)
 	}
 
-	out := web.research(series, `{"query":"タンゴ"}`, http.StatusOK)
+	out := web.research(series, `{"query":"タンゴ"}`, http.StatusAccepted)
 	if got := sources.queries("bangumi"); !slices.Equal(got, []string{"Tango", "Tango Uma", "タンゴ"}) {
 		t.Fatalf("searched %q", got)
 	}
@@ -503,7 +503,7 @@ func TestResearchBuildsAMissingPacketFromTheDerivedTermsFirst(t *testing.T) {
 		t.Fatalf("built packet %+v", p)
 	}
 	// A term that is one of the derived terms is covered already.
-	if again := web.research(series, `{"query":"tango uma"}`, http.StatusOK); again.Status != "already_searched" || len(again.Added) != 0 {
+	if again := web.research(series, `{"query":"tango uma"}`, http.StatusAccepted); again.Status != "already_searched" || len(again.Added) != 0 {
 		t.Fatalf("derived term %+v", again)
 	}
 }

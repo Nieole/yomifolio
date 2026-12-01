@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
@@ -14,14 +15,14 @@ interface ScrapeApplyResponse {
   message?: string;
 }
 
-async function fetchSeriesDetail(seriesId: number): Promise<DetailSeries> {
-  const res = await fetch(`/api/series/${seriesId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+async function fetchSeriesDetail(seriesId: number, signal: AbortSignal): Promise<DetailSeries> {
+  const res = await fetch(`/api/series/${seriesId}`, { headers: localeHeaders(), signal });
   await throwIfNotOk(res);
   return (await res.json()) as DetailSeries;
 }
 
-async function fetchSeriesTags(seriesId: number): Promise<MetaTag[]> {
-  const res = await fetch(`/api/series/${seriesId}/tags`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+async function fetchSeriesTags(seriesId: number, signal: AbortSignal): Promise<MetaTag[]> {
+  const res = await fetch(`/api/series/${seriesId}/tags`, { headers: localeHeaders(), signal });
   await throwIfNotOk(res);
   return (await res.json()) as MetaTag[];
 }
@@ -75,10 +76,10 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
   const [scrapeLockedFields, setScrapeLockedFields] = useState<Set<string>>(new Set());
   const [scrapeIdentification, setScrapeIdentification] = useState<SeriesIdentification | null>(null);
   const [scrapeMenuOpenId, setScrapeMenuOpenId] = useState<number | null>(null);
-  // 取候选的世代号，startScrape 与 reSearch 共用：只有最新一次取到的结果可以写进弹窗状态。
+  // 取候选由 startScrape 与 reSearch 共用这一条最新者胜：只有最新一次取到的结果可以写进弹窗状态。
   // 资料库页只禁用发起刮削的那张卡片，A 的请求在飞时用户仍可对 B 再点一次；A 迟到的响应
   // 若写了进来，弹窗就指向 B 而候选与对比列是 A 的，用户应用后会给 B 生成一条属于 A 的提案。
-  const latestRequestIDRef = useRef(0);
+  const candidatesRequest = useLatestRequest();
 
   const closeScrapeModal = useCallback(() => {
     setShowScrapeModal(false);
@@ -91,65 +92,65 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
 
   const startScrape = useCallback(
     async (series: Series, providerKey: string) => {
-      const requestID = latestRequestIDRef.current + 1;
-      latestRequestIDRef.current = requestID;
       setScrapeMenuOpenId(null);
       setScrapingSeries(series);
       setScrapeProvider(providerKey);
       setScrapeModalSearchQuery(series.title?.Valid ? series.title.String : series.name);
       setIsScraping(true);
-      try {
-        const [detail, tags, search, identification] = await Promise.all([
-          fetchSeriesDetail(series.id),
-          fetchSeriesTags(series.id).catch(() => [] as MetaTag[]),
-          searchScrapeCandidates(series.id, { provider: providerKey, q: series.title?.Valid ? series.title.String : series.name, offset: 0 }),
-          isIdentificationSource(providerKey) ? loadIdentification(series.id) : Promise.resolve(null),
-        ]);
-        if (requestID !== latestRequestIDRef.current) return;
-        setScrapeSeriesDetail(detail);
-        setScrapeIdentification(identification);
-        setScrapeCurrentTags(tags || []);
-        // locked_fields 已包含在 series 详情里（逗号分隔），与详情页解析方式一致，
-        // 无需再请求独立的 /locked-fields 端点（该端点不存在，会产生 404）。
-        const lockedRaw = detail?.locked_fields;
-        const lockedList = lockedRaw?.Valid && lockedRaw.String ? lockedRaw.String.split(',') : [];
-        setScrapeLockedFields(new Set(lockedList));
-        setScrapeSearchResults(search?.results || []);
-        setScrapeTotal(search?.total || 0);
-        setScrapeOffset(0);
-        setShowScrapeModal(true);
-      } catch (err) {
-        if (requestID !== latestRequestIDRef.current) return;
-        console.error('Failed to start scrape', err);
-        onError('series.toast.scrapeFailed');
-      } finally {
-        if (requestID === latestRequestIDRef.current) setIsScraping(false);
-      }
+      await candidatesRequest.run(
+        (signal) => Promise.all([
+          fetchSeriesDetail(series.id, signal),
+          fetchSeriesTags(series.id, signal).catch(() => [] as MetaTag[]),
+          searchScrapeCandidates(series.id, { provider: providerKey, q: series.title?.Valid ? series.title.String : series.name, offset: 0 }, signal),
+          isIdentificationSource(providerKey) ? loadIdentification(series.id, signal) : Promise.resolve(null),
+        ]),
+        {
+          onSuccess: ([detail, tags, search, identification]) => {
+            setScrapeSeriesDetail(detail);
+            setScrapeIdentification(identification);
+            setScrapeCurrentTags(tags || []);
+            // locked_fields 已包含在 series 详情里（逗号分隔），与详情页解析方式一致，
+            // 无需再请求独立的 /locked-fields 端点（该端点不存在，会产生 404）。
+            const lockedRaw = detail?.locked_fields;
+            const lockedList = lockedRaw?.Valid && lockedRaw.String ? lockedRaw.String.split(',') : [];
+            setScrapeLockedFields(new Set(lockedList));
+            setScrapeSearchResults(search?.results || []);
+            setScrapeTotal(search?.total || 0);
+            setScrapeOffset(0);
+            setShowScrapeModal(true);
+          },
+          onError: (err) => {
+            console.error('Failed to start scrape', err);
+            onError('series.toast.scrapeFailed');
+          },
+          onSettled: () => setIsScraping(false),
+        },
+      );
     },
-    [onError],
+    [candidatesRequest, onError],
   );
 
   const reSearch = useCallback(
     async (offset = 0) => {
       if (!scrapingSeries) return;
-      const requestID = latestRequestIDRef.current + 1;
-      latestRequestIDRef.current = requestID;
       setIsScraping(true);
-      try {
-        const search = await searchScrapeCandidates(scrapingSeries.id, { provider: scrapeProvider, q: scrapeModalSearchQuery, offset });
-        if (requestID !== latestRequestIDRef.current) return;
-        setScrapeSearchResults(search?.results || []);
-        setScrapeTotal(search?.total || 0);
-        setScrapeOffset(offset);
-      } catch (err) {
-        if (requestID !== latestRequestIDRef.current) return;
-        console.error('Re-search failed', err);
-        onError('series.toast.scrapeFailed');
-      } finally {
-        if (requestID === latestRequestIDRef.current) setIsScraping(false);
-      }
+      await candidatesRequest.run(
+        (signal) => searchScrapeCandidates(scrapingSeries.id, { provider: scrapeProvider, q: scrapeModalSearchQuery, offset }, signal),
+        {
+          onSuccess: (search) => {
+            setScrapeSearchResults(search?.results || []);
+            setScrapeTotal(search?.total || 0);
+            setScrapeOffset(offset);
+          },
+          onError: (err) => {
+            console.error('Re-search failed', err);
+            onError('series.toast.scrapeFailed');
+          },
+          onSettled: () => setIsScraping(false),
+        },
+      );
     },
-    [scrapingSeries, scrapeProvider, scrapeModalSearchQuery, onError],
+    [candidatesRequest, scrapingSeries, scrapeProvider, scrapeModalSearchQuery, onError],
   );
 
   const applyScrape = useCallback(

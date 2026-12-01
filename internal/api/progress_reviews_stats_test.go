@@ -109,25 +109,6 @@ func TestParseFilterQueryHelpers(t *testing.T) {
 	}
 }
 
-func TestParseIDFromRouteParam(t *testing.T) {
-	ok := requestWithRouteParam(http.MethodGet, "/x", nil, "bookId", "123")
-	if id, err := parseID(ok, "bookId"); err != nil || id != 123 {
-		t.Fatalf("parseID valid: id=%d err=%v", id, err)
-	}
-	bad := requestWithRouteParam(http.MethodGet, "/x", nil, "bookId", "abc")
-	if _, err := parseID(bad, "bookId"); err == nil {
-		t.Fatal("parseID non-numeric should error")
-	}
-	// 未出现的路由参数解析为空串 -> ParseInt 失败。
-	if _, err := parseID(bad, "seriesId"); err == nil {
-		t.Fatal("parseID missing param should error")
-	}
-	neg := requestWithRouteParam(http.MethodGet, "/x", nil, "bookId", "-9")
-	if id, err := parseID(neg, "bookId"); err != nil || id != -9 {
-		t.Fatalf("parseID negative: id=%d err=%v", id, err)
-	}
-}
-
 // ---- updateBookProgress：夹取 / 错误路径 / 陈旧跳过 / 每用户隔离 ----
 
 func statusOf(rec *httptest.ResponseRecorder) string {

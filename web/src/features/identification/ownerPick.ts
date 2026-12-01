@@ -7,12 +7,15 @@
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { Conclusion, ExcludedCandidate, OwnerIdentification, SeriesIdentification } from '../../api/generated';
 
-/** 读系列的识别，供弹窗提示撤换与标出排除候选；读不到时弹窗照常可用，由服务端把关。 */
-export async function loadIdentification(seriesId: number | string): Promise<SeriesIdentification | null> {
+/**
+ * 读系列的识别，供弹窗提示撤换与标出排除候选；读不到时弹窗照常可用，由服务端把关。
+ * 经取数原语调用时传入它给的 signal，否则按 REQUEST_TIMEOUT_MS 超时。
+ */
+export async function loadIdentification(seriesId: number | string, signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<SeriesIdentification | null> {
   try {
     const res = await fetch(`/api/identification/series/${seriesId}`, {
       headers: localeHeaders(),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal,
     });
     await throwIfNotOk(res);
     return (await res.json()) as SeriesIdentification;

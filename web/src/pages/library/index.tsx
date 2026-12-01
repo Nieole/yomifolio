@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import { useLibraryRefresh, useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
+import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 import { useAuth } from '../../auth/AuthProvider';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import BulkEditSeriesModal from '../../components/BulkEditSeriesModal';
@@ -44,7 +44,6 @@ export default function LibraryPage() {
   const { showToast } = useToast();
   const { t } = useI18n();
   const { isAdmin } = useAuth();
-  const refreshTrigger = useLibraryRefresh({ libraryId: libId });
   const invalidateLibrary = useLibraryInvalidation();
 
   // 资料库页面的筛选状态需要同时满足三件事：URL 可回放、后端查询可复现、浏览器刷新后用户选择不丢失。
@@ -126,7 +125,6 @@ export default function LibraryPage() {
     advanced,
     sortByField,
     sortDir,
-    refreshTrigger,
     enabled: settingsReady && debouncedKeyword === keyword.trim(),
     keyword: debouncedKeyword,
     appendMode: paginationMode === 'infinite',

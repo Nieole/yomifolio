@@ -1,11 +1,12 @@
 /**
  * 本文件是合集页右栏成员的取数逻辑：智能书架按 offset 逐页追加，手工合集一次取完。
- * 与资料库列表同构——每次请求带世代号，只有最新一次的响应能落到界面上。
+ * 只有最新一次请求的响应能落到界面上。
  * 维护时应保证 total 始终是命中总数而非当前已加载条数，右栏计数才能与左栏对上。
  */
 
 import { useCallback, useRef, useState } from 'react';
-import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type {
   Collection,
   CollectionSeriesItem,
@@ -58,7 +59,8 @@ export function useCollectionSeries(
   const [paged, setPaged] = useState(false);
   const [loading, setLoading] = useState(false);
   const itemsRef = useRef<CollectionSeriesItem[]>([]);
-  const requestIDRef = useRef(0);
+  // 慢网下先发的响应后到，不能盖掉用户已经切过去的合集：成员、翻页与清空共用这一条最新者胜。
+  const request = useLatestRequest();
   // 下一页的起点跟着响应走，而不是跟着渲染闭包，连点两次也不会重取同一页。
   const cursorRef = useRef<{ collection: Collection; nextOffset: number; pageSize: number } | null>(null);
 
@@ -69,56 +71,52 @@ export function useCollectionSeries(
 
   const requestSmartPage = useCallback((c: Collection, offset: number, pageSize: number, refreshLoaded = false) => {
     const continuationSize = cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE;
-    const requestID = requestIDRef.current + 1;
-    requestIDRef.current = requestID;
     setLoading(true);
     // 第一页不指定 limit，交给后端用这个书架配置的每页大小；往后翻沿用它回显的值。
     const search = offset > 0 || refreshLoaded ? query({ limit: pageSize, offset }) : '';
-    fetch(`/api/collection-views/smart/${c.numeric_id}/series${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
+    void request.run(
+      async (signal) => {
+        const res = await fetch(`/api/collection-views/smart/${c.numeric_id}/series${search}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
         return (await res.json()) as SmartCollectionSeriesResponse;
-      })
-      .then((payload) => {
-        // 世代号对不上就整份丢弃：慢网下先发的响应后到，不能盖掉用户已经切过去的合集。
-        if (requestID !== requestIDRef.current) return;
-        const page = (payload.items || []).map(toSeriesItem);
-        const merged = offset > 0 ? mergeByID(itemsRef.current, page) : page;
-        applyItems(merged);
-        // 追加请求一条新成员都没带回来时，把总数收敛到实际条数，免得「加载更多」永远消不掉。
-        setTotal(offset > 0 && page.length === 0 ? merged.length : payload.total ?? merged.length);
-        const effectivePageSize = refreshLoaded ? continuationSize : payload.limit && payload.limit > 0 ? payload.limit : pageSize;
-        cursorRef.current = { collection: c, nextOffset: offset + page.length, pageSize: effectivePageSize };
-        if (payload.filter) onSmartFilterLoaded(c.view_id, payload.filter);
-      })
-      .catch(() => {
-        if (requestID === requestIDRef.current) cursorRef.current = { collection: c, nextOffset: offset, pageSize };
-      })
-      .finally(() => {
-        if (requestID === requestIDRef.current) setLoading(false);
-      });
-  }, [applyItems, onSmartFilterLoaded]);
+      },
+      {
+        onSuccess: (payload) => {
+          const page = (payload.items || []).map(toSeriesItem);
+          const merged = offset > 0 ? mergeByID(itemsRef.current, page) : page;
+          applyItems(merged);
+          // 追加请求一条新成员都没带回来时，把总数收敛到实际条数，免得「加载更多」永远消不掉。
+          setTotal(offset > 0 && page.length === 0 ? merged.length : payload.total ?? merged.length);
+          const effectivePageSize = refreshLoaded ? continuationSize : payload.limit && payload.limit > 0 ? payload.limit : pageSize;
+          cursorRef.current = { collection: c, nextOffset: offset + page.length, pageSize: effectivePageSize };
+          if (payload.filter) onSmartFilterLoaded(c.view_id, payload.filter);
+        },
+        onError: () => {
+          cursorRef.current = { collection: c, nextOffset: offset, pageSize };
+        },
+        onSettled: () => setLoading(false),
+      },
+    );
+  }, [applyItems, onSmartFilterLoaded, request]);
 
   const requestManualSeries = useCallback((c: Collection) => {
-    const requestID = requestIDRef.current + 1;
-    requestIDRef.current = requestID;
     setLoading(true);
-    fetch(`/api/collections/${c.numeric_id}/series`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
+    void request.run(
+      async (signal) => {
+        const res = await fetch(`/api/collections/${c.numeric_id}/series`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
         return (await res.json()) as CollectionSeriesItem[] | null;
-      })
-      .then((data) => {
-        if (requestID !== requestIDRef.current) return;
-        const rows = data || [];
-        applyItems(rows);
-        setTotal(rows.length);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (requestID === requestIDRef.current) setLoading(false);
-      });
-  }, [applyItems]);
+      },
+      {
+        onSuccess: (data) => {
+          const rows = data || [];
+          applyItems(rows);
+          setTotal(rows.length);
+        },
+        onSettled: () => setLoading(false),
+      },
+    );
+  }, [applyItems, request]);
 
   const open = useCallback((c: Collection) => {
     const smart = c.kind === 'smart';
@@ -143,13 +141,13 @@ export function useCollectionSeries(
   }, [requestSmartPage]);
 
   const clear = useCallback(() => {
-    requestIDRef.current += 1;
+    request.invalidate();
     cursorRef.current = null;
     applyItems([]);
     setTotal(0);
     setPaged(false);
     setLoading(false);
-  }, [applyItems]);
+  }, [applyItems, request]);
 
   const removeSeries = useCallback((seriesID: number) => {
     const next = itemsRef.current.filter((item) => item.series_id !== seriesID);

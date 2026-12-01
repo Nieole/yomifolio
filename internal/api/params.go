@@ -6,7 +6,39 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 )
+
+// parseID reads the path parameter param as an ID. Anything but a positive integer is
+// errInvalidID, which a typed route answers as the invalid_id refusal.
+func parseID(r *http.Request, param string) (int64, error) {
+	id, err := strconv.ParseInt(chi.URLParam(r, param), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("%w: %s %q", errInvalidID, param, chi.URLParam(r, param))
+	}
+	return id, nil
+}
+
+// rawPathID reads the path parameter param as any integer. Mihon, OPDS and the binary routes
+// answer IDs their own way and keep it.
+func rawPathID(r *http.Request, param string) (int64, error) {
+	return strconv.ParseInt(chi.URLParam(r, param), 10, 64)
+}
+
+// parseQueryInt reads the query parameter name as an integer, fallback when it is absent or blank.
+// Anything else is errInvalidQuery, which a typed route answers as the invalid_query refusal.
+func parseQueryInt(r *http.Request, name string, fallback int) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %s %q", errInvalidQuery, name, raw)
+	}
+	return value, nil
+}
 
 // 分页与列表规模的统一上界。
 //

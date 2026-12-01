@@ -8,7 +8,7 @@ import { FranchiseRepairStatus } from './FranchiseRepairStatus';
 
 afterEach(() => { cleanup(); });
 function show(isAdmin = true) {
- return render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><FranchiseRepairStatus isAdmin={isAdmin} refreshKey={0} /></LocaleProvider>);
+ return render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><FranchiseRepairStatus isAdmin={isAdmin} /></LocaleProvider>);
 }
 it('distinguishes a first unavailable projection from a successful empty projection', async () => {
  let state = { available: false, stale: true, status: 'failed', desired_version: 2, applied_version: 0 };
