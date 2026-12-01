@@ -32,6 +32,11 @@ export interface AccountUpdateRequest {
   role?: AccountRole;
 }
 
+export interface AddReadingListItemRequest {
+  series_id: number;
+  note: string;
+}
+
 export interface AdjudicationResult {
   accepted: boolean;
   proposal_id: number;
@@ -96,6 +101,42 @@ export interface BookView {
 export interface BrowserSession {
   user: Account;
   csrf_token: string;
+}
+
+export interface BulkSyncProgressItem {
+  book_id: number;
+  page: number;
+  updated_at?: string;
+  fact_id?: string;
+}
+
+export interface BulkSyncProgressRequest {
+  items: BulkSyncProgressItem[];
+}
+
+export interface BulkSyncProgressResult {
+  updated: number;
+  results: BulkSyncProgressResultItem[];
+}
+
+export interface BulkSyncProgressResultItem {
+  book_id: number;
+  status: SyncStatus;
+  page?: number;
+}
+
+export interface BulkUpdateBookProgressRequest {
+  book_ids: number[];
+  is_read: boolean;
+  occurred_at?: string;
+  operation_id?: string;
+}
+
+export interface BulkUpdateSeriesProgressRequest {
+  series_ids: number[];
+  is_read: boolean;
+  occurred_at?: string;
+  operation_id?: string;
 }
 
 export interface CandidateExclusionRequest {
@@ -300,6 +341,16 @@ export interface CoverState {
   automatic: boolean;
 }
 
+export interface CreateReadingListRequest {
+  name: string;
+  description: string;
+}
+
+export interface CreateRelationRequest {
+  target_series_id: number;
+  relation_type: string;
+}
+
 export interface Credential {
   id: string;
   user_id: number;
@@ -421,6 +472,29 @@ export interface FieldSourceRecord {
   proposal_id?: number;
   operation_id?: string;
 }
+
+export interface FranchiseRelation {
+  id: number;
+  source_series_id: number;
+  target_series_id: number;
+  relation_type: string;
+  source_series_name: string;
+  target_series_name: string;
+  source_cover_path: string;
+  target_cover_path: string;
+}
+
+export interface FranchiseState {
+  desired_version: number;
+  applied_version: number;
+  available: boolean;
+  stale: boolean;
+  status: FranchiseStatus;
+  last_error?: string;
+  next_retry_at_ms?: number;
+}
+
+export type FranchiseStatus = "current" | "pending" | "failed";
 
 export interface HealthIssue {
   type: string;
@@ -810,6 +884,12 @@ export interface PrefetchLaunch {
   series: number;
 }
 
+export type ProgressOutcome = "updated" | "unchanged";
+
+export interface ProgressReportResult {
+  outcome: ProgressOutcome;
+}
+
 export interface Publication {
   saved: boolean;
   published: boolean;
@@ -817,6 +897,71 @@ export interface Publication {
   immediate: string[];
   next_operation: string[];
   restart_required: string[];
+}
+
+export interface ReadMarkResult {
+  updated: number;
+  committed_book_ids: number[];
+  warnings: number;
+}
+
+export interface ReadMarksIncomplete {
+  committed_book_ids: number[];
+}
+
+export interface ReadingListItemRef {
+  id: number;
+}
+
+export interface ReadingListItemView {
+  id: number;
+  reading_list_id: number;
+  series_id: number;
+  sort_order: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
+  series_name: string;
+  series_title: string;
+  book_count: number;
+  cover_path: string;
+  next_book_id: number;
+  read_books: number;
+  completed_books: number;
+  total_books: number;
+}
+
+export interface ReadingListMembership {
+  id: number;
+  reading_list_id: number;
+  series_id: number;
+  sort_order: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReadingListRef {
+  id: number;
+}
+
+export interface ReadingListSummary {
+  id: number;
+  name: string;
+  description: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  item_count: number;
+}
+
+export interface ReadingListView {
+  id: number;
+  name: string;
+  description: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface RecentSeries {
@@ -856,7 +1001,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;
@@ -870,6 +1015,7 @@ export interface RefusalDetails {
   library_unavailable: LibraryOccupancy;
   password_changed_without_session: PasswordCommitted;
   path_unreadable: StorageFailure;
+  read_marks_incomplete: ReadMarksIncomplete;
   storage_offline: StorageFailure;
 }
 
@@ -968,6 +1114,10 @@ export interface RelocationSourceRoots {
   library_root: string;
   records_outside_current_root: boolean;
   candidates: string[];
+}
+
+export interface ReorderReadingListItemsRequest {
+  item_ids: number[];
 }
 
 export interface RequestDiagnosticEvent {
@@ -1294,6 +1444,17 @@ export interface SeriesRelation {
   relation_type: string;
 }
 
+export interface SeriesRelationCreation {
+  outcome: SeriesRelationOutcome;
+  id: number;
+}
+
+export type SeriesRelationOutcome = "created" | "exists";
+
+export interface SeriesRelationRef {
+  id: number;
+}
+
 export interface SeriesReviewInput {
   rating: number | null;
   review: string;
@@ -1462,6 +1623,8 @@ export interface Subject {
   credential_id: string;
 }
 
+export type SyncStatus = "updated" | "skipped_stale" | "skipped_unchanged" | "not_found" | "invalid";
+
 export interface SystemCapabilitiesResponse {
   supported_scan_formats: string[];
   supported_scan_profiles: string[];
@@ -1590,6 +1753,16 @@ export interface TaskSummary {
   backoff_until?: string;
   stall_reason?: string;
   last_run?: RunSnapshot;
+}
+
+export interface UpdateProgressRequest {
+  page: number;
+  updated_at?: string;
+  fact_id?: string;
+}
+
+export interface UpdateRelationRequest {
+  relation_type: string;
 }
 
 export interface ValidationIssue {

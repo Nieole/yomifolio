@@ -9,29 +9,7 @@ import { modalGhostButtonClass, modalInputClass, modalPrimaryButtonClass, modalT
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
-import type { SearchHit, SearchResult } from '../api/generated';
-
-interface ReadingList {
-  id: number;
-  name: string;
-  description: string;
-  item_count: number;
-}
-
-interface ReadingListItem {
-  id: number;
-  reading_list_id: number;
-  series_id: number;
-  series_name: string;
-  series_title: string;
-  book_count: number;
-  cover_path: string;
-  next_book_id: number;
-  note: string;
-  read_books: number;
-  completed_books: number;
-  total_books: number;
-}
+import type { ReadingListItemView, ReadingListSummary, ReadingListView, SearchHit, SearchResult } from '../api/generated';
 
 export default function ReadingLists() {
   const { t } = useI18n();
@@ -40,15 +18,15 @@ export default function ReadingLists() {
   // 是读操作，普通用户照旧。
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
-  const [lists, setLists] = useState<ReadingList[]>([]);
-  const [selected, setSelected] = useState<ReadingList | null>(null);
-  const [items, setItems] = useState<ReadingListItem[]>([]);
+  const [lists, setLists] = useState<ReadingListSummary[]>([]);
+  const [selected, setSelected] = useState<ReadingListView | null>(null);
+  const [items, setItems] = useState<ReadingListItemView[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [pendingDelete, setPendingDelete] = useState<ReadingList | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ReadingListView | null>(null);
   const [seriesQuery, setSeriesQuery] = useState('');
   const [seriesResults, setSeriesResults] = useState<SearchHit[]>([]);
   const [listProgress, setListProgress] = useState<Record<number, { read: number; total: number }>>({});
@@ -58,6 +36,8 @@ export default function ReadingLists() {
   const itemsRequest = useLatestRequest();
   // 系列搜索被新输入打断的静默放弃，超时与其他失败按失败提示。
   const searchRequest = useLatestRequest();
+  // 清单的增删改各自落地，只用 follow：互不取代，离开页面或换了会话之后迟到的结果不再提示。
+  const writeRequest = useLatestRequest();
 
   const loadLists = useCallback(() => {
     setLoading(true);
@@ -65,17 +45,18 @@ export default function ReadingLists() {
       async (signal) => {
         const res = await fetch('/api/reading-lists/', { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return ((await res.json()) as ReadingList[] | null) || [];
+        return (await res.json()) as ReadingListSummary[];
       },
       {
         onSuccess: (next) => {
           setLists(next);
           setSelected((current) => current ? next.find((item) => item.id === current.id) || next[0] || null : next[0] || null);
         },
+        onError: (error) => showToast(getApiErrorMessage(error, t('readingLists.toast.listFailed')), 'error'),
         onSettled: () => setLoading(false),
       },
     );
-  }, [listsRequest]);
+  }, [listsRequest, showToast, t]);
 
   useEffect(() => {
     queueMicrotask(() => { void loadLists(); });
@@ -94,11 +75,10 @@ export default function ReadingLists() {
       async (signal) => {
         const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as ReadingListItem[] | null;
+        return (await res.json()) as ReadingListItemView[];
       },
       {
-        onSuccess: (data) => {
-          const next = data || [];
+        onSuccess: (next) => {
           setItems(next);
           const aggregate = next.reduce(
             (acc, item) => {
@@ -154,49 +134,66 @@ export default function ReadingLists() {
     setShowEdit(true);
   };
 
+  // 写入不接原语的 signal，照旧自带超时：已经发出的写不该因为界面换了目标就半路断开。
+  const write = <T,>(send: () => Promise<T>, onSuccess: (value: T) => void, fallbackKey: string) => {
+    void writeRequest.follow(send, {
+      onSuccess,
+      onError: (error) => showToast(getApiErrorMessage(error, t(fallbackKey)), 'error'),
+    });
+  };
+
   const saveCreate = () => {
     if (!name.trim()) return;
-    fetch('/api/reading-lists/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ name, description }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(async (res) => {
+    write(async () => {
+      const res = await fetch('/api/reading-lists/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ name, description }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       await throwIfNotOk(res);
-      const created = (await res.json()) as ReadingList;
+      return (await res.json()) as ReadingListView;
+    }, (created) => {
       setShowCreate(false);
       setSelected(created);
       void loadLists();
-    });
+    }, 'readingLists.toast.createFailed');
   };
 
   const saveEdit = () => {
     if (!selected || !name.trim()) return;
-    fetch(`/api/reading-lists/${selected.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ name, description }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(async (res) => {
+    const id = selected.id;
+    write(async () => {
+      const res = await fetch(`/api/reading-lists/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ name, description }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       await throwIfNotOk(res);
-      const saved = (await res.json()) as ReadingList;
+      return (await res.json()) as ReadingListView;
+    }, (saved) => {
       setShowEdit(false);
       setSelected(saved);
       void loadLists();
-    });
+    }, 'readingLists.toast.updateFailed');
   };
 
   const deleteList = () => {
     if (!pendingDelete) return;
-    fetch(`/api/reading-lists/${pendingDelete.id}`, {
-      method: 'DELETE',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
-      if (selected?.id === pendingDelete.id) setSelected(null);
+    const target = pendingDelete;
+    write(async () => {
+      const res = await fetch(`/api/reading-lists/${target.id}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+    }, () => {
+      setSelected((current) => (current?.id === target.id ? null : current));
       setPendingDelete(null);
       void loadLists();
-    });
+    }, 'readingLists.toast.deleteFailed');
   };
 
   const addSeries = (hit: SearchHit) => {
@@ -219,11 +216,11 @@ export default function ReadingLists() {
         setSeriesResults([]);
         const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as ReadingListItem[] | null;
+        return (await res.json()) as ReadingListItemView[];
       },
       {
         onSuccess: (data) => {
-          setItems(data || []);
+          setItems(data);
           void loadLists();
         },
         onError: (error) => {
@@ -235,7 +232,7 @@ export default function ReadingLists() {
 
   // 后端对「条目不在这个清单里」返回 404，所以这里不能再无条件把它从列表里划掉：
   // 划掉再刷新它又回来，正是要修的那种「时灵时不灵」。失败时留在原位并报错。
-  const removeItem = (item: ReadingListItem) => {
+  const removeItem = (item: ReadingListItemView) => {
     if (!selected) return;
     fetch(`/api/reading-lists/${selected.id}/items/${item.id}`, {
       method: 'DELETE',

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { SeriesListItem, SeriesPage } from '../../../api/generated';
+import type { SeriesListItem, SeriesPage, SeriesRelation } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
-import type { SeriesRelation } from '../types';
 
 interface UseSeriesRelationsParams {
   seriesId: string | undefined;
@@ -88,8 +87,7 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const list: unknown = await res.json();
-      setRelations(Array.isArray(list) ? (list as SeriesRelation[]) : []);
+      setRelations((await res.json()) as SeriesRelation[]);
       setSelectedTargetId(null);
       setRelationSearch('');
       showToast(t('series.toast.relationAdded'), 'success');

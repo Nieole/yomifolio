@@ -98,7 +98,7 @@ var apiMessages = map[string]map[string]string{
 
 // messageTables are every message table apiText reads. A family whose refusals have their own texts
 // keeps them in its own table beside its refusal table and adds it here; a key lives in one table.
-var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages}
+var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages, relationMessages, readingListMessages}
 
 // apiText 返回给定 locale 的 API 响应文案；未知 locale/key 回退 zh-CN，再回退 key 本身。
 // 语义与 opdsText 一致。

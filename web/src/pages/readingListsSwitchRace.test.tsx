@@ -15,30 +15,18 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { REQUEST_TIMEOUT_MS } from '../api/http';
 import { fetchStub, hang, jsonResponse, networkError, responseHandled, type StubHandler } from '../test/fetchStub';
+import { readingList, readingListItem } from '../test/fixtures';
 import ReadingLists from './ReadingLists';
 
 const mocks = vi.hoisted(() => ({ isAdmin: false }));
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.isAdmin }) }));
 
-const LIST_A = { id: 1, name: '清单甲', description: '', item_count: 1 };
-const LIST_B = { id: 2, name: '清单乙', description: '', item_count: 1 };
+const LIST_A = readingList(1, { name: '清单甲' });
+const LIST_B = readingList(2, { name: '清单乙' });
 
 function item(id: number, seriesName: string) {
-  return {
-    id,
-    reading_list_id: id,
-    series_id: id * 10,
-    series_name: seriesName,
-    series_title: '',
-    book_count: 1,
-    cover_path: '',
-    next_book_id: 0,
-    note: '',
-    read_books: 0,
-    completed_books: 0,
-    total_books: 1,
-  };
+  return readingListItem(id, id * 10, { reading_list_id: id, series_name: seriesName });
 }
 
 afterEach(() => {

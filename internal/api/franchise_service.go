@@ -16,12 +16,3 @@ func (c *organizationHTTP) rebuildFranchiseCollectionsHandler(w http.ResponseWri
 	c.publish(application.Refresh{})
 	jsonResponse(w, http.StatusOK, map[string]string{"status": "success"})
 }
-
-func (c *organizationHTTP) getFranchiseState(w http.ResponseWriter, r *http.Request) {
-	state, err := c.relations.FranchiseState(r.Context())
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to read franchise repair state")
-		return
-	}
-	jsonResponse(w, http.StatusOK, state)
-}

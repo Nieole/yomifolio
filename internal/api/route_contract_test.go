@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 123
+const unmigratedCeiling = 104
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -48,10 +48,7 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/books/{bookId}/comicinfo":                                              true,
 	"POST /api/books/{bookId}/cover":                                                  true,
 	"POST /api/books/{bookId}/cover/upload":                                           true,
-	"POST /api/books/{bookId}/progress":                                               true,
 	"POST /api/books/{bookId}/reading-time":                                           true,
-	"POST /api/books/bulk-progress":                                                   true,
-	"POST /api/books/bulk-progress/sync":                                              true,
 	"GET /api/books/duplicates":                                                       true,
 	"POST /api/books/remove":                                                          true,
 	"GET /api/books/{seriesId}":                                                       true,
@@ -66,13 +63,11 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/collection-views/smart/{filterId}/series":                               true,
 	"POST /api/collection-views/smart/{filterId}/snapshot":                            true,
 	"GET /api/collection-views/smart/{filterId}/snapshot-preview":                     true,
-	"GET /api/franchise-state":                                                        true,
 	"POST /api/libraries/{libraryId}/ai-grouping":                                     true,
 	"POST /api/libraries/{libraryId}/external-libraries/session":                      true,
 	"GET /api/libraries/{libraryId}/external-libraries/session/{sessionId}":           true,
 	"GET /api/libraries/{libraryId}/external-libraries/session/{sessionId}/series":    true,
 	"POST /api/libraries/{libraryId}/external-libraries/session/{sessionId}/transfer": true,
-	"GET /api/libraries/{libraryId}/franchise":                                        true,
 	"POST /api/libraries/{libraryId}/relocation-plans":                                true,
 	"GET /api/libraries/{libraryId}/relocation-plans/latest":                          true,
 	"GET /api/libraries/{libraryId}/relocation-restoration":                           true,
@@ -98,17 +93,7 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/metadata/reviews/{reviewId}/reject":                                    true,
 	"GET /api/metadata/search":                                                        true,
 	"GET /api/pages/{bookId}":                                                         true,
-	"GET /api/reading-lists/":                                                         true,
-	"POST /api/reading-lists/":                                                        true,
-	"DELETE /api/reading-lists/{listId}":                                              true,
-	"PUT /api/reading-lists/{listId}":                                                 true,
-	"GET /api/reading-lists/{listId}/items":                                           true,
-	"POST /api/reading-lists/{listId}/items":                                          true,
-	"DELETE /api/reading-lists/{listId}/items/{itemId}":                               true,
-	"POST /api/reading-lists/{listId}/items/reorder":                                  true,
 	"GET /api/recommendations":                                                        true,
-	"DELETE /api/relations/{relationId}":                                              true,
-	"PUT /api/relations/{relationId}":                                                 true,
 	"GET /api/relocation-operations/{operationId}":                                    true,
 	"GET /api/relocation-plans/{planId}":                                              true,
 	"POST /api/relocation-plans/{planId}/commit":                                      true,
@@ -116,16 +101,12 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/reviews/inbox":                                                          true,
 	"GET /api/reviews/inbox/summary":                                                  true,
 	"POST /api/series/bulk-edit":                                                      true,
-	"POST /api/series/bulk-progress":                                                  true,
 	"POST /api/series/bulk-update":                                                    true,
 	"PUT /api/series/info/{seriesId}":                                                 true,
 	"POST /api/series/{seriesId}/comicinfo":                                           true,
 	"PUT /api/series/{seriesId}/custom-fields":                                        true,
-	"GET /api/series/{seriesId}/franchise":                                            true,
 	"GET /api/series/{seriesId}/metadata-review":                                      true,
 	"POST /api/series/{seriesId}/open-dir":                                            true,
-	"GET /api/series/{seriesId}/relations":                                            true,
-	"POST /api/series/{seriesId}/relations":                                           true,
 	"POST /api/series/{seriesId}/rescan":                                              true,
 	"POST /api/series/{seriesId}/scrape":                                              true,
 	"POST /api/series/{seriesId}/scrape-apply":                                        true,

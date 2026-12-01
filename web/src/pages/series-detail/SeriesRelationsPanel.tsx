@@ -4,8 +4,7 @@
 
 import { Link } from 'react-router-dom';
 import { GitBranch, Link2, Plus, Trash2, X } from 'lucide-react';
-import type { SeriesListItem } from '../../api/generated';
-import type { SeriesRelation } from './types';
+import type { SeriesListItem, SeriesRelation } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 

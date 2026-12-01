@@ -8,11 +8,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { fetchStub, hang, jsonResponse } from '../../../test/fetchStub';
-import { seriesListItem, seriesPage } from '../../../test/fixtures';
-import type { SeriesRelation } from '../types';
+import type { SeriesRelation } from '../../../api/generated';
+import { seriesListItem, seriesPage, seriesRelation } from '../../../test/fixtures';
+import { refusal } from '../../../test/libraryFixtures';
 import { useSeriesRelations } from './useSeriesRelations';
 
-const EXISTING: SeriesRelation = { id: 5, target_series_id: 2, target_series_name: '续作', relation_type: 'sequel' };
+const EXISTING = seriesRelation(5, 2, { target_series_name: '续作' });
 
 function setup(relations: SeriesRelation[] = [EXISTING]) {
   const setRelations = vi.fn();
@@ -93,10 +94,10 @@ describe('useSeriesRelations', () => {
   });
 
   it('adds the selected relation, then rereads the relation list', async () => {
-    const reread: SeriesRelation[] = [EXISTING, { id: 6, target_series_id: 7, target_series_name: '外传', relation_type: 'spinoff' }];
+    const reread = [EXISTING, seriesRelation(6, 7, { target_series_name: '外传', relation_type: 'spinoff' })];
     const stub = fetchStub()
       .on('GET', '/api/series/search', seriesPage([seriesListItem(7, { name: '外传' })]))
-      .on('POST', '/api/series/1/relations', {})
+      .on('POST', '/api/series/1/relations', jsonResponse({ outcome: 'created', id: 6 }, { status: 201 }))
       .on('GET', '/api/series/1/relations', reread);
     const { result, setRelations, showToast } = setup();
     act(() => result.current.onSearchChange('外传'));
@@ -117,7 +118,7 @@ describe('useSeriesRelations', () => {
   it('reports the server reason when adding is refused and keeps the selection', async () => {
     const stub = fetchStub()
       .on('GET', '/api/series/search', seriesPage([seriesListItem(7, { name: '外传' })]))
-      .on('POST', '/api/series/1/relations', jsonResponse({ error: '关系已存在' }, { status: 409 }));
+      .on('POST', '/api/series/1/relations', jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }));
     const { result, setRelations, showToast } = setup();
     act(() => result.current.onSearchChange('外传'));
     await waitFor(() => expect(result.current.relationCandidates).toHaveLength(1));
@@ -125,7 +126,7 @@ describe('useSeriesRelations', () => {
 
     await act(async () => result.current.addRelation());
 
-    expect(showToast).toHaveBeenCalledWith('关系已存在', 'error');
+    expect(showToast).toHaveBeenCalledWith('系列不存在。', 'error');
     expect(stub.requests('GET', '/api/series/1/relations')).toHaveLength(0);
     expect(setRelations).not.toHaveBeenCalled();
     expect(result.current.selectedTargetId).toBe(7);
@@ -133,8 +134,8 @@ describe('useSeriesRelations', () => {
 
   it('deletes and retypes a relation through its own endpoint', async () => {
     const stub = fetchStub()
-      .on('DELETE', '/api/relations/5', {})
-      .on('PUT', '/api/relations/5', {});
+      .on('DELETE', '/api/relations/5', { id: 5 })
+      .on('PUT', '/api/relations/5', { id: 5 });
     const { result, setRelations, showToast } = setup();
 
     await act(async () => result.current.updateRelation(EXISTING, 'prequel'));
@@ -149,12 +150,12 @@ describe('useSeriesRelations', () => {
   });
 
   it('keeps the relation when deleting fails', async () => {
-    fetchStub().on('DELETE', '/api/relations/5', jsonResponse({ error: '无权删除' }, { status: 403 }));
+    fetchStub().on('DELETE', '/api/relations/5', jsonResponse(refusal('relation_not_found', '这条关联不存在，可能已被删除。'), { status: 404 }));
     const { result, setRelations, showToast } = setup();
 
     await act(async () => result.current.deleteRelation(EXISTING));
 
     expect(setRelations).not.toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledWith('无权删除', 'error');
+    expect(showToast).toHaveBeenCalledWith('这条关联不存在，可能已被删除。', 'error');
   });
 });
