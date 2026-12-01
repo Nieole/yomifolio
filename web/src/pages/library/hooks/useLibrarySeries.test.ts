@@ -7,9 +7,11 @@
  */
 
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { createElement, type PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchStub, type FetchStub } from '../../../test/fetchStub';
+import { fetchStub, hang, type FetchStub } from '../../../test/fetchStub';
+import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import type { Series } from '../types';
 import { EMPTY_ADVANCED_FILTERS } from './libraryFilterParams';
 import { useLibrarySeries } from './useLibrarySeries';
@@ -70,29 +72,46 @@ interface HarnessProps {
   libId: string;
   page: number;
   appendMode: boolean;
-  refreshTrigger?: number;
+}
+
+function seriesParams({ libId, page, appendMode }: HarnessProps) {
+  return {
+    libId,
+    page,
+    pageSize: PAGE_SIZE,
+    activeTag: null,
+    activeAuthor: null,
+    activeStatus: null,
+    activeLetter: null,
+    advanced: EMPTY_ADVANCED_FILTERS,
+    // name 支持游标分页，无限滚动的翻页会带上 cursor——正是前几屏难以重取的那条链路。
+    sortByField: 'name',
+    sortDir: 'asc',
+    enabled: true,
+    appendMode,
+  };
 }
 
 function renderSeries(props: HarnessProps) {
   return renderHook(
-    ({ libId, page, appendMode, refreshTrigger = 0 }: HarnessProps) =>
-      useLibrarySeries({
-        libId,
-        page,
-        pageSize: PAGE_SIZE,
-        activeTag: null,
-        activeAuthor: null,
-        activeStatus: null,
-        activeLetter: null,
-        advanced: EMPTY_ADVANCED_FILTERS,
-        // name 支持游标分页，无限滚动的翻页会带上 cursor——正是前几屏难以重取的那条链路。
-        sortByField: 'name',
-        sortDir: 'asc',
-        refreshTrigger,
-        enabled: true,
-        appendMode,
-      }),
+    (current: HarnessProps) => useLibrarySeries(seriesParams(current)),
     { initialProps: props },
+  );
+}
+
+class QuietEventSource {
+  static CLOSED = 2;
+  readyState = 0;
+  close() {}
+}
+
+// renderSharedSeries 在应用会话里渲染列表，连同会话的失效入口：扫描等共享刷新经它推进水位。
+function renderSharedSeries(props: HarnessProps) {
+  vi.stubGlobal('EventSource', QuietEventSource);
+  const wrapper = ({ children }: PropsWithChildren) => createElement(ApplicationSessionProvider, { identity: '1:admin', isAdmin: true }, children);
+  return renderHook(
+    (current: HarnessProps) => ({ list: useLibrarySeries(seriesParams(current)), invalidate: useLibraryInvalidation() }),
+    { initialProps: props, wrapper },
   );
 }
 
@@ -108,6 +127,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
@@ -193,17 +213,26 @@ describe('资料库列表刷新范围', () => {
 });
 
 it('shared scan refresh updates every loaded page without resetting its cursor chain', async () => {
-  const view = renderSeries({ libId: 'shared-refresh', page: 1, appendMode: true });
+  const view = renderSharedSeries({ libId: 'shared-refresh', page: 1, appendMode: true });
   await settle();
   view.rerender({ libId: 'shared-refresh', page: 2, appendMode: true });
   await settle();
   markReadOnServer([1, 4]);
-  view.rerender({ libId: 'shared-refresh', page: 2, appendMode: true, refreshTrigger: 1 });
+  act(() => view.result.current.invalidate({ libraryId: 'shared-refresh' }));
   await settle();
-  expect(readCountOf(view.result.current.allSeries, 1)).toBe(BOOKS_PER_SERIES);
-  expect(readCountOf(view.result.current.allSeries, 4)).toBe(BOOKS_PER_SERIES);
-  expect(idsOf(view.result.current.allSeries)).toEqual([1, 2, 3, 4, 5, 6]);
-  expect(view.result.current.pageCursorMap[3]).toBe('cur-3');
+  expect(readCountOf(view.result.current.list.allSeries, 1)).toBe(BOOKS_PER_SERIES);
+  expect(readCountOf(view.result.current.list.allSeries, 4)).toBe(BOOKS_PER_SERIES);
+  expect(idsOf(view.result.current.list.allSeries)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(view.result.current.list.pageCursorMap[3]).toBe('cur-3');
+});
+
+it('another library refreshing leaves this list alone', async () => {
+  const view = renderSharedSeries({ libId: 'quiet-library', page: 1, appendMode: false });
+  await settle();
+  requests.length = 0;
+  act(() => view.result.current.invalidate({ libraryId: 'other-library' }));
+  await settle();
+  expect(requests).toEqual([]);
 });
 
 describe('资料库列表按识别状态筛选', () => {
@@ -222,7 +251,6 @@ describe('资料库列表按识别状态筛选', () => {
         advanced: EMPTY_ADVANCED_FILTERS,
         sortByField: 'name',
         sortDir: 'asc',
-        refreshTrigger: 0,
         enabled: true,
       }),
     );
@@ -247,7 +275,6 @@ describe('资料库系列搜索去重', () => {
       advanced: EMPTY_ADVANCED_FILTERS,
       sortByField: 'name',
       sortDir: 'asc',
-      refreshTrigger: 0,
       enabled: true,
     };
     const view = renderHook(() => ({ first: useLibrarySeries(params), second: useLibrarySeries(params) }));
@@ -257,6 +284,45 @@ describe('资料库系列搜索去重', () => {
     expect(idsOf(view.result.current.first.allSeries)).toEqual([1, 2, 3]);
     // Response 的 body 只能读一次：共享的若是 Response，后到的那一边读不出数据、报成失败。
     expect(idsOf(view.result.current.second.allSeries)).toEqual([1, 2, 3]);
+    expect(view.result.current.second.error).toBeNull();
+  });
+});
+
+describe('资料库系列搜索中止', () => {
+  const searchesOf = (libraryId: string) => stub.requests('GET', '/api/series/search').filter((req) => req.query.get('libraryId') === libraryId);
+
+  it('换了查询条件，旧查询的请求随之中止', async () => {
+    stub.on('GET', '/api/series/search', (req) => (req.query.get('libraryId') === 'slow' ? hang()(req) : { items: [seriesOf(1)], total: 1 }));
+    const view = renderSeries({ libId: 'slow', page: 1, appendMode: false });
+    await settle();
+
+    view.rerender({ libId: 'fast', page: 1, appendMode: false });
+    await settle();
+
+    expect(searchesOf('slow')[0].signal?.aborted).toBe(true);
+    expect(idsOf(view.result.current.allSeries)).toEqual([1]);
+  });
+
+  it('同一搜索还有别的等待方时，一方换走不中止共用的请求', async () => {
+    const gate = Promise.withResolvers<unknown>();
+    stub.on('GET', '/api/series/search', (req) => (req.query.get('libraryId') === 'shared' ? gate.promise : { items: [], total: 0 }));
+    const view = renderHook(
+      ({ firstLib }: { firstLib: string }) => ({
+        first: useLibrarySeries(seriesParams({ libId: firstLib, page: 1, appendMode: false })),
+        second: useLibrarySeries(seriesParams({ libId: 'shared', page: 1, appendMode: false })),
+      }),
+      { initialProps: { firstLib: 'shared' } },
+    );
+    await settle();
+    expect(searchesOf('shared')).toHaveLength(1);
+
+    view.rerender({ firstLib: 'elsewhere' });
+    await settle();
+    expect(searchesOf('shared')[0].signal?.aborted).toBe(false);
+
+    gate.resolve({ items: [seriesOf(5)], total: 1 });
+    await settle();
+    expect(idsOf(view.result.current.second.allSeries)).toEqual([5]);
     expect(view.result.current.second.error).toBeNull();
   });
 });

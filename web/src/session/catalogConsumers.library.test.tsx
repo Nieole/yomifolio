@@ -28,7 +28,7 @@ it('library query retries and projection patches preserve filters and selection 
   const page = { items: [{ id: 8, name: 'Filtered series' }], total: 1 };
   const stub = fetchStub().on('GET', '/api/series/search', page).on('GET', '/api/auth/status', SIGNED_OUT);
   const view = renderHook(() => {
-    const list = useLibrarySeries({ libId: '1', page: 1, pageSize: 30, activeTag: 'chosen', activeAuthor: null, activeStatus: null, activeLetter: null, advanced: EMPTY_ADVANCED_FILTERS, sortByField: 'name', sortDir: 'asc', refreshTrigger: 0, enabled: true });
+    const list = useLibrarySeries({ libId: '1', page: 1, pageSize: 30, activeTag: 'chosen', activeAuthor: null, activeStatus: null, activeLetter: null, advanced: EMPTY_ADVANCED_FILTERS, sortByField: 'name', sortDir: 'asc', enabled: true });
     const selection = useLibrarySelection({ libId: '1', allSeries: list.allSeries, onChanged: list.refreshLoadedSeries, onError: () => {} });
     return { list, selection, revision: useLibraryRefresh({ area: 'stats' }) };
   }, { wrapper });

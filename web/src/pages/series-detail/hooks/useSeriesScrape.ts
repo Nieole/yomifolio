@@ -242,15 +242,16 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
 
 /**
  * searchScrapeCandidates 向来源搜系列的候选，详情页与资料库网格的手动搜索弹窗共用。
- * 不给 q 时后端按系列标题搜，不给 offset 时从第一条起。
+ * 不给 q 时后端按系列标题搜，不给 offset 时从第一条起。经取数原语调用时传入它给的 signal，否则按 REQUEST_TIMEOUT_MS 超时。
  */
 export async function searchScrapeCandidates(
   seriesId: number | string,
   params: { provider: string; q?: string; offset?: number },
+  signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 ): Promise<ScrapeSearchResponse> {
   const res = await fetch(`/api/series/${seriesId}/scrape-search${query(params)}`, {
     headers: localeHeaders(),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal,
   });
   await throwIfNotOk(res);
   return (await res.json()) as ScrapeSearchResponse;

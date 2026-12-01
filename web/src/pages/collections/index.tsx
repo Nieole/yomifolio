@@ -7,7 +7,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import { useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { FolderHeart, Plus } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
@@ -28,7 +27,6 @@ import { SnapshotModal } from './SnapshotModal';
 import { FranchiseRepairStatus } from '../../features/organize/FranchiseRepairStatus';
 
 export default function Collections() {
-  const catalogRefresh = useLibraryRefresh({ area: 'collections' });
   const { t } = useI18n();
   const { showToast } = useToast();
   // 合集与智能书架是站点级数据（表里没有 user_id），新建、改名、删除、快照与成员增删在后端
@@ -68,11 +66,18 @@ export default function Collections() {
   const [kindTab, setKindTab] = useState<'all' | 'manual' | 'smart'>('all');
   const navigate = useNavigate();
   const snapshotPreviewRequest = useLatestRequest();
-  const collectionsRequest = useLatestRequest();
+  // 合集区域刷新时重取左栏，并静默重取选中合集的成员。
+  const collectionsRequest = useLatestRequest({
+    refresh: { area: 'collections' },
+    onRefresh: () => {
+      fetchCollections();
+      if (selectedRef.current) refreshMembers(selectedRef.current);
+    },
+  });
 
-  const fetchCollections = () => {
-    void collectionsRequest.run(async () => {
-      const res = await fetch('/api/collection-views', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const fetchCollections = useCallback(() => {
+    void collectionsRequest.run(async (signal) => {
+      const res = await fetch('/api/collection-views', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
       return (await res.json()) as Collection[] | null;
     }, {
@@ -87,7 +92,7 @@ export default function Collections() {
       },
       onSettled: () => setLoading(false),
     });
-  };
+  }, [collectionsRequest]);
 
   // 成员响应里回显的筛选定义比左栏列表新（用户可能刚在别处改过），认准是当前选中的那一个才回灌。
   const applySmartFilter = useCallback((viewID: string, filter: SmartFilter) => {
@@ -100,10 +105,7 @@ export default function Collections() {
   const refreshMembers = series.refresh;
   useEffect(() => {
     fetchCollections();
-    if (selectedRef.current) refreshMembers(selectedRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalogRefresh, refreshMembers]);
-  useEffect(() => () => collectionsRequest.invalidate(), [collectionsRequest]);
+  }, [fetchCollections]);
 
   const selectCollection = (c: Collection) => {
     setSelected(c);
@@ -193,17 +195,17 @@ export default function Collections() {
   };
 
   // 防抖只清得掉还没发出的定时器，清不掉已经发出的那一份：接着改名字，先发的预览后到就盖掉新的，
-  // 转圈也被它提前关掉。发出去的这份因此也要认世代号。
+  // 转圈也被它提前关掉。发出去的这份因此也只认最新一次。
   useEffect(() => {
     if (!showSnapshot || !selected || selected.kind !== 'smart') return;
     const timer = window.setTimeout(() => {
       setSnapshotPreviewLoading(true);
       void snapshotPreviewRequest.run(
-        async () => {
+        async (signal) => {
           const search = query({ name: snapshotName, description: snapshotDesc, preview_limit: 8 });
           const res = await fetch(`/api/collection-views/smart/${selected.numeric_id}/snapshot-preview${search}`, {
             headers: localeHeaders(),
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            signal,
           });
           await throwIfNotOk(res);
           return (await res.json()) as SmartCollectionSnapshotPreview;
@@ -321,7 +323,7 @@ export default function Collections() {
         )}
       </div>
 
-      <FranchiseRepairStatus isAdmin={isAdmin} refreshKey={catalogRefresh} onRepaired={() => {
+      <FranchiseRepairStatus isAdmin={isAdmin} onRepaired={() => {
         fetchCollections();
         if (selectedRef.current) refreshMembers(selectedRef.current);
       }} />

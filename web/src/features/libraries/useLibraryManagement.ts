@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 import { csrfHeaders, errorBody, errorCode, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
-import { useLibraryInvalidation, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
+import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { DEFAULT_SCAN_FORMATS, DEFAULT_SCAN_INTERVAL } from './constants';
 import { libraryFormPayload, useLibraryForm, type LibraryFormValues } from './useLibraryForm';
@@ -14,8 +14,8 @@ const EMPTY: LibraryFormValues = { name: '', path: '', scanMode: 'none', koreade
 interface SaveResult { saved: boolean; warnings?: string[]; initial_scan?: { admitted: boolean; run_id?: number; status?: string } }
 interface SaveFailure { error?: string; validation?: { issues?: { field: string; message: string }[] } }
 
-async function fetchLibraryList(): Promise<Library[]> {
-  const res = await fetch('/api/libraries', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+async function fetchLibraryList(signal: AbortSignal): Promise<Library[]> {
+  const res = await fetch('/api/libraries', { headers: localeHeaders(), signal });
   await throwIfNotOk(res);
   return (await res.json()) as Library[];
 }
@@ -39,8 +39,8 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   const { t } = useI18n();
   const { showToast } = useToast();
   const invalidate = useLibraryInvalidation();
-  const refresh = useLibraryRefresh();
-  const navigation = useLatestRequest();
+  // 目录刷新只重取资料库列表，不重置表单与目录浏览器。
+  const navigation = useLatestRequest({ refresh: { area: 'catalog' }, onRefresh: () => { void fetchLibraries(); } });
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loading, setLoading] = useState(true);
   const [librariesError, setLibrariesError] = useState(false);
@@ -55,7 +55,7 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   const editForm = useLibraryForm(EMPTY);
   const directory = useDirectoryBrowser();
 
-  const fetchLibraries = async () => {
+  const fetchLibraries = useCallback(async () => {
     setLoading(true); setLibrariesError(false);
     let failed = false;
     await navigation.run(fetchLibraryList, {
@@ -64,13 +64,10 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
       onSettled: () => setLoading(false),
     });
     return !failed;
-  };
+  }, [navigation]);
   useEffect(() => {
     void fetchLibraries();
-    return () => navigation.invalidate();
-  // Navigation refresh does not reset forms or the directory browser.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, navigation]);
+  }, [fetchLibraries]);
   useEffect(() => {
     if (isAdmin) void fetchCapabilities().then(capabilities => {
       const formats = capabilities?.default_scan_formats;
