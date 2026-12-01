@@ -21,4 +21,4 @@
 - [x] `useSeriesContext` 改用原语：删掉 `latestRequestIDRef`，以及为水位加的 `exhaustive-deps` 豁免；订阅「系列 ID + catalog」。
 - [x] 现有的系列切换竞态测试照旧通过。
 - [x] 两个旧 hook 的其他使用方本票不动，会话版 `useLatestRequest` 暂时保留，由 24 删除。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
