@@ -19,6 +19,7 @@
 - 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
 - 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
 - 有改动时只刷新受影响的页面：系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新，其他页面不受打扰。改变待审队列的改动（系列被识别、资料库被删除、AI 分组生成与应用）照样让开着的审核页和仪表盘的待审核横幅自己更新。
+- KOReader 设置页与 MCP 设置页（凭据、操作记录）的错误提示随界面语言显示，并说明原因：新建 KOReader 账号时提示用户名不能为空或已存在，账号操作失败时提示账号已不存在；另一个标签页先保存了 KOReader 设置时提示「设置已在别处保存过」，改动留在页面上；MCP 凭据设置无效、凭据已不存在或操作记录找不到时各自说明，不再是英文句子。
 
 **`/api` 脚本**
 
@@ -38,6 +39,10 @@
 - 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
 - 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
 - `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
+- KOReader 管理接口（`/api/system/koreader…`）与 MCP 管理接口（`/api/mcp/credentials…`、`/api/mcp/operations…`、`/api/mcp/cleanups/…`）的错误一律带 `code`：`koreader_username_required`（422，不再带 `validation`）、`koreader_username_taken`（409）、`koreader_account_not_found` 与 `koreader_progress_not_found`（404）、`credential_denied`（403）、`credential_invalid`（400）、`metadata_operation_denied`（403）、`metadata_operation_invalid`（400）；`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`，MCP 管理接口的请求体写了没声明的字段也回它；操作记录的 `series_id`、`before`、`limit` 不是整数回 400 `invalid_query`。`rebuild-hashes`、`apply-matching`、`reconcile` 遇同类任务已在运行回 409 `task_already_running`。KOReader 设备端点（`/koreader/…`）与 `/mcp` 不变。
+- 保存 KOReader 设置（`POST /api/system/koreader`）缺 `If-Match` 回 428 `version_required`，不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
+- 签发 MCP 凭据（`POST /api/mcp/credentials`）成功时由 `200` 改为 `201`，响应体不变。
+- `GET /api/system/koreader` 的 `stats.latest_sync_at` 由 `{Time, Valid}` 改为时间字符串或 `null`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 
