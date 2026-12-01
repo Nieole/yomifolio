@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * 守资料库菜单那条入口：给了资料库就只预取它，请求体里带的是这个资料库。
+ * 守资料库菜单那条入口：给了资料库就只预取它，请求体里带的是这个资料库；菜单关掉之后才回来的结果不再提示。
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, screen } from '@testing-library/react';
@@ -32,4 +32,21 @@ it('covers every library when none is given, and reports a rejected prefetch ins
   await act(async () => { await result.current(); });
   expect(stub.requests('POST', '/api/identification/prefetch').map((req) => req.body)).toEqual([{}]);
   expect(screen.getByText(messages['identification.prefetch.failed'])).toBeTruthy();
+});
+
+it('stays quiet about a prefetch that answers after its menu is gone', async () => {
+  const launch = Promise.withResolvers<Response>();
+  const stub = fetchStub().on('POST', '/api/identification/prefetch', () => launch.promise);
+  let open = true;
+  const toggled = ({ children }: { children: ReactNode }) => wrapper({ children: open ? children : null });
+  const { result, rerender } = renderHook(() => useEvidencePrefetch(), { wrapper: toggled });
+  let pending!: Promise<void>;
+  act(() => { pending = result.current(7); });
+  await vi.waitFor(() => expect(stub.requests('POST', '/api/identification/prefetch')).toHaveLength(1));
+
+  open = false;
+  rerender();
+  await act(async () => { launch.resolve(jsonResponse({ run_id: 4, series: 12 })); await pending; });
+
+  expect(screen.queryByText(messages['identification.prefetch.started'].replace('{{series}}', '12'))).toBeNull();
 });

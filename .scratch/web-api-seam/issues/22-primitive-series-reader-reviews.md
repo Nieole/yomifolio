@@ -10,15 +10,15 @@
 
 **Status:** ready-for-agent
 
-- [ ] 以下位置手写的世代号或计数 ref、`let active`/`cancelled`、两个旧 `useLatestRequest` 的使用，全部改用原语：
+- [x] 以下位置手写的世代号或计数 ref、`let active`/`cancelled`、两个旧 `useLatestRequest` 的使用，全部改用原语：
   - 系列详情：`useSeriesRelations`、`SeriesFranchiseView`；
   - 阅读器：`useReaderProgressIndicator`；
   - 洞察：`useInsightPanel`；
   - 识别：`useEvidencePrefetch`、识别待办页、`PendingSeriesCard`；
   - 审核：AI 分组审核页、提案审核页；
   - 来源：`useScrapeProviders`。
-- [ ] 页面图片缓存与离线阅读的取数不在本票范围，照旧。
-- [ ] 这些位置为塞刷新水位加的 `exhaustive-deps` 豁免删除，改为声明刷新作用域。
-- [ ] 调用处照旧直接写 `fetch`。
-- [ ] 现有的竞态测试（`*SwitchRace*`、`*LateReport*` 一类）照旧通过。
+- [x] 页面图片缓存与离线阅读的取数不在本票范围，照旧。
+- [x] 这些位置为塞刷新水位加的 `exhaustive-deps` 豁免删除，改为声明刷新作用域。
+- [x] 调用处照旧直接写 `fetch`。
+- [x] 现有的竞态测试（`*SwitchRace*`、`*LateReport*` 一类）照旧通过。
 - [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

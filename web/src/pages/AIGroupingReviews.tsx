@@ -1,4 +1,4 @@
-import { useLibraryRefresh, useLibraryInvalidation } from '../session/ApplicationSessionProvider';
+import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
@@ -87,7 +87,6 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   const { showToast } = useToast();
 
   // When embedded, we don't have an outlet context, so we use defaults
-  const refreshTrigger = useLibraryRefresh({ area: 'reviews' });
   const invalidateLibrary = useLibraryInvalidation();
   let libraries: LibraryOption[] = [];
   try {
@@ -114,7 +113,8 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   const itemsLengthRef = useRef(0);
   const hasMoreRef = useRef(true);
   const requestBusyRef = useRef(false);
-  const reviewsRequest = useLatestRequest();
+  // 审核区的刷新重取第一页。
+  const reviewsRequest = useLatestRequest({ refresh: { area: 'reviews' }, onRefresh: () => { void loadReviews(true); } });
 
   const limit = 20;
   const activeReview = useMemo(
@@ -137,8 +137,8 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     hasMoreRef.current = hasMore;
   }, [hasMore, items.length]);
 
-  // 三条路径都认世代号：失败那条尤其要认。旧筛选的请求失败时无条件清空列表，会把新筛选已经
-  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的分组提案」。清空只对当前世代做。
+  // 三条路径都只认最近一次请求：失败那条尤其要认。旧筛选的请求失败时无条件清空列表，会把新筛选已经
+  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的分组提案」。清空只对最近一次请求做。
   const loadReviews = useCallback(async (reset = false) => {
     if (!reset && requestBusyRef.current) return [];
     if (reset) {
@@ -150,9 +150,9 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     requestBusyRef.current = true;
     const offset = reset ? 0 : itemsLengthRef.current;
     const payload = await reviewsRequest.run(
-      async () => {
+      async (signal) => {
         const search = query({ library_id: libraryId, status, limit, offset });
-        const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
         return (await res.json()) as AIGroupingReviewsResponse;
       },
@@ -197,15 +197,15 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
 
   // refreshLoadedReviews 重取第 1..N 页并按 id 就地更新：不追加、不删除，条数、顺序与选中项
   // 都不变。刚落定的那条审核会因此掉出「待审核」筛选、不在重取结果里，它保留动作响应
-  // 落下的状态。它会被后发的请求作废，但从不作废别人——与滚动加载抢同一个世代号会把加载态卡死。
+  // 落下的状态。它跟随当前请求、会被后发的请求作废，但从不作废别人——它若取代滚动加载，加载态就会卡死。
   const refreshLoadedReviews = useCallback(async () => {
     const loaded = itemsLengthRef.current;
     if (loaded === 0) return;
     await reviewsRequest.follow(
-      () => Promise.all(
+      (signal) => Promise.all(
         Array.from({ length: Math.ceil(loaded / limit) }, async (_, index) => {
           const search = query({ library_id: libraryId, status, limit, offset: index * limit });
-          const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+          const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal });
           await throwIfNotOk(res);
           return (await res.json()) as AIGroupingReviewsResponse;
         }),
@@ -228,7 +228,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
 
   useEffect(() => {
     void loadReviews(true);
-  }, [libraryId, status, refreshTrigger, loadReviews]);
+  }, [loadReviews]);
   useEffect(() => setMarkedActions({}), [libraryId, status]);
 
   // 同理用 layout effect 挂哨兵：哨兵一进 DOM 就得被观察上。挂在 passive effect 里的话，

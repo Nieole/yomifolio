@@ -5,7 +5,6 @@
  * 维护要点：与仪表盘概览互补——仪表盘留结构性概览与热力图，本页聚焦个人回顾。
  */
 
-import { useLibraryRefresh } from '../session/ApplicationSessionProvider';
 import { useMemo, useState } from 'react';
 import { Flame, Clock, CalendarRange, BookCheck, Trophy, BarChart3 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
@@ -21,21 +20,22 @@ interface PeriodResponse { pages: number; read_seconds: number; active_days: num
 
 const cardClass = 'bg-komgaSurface border border-gray-800 rounded-2xl p-5';
 
+const STATS_REFRESH = { area: 'stats' } as const;
+
 export default function Stats() {
   const { user } = useAuth();
   return <StatsContent key={user?.id ?? 'anonymous'} />;
 }
 
 function StatsContent() {
-  const catalogRefresh = useLibraryRefresh({ area: 'stats' });
   const { t, formatNumber } = useI18n();
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(0); // 0 = 全年
-  const streakPanel = useInsightPanel<StreakResponse>('/api/stats/streak', catalogRefresh);
-  const timePanel = useInsightPanel<ReadingTimeResponse>('/api/stats/reading-time?limit=10', catalogRefresh);
+  const streakPanel = useInsightPanel<StreakResponse>('/api/stats/streak', { refresh: STATS_REFRESH });
+  const timePanel = useInsightPanel<ReadingTimeResponse>('/api/stats/reading-time?limit=10', { refresh: STATS_REFRESH });
   const q = month > 0 ? `year=${year}&month=${month}` : `year=${year}`;
-  const periodPanel = useInsightPanel<PeriodResponse>(`/api/stats/period?${q}`, catalogRefresh);
+  const periodPanel = useInsightPanel<PeriodResponse>(`/api/stats/period?${q}`, { refresh: STATS_REFRESH });
   const streak = streakPanel.data;
   const readingTime = timePanel.data;
   const period = periodPanel.data;

@@ -1,4 +1,4 @@
-import { useLibraryRefresh, useLibraryInvalidation } from '../session/ApplicationSessionProvider';
+import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
@@ -43,7 +43,6 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   const { showToast } = useToast();
 
   // When embedded, we don't have an outlet context, so we use defaults
-  const refreshTrigger = useLibraryRefresh({ area: 'reviews' });
   const invalidateLibrary = useLibraryInvalidation();
   let libraries: LibraryOption[] = [];
   try {
@@ -72,7 +71,8 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   const itemsLengthRef = useRef(0);
   const hasMoreRef = useRef(true);
   const requestBusyRef = useRef(false);
-  const reviewsRequest = useLatestRequest();
+  // 审核区的刷新重取第一页。
+  const reviewsRequest = useLatestRequest({ refresh: { area: 'reviews' }, onRefresh: () => { void loadReviews(true); } });
 
   const limit = 30;
   const providers = useMemo(() => Array.from(new Set(items.map((item) => item.provider).filter(Boolean))).sort(), [items]);
@@ -95,8 +95,8 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
     hasMoreRef.current = hasMore;
   }, [hasMore, items.length]);
 
-  // 三条路径都认世代号：失败那条尤其要认。旧条件的请求失败时无条件清空列表，会把新条件已经
-  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的元数据」。清空只对当前世代做。
+  // 三条路径都只认最近一次请求：失败那条尤其要认。旧条件的请求失败时无条件清空列表，会把新条件已经
+  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的元数据」。清空只对最近一次请求做。
   const loadReviews = useCallback(async (reset = false) => {
     if (!reset && requestBusyRef.current) return [];
     if (reset) {
@@ -108,9 +108,9 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
     requestBusyRef.current = true;
     const offset = reset ? 0 : itemsLengthRef.current;
     const payload = await reviewsRequest.run(
-      async () => {
+      async (signal) => {
         const search = queryString({ library_id: libraryId, provider, q: appliedQuery, limit, offset });
-        const res = await fetch(`/api/metadata/reviews${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        const res = await fetch(`/api/metadata/reviews${search}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
         return (await res.json()) as MetadataReviewInboxResponse;
       },
@@ -144,7 +144,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
 
   useEffect(() => {
     void loadReviews(true);
-  }, [libraryId, provider, appliedQuery, refreshTrigger, loadReviews]);
+  }, [loadReviews]);
   useEffect(() => setMarkedActions({}), [libraryId, provider, appliedQuery]);
 
   // 同理：哨兵一进 DOM 就得被观察上，不留「已渲染但还没人盯着」的空窗。

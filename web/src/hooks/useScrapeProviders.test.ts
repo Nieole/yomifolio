@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment jsdom
+ *
  * 本文件守卫「刮削源列表不会被一次瞬时错误永久毒化」。
  *
  * 这个列表是全局缓存一次的（避免每个卡片都发一次请求），但失败分支不得写缓存：一次网络
@@ -7,9 +9,10 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
 
 import { fetchStub, networkError } from '../test/fetchStub';
-import { __resetScrapeProvidersCacheForTest, loadScrapeProviders } from './useScrapeProviders';
+import { __resetScrapeProvidersCacheForTest, loadScrapeProviders, useScrapeProviders } from './useScrapeProviders';
 
 const PROVIDERS = '/api/metadata/providers';
 
@@ -55,6 +58,19 @@ describe('loadScrapeProviders', () => {
 
     expect(first).toEqual([{ id: 'anilist', name: 'AniList', description: '' }]);
     expect(second).toEqual(first);
+    expect(stub.requests('GET', PROVIDERS)).toHaveLength(1);
+  });
+});
+
+describe('useScrapeProviders', () => {
+  it('列出后端声明的刮削源，同一页上的两个菜单共用一次读取', async () => {
+    const stub = fetchStub().on('GET', PROVIDERS, [{ id: 'anilist', name: 'AniList', description: '' }]);
+
+    const first = renderHook(() => useScrapeProviders());
+    const second = renderHook(() => useScrapeProviders());
+
+    await waitFor(() => expect(first.result.current.map((p) => p.id)).toEqual(['anilist']));
+    await waitFor(() => expect(second.result.current.map((p) => p.id)).toEqual(['anilist']));
     expect(stub.requests('GET', PROVIDERS)).toHaveLength(1);
   });
 });

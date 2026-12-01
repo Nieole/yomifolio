@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { useLatestRequest } from './useLatestRequest';
 
 export interface ScrapeProvider {
   id: string;
@@ -40,17 +41,13 @@ export function loadScrapeProviders(): Promise<ScrapeProvider[]> {
 }
 
 // useScrapeProviders 返回后端声明的可用刮削源；首次挂载时拉取一次（结果全局缓存）。
+// 这次读取由各个菜单共用，所以不接原语的 signal：一个菜单卸载不该中止别的菜单还在等的那次。
 export function useScrapeProviders(): ScrapeProvider[] {
   const [providers, setProviders] = useState<ScrapeProvider[]>(cached ?? []);
+  const request = useLatestRequest();
   useEffect(() => {
-    let active = true;
-    loadScrapeProviders().then((list) => {
-      if (active) setProviders(list);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void request.run(() => loadScrapeProviders(), { onSuccess: setProviders });
+  }, [request]);
   return providers;
 }
 

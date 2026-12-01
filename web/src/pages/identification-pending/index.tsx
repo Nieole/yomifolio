@@ -5,10 +5,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../api/http';
 import type { AwaitingPage } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import { useRequestLifetime } from '../../session/useRequestLifetime';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { PendingSeriesCard } from './PendingSeriesCard';
 import { categoryLabel } from './labels';
@@ -23,6 +22,7 @@ interface IdentificationPendingProps {
 export default function IdentificationPending({ onChange }: IdentificationPendingProps) {
   const { t } = useI18n();
   const latest = useLatestRequest();
+  const countsRequest = useLatestRequest();
   const [category, setCategory] = useState('');
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<AwaitingPage | null>(null);
@@ -30,13 +30,12 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
   const [error, setError] = useState<string | null>(null);
   // 筛选条上的计数取整张列表，不随所选分类变；每次决定落下之后重取。
   const [counts, setCounts] = useState<AwaitingPage | null>(null);
-  const beginRequest = useRequestLifetime();
 
   const load = useCallback(() => {
     setLoading(true);
     const search = query({ offset, limit: PAGE_SIZE, category: category || undefined });
-    void latest.run(async () => {
-      const res = await fetch(`/api/identification/pending${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    void latest.run(async (signal) => {
+      const res = await fetch(`/api/identification/pending${search}`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
       return (await res.json()) as AwaitingPage;
     }, {
@@ -53,18 +52,14 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
     load();
   }, [load]);
 
+  // 取不到计数时保留上一次的。
   const refreshCounts = useCallback(() => {
-    const alive = beginRequest();
-    fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        const data = (await res.json()) as AwaitingPage;
-        if (alive()) setCounts(data);
-      })
-      .catch(() => {
-        // 取不到计数时保留上一次的。
-      });
-  }, [beginRequest]);
+    void countsRequest.run(async (signal) => {
+      const res = await fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as AwaitingPage;
+    }, { onSuccess: setCounts });
+  }, [countsRequest]);
 
   useEffect(() => {
     refreshCounts();
