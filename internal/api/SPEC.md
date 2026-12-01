@@ -42,6 +42,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。
 
+浏览器的阅读进度上报答 `ProgressReportResult`，`outcome` 是 `updated`（成为这位读者的位置）或 `unchanged`（重放、陈旧或同页），离线补传逐条答 `reading.SyncStatus`；Mihon 的同名进度路由不经 adapter，照旧答它协议里的 `status` 与 `outcome`。标记阅读状态按批原子提交，后面的批次失败时前面的已经写进去：答 500 `read_marks_incomplete`，详情 `committed_book_ids` 列出写进去的书，页面据此重读而不当作一本没标。核对入口 `progress_routes_test.go`、`read_marks_routes_test.go`。
+
 拒绝：handle 返回领域错误，adapter 先查路由登记的拒绝表，再查 `sharedRefusals`。一行（`refusal`）写明：用 `errors.Is` 匹配的错误、状态码、`code`、文案键，可选 `retryAfter`（秒，写成 `Retry-After`）与 `detailOf` 声明的有类型详情；详情里带文案时用 `localizedDetailOf`，按界面语言取。没有 `err` 的行按详情的错误类型（`errors.As`）匹配。答复是 `{code, error}` 加详情结构体的各字段并列；详情先经同一出口脱敏。
 
 - `sharedRefusals` 是请求层的 `invalid_id`、`invalid_body`、`invalid_query`，版本前提的 428 `version_required` 与 409 `version_changed`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`，详情 `conflicts` 列出占着资料库的阅读与运行，资料库因删除、迁移等别的操作关闭时为空数组），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。

@@ -38,6 +38,7 @@
 - 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
 - 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
 - `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
+- 阅读进度上报 `POST /api/books/{id}/progress` 成功时回 `{outcome}`，`outcome` 为 `updated` 或 `unchanged`，取代 `{"status":"Progress updated"}` 与 `{"status":"Progress unchanged"}` 这两句英文；Mihon 的 `/api/mihon/v1/books/{id}/progress` 照旧回 `status` 与 `outcome`。离线补传 `POST /api/books/bulk-progress/sync` 每条结果去掉英文 `message`，`status` 照旧。标记阅读状态（`POST /api/books/bulk-progress`、`POST /api/series/bulk-progress`）成功时回 `{updated, committed_book_ids, warnings}`，没选书时也是这个形状，不再带英文 `message`；后面的批次失败、前面已写进去时回 500 `read_marks_incomplete`，`committed_book_ids` 列出已写进去的书，不再带 `updated`、`warnings`、`message`；一次标记超过上限回 400 `read_marks_over_limit`。书不存在回 404 `book_not_found`，ID 或请求体不合法回 400 `invalid_id`、`invalid_body`，意外错误只回 500 `{"code":"internal"}`；`error` 随界面语言。这几条成功时仍回 `200`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

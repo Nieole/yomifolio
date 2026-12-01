@@ -1,3 +1,4 @@
+import type { BulkSyncProgressItem, BulkSyncProgressResult, SyncStatus, UpdateProgressRequest } from '../../api/generated';
 import { getCsrfToken } from '../../utils/apiAuth';
 import { randomId } from '../../utils/randomId';
 
@@ -552,7 +553,7 @@ export async function syncQueuedOfflineProgress(): Promise<OfflineProgressSyncRe
       body: JSON.stringify({ items: payload }),
     });
     if (response.ok) {
-      const data = await response.json().catch(() => null) as { results?: Array<{ book_id: number; status: string }> } | null;
+      const data = await response.json().catch(() => null) as BulkSyncProgressResult | null;
       const results = data?.results ?? [];
       // 仅当确实拿到逐条结果时才据此增删队列。结果为空（响应解析失败/异常返回）不能证明服务端已处理，
       // 此时不删队列、bulkOk 保持 false，改走逐本回退——避免把未落库的离线进度误当已同步而丢弃。
@@ -608,16 +609,16 @@ export async function syncQueuedOfflineProgress(): Promise<OfflineProgressSyncRe
 }
 
 // 冲突解决中视为「已同步、可从队列移除」的服务端状态。
-export const SYNC_SUCCESS_STATUSES = new Set(['updated', 'skipped_stale', 'skipped_unchanged']);
+export const SYNC_SUCCESS_STATUSES: ReadonlySet<SyncStatus> = new Set<SyncStatus>(['updated', 'skipped_stale', 'skipped_unchanged']);
 
 // buildBulkSyncItems 把队列项映射为 bulk 同步请求体（过滤非法 book_id），携带 updated_at 供服务端做陈旧判定。
-export function buildBulkSyncItems(items: QueuedProgress[]) {
+export function buildBulkSyncItems(items: QueuedProgress[]): BulkSyncProgressItem[] {
   return items
     .map((item) => ({ book_id: Number(item.bookId), page: item.page, updated_at: item.updatedAt, ...(item.factId ? { fact_id: item.factId } : {}) }))
     .filter((row) => Number.isFinite(row.book_id) && row.book_id > 0);
 }
 
 // buildFallbackProgressBody 逐本回退请求体——必须带 updated_at，否则单本端点无从判定陈旧、会覆盖较新进度。
-export function buildFallbackProgressBody(item: QueuedProgress) {
+export function buildFallbackProgressBody(item: QueuedProgress): UpdateProgressRequest {
   return { page: item.page, updated_at: item.updatedAt, ...(item.factId ? { fact_id: item.factId } : {}) };
 }
