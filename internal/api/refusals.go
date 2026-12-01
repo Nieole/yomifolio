@@ -78,8 +78,9 @@ var (
 )
 
 // sharedRefusals answers what every typed route can be refused for, after the route's own table:
-// malformed requests, the library states any use case that touches a library can run into, and a
-// run that cannot start because the same work is already running.
+// malformed requests, the library states any use case that touches a library can run into, a
+// run that cannot start because the same work is already running, and a book whose bytes cannot
+// be read (storage_diagnosis.go), which the binary routes answer the same way.
 var sharedRefusals = refusalTable{
 	{err: errInvalidID, status: http.StatusBadRequest, code: "invalid_id", message: "request.invalid_id"},
 	{err: errInvalidBody, status: http.StatusBadRequest, code: "invalid_body", message: "request.invalid_body"},
@@ -87,6 +88,10 @@ var sharedRefusals = refusalTable{
 	{err: database.ErrLibraryProtected, status: http.StatusConflict, code: "relocation_protected", message: "relocation.protected"},
 	{err: errLibraryUnavailable, status: http.StatusServiceUnavailable, code: "library_unavailable", message: "library.unavailable", retryAfter: 1},
 	{err: errTaskAlreadyRunning, status: http.StatusConflict, code: "task_already_running", message: "task.already_running"},
+	{err: errStorageOffline, status: http.StatusServiceUnavailable, code: "storage_offline", message: "storage.offline", retryAfter: storageOfflineRetryAfter, detail: storageFailureDetail},
+	{err: errBookFileMissing, status: http.StatusNotFound, code: "file_missing", message: "storage.file_missing", detail: storageFailureDetail},
+	{err: errArchiveUnreadable, status: http.StatusUnprocessableEntity, code: "archive_unreadable", message: "storage.archive_unreadable", detail: storageFailureDetail},
+	{err: errBookPathUnreadable, status: http.StatusInternalServerError, code: "path_unreadable", message: "storage.path_unreadable", detail: storageFailureDetail},
 }
 
 // internalRefusal answers an error no table names. It carries no message: what failed stays in the
@@ -105,12 +110,18 @@ func refusalFor(own refusalTable, err error) (refusal, bool) {
 	return refusal{}, false
 }
 
-// refuse answers err with the refusal it maps to, in the request's interface language. An error no
-// table names is logged and answered as internal.
+// refuse answers err with the refusal it maps to through the route's own table.
 func (t *typedRoute) refuse(w http.ResponseWriter, r *http.Request, err error) {
-	row, named := refusalFor(t.refusals, err)
+	writeRefusal(w, r, t.refusals, err)
+}
+
+// writeRefusal answers err with the refusal it maps to (own, then the shared refusals), in the
+// request's interface language. An error no table names is logged and answered as internal. A
+// route outside the adapter that answers a shared refusal writes it here.
+func writeRefusal(w http.ResponseWriter, r *http.Request, own refusalTable, err error) {
+	row, named := refusalFor(own, err)
 	if !named {
-		slog.ErrorContext(r.Context(), "json route failed", "method", r.Method, "route", chi.RouteContext(r.Context()).RoutePattern(), "err", err)
+		slog.ErrorContext(r.Context(), "json route failed", "method", r.Method, "route", routePattern(r), "err", err)
 		row = internalRefusal
 	}
 	body := refusalBody{Code: row.code}
@@ -124,6 +135,14 @@ func (t *typedRoute) refuse(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", strconv.Itoa(row.retryAfter))
 	}
 	jsonResponse(w, row.status, body)
+}
+
+// routePattern is the chi pattern that matched r, or its path when no router matched it.
+func routePattern(r *http.Request) string {
+	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+		return rctx.RoutePattern()
+	}
+	return r.URL.Path
 }
 
 // refusalBody is a refusal's JSON object: code, error when the refusal has a message, and the
@@ -166,6 +185,11 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.not_found":     "资料库不存在。",
 		"series.not_found":      "系列不存在。",
 		"task.already_running":  "同样的任务已在运行，等它结束后再试。",
+
+		"storage.offline":            "这本书所在的存储现在读不到。它可能已被拔出、盘符变了或网络路径断开，把它接回来再重试。",
+		"storage.file_missing":       "这本书的文件已经不在磁盘上了。它可能被移动、改名或删除，重新扫描资料库即可让记录跟上。",
+		"storage.archive_unreadable": "这本书的归档打不开，可能已损坏、被加密或里面没有页。",
+		"storage.path_unreadable":    "这本书的文件读不出来（权限或磁盘错误）。请检查服务进程对该路径的访问权限。",
 	},
 	"en-US": {
 		"request.invalid_id":    "Invalid parameter: the ID is not a valid number.",
@@ -176,5 +200,10 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.not_found":     "Library not found.",
 		"series.not_found":      "Series not found.",
 		"task.already_running":  "The same task is already running. Try again after it finishes.",
+
+		"storage.offline":            "The storage holding this book cannot be reached right now. It may be unplugged, remounted under another drive letter or disconnected from the network; reconnect it and try again.",
+		"storage.file_missing":       "This book is no longer on disk. It may have been moved, renamed or deleted; rescan the library to bring the records up to date.",
+		"storage.archive_unreadable": "This archive cannot be opened; it may be corrupted, encrypted or contain no pages.",
+		"storage.path_unreadable":    "This book cannot be read (permission or disk error). Check that the server process may access that path.",
 	},
 }

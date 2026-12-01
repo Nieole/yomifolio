@@ -831,10 +831,7 @@ func TestGetStorageIODiagnostics(t *testing.T) {
 	config.NormalizeConfig(&cfg)
 	controller.config.Replace(&cfg)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/system/storage-io", nil)
-	controller.families.storage.getStorageIODiagnostics(rec, req)
-
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/storage-io")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -1232,12 +1229,9 @@ func TestRebuildIndexKeepsSearchUsable(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	seedBookFixture(t, store, rootDir, "Library A", "Series After Rebuild", "Reindexed Book.cbz", 10)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/system/rebuild-index", nil)
-	rec := httptest.NewRecorder()
-	controller.families.maintenance.rebuildIndex(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
+	rec := adminRoutesOf(t, controller).serve(http.MethodPost, "/api/system/rebuild-index")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", rec.Code)
 	}
 
 	searchReq := httptest.NewRequest(http.MethodGet, "/api/search?q=Reindexed&target=book", nil)
@@ -2461,9 +2455,7 @@ func TestListTasksReturnsMostRecentFirst(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "older", Identity: libraryTask("scan_library", 1, variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "newer", Identity: systemTask("rebuild_index", variantSole), Total: 1})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2487,9 +2479,7 @@ func TestListTasksSupportsStatusFilter(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "failed_one", Identity: libraryTask("scan_library", 1, variantSole), Total: 1, Terminal: "failed", FailError: "boom"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "completed_one", Identity: systemTask("rebuild_index", variantSole), Total: 1, Terminal: "completed"})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks?status=failed", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks?status=failed")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2510,9 +2500,7 @@ func TestListTasksSupportsScopeIDFilter(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_series_12", Identity: seriesTask("scan_series", 12, variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_series_18", Identity: seriesTask("scan_series", 18, variantSole), Total: 1, Terminal: "completed"})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks?scope=series&scope_id=18", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks?scope=series&scope_id=18")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2544,9 +2532,7 @@ func TestTasksPersistAcrossControllerInstances(t *testing.T) {
 			imageBytes: 8 << 10, page: 8, bookPageSource: 8,
 		})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks?scope=series&scope_id=77", nil)
-	rec := httptest.NewRecorder()
-	reloaded.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, reloaded).serve(http.MethodGet, "/api/system/tasks?scope=series&scope_id=77")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -2576,9 +2562,7 @@ func TestClearTasksRemovesMatchingStatuses(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "completed_one", Identity: systemTask("rebuild_index", variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "failed_one", Identity: libraryTask("scan_library", 1, variantSole), Total: 1, Terminal: "failed", FailError: "boom"})
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/system/tasks?status=completed", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.clearTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodDelete, "/api/system/tasks?status=completed")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2601,9 +2585,7 @@ func TestClearTasksSupportsTypeAndScopeIDFilters(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_series_11", Identity: seriesTask("scan_series", 11, variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_library_11", Identity: libraryTask("scan_library", 11, variantSole), Total: 1, Terminal: "completed"})
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/system/tasks?type=scan_series&scope_id=11", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.clearTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodDelete, "/api/system/tasks?type=scan_series&scope_id=11")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -2618,9 +2600,7 @@ func TestClearTasksSupportsTypeAndScopeIDFilters(t *testing.T) {
 		t.Fatalf("expected one removed task, got %d", payload.Removed)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/system/tasks", nil)
-	rec = httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec = adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected list 200, got %d", rec.Code)
 	}
@@ -2651,9 +2631,9 @@ func TestCancelTaskRequestsRunningCancellation(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: libraryTask("scan_library", 42, variantSole), Total: 1, CanCancel: true})
 	ctx := seededTaskContext(t, controller.taskEngine, taskKey)
 
-	rec := runControlRequest(t, controller, controller.families.runs.cancelRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "cancel", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	select {
@@ -2683,9 +2663,9 @@ func TestPauseResumeTaskLifecycle(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: libraryTask("scan_library", 42, variantSole), Total: 10, CanCancel: true, CanPause: true})
 	ctx := seededTaskContext(t, controller.taskEngine, taskKey)
 
-	rec := runControlRequest(t, controller, controller.families.runs.pauseRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected pause 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "pause", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected pause 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	paused := currentTask(t, controller.taskEngine, taskKey)
@@ -2703,9 +2683,9 @@ func TestPauseResumeTaskLifecycle(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	rec = runControlRequest(t, controller, controller.families.runs.resumeRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected resume 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec = runControlRequest(t, controller, "resume", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected resume 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 	select {
 	case err := <-waitDone:
@@ -2910,9 +2890,9 @@ func TestPauseTaskRejectsNonPausableTask(t *testing.T) {
 	taskKey := "rebuild_index"
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: systemTask("rebuild_index", variantSole), Total: 1})
 
-	rec := runControlRequest(t, controller, controller.families.runs.pauseRun, taskKey)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "pause", taskKey)
+	if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte(`"code":"run_not_pausable"`)) {
+		t.Fatalf("expected 409 run_not_pausable, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -2923,9 +2903,9 @@ func TestCancelPausedTaskUnblocksCheckpoint(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: libraryTask("scan_library", 42, variantSole), Total: 10, CanCancel: true, CanPause: true})
 	ctx := seededTaskContext(t, controller.taskEngine, taskKey)
 
-	rec := runControlRequest(t, controller, controller.families.runs.pauseRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected pause 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "pause", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected pause 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	waitDone := make(chan error, 1)
@@ -2938,9 +2918,9 @@ func TestCancelPausedTaskUnblocksCheckpoint(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	rec = runControlRequest(t, controller, controller.families.runs.cancelRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected cancel 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec = runControlRequest(t, controller, "cancel", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected cancel 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	select {
@@ -2959,9 +2939,9 @@ func TestCancelTaskRejectsNonCancellableTask(t *testing.T) {
 	taskKey := "rebuild_index"
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: systemTask("rebuild_index", variantSole), Total: 1})
 
-	rec := runControlRequest(t, controller, controller.families.runs.cancelRun, taskKey)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "cancel", taskKey)
+	if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte(`"code":"run_not_cancelable"`)) {
+		t.Fatalf("expected 409 run_not_cancelable, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -4352,27 +4332,9 @@ func TestRunProgressIsVisibleImmediately(t *testing.T) {
 func TestRetryTaskErrorSemantics(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
-	// 不存在的任务 -> 404，且说的是「任务不存在」而不是「没有可重试的运行」：
-	// 后者那句话的意思是「任务在、只是没跑完过」，对一个根本不存在的 id 说它是假的。
-	rec := httptest.NewRecorder()
-	controller.families.runs.retryTask(rec, requestWithRouteParam(http.MethodPost, "/x", nil, "taskID", "424242"))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("nonexistent task: expected 404, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	var missing map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &missing); err != nil {
-		t.Fatalf("nonexistent task: decode body: %v (raw=%s)", err, rec.Body.String())
-	}
-	if missing["error"] != "Task not found" {
-		t.Fatalf("nonexistent task: error = %q, want %q", missing["error"], "Task not found")
-	}
-
-	// 不是数字的任务 id -> 400，不得当成「查不到」。
-	rec = httptest.NewRecorder()
-	controller.families.runs.retryTask(rec, requestWithRouteParam(http.MethodPost, "/x", nil, "taskID", "scan_series_5"))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("malformed task id: expected 400, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	// 不存在的任务、没有跑完过的运行与不是数字的 id 由 TestTaskRoutesRefuseATaskThatDoesNotExist 与
+	// TestRetryQueuesTheTaskOrSaysWhyItCannot 在真路由上守着。
+	var rec *httptest.ResponseRecorder
 
 	// 已经在跑的任务 -> 接受，那次重试进**排队中**：准入只剩一处，而那一处不再拒绝，只是让它排队。
 	// 先播一条终态运行再播那条活动运行：重试重放的是跑完的那一次，光有一条在跑的没有可重放的东西。

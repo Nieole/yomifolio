@@ -140,8 +140,7 @@ func TestProtectedRelocationRejectsPreviouslyCheckedSeriesResume(t *testing.T) {
 	if err := <-result; !errors.Is(err, database.ErrLibraryProtected) {
 		t.Fatalf("series resume crossed protected commit: operation=%+v error=%v", op, err)
 	}
-	runs := httptest.NewRecorder()
-	c.families.runs.listTasks(runs, httptest.NewRequest(http.MethodGet, "/api/system/tasks?type=scan_series", nil))
+	runs := adminRoutesOf(t, c).serve(http.MethodGet, "/api/system/tasks?type=scan_series")
 	var snapshots []RunSnapshot
 	if err := json.Unmarshal(runs.Body.Bytes(), &snapshots); err != nil || runs.Code != http.StatusOK || len(snapshots) != 0 {
 		t.Fatalf("protected series resume created a run: %d %s %v", runs.Code, runs.Body.String(), err)

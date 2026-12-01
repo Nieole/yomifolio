@@ -88,6 +88,10 @@ func mountTypedFamilies(r chi.Router) {
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)
 		})
+		(*runsHTTP)(nil).mountRuns(r)
+		(*maintenanceHTTP)(nil).mountRebuilds(r)
+		(*contentHTTP)(nil).mountPageCache(r)
+		(*storageHTTP)(nil).mountStorageIO(r)
 	})
 }
 

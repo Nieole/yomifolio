@@ -1,5 +1,5 @@
 // 守吞吐曲线那条按需拉的读取面：曲线画的是这一次运行、界面能说出「曲线为什么不完整」，
-// 外加端点契约（404 / 400）与「采样不进推送通道」。
+// 外加「采样不进推送通道」；端点的拒绝由 task_routes_test.go 守着。
 //
 // 取点的节奏由 `internal/task` 的用例守（那里有可控时钟），这里只守 api 这一层的形状。
 
@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,9 +21,7 @@ import (
 // runSamplesOf 走端点取一条运行的吞吐曲线。
 func runSamplesOf(t *testing.T, c *apiFixture, runID int64) RunSamplesResponse {
 	t.Helper()
-	req := requestWithRouteParam(http.MethodGet, "/api/system/runs/1/samples", nil, "runID", strconv.FormatInt(runID, 10))
-	rec := httptest.NewRecorder()
-	c.families.runs.getRunSamples(rec, req)
+	rec := serveRunsFamily(c.families.runs, http.MethodGet, "/api/system/runs/"+strconv.FormatInt(runID, 10)+"/samples")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("取采样返回 %d，想要 200（body=%s）", rec.Code, rec.Body.String())
 	}
@@ -206,29 +203,6 @@ func TestSampleIntervalComesFromTheRuntimeConfig(t *testing.T) {
 			t.Fatalf("越界的 %d 秒读回 %v —— 它要么让节拍当场 panic，要么把取点变回跟着帧走", seconds, got)
 		}
 	}
-}
-
-// TestRunSamplesEndpointContract 钉端点的两条错误分支：运行不存在是 404，路径参数不是运行 id 是 400。
-func TestRunSamplesEndpointContract(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	t.Run("运行不存在", func(t *testing.T) {
-		req := requestWithRouteParam(http.MethodGet, "/api/system/runs/4242/samples", nil, "runID", "4242")
-		rec := httptest.NewRecorder()
-		controller.families.runs.getRunSamples(rec, req)
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404（body=%s）", rec.Code, rec.Body.String())
-		}
-	})
-
-	t.Run("路径参数不是运行 id", func(t *testing.T) {
-		req := requestWithRouteParam(http.MethodGet, "/api/system/runs//samples", nil, "runID", "")
-		rec := httptest.NewRecorder()
-		controller.families.runs.getRunSamples(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400（body=%s）", rec.Code, rec.Body.String())
-		}
-	})
 }
 
 // TestRunSamplesAreNotPushed 守规格边界（票 19）：**事件与采样不推**，详情页按需拉。

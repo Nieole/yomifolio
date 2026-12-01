@@ -198,7 +198,7 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	if len(runs) != 1 || runs[0].Status != "running" {
 		t.Fatal(listed.Body.String())
 	}
-	request("POST", fmt.Sprintf("/system/runs/%d/cancel", runs[0].RunID), "{}", 202)
+	request("POST", fmt.Sprintf("/system/runs/%d/cancel", runs[0].RunID), "{}", 200)
 	select {
 	case <-cancelled:
 	case <-time.After(3 * time.Second):

@@ -27,13 +27,5 @@ func (c *maintenanceHTTP) aiGroupingLibrary(w http.ResponseWriter, r *http.Reque
 	jsonResponse(w, http.StatusAccepted, map[string]string{"message": apiText(requestLocale(r), "recommendations.ai_grouping_submitted")})
 }
 
-func (c *maintenanceHTTP) rebuildInitials(w http.ResponseWriter, r *http.Request) {
-	if err := c.initials.BackfillSeriesInitials(r.Context()); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "success"})
-}
-
 // purgeRecommendationCache 清空 AI 推荐缓存（库结构变化后调用）。
 // 与 invalidateDashboardStatsCache / purgeReadingPathCaches 并列，让删库那三行读起来是一件事。

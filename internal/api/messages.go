@@ -23,6 +23,7 @@ var apiMessages = map[string]map[string]string{
 		"koreader.task.match_apply_started":     "KOReader 匹配规则应用任务已启动",
 		"koreader.task.reconcile_started":       "未匹配同步记录重关联已启动",
 
+		"maintenance.initials_rebuilt":              "首字母索引重建完成",
 		"maintenance.search_index_rebuilt":          "搜索索引已在线重建，并已触发全库重新建立索引。",
 		"maintenance.thumbnails_rebuilding":         "当前的所有缩略图缓存已彻底撕毁，后台已发起全量静默遍历来重制封面。",
 		"maintenance.cover_cleanup_started":         "已在后台启动无效封面资源清理任务。",
@@ -81,6 +82,7 @@ var apiMessages = map[string]map[string]string{
 		"koreader.task.match_apply_started":     "KOReader match-rule apply task started",
 		"koreader.task.reconcile_started":       "Reconcile of unmatched sync records started",
 
+		"maintenance.initials_rebuilt":              "Rebuilt initial letters successfully",
 		"maintenance.search_index_rebuilt":          "Search index rebuilt online; a full re-index has been triggered.",
 		"maintenance.thumbnails_rebuilding":         "All thumbnail caches were cleared; a full background sweep is regenerating covers.",
 		"maintenance.cover_cleanup_started":         "Started a background task to clean up orphaned cover assets.",
@@ -122,7 +124,7 @@ var apiMessages = map[string]map[string]string{
 
 // messageTables are every message table apiText reads. A family whose refusals have their own texts
 // keeps them in its own table beside its refusal table and adds it here; a key lives in one table.
-var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages}
+var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages}
 
 // apiText 返回给定 locale 的 API 响应文案；未知 locale/key 回退 zh-CN，再回退 key 本身。
 // 语义与 opdsText 一致。

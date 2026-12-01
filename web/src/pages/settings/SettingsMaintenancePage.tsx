@@ -1,46 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
+import type { PageCacheStats, StorageIODiagnosticsResponse } from '../../api/generated';
 import { AlertTriangle, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettingsMaintenance } from '../../features/settings-actions/useSettingsMaintenance';
 import { useEvidencePrefetch } from '../../features/identification/useEvidencePrefetch';
 import { SettingsPageIntro, sectionClassName } from './shared';
-
-interface PageCacheStats {
-  path: string;
-  file_size: number;
-  file_count: number;
-}
-
-interface StorageIODiagnostics {
-  cache_dir: string;
-  cache_volume: string;
-  same_disk_caches: number;
-  recent_scan_archive_open_rate: number;
-  recent_cover_archive_open_rate: number;
-  recent_thumbnail_write_ms: number;
-  scheduler: Array<{
-    volume_key: string;
-    active: number;
-    limit: number;
-    reader_active: number;
-    reader_waiting: number;
-    background_waiting: number;
-    background_paused: boolean;
-    pause_reason?: string;
-  }>;
-  libraries: Array<{
-    id: number;
-    name: string;
-    path: string;
-    volume_key: string;
-    storage_profile: string;
-    cache_on_same_volume: boolean;
-    disable_same_disk_page_cache: boolean;
-    heavy_background_concurrency: number;
-  }>;
-}
 
 function formatBytes(value: number) {
   if (!Number.isFinite(value) || value <= 0) return '0 B';
@@ -65,7 +31,7 @@ export function SettingsMaintenancePage() {
   const { handleAction, showToast } = useSettingsMaintenance();
   const startPrefetch = useEvidencePrefetch();
   const [pageCacheStats, setPageCacheStats] = useState<PageCacheStats | null>(null);
-  const [storageIO, setStorageIO] = useState<StorageIODiagnostics | null>(null);
+  const [storageIO, setStorageIO] = useState<StorageIODiagnosticsResponse | null>(null);
   const [loadingPageCache, setLoadingPageCache] = useState(false);
   const [loadingStorageIO, setLoadingStorageIO] = useState(false);
   const [clearingPageCache, setClearingPageCache] = useState(false);
@@ -91,7 +57,7 @@ export function SettingsMaintenancePage() {
     try {
       const res = await fetch('/api/system/storage-io', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       await throwIfNotOk(res);
-      setStorageIO((await res.json()) as StorageIODiagnostics);
+      setStorageIO((await res.json()) as StorageIODiagnosticsResponse);
     } catch (error) {
       console.error(error);
       showToast(t('settings.maintenance.storageIOFailed'), 'error');

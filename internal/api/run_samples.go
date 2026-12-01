@@ -4,7 +4,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -60,22 +59,12 @@ type RunSamplesResponse struct {
 func sampleIntervalOf(cfg config.Config) time.Duration { return runtime.SampleInterval(cfg) }
 
 // getRunSamples 取一条运行的吞吐曲线。
-func (c *runsHTTP) getRunSamples(w http.ResponseWriter, r *http.Request) {
+func (c *runsHTTP) getRunSamples(r *http.Request) (RunSamplesResponse, error) {
 	runID, err := parseID(r, "runID")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid run ID")
-		return
+		return RunSamplesResponse{}, err
 	}
-	response, err := c.taskEngine.runSamples(r.Context(), runID, c.currentConfig().Tasks.RetainSampleDays)
-	if err != nil {
-		if errors.Is(err, task.ErrRunNotFound) {
-			jsonError(w, http.StatusNotFound, "Run not found")
-			return
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to load run samples")
-		return
-	}
-	jsonResponse(w, http.StatusOK, response)
+	return c.taskEngine.runSamples(r.Context(), runID, c.currentConfig().Tasks.RetainSampleDays)
 }
 
 // runSamples 取这条运行的采样点，并把界面用来说实话的那三样一起交出去：取点间隔、保留天数，

@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { StorageFailureResponse } from '../../api/generated';
+import type { RefusalCode, StorageFailure } from '../../api/generated';
 import { fetchStub, jsonResponse, networkError, type StubReply } from '../../test/fetchStub';
 import { loadLocaleMessages, translateInLocale } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -19,10 +19,12 @@ import { useReaderBookData } from './useReaderBookData';
 
 const BOOK_ID = '3108127';
 
-// 后端在盘掉了时下发的响应体（storage_diagnosis.go 的 StorageFailureResponse）。
-const OFFLINE_BODY: StorageFailureResponse = {
-  error: 'Library "dmzj" (G:\\dmzj) is unreachable; check that the storage is connected',
-  reason: 'storage_offline',
+// 后端在盘掉了时下发的拒绝：code 加上详情 StorageFailure（storage_diagnosis.go）。
+type StorageRefusal = StorageFailure & { code: RefusalCode; error: string };
+
+const OFFLINE_BODY: StorageRefusal = {
+  code: 'storage_offline',
+  error: '这本书所在的存储现在读不到。',
   library_id: 4,
   library_name: 'dmzj',
   library_path: 'G:\\dmzj',
@@ -103,9 +105,9 @@ describe('useReaderBookData 的失败路径', () => {
   });
 
   it('单本文件缺失与存储离线给出的是不同的话', async () => {
-    const missing: StorageFailureResponse = {
-      error: 'Book file is missing on disk: E:\\bilicomic\\S\\v01.zip',
-      reason: 'file_missing',
+    const missing: StorageRefusal = {
+      code: 'file_missing',
+      error: '这本书的文件已经不在磁盘上了。',
       library_id: 1,
       library_name: 'bilicomic',
       library_path: 'E:\\bilicomic',
@@ -122,9 +124,9 @@ describe('useReaderBookData 的失败路径', () => {
   });
 
   it('归档损坏是第三种说法', async () => {
-    const broken: StorageFailureResponse = {
-      error: 'Book archive cannot be read (corrupt, encrypted or empty): E:\\m\\S\\v01.cbz',
-      reason: 'archive_unreadable',
+    const broken: StorageRefusal = {
+      code: 'archive_unreadable',
+      error: '这本书的归档打不开。',
       library_id: 2,
       library_name: 'manga',
       library_path: 'E:\\m',

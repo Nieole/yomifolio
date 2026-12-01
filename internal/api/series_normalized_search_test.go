@@ -92,7 +92,7 @@ func (f *normalizedSearchHTTP) requestContext(t *testing.T, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != 200 {
+	if resp.StatusCode/100 != 2 {
 		t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, b)
 	}
 	return b
