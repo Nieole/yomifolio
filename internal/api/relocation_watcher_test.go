@@ -72,7 +72,7 @@ func TestRelocationKeepsIndependentNestedLibraryWatching(t *testing.T) {
 				}
 				// Replace the watcher at its application owner as well as the HTTP fixture reference.
 				c.runtime.Watcher = c.watcher
-				c.watcher.Start(func(string) {})
+				c.watcher.Start()
 				body, _ := json.Marshal(map[string]string{"source_root": filepath.Clean(strings.Replace(lib.Path, "/SOURCE", "/source", 1)), "target_root": target})
 				rec := httptest.NewRecorder()
 				c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))

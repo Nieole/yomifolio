@@ -26,9 +26,8 @@ type Store interface {
 	ListBooksMissingQuickHashBatch(context.Context, int64, int) ([]database.BookIdentityCandidate, error)
 }
 
-// Effects publishes completed maintenance changes.
+// Effects warms derived statistics after completed maintenance.
 type Effects struct {
-	Publish   func(string)
 	WarmStats func(string)
 }
 
@@ -46,9 +45,6 @@ type Service struct {
 
 // New binds complete capabilities before launches and restart replay.
 func New(runs *application.Runs, store Store, scans *scanning.Service, reader *koreader.Service, cfg func() config.Config, effects Effects) *Service {
-	if effects.Publish == nil {
-		effects.Publish = func(string) {}
-	}
 	if effects.WarmStats == nil {
 		effects.WarmStats = func(string) {}
 	}

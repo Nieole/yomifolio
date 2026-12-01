@@ -3358,7 +3358,7 @@ func TestDashboardStatsCacheAvoidsRepeatedStoreQueriesAndInvalidates(t *testing.
 		t.Fatalf("unexpected cached dashboard stats: first=%+v second=%+v", first, second)
 	}
 
-	controller.handleScannerBatchEvent("batch_inserted")
+	controller.handleScannerBatchEvent(1, "batch_inserted")
 	_ = fetchStats()
 	if counting.structuralStatsCalls != 2 {
 		t.Fatalf("expected scanner batch event to invalidate structural cache, got %d structural calls", counting.structuralStatsCalls)

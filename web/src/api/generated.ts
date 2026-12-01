@@ -326,6 +326,14 @@ export interface Publication {
   restart_required: string[];
 }
 
+export interface Refresh {
+  areas?: RefreshArea[];
+  library_id?: number;
+  series_id?: number;
+}
+
+export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
+
 export interface RelationChange {
   id: number;
   source_series_id: number;
@@ -595,6 +603,8 @@ export interface SeriesIdentification {
   owner_review?: OwnerReview;
   evidence?: EvidencePacket;
 }
+
+export type ServerEventName = "refresh" | "run_snapshot" | "run_live";
 
 export interface SiteRating {
   value: number;

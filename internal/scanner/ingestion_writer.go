@@ -30,7 +30,7 @@ type ingestionWriter struct {
 	progress        *scanProgressReporter
 	renames         *renameIndex
 	refreshInterval time.Duration
-	onBatch         func(string)
+	onBatch         func(libraryID int64, action string)
 	onAdded         func(context.Context, []AddedBook)
 	onCreated       func(context.Context, []int64)
 	enqueueCovers   func(context.Context, []coverJob)
@@ -277,7 +277,7 @@ func (w *ingestionWriter) consume(ctx context.Context, results <-chan interprete
 			}
 			dirty.touch(committed.seriesIDs)
 			if w.onBatch != nil {
-				w.onBatch("batch_inserted")
+				w.onBatch(w.libraryID, "batch_inserted")
 			}
 			w.progress.publish("queueing_covers", "", true)
 			w.enqueueCovers(ctx, committed.covers)
@@ -297,7 +297,7 @@ func (w *ingestionWriter) consume(ctx context.Context, results <-chan interprete
 				flush()
 				dirty.drain(ctx, w.metrics)
 				if w.onBatch != nil {
-					w.onBatch("scan_completed")
+					w.onBatch(w.libraryID, "scan_completed")
 				}
 				return
 			}
