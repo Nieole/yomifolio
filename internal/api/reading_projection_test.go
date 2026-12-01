@@ -71,6 +71,15 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 		}
 		return rec.Body.Bytes()
 	}
+	// view reads one of the reader family's typed routes as user.
+	view := func(user database.User, path string) []byte {
+		t.Helper()
+		rec := serveReaderViews(c, withUserContext(httptest.NewRequest(http.MethodGet, path, nil), user))
+		if rec.Code != 200 {
+			t.Fatalf("GET %s: %d %s", path, rec.Code, rec.Body.String())
+		}
+		return rec.Body.Bytes()
+	}
 	stages := []struct {
 		name      string
 		page      int64
@@ -129,7 +138,7 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 					t.Fatal(err)
 				}
 				var summary SeriesContinue
-				if err = json.Unmarshal(run(c.reader.getSeriesContinueEndpoint, user, "seriesId", series.ID, "/"), &summary); err != nil {
+				if err = json.Unmarshal(view(user, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/continue"), &summary); err != nil {
 					t.Fatal(err)
 				}
 				if len(books) != 1 || books[0].LastReadPage != detail.LastReadPage || books[0].IsRead != detail.IsRead || detail.LastReadPage.Int64 != wantPage || detail.IsRead != (wantCompleted && pageCount == 0) || summary.ReadPages != wantPage || (summary.ReadBooks == 1) != wantCompleted {
@@ -168,13 +177,11 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 				if len(feed.Entries) != 1 {
 					t.Fatalf("OPDS books=%+v", feed.Entries)
 				}
-				var search struct {
-					Items []database.SearchSeriesPagedRow `json:"items"`
-				}
-				if err = json.Unmarshal(run(c.reader.searchSeriesPaged, user, "", 0, "/?libraryId="+strconv.FormatInt(lib.ID, 10)), &search); err != nil {
+				var search SeriesPage
+				if err = json.Unmarshal(view(user, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)), &search); err != nil {
 					t.Fatal(err)
 				}
-				if len(search.Items) != 1 || int64(search.Items[0].ReadCount) != wantPage {
+				if len(search.Items) != 1 || search.Items[0].ReadPages != wantPage {
 					t.Fatalf("search=%+v", search.Items)
 				}
 				activityAfter, activityErr := store.GetUserActivityHeatmap(ctx, user.ID, "-365 days")

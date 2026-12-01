@@ -23,10 +23,10 @@ import (
 )
 
 type seriesSearchBody struct {
-	Items      []database.SearchSeriesPagedRow `json:"items"`
-	Total      int                             `json:"total"`
-	NextCursor string                          `json:"next_cursor"`
-	HasMore    bool                            `json:"has_more"`
+	Items      []SeriesListItem `json:"items"`
+	Total      int              `json:"total"`
+	NextCursor string           `json:"next_cursor"`
+	HasMore    bool             `json:"has_more"`
 }
 
 // failingCursorStore 让游标查询按「服务端自己坏了」的方式失败，其余调用照旧走真库。
@@ -64,8 +64,7 @@ func doSeriesSearch(t *testing.T, controller *apiFixture, query string) (int, se
 	slog.SetDefault(slog.New(capture))
 	defer slog.SetDefault(previous)
 
-	rec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(rec, httptest.NewRequest(http.MethodGet, "/api/series/search?"+query, nil))
+	rec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/search?"+query, nil))
 	var body seriesSearchBody
 	if rec.Code == http.StatusOK {
 		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
@@ -84,7 +83,7 @@ func hasErrorLog(records []slog.Record) bool {
 	return false
 }
 
-func seriesNames(rows []database.SearchSeriesPagedRow) []string {
+func seriesNames(rows []SeriesListItem) []string {
 	names := make([]string, 0, len(rows))
 	for _, r := range rows {
 		names = append(names, r.Name)

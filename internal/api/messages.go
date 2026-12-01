@@ -46,8 +46,6 @@ var apiMessages = map[string]map[string]string{
 		"auth.admin_required":           "仅管理员可执行此操作。",
 		"auth.password_change_required": "请先修改初始密码后再继续。",
 
-		"review.rating_range": "评分需在 0 到 5 之间。",
-
 		"ai_grouping.collection.series_gone": "这条候选合集里的系列都已从库中删除，建不出合集，请驳回它。",
 	},
 	"en-US": {
@@ -94,15 +92,13 @@ var apiMessages = map[string]map[string]string{
 		"auth.admin_required":           "Only an administrator can perform this action.",
 		"auth.password_change_required": "You must change your initial password before continuing.",
 
-		"review.rating_range": "Rating must be between 0 and 5.",
-
 		"ai_grouping.collection.series_gone": "Every series in this proposed collection has been deleted from the library, so nothing can be created — reject it.",
 	},
 }
 
 // messageTables are every message table apiText reads. A family whose refusals have their own texts
 // keeps them in its own table beside its refusal table and adds it here; a key lives in one table.
-var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages}
+var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages}
 
 // apiText 返回给定 locale 的 API 响应文案；未知 locale/key 回退 zh-CN，再回退 key 本身。
 // 语义与 opdsText 一致。

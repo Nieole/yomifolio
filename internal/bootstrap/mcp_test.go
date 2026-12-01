@@ -181,7 +181,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		t.Fatalf("removed image permission: %+v %v", deniedImage, e)
 	}
 	// Cookie catalogue reading remains unaffected by MCP restrictions.
-	if web := request("GET", fmt.Sprintf("/api/series/%d", hidden.ID), ""); web.Code != 200 {
+	if web := request("GET", fmt.Sprintf("/api/series/info/%d", hidden.ID), ""); web.Code != 200 {
 		t.Fatalf("web catalogue changed %d %s", web.Code, web.Body)
 	}
 	revoked := request("DELETE", "/api/mcp/credentials/"+credential.ID, "")

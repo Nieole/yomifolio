@@ -13,6 +13,7 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		// 首次建管理员前，其余管理端点也必须拒绝访问。
 		r.Use(admin.authGate)
 		admin.mount(r)
+		c.reader.mountSearch(r)
 		c.reader.setupRootRoutes(r)
 		c.reader.setupMihonRoutes(r)
 		c.organizationHTTP.setupRootRoutes(r)
@@ -67,17 +68,14 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		})
 
 		r.Route("/tags", func(r chi.Router) {
-			c.reader.setupTagsRoutes(r)
+			c.reader.mountTagViews(r)
 
 			r.Patch("/{tagId}", c.catalogue.renameTag)
 			r.Post("/{tagId}/merge", c.catalogue.mergeTag)
 			r.Delete("/{tagId}", c.catalogue.deleteTag)
 		})
 
-		r.Route("/authors", func(r chi.Router) {
-			c.reader.setupAuthorsRoutes(r)
-
-		})
+		r.Route("/authors", c.reader.mountAuthorViews)
 
 		f.storage.mountStorageIO(r)
 		c.content.mountPageCache(r)

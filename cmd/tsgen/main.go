@@ -35,7 +35,6 @@ var unmigratedTargets = []reflect.Type{
 	reflect.TypeOf(delegated.Restrictions{}),
 	reflect.TypeOf(delegated.Credential{}),
 	reflect.TypeOf(delegated.IssuedCredential{}),
-	reflect.TypeOf(api.SearchResult{}),
 	reflect.TypeOf(api.RelocationSourceRoots{}),
 	reflect.TypeOf(api.RelocationDetails{}),
 	reflect.TypeOf(api.RelocationOperation{}),

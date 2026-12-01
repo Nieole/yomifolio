@@ -819,6 +819,35 @@ export interface Publication {
   restart_required: string[];
 }
 
+export interface RecentSeries {
+  id: number;
+  library_id: number;
+  name: string;
+  title: string | null;
+  summary: string | null;
+  publisher: string | null;
+  status: string | null;
+  rating: number | null;
+  language: string | null;
+  locked_fields: string | null;
+  name_initial: string;
+  path: string;
+  created_at: string;
+  updated_at: string;
+  is_favorite: boolean;
+  volume_count: number;
+  book_count: number;
+  total_pages: number;
+  cover_path: string | null;
+  recent_book_id: number;
+  last_read_at: string | null;
+  last_read_page: number | null;
+}
+
+export interface RecentSeriesList {
+  items: RecentSeries[];
+}
+
 export interface Refresh {
   areas?: RefreshArea[];
   library_id?: number;
@@ -827,7 +856,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;
@@ -1168,6 +1197,11 @@ export interface SeriesContinue {
   read_pages: number;
 }
 
+export interface SeriesCustomFieldView {
+  key: string;
+  value: string;
+}
+
 export interface SeriesFailedTaskSummary {
   count: number;
   latest_at?: string;
@@ -1189,6 +1223,32 @@ export interface SeriesLinkView {
   id: number;
   name: string;
   url: string;
+}
+
+export interface SeriesListItem {
+  id: number;
+  library_id: number;
+  name: string;
+  title: string | null;
+  summary: string | null;
+  publisher: string | null;
+  status: string | null;
+  rating: number | null;
+  language: string | null;
+  locked_fields: string | null;
+  name_initial: string;
+  path: string;
+  created_at: string;
+  updated_at: string;
+  is_favorite: boolean;
+  volume_count: number;
+  book_count: number;
+  total_pages: number;
+  cover_path: string | null;
+  read_pages: number;
+  last_read_at: string | null;
+  last_read_book_id: number | null;
+  last_read_page: number | null;
 }
 
 export interface SeriesMetadata {
@@ -1218,11 +1278,32 @@ export interface SeriesMetadataSummary {
   provenance_count: number;
 }
 
+export interface SeriesPage {
+  items: SeriesListItem[];
+  total: number;
+  page: number;
+  limit: number;
+  next_cursor: string;
+  has_more: boolean;
+}
+
 export interface SeriesRelation {
   id: number;
   target_series_id: number;
   target_series_name: string;
   relation_type: string;
+}
+
+export interface SeriesReviewInput {
+  rating: number | null;
+  review: string;
+}
+
+export interface SeriesReviewView {
+  exists: boolean;
+  rating: number | null;
+  review: string;
+  updated_at: string | null;
 }
 
 export interface SeriesView {
@@ -1469,6 +1550,12 @@ export interface TagPolicy {
   min_votes: number;
   blocklist: string[];
   max_per_series: number;
+}
+
+export interface TagUsageView {
+  id: number;
+  name: string;
+  series_count: number;
 }
 
 export interface TagView {

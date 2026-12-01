@@ -997,8 +997,7 @@ func TestSearchBooksHandler(t *testing.T) {
 		_, _, book := seedBookFixture(t, store, rootDir, "Library A", "Alpha", "Alpha Volume 01.cbz", 10)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/search?q=Alpha&target=book", nil)
-		rec := httptest.NewRecorder()
-		controller.reader.searchBooks(rec, req)
+		rec := serveReaderViews(controller, req)
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200, got %d", rec.Code)
@@ -1038,8 +1037,7 @@ func TestSearchKeepsFixedTierScores(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/search?q=Naruto&target=book", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.searchBooks(rec, req)
+	rec := serveReaderViews(controller, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -1092,8 +1090,7 @@ func TestSearchHydratesCoversFromDB(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/search?q=Beta&target=all", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.searchBooks(rec, req)
+	rec := serveReaderViews(controller, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -1226,8 +1223,7 @@ func TestRebuildIndexKeepsSearchUsable(t *testing.T) {
 	}
 
 	searchReq := httptest.NewRequest(http.MethodGet, "/api/search?q=Reindexed&target=book", nil)
-	searchRec := httptest.NewRecorder()
-	controller.reader.searchBooks(searchRec, searchReq)
+	searchRec := serveReaderViews(controller, searchReq)
 
 	if searchRec.Code != http.StatusOK {
 		t.Fatalf("expected search to keep working, got %d", searchRec.Code)
@@ -1273,33 +1269,30 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		t.Fatalf("expected update series 200, got %d", updateRec.Code)
 	}
 
-	infoRec := httptest.NewRecorder()
-	controller.reader.getSeriesInfo(infoRec, requestWithRouteParam(http.MethodGet, "/api/series/1", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-
+	seriesPath := "/api/series/" + strconv.FormatInt(series.ID, 10)
+	infoRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/info/"+strconv.FormatInt(series.ID, 10), nil))
 	if infoRec.Code != http.StatusOK {
 		t.Fatalf("expected get series info 200, got %d", infoRec.Code)
 	}
-
-	var info database.Series
+	var info SeriesView
 	if err := json.NewDecoder(infoRec.Body).Decode(&info); err != nil {
 		t.Fatalf("decode series info failed: %v", err)
 	}
-	if !info.Title.Valid || info.Title.String != "Alpha Display" {
-		t.Fatalf("expected updated title, got %+v", info.Title)
+	if info.Title == nil || *info.Title != "Alpha Display" {
+		t.Fatalf("expected updated title, got %v", info.Title)
 	}
-	if !info.Summary.Valid || info.Summary.String != "Updated summary" {
-		t.Fatalf("expected updated summary, got %+v", info.Summary)
+	if info.Summary == nil || *info.Summary != "Updated summary" {
+		t.Fatalf("expected updated summary, got %v", info.Summary)
 	}
-	if !info.Publisher.Valid || info.Publisher.String != "Test Publisher" {
-		t.Fatalf("expected updated publisher, got %+v", info.Publisher)
+	if info.Publisher == nil || *info.Publisher != "Test Publisher" {
+		t.Fatalf("expected updated publisher, got %v", info.Publisher)
 	}
 
-	tagsRec := httptest.NewRecorder()
-	controller.reader.getSeriesTags(tagsRec, requestWithRouteParam(http.MethodGet, "/api/series/1/tags", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	tagsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, seriesPath+"/tags", nil))
 	if tagsRec.Code != http.StatusOK {
 		t.Fatalf("expected get series tags 200, got %d", tagsRec.Code)
 	}
-	var tags []database.Tag
+	var tags []TagView
 	if err := json.NewDecoder(tagsRec.Body).Decode(&tags); err != nil {
 		t.Fatalf("decode series tags failed: %v", err)
 	}
@@ -1307,12 +1300,11 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		t.Fatalf("expected 2 tags, got %d", len(tags))
 	}
 
-	authorsRec := httptest.NewRecorder()
-	controller.reader.getSeriesAuthors(authorsRec, requestWithRouteParam(http.MethodGet, "/api/series/1/authors", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	authorsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, seriesPath+"/authors", nil))
 	if authorsRec.Code != http.StatusOK {
 		t.Fatalf("expected get series authors 200, got %d", authorsRec.Code)
 	}
-	var authors []database.Author
+	var authors []AuthorView
 	if err := json.NewDecoder(authorsRec.Body).Decode(&authors); err != nil {
 		t.Fatalf("decode series authors failed: %v", err)
 	}
@@ -1320,12 +1312,11 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		t.Fatalf("expected 2 authors, got %d", len(authors))
 	}
 
-	linksRec := httptest.NewRecorder()
-	controller.reader.getSeriesLinks(linksRec, requestWithRouteParam(http.MethodGet, "/api/series/1/links", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	linksRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, seriesPath+"/links", nil))
 	if linksRec.Code != http.StatusOK {
 		t.Fatalf("expected get series links 200, got %d", linksRec.Code)
 	}
-	var links []database.SeriesLink
+	var links []SeriesLinkView
 	if err := json.NewDecoder(linksRec.Body).Decode(&links); err != nil {
 		t.Fatalf("decode series links failed: %v", err)
 	}
@@ -1381,7 +1372,11 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 
 	// 本用例先前经 updateSeriesInfo 锁了 title/summary，而锁定字段不入队（入队了也会在
 	// apply 时被丢弃）。补一个未锁定的 publisher 提案，「系列上下文带出待审记录」才有东西可断言。
-	if _, err := controller.proposals.Queue(context.Background(), info, &metadata.SeriesMetadata{
+	stored, err := store.GetSeries(context.Background(), series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := controller.proposals.Queue(context.Background(), stored, &metadata.SeriesMetadata{
 		Provider:   "bangumi",
 		Title:      "Alpha Metadata",
 		Summary:    "Reviewed summary",
@@ -1517,50 +1512,6 @@ func TestOpenSeriesDirectory(t *testing.T) {
 	}
 }
 
-func TestLibraryAndSeriesReadEndpoints(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-
-	seriesRec := httptest.NewRecorder()
-	controller.reader.getSeriesByLibrary(seriesRec, requestWithRouteParam(http.MethodGet, "/api/libraries/1/series", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-	if seriesRec.Code != http.StatusOK {
-		t.Fatalf("expected get series by library 200, got %d", seriesRec.Code)
-	}
-	var seriesRows []database.ListSeriesByLibraryRow
-	if err := json.NewDecoder(seriesRec.Body).Decode(&seriesRows); err != nil {
-		t.Fatalf("decode series by library failed: %v", err)
-	}
-	if len(seriesRows) != 1 || seriesRows[0].ID != series.ID {
-		t.Fatalf("unexpected series rows: %+v", seriesRows)
-	}
-
-	searchReq := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=5&page=1", nil)
-	searchRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(searchRec, searchReq)
-	if searchRec.Code != http.StatusOK {
-		t.Fatalf("expected search series paged 200, got %d", searchRec.Code)
-	}
-	var searchResp struct {
-		Items []database.SearchSeriesPagedRow `json:"items"`
-		Total int                             `json:"total"`
-		Page  int                             `json:"page"`
-		Limit int                             `json:"limit"`
-	}
-	if err := json.NewDecoder(searchRec.Body).Decode(&searchResp); err != nil {
-		t.Fatalf("decode search series response failed: %v", err)
-	}
-	if searchResp.Total != 1 || len(searchResp.Items) != 1 || searchResp.Items[0].ID != series.ID {
-		t.Fatalf("unexpected search response: %+v", searchResp)
-	}
-
-	invalidReq := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId=bad", nil)
-	invalidRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(invalidRec, invalidReq)
-	if invalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid library id 400, got %d", invalidRec.Code)
-	}
-}
-
 func TestSearchSeriesPagedFiltersChineseInitials(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	lib, _, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
@@ -1584,17 +1535,16 @@ func TestSearchSeriesPagedFiltersChineseInitials(t *testing.T) {
 	oSeries := createSeries("folder-o", "— One Piece")
 	hashSeries := createSeries("folder-hash", "12345...")
 
-	requestSearch := func(letter string) []database.SearchSeriesPagedRow {
+	requestSearch := func(letter string) []SeriesListItem {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10&page=1&letter="+letter, nil)
-		rec := httptest.NewRecorder()
-		controller.reader.searchSeriesPaged(rec, req)
+		rec := serveReaderViews(controller, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected search %s 200, got %d body=%s", letter, rec.Code, rec.Body.String())
 		}
 		var resp struct {
-			Items []database.SearchSeriesPagedRow `json:"items"`
-			Total int                             `json:"total"`
+			Items []SeriesListItem `json:"items"`
+			Total int              `json:"total"`
 		}
 		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 			t.Fatalf("decode search %s failed: %v", letter, err)
@@ -1654,12 +1604,11 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("expected update series 200, got %d", updateRec.Code)
 	}
 
-	allTagsRec := httptest.NewRecorder()
-	controller.reader.getAllTags(allTagsRec, httptest.NewRequest(http.MethodGet, "/api/tags", nil))
+	allTagsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/tags/all", nil))
 	if allTagsRec.Code != http.StatusOK {
 		t.Fatalf("expected get all tags 200, got %d", allTagsRec.Code)
 	}
-	var tags []database.Tag
+	var tags []TagUsageView
 	if err := json.NewDecoder(allTagsRec.Body).Decode(&tags); err != nil {
 		t.Fatalf("decode all tags failed: %v", err)
 	}
@@ -1667,12 +1616,11 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("expected 2 tags, got %d", len(tags))
 	}
 
-	allAuthorsRec := httptest.NewRecorder()
-	controller.reader.getAllAuthors(allAuthorsRec, httptest.NewRequest(http.MethodGet, "/api/authors", nil))
+	allAuthorsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/authors/all", nil))
 	if allAuthorsRec.Code != http.StatusOK {
 		t.Fatalf("expected get all authors 200, got %d", allAuthorsRec.Code)
 	}
-	var authors []database.Author
+	var authors []AuthorView
 	if err := json.NewDecoder(allAuthorsRec.Body).Decode(&authors); err != nil {
 		t.Fatalf("decode all authors failed: %v", err)
 	}
@@ -1680,12 +1628,11 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("unexpected authors payload: %+v", authors)
 	}
 
-	searchTagsRec := httptest.NewRecorder()
-	controller.reader.searchTags(searchTagsRec, httptest.NewRequest(http.MethodGet, "/api/tags/search?q=mys&limit=5", nil))
+	searchTagsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/tags/search?q=mys&limit=5", nil))
 	if searchTagsRec.Code != http.StatusOK {
 		t.Fatalf("expected search tags 200, got %d", searchTagsRec.Code)
 	}
-	var searchedTags []database.Tag
+	var searchedTags []TagView
 	if err := json.NewDecoder(searchTagsRec.Body).Decode(&searchedTags); err != nil {
 		t.Fatalf("decode searched tags failed: %v", err)
 	}
@@ -1693,12 +1640,11 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("unexpected searched tags payload: %+v", searchedTags)
 	}
 
-	searchAuthorsRec := httptest.NewRecorder()
-	controller.reader.searchAuthors(searchAuthorsRec, httptest.NewRequest(http.MethodGet, "/api/authors/search?q=writer&limit=5", nil))
+	searchAuthorsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/authors/search?q=writer&limit=5", nil))
 	if searchAuthorsRec.Code != http.StatusOK {
 		t.Fatalf("expected search authors 200, got %d", searchAuthorsRec.Code)
 	}
-	var searchedAuthors []database.Author
+	var searchedAuthors []AuthorView
 	if err := json.NewDecoder(searchAuthorsRec.Body).Decode(&searchedAuthors); err != nil {
 		t.Fatalf("decode searched authors failed: %v", err)
 	}
@@ -1857,14 +1803,13 @@ func TestSearchSeriesPagedSupportsAdditionalSortFields(t *testing.T) {
 	assertFirst := func(sortBy string, expectedID int64) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10&page=1&sortBy="+sortBy, nil)
-		rec := httptest.NewRecorder()
-		controller.reader.searchSeriesPaged(rec, req)
+		rec := serveReaderViews(controller, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for sort %s, got %d body=%s", sortBy, rec.Code, rec.Body.String())
 		}
 
 		var resp struct {
-			Items []database.SearchSeriesPagedRow `json:"items"`
+			Items []SeriesListItem `json:"items"`
 		}
 		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 			t.Fatalf("decode search response for %s failed: %v", sortBy, err)
@@ -1903,16 +1848,15 @@ func TestSearchSeriesPagedReturnsAndAcceptsCursor(t *testing.T) {
 	}
 
 	firstReq := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=1&page=1&sortBy=name_asc", nil)
-	firstRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(firstRec, firstReq)
+	firstRec := serveReaderViews(controller, firstReq)
 	if firstRec.Code != http.StatusOK {
 		t.Fatalf("expected first page 200, got %d body=%s", firstRec.Code, firstRec.Body.String())
 	}
 	var firstResp struct {
-		Items      []database.SearchSeriesPagedRow `json:"items"`
-		Total      int                             `json:"total"`
-		NextCursor string                          `json:"next_cursor"`
-		HasMore    bool                            `json:"has_more"`
+		Items      []SeriesListItem `json:"items"`
+		Total      int              `json:"total"`
+		NextCursor string           `json:"next_cursor"`
+		HasMore    bool             `json:"has_more"`
 	}
 	if err := json.NewDecoder(firstRec.Body).Decode(&firstResp); err != nil {
 		t.Fatalf("decode first response failed: %v", err)
@@ -1923,16 +1867,15 @@ func TestSearchSeriesPagedReturnsAndAcceptsCursor(t *testing.T) {
 
 	secondURL := "/api/series/search?libraryId=" + strconv.FormatInt(lib.ID, 10) + "&limit=1&page=2&sortBy=name_asc&cursor=" + url.QueryEscape(firstResp.NextCursor)
 	secondReq := httptest.NewRequest(http.MethodGet, secondURL, nil)
-	secondRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(secondRec, secondReq)
+	secondRec := serveReaderViews(controller, secondReq)
 	if secondRec.Code != http.StatusOK {
 		t.Fatalf("expected cursor page 200, got %d body=%s", secondRec.Code, secondRec.Body.String())
 	}
 	var secondResp struct {
-		Items      []database.SearchSeriesPagedRow `json:"items"`
-		Total      int                             `json:"total"`
-		NextCursor string                          `json:"next_cursor"`
-		HasMore    bool                            `json:"has_more"`
+		Items      []SeriesListItem `json:"items"`
+		Total      int              `json:"total"`
+		NextCursor string           `json:"next_cursor"`
+		HasMore    bool             `json:"has_more"`
 	}
 	if err := json.NewDecoder(secondRec.Body).Decode(&secondResp); err != nil {
 		t.Fatalf("decode second response failed: %v", err)
@@ -1956,14 +1899,13 @@ func TestSearchSeriesPagedCapsLimit(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=1000000&page=1&sortBy=name_asc", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(rec, req)
+	rec := serveReaderViews(controller, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		Items []database.SearchSeriesPagedRow `json:"items"`
-		Limit int                             `json:"limit"`
+		Items []SeriesListItem `json:"items"`
+		Limit int              `json:"limit"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode failed: %v", err)
@@ -2358,20 +2300,8 @@ func TestExternalLibraryScanIgnoreExtensionOption(t *testing.T) {
 	}
 }
 
-func TestRecentReadValidationAndBrowseDirs(t *testing.T) {
+func TestBrowseDirs(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
-
-	missingLibraryRec := httptest.NewRecorder()
-	controller.reader.getRecentReadSeries(missingLibraryRec, httptest.NewRequest(http.MethodGet, "/api/series/recent", nil))
-	if missingLibraryRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected missing libraryId 400, got %d", missingLibraryRec.Code)
-	}
-
-	invalidLibraryRec := httptest.NewRecorder()
-	controller.reader.getRecentReadSeries(invalidLibraryRec, httptest.NewRequest(http.MethodGet, "/api/series/recent?libraryId=bad", nil))
-	if invalidLibraryRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid libraryId 400, got %d", invalidLibraryRec.Code)
-	}
 
 	rootDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(rootDir, "Beta"), 0o755); err != nil {
@@ -3167,8 +3097,7 @@ func TestRecentReadHandlersReturnUpdatedBooks(t *testing.T) {
 	}
 
 	recentSeriesReq := httptest.NewRequest(http.MethodGet, "/api/series/recent-read?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10", nil)
-	recentSeriesRec := httptest.NewRecorder()
-	controller.reader.getRecentReadSeries(recentSeriesRec, recentSeriesReq)
+	recentSeriesRec := serveReaderViews(controller, recentSeriesReq)
 	if recentSeriesRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 from recent series, got %d", recentSeriesRec.Code)
 	}
@@ -3940,8 +3869,7 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	thirdBook := seedBookInSeries(t, store, series, lib.ID, "03.cbz", 10)
 
 	// 全部未读：next_unread = first；read_books = 0；last_read_* 为零
-	rec := httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/continue", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	rec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/continue", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected continue 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -3975,8 +3903,7 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update second progress: %v", err)
 	}
-	rec = httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/continue", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	rec = serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/continue", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
@@ -4018,8 +3945,7 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update third progress: %v", err)
 	}
-	rec = httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/continue", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	rec = serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/continue", nil))
 	var c3 SeriesContinue
 	if err := json.NewDecoder(rec.Body).Decode(&c3); err != nil {
 		t.Fatalf("decode continue: %v", err)
@@ -4035,15 +3961,13 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	}
 
 	// 非法 ID
-	bad := httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(bad, requestWithRouteParam(http.MethodGet, "/api/series/bad/continue", nil, "seriesId", "bad"))
+	bad := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/bad/continue", nil))
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for invalid id, got %d", bad.Code)
 	}
 
 	// 不存在的系列
-	missing := httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(missing, requestWithRouteParam(http.MethodGet, "/api/series/9999/continue", nil, "seriesId", "9999"))
+	missing := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/9999/continue", nil))
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for missing series, got %d", missing.Code)
 	}

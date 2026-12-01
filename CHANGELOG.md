@@ -19,6 +19,8 @@
 - 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
 - 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
 - 有改动时只刷新受影响的页面：系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新，其他页面不受打扰。改变待审队列的改动（系列被识别、资料库被删除、AI 分组生成与应用）照样让开着的审核页和仪表盘的待审核横幅自己更新。
+- 从资料库书架对系列发起刮削时，弹窗按这个系列锁定的字段处理，锁定的字段不再被当成可改；此前书架读错了系列详情，锁定在书架发起的刮削里不生效。
+- 书架、系列短评与标签管理页读取失败时，提示随界面语言显示，不再附带「Failed to fetch series」这类英文原文；保存短评时评分越界的提示同样随界面语言。
 
 **`/api` 脚本**
 
@@ -38,6 +40,12 @@
 - 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
 - 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
 - `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
+- 系列列表与详情的空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`，错误一律带 `code`，`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。涉及 `GET /api/series/search`、`/api/series/recent-read`、`/api/series/info/{id}`、`/api/series/{id}/tags|authors|links|custom-fields|continue|review`、`/api/search`、`/api/tags/all|search`、`/api/authors/all|search`，成功状态码都不变：
+  - `GET /api/series/search` 的每一项是系列自身字段加 `cover_path`（没有封面为 `null`）、`read_pages`、`last_read_at`、`last_read_book_id`、`last_read_page`。改名：`read_count` → `read_pages`，`actual_book_count` → `book_count`；`total_pages` 改为数字；去掉 `tags_string`。`/api/series/recent-read` 的每一项同为系列自身字段加 `cover_path`、`recent_book_id`、`last_read_at`、`last_read_page`。
+  - 标签只剩 `id`、`name`（`/api/tags/all` 另带 `series_count`），作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`，都不再带 `created_at`。
+  - 短评的 `updated_at` 总在，没写过短评时为 `null`；`DELETE /api/series/{id}/review` 由 `{"status":"ok"}` 改为回删除后的短评（`exists: false`）。评分越界回 400 `invalid_rating`。
+  - 拒绝：`libraryId` 缺失或不是整数、识别状态不认得、全局搜索的 `target` 或 `limit` 不合法回 400 `invalid_query`；非管理员按识别状态筛选回 403 `admin_required`；系列不存在回 404 `series_not_found`；全局搜索的游标接不上照旧回 400 `invalid_search_cursor`。
+- 删除 `GET /api/series/{libraryId}`（按资料库列出全部系列，网页端已不再调用）；书架按页读 `GET /api/series/search?libraryId=…`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 
