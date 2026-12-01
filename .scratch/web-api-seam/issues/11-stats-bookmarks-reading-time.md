@@ -13,7 +13,7 @@
 - [x] 这些路由的错误改为拒绝行加中英文案键。
 - [x] 前端仪表盘、洞察、书签等消费处改用生成类型，对应的手写类型删除。
 - [x] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
