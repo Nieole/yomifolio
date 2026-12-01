@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { fetchStub } from '../../test/fetchStub';
-import { bookView, seriesContext } from '../../test/fixtures';
+import { bookView, readMarkResult, seriesContext } from '../../test/fixtures';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -45,7 +45,7 @@ function mockApi() {
     .on('GET', '/api/metadata/providers', [])
     .on('GET', '/api/series/1/context', CONTEXT)
     .on('GET', '/api/series/1/franchise', [])
-    .on('POST', '/api/books/bulk-progress', {});
+    .on('POST', '/api/books/bulk-progress', readMarkResult());
   return () => stub.requests('POST', '/api/books/bulk-progress').map((req) => req.body);
 }
 

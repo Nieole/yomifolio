@@ -2998,173 +2998,11 @@ func TestScanLibraryQueuesDuplicateTask(t *testing.T) {
 	}
 }
 
-func TestUpdateBookProgressClampsToPageCount(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 12)
-
-	reqBody := []byte(`{"page":999}`)
-	req := requestWithRouteParam(http.MethodPost, "/api/books/1/progress", reqBody, "bookId", strconv.FormatInt(book.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.reader.updateBookProgress(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-
-	updated, err := store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatalf("GetBook failed: %v", err)
-	}
-	if !updated.LastReadPage.Valid || updated.LastReadPage.Int64 != 12 {
-		t.Fatalf("expected clamped page 12, got %+v", updated.LastReadPage)
-	}
-}
-
-func TestProgressFactsRefreshSamePageAndLegacyReportsAreThrottled(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 12)
-	post := func(body []byte) string {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		controller.reader.updateBookProgress(rec, requestWithRouteParam(http.MethodPost, "/", body, "bookId", strconv.FormatInt(book.ID, 10)))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%d %s", rec.Code, rec.Body.String())
-		}
-		return statusOf(rec)
-	}
-	if got := post([]byte(`{"page":6}`)); got != "Progress updated" {
-		t.Fatal(got)
-	}
-	first, err := store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := post([]byte(`{"page":6}`)); got != "Progress unchanged" {
-		t.Fatal(got)
-	}
-	at := first.LastReadAt.Time.Add(time.Second)
-	body, err := json.Marshal(UpdateProgressRequest{Page: 6, UpdatedAt: &at, FactID: "same-page-new-reading"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := post(body); got != "Progress updated" {
-		t.Fatal(got)
-	}
-	if got := post(body); got != "Progress unchanged" {
-		t.Fatal(got)
-	}
-	updated, err := store.GetBook(context.Background(), book.ID)
-	if err != nil || !updated.LastReadAt.Time.Equal(at) || updated.LastReadPage.Int64 != 6 {
-		t.Fatalf("book=%+v err=%v", updated, err)
-	}
-}
-func TestBulkUpdateBookProgressMarksReadAndUnread(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 8)
-
-	readReq := httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress", bytes.NewReader([]byte(`{"book_ids":[`+strconv.FormatInt(book.ID, 10)+`],"is_read":true}`)))
-	readRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateBookProgress(readRec, readReq)
-
-	if readRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking read, got %d", readRec.Code)
-	}
-
-	updated, err := store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatalf("GetBook failed: %v", err)
-	}
-	if !updated.LastReadPage.Valid || updated.LastReadPage.Int64 != 8 {
-		t.Fatalf("expected last_read_page=8, got %+v", updated.LastReadPage)
-	}
-
-	unreadReq := httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress", bytes.NewReader([]byte(`{"book_ids":[`+strconv.FormatInt(book.ID, 10)+`],"is_read":false}`)))
-	unreadRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateBookProgress(unreadRec, unreadReq)
-
-	if unreadRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking unread, got %d", unreadRec.Code)
-	}
-
-	updated, err = store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatalf("GetBook failed: %v", err)
-	}
-	if updated.LastReadPage.Valid {
-		t.Fatalf("expected unread book to clear last_read_page, got %+v", updated.LastReadPage)
-	}
-}
-
-func TestBulkUpdateSeriesProgressMarksAllBooksReadAndUnread(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, bookA := seedBookFixture(t, store, rootDir, "Lib", "Series", "book-a.cbz", 8)
-	bookB, err := store.CreateBook(context.Background(), database.CreateBookParams{
-		SeriesID:       series.ID,
-		LibraryID:      lib.ID,
-		Name:           "book-b.cbz",
-		Path:           filepath.Join(series.Path, "book-b.cbz"),
-		Size:           2048,
-		FileModifiedAt: time.Now(),
-		Volume:         "",
-		Title:          sql.NullString{String: "Book B", Valid: true},
-		PageCount:      12,
-	})
-	if err != nil {
-		t.Fatalf("CreateBook B failed: %v", err)
-	}
-
-	readReq := httptest.NewRequest(http.MethodPost, "/api/series/bulk-progress", bytes.NewReader([]byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_read":true}`)))
-	readRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateSeriesProgress(readRec, readReq)
-	if readRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking series read, got %d body=%s", readRec.Code, readRec.Body.String())
-	}
-
-	updatedA, err := store.GetBook(context.Background(), bookA.ID)
-	if err != nil {
-		t.Fatalf("GetBook A failed: %v", err)
-	}
-	updatedB, err := store.GetBook(context.Background(), bookB.ID)
-	if err != nil {
-		t.Fatalf("GetBook B failed: %v", err)
-	}
-	if !updatedA.LastReadPage.Valid || updatedA.LastReadPage.Int64 != 8 {
-		t.Fatalf("expected book A read page 8, got %+v", updatedA.LastReadPage)
-	}
-	if !updatedB.LastReadPage.Valid || updatedB.LastReadPage.Int64 != 12 {
-		t.Fatalf("expected book B read page 12, got %+v", updatedB.LastReadPage)
-	}
-
-	unreadReq := httptest.NewRequest(http.MethodPost, "/api/series/bulk-progress", bytes.NewReader([]byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_read":false}`)))
-	unreadRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateSeriesProgress(unreadRec, unreadReq)
-	if unreadRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking series unread, got %d body=%s", unreadRec.Code, unreadRec.Body.String())
-	}
-
-	updatedA, err = store.GetBook(context.Background(), bookA.ID)
-	if err != nil {
-		t.Fatalf("GetBook A after unread failed: %v", err)
-	}
-	updatedB, err = store.GetBook(context.Background(), bookB.ID)
-	if err != nil {
-		t.Fatalf("GetBook B after unread failed: %v", err)
-	}
-	if updatedA.LastReadPage.Valid || updatedB.LastReadPage.Valid {
-		t.Fatalf("expected series unread to clear read pages, got A=%+v B=%+v", updatedA.LastReadPage, updatedB.LastReadPage)
-	}
-}
-
 func TestRecentReadHandlersReturnUpdatedBooks(t *testing.T) {
 	controller, store, _, _ := newTestController(t)
 	lib, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 15)
 
-	progressReq := requestWithRouteParam(http.MethodPost, "/api/books/1/progress", []byte(`{"page":5}`), "bookId", strconv.FormatInt(book.ID, 10))
-	progressRec := httptest.NewRecorder()
-	controller.reader.updateBookProgress(progressRec, progressReq)
-	if progressRec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", progressRec.Code)
-	}
+	reportPageAs(t, controller, nil, book.ID, 5)
 
 	recentSeriesReq := httptest.NewRequest(http.MethodGet, "/api/series/recent-read?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10", nil)
 	recentSeriesRec := httptest.NewRecorder()
@@ -3211,18 +3049,7 @@ func TestGetDashboardStatsReflectsReadingProgress(t *testing.T) {
 		{book1.ID, 5},
 		{book2.ID, 8},
 	} {
-		req := requestWithRouteParam(
-			http.MethodPost,
-			"/api/books/progress",
-			[]byte(`{"page":`+strconv.FormatInt(item.page, 10)+`}`),
-			"bookId",
-			strconv.FormatInt(item.bookID, 10),
-		)
-		rec := httptest.NewRecorder()
-		controller.reader.updateBookProgress(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("expected 200 updating progress, got %d", rec.Code)
-		}
+		reportPageAs(t, controller, nil, item.bookID, item.page)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/stats/dashboard", nil)
@@ -3296,18 +3123,7 @@ func TestDashboardStatsCacheAvoidsRepeatedStoreQueriesAndInvalidates(t *testing.
 		t.Fatalf("expected scanner batch event to invalidate structural cache, got %d structural calls", counting.structuralStatsCalls)
 	}
 
-	req := requestWithRouteParam(
-		http.MethodPost,
-		"/api/books/progress",
-		[]byte(`{"page":5}`),
-		"bookId",
-		strconv.FormatInt(book.ID, 10),
-	)
-	rec := httptest.NewRecorder()
-	controller.reader.updateBookProgress(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected progress update 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	reportPageAs(t, controller, nil, book.ID, 5)
 	structuralBefore := counting.structuralStatsCalls
 	afterProgress := fetchStats()
 	// 阅读进度更新只失效阅读类缓存：结构性统计（含 books 全表扫描）不应被重新查询。
@@ -3364,18 +3180,7 @@ func TestGetRecentReadAllHonorsLimit(t *testing.T) {
 			"book-"+strconv.Itoa(i)+".cbz",
 			10,
 		)
-		req := requestWithRouteParam(
-			http.MethodPost,
-			"/api/books/progress",
-			[]byte(`{"page":`+strconv.FormatInt(pages, 10)+`}`),
-			"bookId",
-			strconv.FormatInt(book.ID, 10),
-		)
-		rec := httptest.NewRecorder()
-		controller.reader.updateBookProgress(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("expected 200 updating progress, got %d", rec.Code)
-		}
+		reportPageAs(t, controller, nil, book.ID, pages)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/stats/recent-read?limit=1", nil)
@@ -4068,130 +3873,6 @@ func TestGetSeriesContextIncludesContinue(t *testing.T) {
 	}
 	if resp.Continue.TotalBooks != 2 || resp.Continue.TotalPages != 20 {
 		t.Fatalf("unexpected continue totals: %+v", resp.Continue)
-	}
-}
-
-func TestBulkSyncBookProgressResolvesConflicts(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series", "01.cbz", 10)
-	secondBook := seedBookInSeries(t, store, series, lib.ID, "02.cbz", 10)
-
-	// 服务器先记录 second 已读到第 7 页（较新）
-	serverNewer := time.Now()
-	if err := testfixture.BookProgress(context.Background(), store, database.UpdateBookProgressParams{
-		LastReadPage: sql.NullInt64{Int64: 7, Valid: true},
-		LastReadAt:   sql.NullTime{Time: serverNewer, Valid: true},
-		ID:           secondBook.ID,
-	}); err != nil {
-		t.Fatalf("seed server progress: %v", err)
-	}
-
-	clientStale := serverNewer.Add(-1 * time.Hour)
-	clientNew := serverNewer.Add(10 * time.Minute)
-
-	body := struct {
-		Items []BulkSyncProgressItem `json:"items"`
-	}{
-		Items: []BulkSyncProgressItem{
-			{BookID: firstBook.ID, Page: 5, UpdatedAt: &clientNew},    // 首次写入应被接受
-			{BookID: secondBook.ID, Page: 3, UpdatedAt: &clientStale}, // 客户端时间戳更早，应跳过
-			{BookID: 9999, Page: 1, UpdatedAt: &clientNew},            // 不存在
-			{BookID: 0, Page: 1}, // 非法
-		},
-	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	controller.reader.bulkSyncBookProgress(rec, httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress/sync", bytes.NewReader(payload)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var resp struct {
-		Updated int                          `json:"updated"`
-		Results []BulkSyncProgressResultItem `json:"results"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.Updated != 1 {
-		t.Fatalf("expected 1 updated, got %d (results=%+v)", resp.Updated, resp.Results)
-	}
-	if len(resp.Results) != 4 {
-		t.Fatalf("expected 4 results, got %d", len(resp.Results))
-	}
-	wantStatuses := map[int64]string{
-		firstBook.ID:  "updated",
-		secondBook.ID: "skipped_stale",
-		9999:          "not_found",
-		0:             "invalid",
-	}
-	for _, r := range resp.Results {
-		want, ok := wantStatuses[r.BookID]
-		if !ok {
-			t.Fatalf("unexpected result book_id=%d", r.BookID)
-		}
-		if r.Status != want {
-			t.Fatalf("book %d: expected %s, got %s (msg=%s)", r.BookID, want, r.Status, r.Message)
-		}
-	}
-
-	// 验证 server 状态：first 写入到 5；second 仍是 7
-	gotFirst, err := store.GetBook(context.Background(), firstBook.ID)
-	if err != nil {
-		t.Fatalf("get first: %v", err)
-	}
-	if !gotFirst.LastReadPage.Valid || gotFirst.LastReadPage.Int64 != 5 {
-		t.Fatalf("expected first.last_read_page=5, got %+v", gotFirst.LastReadPage)
-	}
-	gotSecond, err := store.GetBook(context.Background(), secondBook.ID)
-	if err != nil {
-		t.Fatalf("get second: %v", err)
-	}
-	if !gotSecond.LastReadPage.Valid || gotSecond.LastReadPage.Int64 != 7 {
-		t.Fatalf("expected second.last_read_page=7 (untouched), got %+v", gotSecond.LastReadPage)
-	}
-
-	// 重发同一笔（updated_at 相同）应被相同页节流为 skipped_unchanged
-	bodyAgain, _ := json.Marshal(struct {
-		Items []BulkSyncProgressItem `json:"items"`
-	}{
-		Items: []BulkSyncProgressItem{
-			{BookID: firstBook.ID, Page: 5, UpdatedAt: &clientNew},
-		},
-	})
-	recAgain := httptest.NewRecorder()
-	controller.reader.bulkSyncBookProgress(recAgain, httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress/sync", bytes.NewReader(bodyAgain)))
-	var respAgain struct {
-		Updated int                          `json:"updated"`
-		Results []BulkSyncProgressResultItem `json:"results"`
-	}
-	if err := json.NewDecoder(recAgain.Body).Decode(&respAgain); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if respAgain.Updated != 0 || len(respAgain.Results) != 1 || respAgain.Results[0].Status != "skipped_unchanged" {
-		t.Fatalf("expected skipped_unchanged on resend, got %+v", respAgain)
-	}
-}
-
-func TestBulkSyncBookProgressEmptyBody(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-	rec := httptest.NewRecorder()
-	controller.reader.bulkSyncBookProgress(rec, httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress/sync", bytes.NewReader([]byte(`{"items":[]}`))))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	var resp struct {
-		Updated int `json:"updated"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.Updated != 0 {
-		t.Fatalf("expected updated=0, got %d", resp.Updated)
 	}
 }
 

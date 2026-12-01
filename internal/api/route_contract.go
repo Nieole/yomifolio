@@ -87,9 +87,13 @@ func mountTypedFamilies(r chi.Router) {
 		(*administrationHTTP)(nil).mountSession(r)
 		(*administrationHTTP)(nil).mountAccounts(r)
 		(*administrationHTTP)(nil).mountSettings(r)
-		// Families share the /series subrouter as Host.SetupRoutes shares it: chi mounts a prefix once.
+		// Families share the /series and /books subrouters as Host.SetupRoutes shares them: chi mounts a
+		// prefix once.
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)
+		})
+		r.Route("/books", func(r chi.Router) {
+			(*ReaderHTTP)(nil).mountBookViews(r)
 		})
 		(*runsHTTP)(nil).mountRuns(r)
 		(*maintenanceHTTP)(nil).mountRebuilds(r)
