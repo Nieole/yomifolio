@@ -2,12 +2,8 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net/http"
-	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
@@ -44,53 +40,4 @@ func registerMCPEnrichment(server *mcp.Server, service *enrichment.Service, subj
 		}
 		return nil, out, publicMCPToolError(err, "invalid undo request or reused key", "metadata undo unavailable")
 	})
-}
-func (c *administrationHTTP) listMetadataOperations(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	user, _ := userFromContext(r.Context())
-	values := []int64{0, 0, 20}
-	for i, key := range []string{"series_id", "before", "limit"} {
-		if text := r.URL.Query().Get(key); text != "" {
-			n, err := strconv.ParseInt(text, 10, 32)
-			if err != nil {
-				jsonError(w, 400, "Invalid operation page")
-				return
-			}
-			values[i] = n
-		}
-	}
-	out, err := c.enrichment.List(r.Context(), delegated.Subject{UserID: user.ID}, values[0], values[1], int(values[2]))
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func (c *administrationHTTP) getMetadataOperation(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	user, _ := userFromContext(r.Context())
-	out, err := c.enrichment.Get(r.Context(), delegated.Subject{UserID: user.ID}, chi.URLParam(r, "operationId"))
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func (c *administrationHTTP) undoMetadataOperation(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	user, _ := userFromContext(r.Context())
-	var in enrichment.UndoInput
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&in); err != nil {
-		jsonError(w, 400, "Invalid undo request")
-		return
-	}
-	in.OperationID = chi.URLParam(r, "operationId")
-	out, err := c.enrichment.Undo(r.Context(), delegated.Subject{UserID: user.ID}, in)
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
 }

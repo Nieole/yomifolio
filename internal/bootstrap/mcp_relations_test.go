@@ -90,7 +90,7 @@ func newRelationHarness(t *testing.T) *relationHarness {
 	h.connect = func(user int64, capabilities []string, libraries ...int64) *mcp.ClientSession {
 		t.Helper()
 		var issued struct{ Token string }
-		_ = json.Unmarshal(h.web("POST", "/mcp/credentials", map[string]any{"user_id": user, "name": "relations", "library_ids": libraries, "capabilities": capabilities}, 200), &issued)
+		_ = json.Unmarshal(h.web("POST", "/mcp/credentials", map[string]any{"user_id": user, "name": "relations", "library_ids": libraries, "capabilities": capabilities}, 201), &issued)
 		session, e := mcp.NewClient(&mcp.Implementation{Name: "relation-acceptance", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp", HTTPClient: &http.Client{Transport: &bearerTransport{base: server.Client().Transport, token: issued.Token}}}, nil)
 		if e != nil {
 			t.Fatal(e)

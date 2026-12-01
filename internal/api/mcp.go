@@ -2,90 +2,16 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/application/identification"
 	"yomifolio/internal/config"
 )
-
-func credentialError(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-	message := "Credential operation failed"
-	if errors.Is(err, delegated.ErrDenied) {
-		status = http.StatusForbidden
-		message = "Credential access denied"
-	}
-	if errors.Is(err, delegated.ErrInvalid) {
-		status = http.StatusBadRequest
-		message = "Invalid restrictions: only narrowing is allowed"
-	}
-	jsonError(w, status, message)
-}
-func (c *administrationHTTP) listMCPCredentials(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	user, _ := userFromContext(r.Context())
-	out, err := c.delegated.List(r.Context(), user.ID)
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func decodeRestrictions(w http.ResponseWriter, r *http.Request) (delegated.Restrictions, bool) {
-	var in delegated.Restrictions
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&in); err != nil {
-		jsonError(w, 400, "Invalid credential restrictions")
-		return in, false
-	}
-	return in, true
-}
-func (c *administrationHTTP) issueMCPCredential(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	in, ok := decodeRestrictions(w, r)
-	if !ok {
-		return
-	}
-	user, _ := userFromContext(r.Context())
-	out, err := c.delegated.Issue(r.Context(), user.ID, in)
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func (c *administrationHTTP) narrowMCPCredential(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	in, ok := decodeRestrictions(w, r)
-	if !ok {
-		return
-	}
-	user, _ := userFromContext(r.Context())
-	out, err := c.delegated.Narrow(r.Context(), user.ID, chi.URLParam(r, "credentialId"), in)
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func (c *administrationHTTP) revokeMCPCredential(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	user, _ := userFromContext(r.Context())
-	if err := c.delegated.Revoke(r.Context(), user.ID, chi.URLParam(r, "credentialId")); err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, map[string]bool{"revoked": true})
-}
 
 func privateMCPHost(host string) bool {
 	if host == "localhost" {
