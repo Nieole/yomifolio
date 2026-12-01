@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { LibraryCard } from './LibraryCard';
-import type { ExternalSeriesStatus, Series, ViewMode } from './types';
+import type { ExternalSeriesCoverage, Series, ViewMode } from './types';
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 
 interface LibraryGridProps {
@@ -12,7 +12,7 @@ interface LibraryGridProps {
   rescanningId: number | null;
   scrapingSeriesId: number | null;
   scrapeMenuOpenId: number | null;
-  externalSeriesMap: Record<number, ExternalSeriesStatus>;
+  externalSeriesMap: Record<number, ExternalSeriesCoverage>;
   externalSessionActive: boolean;
   // 透传给卡片：刮削、重扫与收藏在后端都是管理员专属。
   canManage: boolean;

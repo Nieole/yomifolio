@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { fetchStub, hang, jsonResponse, type StubRequest } from '../../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
+import { refusal } from '../../test/libraryFixtures';
 import { useExternalLibrary } from './useExternalLibrary';
 import type { PropsWithChildren } from 'react';
 class Source {
@@ -69,15 +70,31 @@ it('keeps the transfer active through pause and resume, then refreshes committed
 });
 
 it.each([
-  ['external_root_overlap', 'home.external.rootOverlap'],
-  ['external_root_unresolvable', 'home.external.rootUnresolvable'],
-])('explains %s without creating a session', async (code, message) => {
-  fetchStub().on('POST', SESSION_CREATE, jsonResponse({ error: code, code }, { status: 409 }));
+  ['external_root_overlap', '请选择与所有已登记资料库均不重叠的目录，也不能包含资料库。'],
+  ['external_root_unresolvable', '无法安全确认目录边界，请检查路径和访问权限。'],
+] as const)('explains %s in the server\'s words without creating a session', async (code, message) => {
+  fetchStub().on('POST', SESSION_CREATE, jsonResponse(refusal(code, message), { status: 409 }));
   const view = setup();
   act(() => view.result.current.external.setExternalPath('/device'));
   await act(async () => { await view.result.current.external.startExternalLibraryScan(); });
   expect(onError).toHaveBeenCalledWith(message);
   expect(view.result.current.external.externalSession).toBeNull();
+});
+it('explains a refused transfer in the server\'s words, and an unreachable server in its own', async () => {
+  const stub = stubReadySession(() => []);
+  const view = setup();
+  act(() => view.result.current.external.setExternalPath('/device'));
+  await act(async () => view.result.current.external.startExternalLibraryScan());
+  await waitFor(() => expect(view.result.current.external.externalSession?.status).toBe('ready'));
+
+  stub.on('POST', TRANSFER, jsonResponse(refusal('external_session_not_found', '外部库会话已失效，请重新扫描外部库。'), { status: 404 }));
+  await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
+  expect(onError).toHaveBeenLastCalledWith('外部库会话已失效，请重新扫描外部库。');
+
+  stub.on('POST', TRANSFER, () => Promise.reject(new TypeError('Failed to fetch')));
+  await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
+  expect(onError).toHaveBeenLastCalledWith('home.external.transferFailed');
+  expect(view.result.current.external.externalTransferTaskKey).toBeNull();
 });
 it('discards a scan start response after switching library and keeps device input', async () => {
   let finish: (() => void) | undefined;

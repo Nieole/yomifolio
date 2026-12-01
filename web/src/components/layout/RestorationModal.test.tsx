@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchStub, jsonResponse, type FetchStub, type StubReply } from '../../test/fetchStub';
+import { refusal } from '../../test/libraryFixtures';
 import { RestorationModal } from './RestorationModal';
 
 vi.mock('../../i18n/LocaleProvider', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -21,7 +22,7 @@ const posted = (path: string) => stub.requests('POST', path).map((req) => req.bo
 const posts = () => stub.requests('POST', /^\/api\//);
 
 const library = { id: 1, name: 'Books', path: '/new' };
-const protection = { library_id: 1, operation_id: 30, plan_id: 12, facts_digest: 'opaque', anomaly_count: 2, scan_mode: 'watch', scan_interval: 17, scan_formats: 'cbz' };
+const protection = { library_id: 1, operation_id: 30, plan_id: 12, anomaly_count: 2, scan_mode: 'watch', scan_interval: 17, scan_formats: 'cbz' };
 const plan = { id: 40, purpose: 'restoration', protection_id: 30, library_id: 1, library_name: 'Books', library_root: '/new', source_root: '/new', target_root: '/new', run_id: 41, status: 'checked', series_count: 1, book_count: 2, blocker_count: 0, anomaly_count: 0, policy_count: 0, anomaly_counts: {}, samples: [], created_at: '', updated_at: '' };
 beforeEach(() => {
   stub = fetchStub();
@@ -89,12 +90,12 @@ it('starts a fresh read-only check, clears consent, shows bounded current detail
 });
 
 it('blocks a rejected stale confirmation until a new check and never retries release automatically', async () => {
-  answerPosts(jsonResponse({ error: 'Restoration facts changed', code: 'facts_changed' }, { status: 409 }));
+  answerPosts(jsonResponse(refusal('relocation_stale_plan', '检查之后文件、记录、设置或迁移保护已经变化，请重新检查后再确认。'), { status: 409 }));
   render(<RestorationModal library={library} onClose={vi.fn()} />);
   const release = await loadedRelease();
   fireEvent.click(screen.getByLabelText('restoration.confirm'));
   fireEvent.click(release);
-  await screen.findByText('restoration.error.facts_changed');
+  expect((await screen.findByRole('alert')).textContent).toBe('检查之后文件、记录、设置或迁移保护已经变化，请重新检查后再确认。');
   expect((release as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByLabelText('restoration.confirm') as HTMLInputElement).checked).toBe(false);
   expect(posts()).toHaveLength(1);
@@ -113,10 +114,11 @@ it('does not let an ordinary migration check or another protection generation au
 });
 
 it('reopens the exact consumed check and reports durable recovery without offering a release', async () => {
-  answerGets((url) => url.endsWith('/40') ? { ...plan, status: 'consumed', operation_id: 50 } : url.includes('operations') ? { id: 50, library_id: 1, purpose: 'restoration', status: 'paths_committed', protected: true } : url.includes('details') ? { items: [], total: 0 } : { protection, check: { ...plan, id: 60 } });
+  answerGets((url) => url.endsWith('/40') ? { ...plan, status: 'consumed', operation_id: 50 } : url.includes('operations') ? { id: 50, library_id: 1, purpose: 'restoration', status: 'paths_committed', code: 'restoration_recovering', protected: true } : url.includes('details') ? { items: [], total: 0 } : { protection, check: { ...plan, id: 60 } });
   const close = vi.fn();
   render(<RestorationModal library={library} planID={40} onClose={close} />);
   await screen.findByText('restoration.recovering');
+  expect(screen.getByText('restoration.outcome.restoration_recovering')).toBeTruthy();
   expect(gets()).toContain('/api/relocation-plans/40');
   expect((screen.getByRole('button', { name: 'restoration.release' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'relocation.close' }));
@@ -167,4 +169,16 @@ it('refreshes protection generation on a new check without carrying old settings
   await waitFor(() => expect((screen.getByLabelText('restoration.scanMode') as HTMLSelectElement).value).toBe('interval'));
   expect((screen.getByLabelText('restoration.scanInterval') as HTMLInputElement).value).toBe('25');
   expect((screen.getByLabelText('restoration.confirm') as HTMLInputElement).checked).toBe(false);
+});
+
+it('explains a refused recheck in the server\'s words, and an unreachable server in its own', async () => {
+  answerPosts(jsonResponse(refusal('relocation_check_queued', '这个资料库已经排着一次检查，请等它结束后查看结果。'), { status: 409 }));
+  render(<RestorationModal library={library} onClose={vi.fn()} />);
+  await loadedRelease();
+  fireEvent.click(screen.getByRole('button', { name: 'restoration.recheck' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('这个资料库已经排着一次检查，请等它结束后查看结果。');
+
+  answerPosts(offline);
+  fireEvent.click(screen.getByRole('button', { name: 'restoration.recheck' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('restoration.checkError'));
 });
