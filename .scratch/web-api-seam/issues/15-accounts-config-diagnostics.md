@@ -23,7 +23,7 @@
 - [x] 前端设置编辑器、用户页、诊断页消费处改用生成类型。
 - [x] 前端测试：另一个标签页改过配置后保存，显示本地化的「版本已变」提示。
 - [x] 后端测试穿过 `Host.SetupRoutes`。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
