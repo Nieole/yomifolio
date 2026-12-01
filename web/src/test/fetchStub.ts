@@ -232,11 +232,21 @@ export function hang(): StubHandler {
  *     await act(async () => { gate.resolve(jsonResponse(stale)); await responseHandled(late); });
  *     expect(screen.queryByText('迟到的内容')).toBeNull();
  *
+ * req 的 signal 已经或随后中止时，没有响应体可读，改为等中止失败交到调用处：被取代的请求真的中止了，
+ * 照样放行它、等它处理完，再断言它没落地。
+ *
  * 读完之后还要等定时器或另一个请求的处理，不在它的保证之内；它本身要一轮真定时器，假定时器下会挂住。
  */
 export async function responseHandled(req: StubRequest): Promise<void> {
-  await req.responseRead;
+  await Promise.race([req.responseRead, aborted(req.signal)]);
   await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+// aborted 在 signal 中止时兑现；没有 signal 的请求永远不会中止。
+function aborted(signal: AbortSignal | undefined): Promise<void> {
+  if (!signal) return new Promise<void>(() => {});
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
 }
 
 function toStubRequest(input: RequestInfo | URL, init: RequestInit | undefined, responseRead: Promise<void>): StubRequest {

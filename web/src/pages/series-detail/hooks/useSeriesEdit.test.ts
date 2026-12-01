@@ -6,8 +6,11 @@
  * 后台刷新走、服务端查不出冲突，后写的照旧静默覆盖先写的。
  */
 
+import { createElement, type PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+
+import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
 import type { SeriesContextResponse } from '../types';
@@ -64,10 +67,21 @@ async function flush() {
   });
 }
 
+// 会话连接用的 EventSource 桩：后台刷新这里直接调会话的失效入口，不经推送。
+class Source {
+  onmessage: ((event: { data: string }) => void) | null = null;
+  close() {}
+}
+
+function SessionWrapper({ children }: PropsWithChildren) {
+  return createElement(ApplicationSessionProvider, { identity: '1:regular', isAdmin: false }, children);
+}
+
 function renderEditor(seriesId: string, showToast: (message: string, level: 'success' | 'error') => void = vi.fn()) {
+  vi.stubGlobal('EventSource', Source);
   return renderHook(
-    ({ id, trigger }: { id: string; trigger: number }) => {
-      const ctx = useSeriesContext({ seriesId: id, refreshTrigger: trigger });
+    ({ id }: { id: string }) => {
+      const ctx = useSeriesContext({ seriesId: id });
       const edit = useSeriesEdit({
         seriesId: id,
         series: ctx.series,
@@ -79,10 +93,15 @@ function renderEditor(seriesId: string, showToast: (message: string, level: 'suc
         showToast,
         t: (key: string) => key,
       });
-      return { ctx, edit };
+      return { ctx, edit, invalidate: useLibraryInvalidation() };
     },
-    { initialProps: { id: seriesId, trigger: 0 } },
+    { initialProps: { id: seriesId }, wrapper: SessionWrapper },
   );
+}
+
+/** 后台任务完成后会话推进全局刷新水位，打开着的系列页随之静默重取。 */
+function backgroundRefresh(result: { current: { invalidate: () => void } }) {
+  act(() => result.current.invalidate());
 }
 
 beforeEach(() => {
@@ -94,11 +113,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('useSeriesEdit 表单重置', () => {
   it('编辑中后台任务完成触发刷新，用户敲进去的内容原样留着', async () => {
-    const { result, rerender } = renderEditor('1');
+    const { result } = renderEditor('1');
     await flush();
 
     act(() => {
@@ -111,7 +131,7 @@ describe('useSeriesEdit 表单重置', () => {
     });
 
     // 扫描、刮削、封面重建等任一后台任务完成，都会走到这一步。
-    rerender({ id: '1', trigger: 1 });
+    backgroundRefresh(result);
     await flush();
 
     expect(result.current.edit.editForm.summary).toBe('用户正在写的新简介');
@@ -122,12 +142,12 @@ describe('useSeriesEdit 表单重置', () => {
   });
 
   it('非编辑态下后台刷新仍把表单同步到服务端最新值', async () => {
-    const { result, rerender } = renderEditor('1');
+    const { result } = renderEditor('1');
     await flush();
     expect(result.current.edit.editForm.summary).toBe('系列1简介');
 
     serverSummary.set(1, '刮削应用提案后的简介');
-    rerender({ id: '1', trigger: 1 });
+    backgroundRefresh(result);
     await flush();
 
     expect(result.current.edit.editForm.summary).toBe('刮削应用提案后的简介');
@@ -146,7 +166,7 @@ describe('useSeriesEdit 表单重置', () => {
     });
 
     // 切系列时上下文会先清空再填上新值，表单必须跟到新系列，不能因为「正在编辑」留着上一个系列的内容。
-    rerender({ id: '2', trigger: 0 });
+    rerender({ id: '2' });
     await flush();
 
     expect(result.current.edit.editForm.title).toBe('系列2标题');
@@ -233,7 +253,7 @@ describe('useSeriesEdit 并发保存', () => {
 
   it('保存带回表单长出来的那个版本，编辑期间的后台刷新不改这个基线', async () => {
     stub.on('PUT', '/api/series/info/1', {});
-    const { result, rerender } = renderEditor('1');
+    const { result } = renderEditor('1');
     await flush();
 
     act(() => {
@@ -247,7 +267,7 @@ describe('useSeriesEdit 并发保存', () => {
     // 编辑期间别人改了这个系列，后台刷新把上下文换成了新内容与新版本。
     serverSummary.set(1, '别人写的简介');
     serverVersion.set(1, 'v2-1');
-    rerender({ id: '1', trigger: 1 });
+    backgroundRefresh(result);
     await flush();
 
     await act(async () => {
