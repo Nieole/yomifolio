@@ -144,7 +144,7 @@ func (s *Service) applyEvidence(ctx context.Context, actor delegated.Subject, c 
 		return Operation{}, err
 	}
 	if out.Applied || visible {
-		s.Publish(out.SeriesID, out.LibraryID)
+		s.Publish(seriesChanged(out))
 	}
 	return out, nil
 }

@@ -83,7 +83,7 @@ func (s *Service) CorrectField(ctx context.Context, subject delegated.Subject, i
 		return Correction{}, err
 	}
 	if result.Accepted {
-		s.enricher.Publish(in.SeriesID, library)
+		s.enricher.Publish(decided(in.SeriesID, library))
 	}
 	return result, nil
 }

@@ -87,7 +87,7 @@ func (s *Service) Replace(ctx context.Context, subject delegated.Subject, in Rep
 		return AgentReplacement{}, err
 	}
 	if result.Accepted {
-		s.enricher.Publish(in.SeriesID, library)
+		s.enricher.Publish(decided(in.SeriesID, library))
 	}
 	return result, nil
 }

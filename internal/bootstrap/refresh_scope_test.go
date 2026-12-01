@@ -127,6 +127,8 @@ func (s *refreshStream) expect(want map[string]any) {
 	}
 }
 
+// TestOwnerIdentificationAndItsUndoRefreshTheIdentifiedSeries: the owner's pick refreshes the series and
+// the review queues; undoing the supplement it brought changes the series alone.
 func TestOwnerIdentificationAndItsUndoRefreshTheIdentifiedSeries(t *testing.T) {
 	store, cfg := fixture(t)
 	unpaced(t, cfg)
@@ -139,6 +141,8 @@ func TestOwnerIdentificationAndItsUndoRefreshTheIdentifiedSeries(t *testing.T) {
 	web := openClaimWeb(t, store, cfg, sources, &handClock{now: time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)})
 	stream := openRefreshStream(t, web, probe)
 	series := map[string]any{"series_id": float64(id), "library_id": float64(library.lib.ID)}
+	// An identification settles what the review queues hold: it supersedes the series' pending proposals.
+	identified := map[string]any{"series_id": float64(id), "library_id": float64(library.lib.ID), "areas": []any{"catalog", "reviews"}}
 
 	results := web.manualSearch(id, "bangumi", "Monster")
 	if len(results) != 1 {
@@ -148,7 +152,7 @@ func TestOwnerIdentificationAndItsUndoRefreshTheIdentifiedSeries(t *testing.T) {
 	if pick.OperationID == "" {
 		t.Fatalf("the pick supplemented nothing %+v", pick)
 	}
-	stream.expect(series)
+	stream.expect(identified)
 
 	if rec := web.raw("POST", "/api/mcp/operations/"+pick.OperationID+"/undo", `{"request_key":"owner-undo"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"outcome":"changed"`) {
 		t.Fatalf("owner undo %d %s", rec.Code, rec.Body)

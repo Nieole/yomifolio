@@ -277,7 +277,7 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 		return Operation{}, err
 	}
 	if out.Applied {
-		s.Publish(out.SeriesID, out.LibraryID)
+		s.Publish(seriesChanged(out))
 	}
 	return out, nil
 }

@@ -198,5 +198,5 @@ func (s *Service) relationChanged(out Operation) {
 	if s.relationsChanged != nil {
 		s.relationsChanged()
 	}
-	s.Publish(out.SeriesID, out.LibraryID)
+	s.Publish(seriesChanged(out))
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/metadata"
@@ -22,7 +23,13 @@ type Enricher interface {
 	EnrichIdentified(context.Context, *sql.Tx, delegated.Subject, enrichment.IdentifiedInput) (enrichment.Operation, error)
 	RetractIdentified(context.Context, *sql.Tx, delegated.Subject, enrichment.RetractInput) (enrichment.Operation, error)
 	CorrectField(context.Context, *sql.Tx, delegated.Subject, enrichment.CorrectionInput) (enrichment.Operation, error)
-	Publish(seriesID, libraryID int64)
+	Publish(application.Refresh)
+}
+
+// decided is the refresh an identification decision announces: the series' catalogue and the review
+// queues, whose pending proposals and escalations the decision settles.
+func decided(seriesID, libraryID int64) application.Refresh {
+	return application.Refresh{SeriesID: seriesID, LibraryID: libraryID, Areas: []application.RefreshArea{application.RefreshCatalog, application.RefreshReviews}}
 }
 
 // citedCandidate is a candidate a confirmer identifies the series with, and the source snapshot

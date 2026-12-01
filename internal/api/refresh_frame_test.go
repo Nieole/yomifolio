@@ -302,9 +302,9 @@ func TestSavingALibraryRefreshesItsCatalogueAndStatistics(t *testing.T) {
 	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), map[string]any{"library_id": float64(lib.ID), "areas": []any{"catalog", "stats"}})
 }
 
-// TestDeletingALibraryRefreshesItsCatalogueAndStatistics: the deleted library's shelves and the statistics
-// learn it is gone.
-func TestDeletingALibraryRefreshesItsCatalogueAndStatistics(t *testing.T) {
+// TestDeletingALibraryRefreshesItsCatalogueStatisticsAndReviews: the deleted library's shelves, the
+// statistics and the review queues, which drop the library's pending reviews, learn it is gone.
+func TestDeletingALibraryRefreshesItsCatalogueStatisticsAndReviews(t *testing.T) {
 	rig := newSSEAudienceRig(t)
 	lib := rig.seedScannableLibrary(t)
 	reader := openEventStream(t, rig.loginClient(t, "member"), rig.server.URL)
@@ -313,7 +313,7 @@ func TestDeletingALibraryRefreshesItsCatalogueAndStatistics(t *testing.T) {
 	admin, csrf := rig.loginAdmin(t)
 	rig.send(t, admin, csrf, http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
 
-	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), map[string]any{"library_id": float64(lib.ID), "areas": []any{"catalog", "stats"}})
+	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), map[string]any{"library_id": float64(lib.ID), "areas": []any{"catalog", "stats", "reviews"}})
 }
 
 // TestExternalLibraryScanRefreshesItsLibrary: when the scan of an external library finishes, the pages of
