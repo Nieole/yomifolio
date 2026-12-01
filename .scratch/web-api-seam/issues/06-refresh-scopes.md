@@ -20,4 +20,4 @@
 - [x] 后端测试经 `/api/events`，每类发布点至少一条，断言帧的作用域。
 - [x] 前端反复出现的区域数组（如「目录、合集、编排、统计」那一组）收成具名常量，本地写入的失效行为不变。
 - [x] 前端测试断言：某系列的作用域刷新推进该系列页的水位，另一个系列页不重取。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
