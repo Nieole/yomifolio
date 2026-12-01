@@ -2,30 +2,30 @@ import { useCallback } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
-import { useRequestLifetime } from '../../session/useRequestLifetime';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 export function useSettingsMaintenance() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const beginRequest = useRequestLifetime();
+  // 维护动作彼此独立，只 follow 不取代；卸载或会话结束后迟到的结果不再提示。写请求不接 follow 的 signal。
+  const actions = useLatestRequest();
   const handleAction = useCallback(async (path: string, successMessage: string, errorMessage?: string) => {
-    const alive = beginRequest();
-    try {
+    await actions.follow(async () => {
       const res = await fetch(path, {
         method: 'POST',
         headers: { ...localeHeaders(), ...csrfHeaders() },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as { message?: string } | null;
-      if (!alive()) return;
-      showToast(data?.message || successMessage, 'success');
-    } catch (error) {
-      if (!alive()) return;
-      console.error(error);
-      showToast(errorMessage || t('settings.toast.actionFailed'), 'error');
-    }
-  }, [beginRequest, showToast, t]);
+      return (await res.json()) as { message?: string } | null;
+    }, {
+      onSuccess: (data) => showToast(data?.message || successMessage, 'success'),
+      onError: (error) => {
+        console.error(error);
+        showToast(errorMessage || t('settings.toast.actionFailed'), 'error');
+      },
+    });
+  }, [actions, showToast, t]);
 
   return { handleAction, showToast };
 }
