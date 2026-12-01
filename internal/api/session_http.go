@@ -114,7 +114,6 @@ type setupWithoutSession struct {
 func (e *setupWithoutSession) Error() string {
 	return "administrator created without a session: " + e.err.Error()
 }
-func (e *setupWithoutSession) Unwrap() error { return e.err }
 
 // SetupCommitted details setupWithoutSession: the administrator exists, with the claim warnings.
 type SetupCommitted struct {
@@ -133,7 +132,6 @@ type passwordChangedWithoutSession struct {
 func (e *passwordChangedWithoutSession) Error() string {
 	return "password changed without a session: " + e.err.Error()
 }
-func (e *passwordChangedWithoutSession) Unwrap() error { return e.err }
 
 // PasswordCommitted details passwordChangedWithoutSession: the new password stands and the account
 // signs in with it.
