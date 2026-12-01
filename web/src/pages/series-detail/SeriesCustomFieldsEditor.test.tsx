@@ -1,11 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * 守系列自定义字段的读写：打开时读出已有字段，保存时整体替换并跳过空字段名，失败时提示原因。
+ * 守系列自定义字段的读写：打开时读出已有字段，保存时整体替换并跳过空字段名，失败时提示原因；
+ * 换系列时中止上一个系列的读取，它迟到的字段不画到新系列上。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -52,6 +53,29 @@ describe('SeriesCustomFieldsEditor', () => {
     await vi.waitFor(() => expect(stub.requests('GET', '/api/series/3/custom-fields')).toHaveLength(1));
     expect(screen.queryAllByPlaceholderText(zhCN['customFields.keyPlaceholder'])).toHaveLength(0);
     expect(screen.queryByText('boom')).toBeNull();
+  });
+
+  it('switching series aborts the previous read and never draws its late fields on the new series', async () => {
+    const late = Promise.withResolvers<unknown>();
+    const stub = fetchStub()
+      .on('GET', '/api/series/3/custom-fields', () => late.promise)
+      .on('GET', '/api/series/4/custom-fields', [{ key: '位置', value: '书架 B' }]);
+    const editor = (seriesId: number) => (
+      <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+        <ToastProvider><SeriesCustomFieldsEditor seriesId={seriesId} /></ToastProvider>
+      </LocaleProvider>
+    );
+    const view = render(editor(3));
+    view.rerender(editor(4));
+    expect(await screen.findByDisplayValue('位置')).toBeTruthy();
+
+    expect(stub.requests('GET', '/api/series/3/custom-fields')[0].signal?.aborted).toBe(true);
+    await act(async () => {
+      late.resolve([{ key: 'ISBN', value: '978-7' }]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByDisplayValue('ISBN')).toBeNull();
+    expect(screen.getByDisplayValue('位置')).toBeTruthy();
   });
 
   it('reports why the save was refused', async () => {

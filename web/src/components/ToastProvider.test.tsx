@@ -6,7 +6,7 @@
  */
 
 import { StrictMode, useEffect, useRef } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { ToastProvider, useToast } from './ToastProvider';
@@ -67,4 +67,13 @@ it('卸载时清掉还没到点的消失定时器', () => {
   view.unmount();
 
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('没有 ToastProvider 时 showToast 在多次渲染之间是同一个，放进 effect 依赖不会让 effect 反复重跑', () => {
+  const { result, rerender } = renderHook(() => useToast());
+  const first = result.current.showToast;
+
+  rerender();
+
+  expect(result.current.showToast).toBe(first);
 });

@@ -4,9 +4,10 @@
  * 维护要点：不能删除自己 / 降级或删除最后一个管理员（后端 403 兜底）；密码明文只在提交时经 HTTPS/同源发送，不缓存。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, ShieldCheck, Trash2, UserPlus, KeyRound } from 'lucide-react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useAuth, type UserRole } from '../../auth/AuthProvider';
@@ -35,29 +36,43 @@ export function SettingsUsersPage() {
   const [resetPassword, setResetPassword] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  const load = () => {
+  // 列表只认最新一次读取；各项写操作只 follow，离开页面之后迟到的结果不提示。写请求不接 follow 的 signal。
+  const list = useLatestRequest();
+  const writes = useLatestRequest();
+
+  const load = useCallback(() => {
     setLoading(true);
-    fetch('/api/users', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        setUsers(((await res.json()) as UserRow[] | null) || []);
-      })
-      .catch((err) => showToast(getApiErrorMessage(err, t('settingsUsers.loadFailed')), 'error'))
-      .finally(() => setLoading(false));
-  };
-  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
+    void list.run(async (signal) => {
+      const res = await fetch('/api/users', { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return ((await res.json()) as UserRow[] | null) || [];
+    }, {
+      onSuccess: setUsers,
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsUsers.loadFailed')), 'error'),
+      onSettled: () => setLoading(false),
+    });
+  }, [list, showToast, t]);
+  useEffect(load, [load]);
 
   const sorted = useMemo(
     () => [...users].sort((a, b) => a.id - b.id),
     [users],
   );
 
-  const submitCreate = async (e: React.FormEvent) => {
+  // 改的是自己的账户时，重新读一遍登录态；读不到单独提示，写入本身已经成功。
+  const refreshOwnAccount = (id: number) => {
+    if (currentUser?.id !== id) return;
+    void writes.follow(() => refreshAuth(), {
+      onError: () => showToast(t('settingsUsers.refreshAfterSaveFailed'), 'error'),
+    });
+  };
+
+  const submitCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (creating) return;
     if (!form.username.trim() || form.password.length < 8) return;
     setCreating(true);
-    try {
+    void writes.follow(async () => {
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -70,21 +85,22 @@ export function SettingsUsersPage() {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as UserRow;
-      showToast(t('settingsUsers.created'), 'success');
-      setForm({ username: '', password: '', display_name: '', role: 'regular' });
-      setUsers((current) => [...current, data]);
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('settingsUsers.createFailed')), 'error');
-    } finally {
-      setCreating(false);
-    }
+      return (await res.json()) as UserRow;
+    }, {
+      onSuccess: (data) => {
+        showToast(t('settingsUsers.created'), 'success');
+        setForm({ username: '', password: '', display_name: '', role: 'regular' });
+        setUsers((current) => [...current, data]);
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsUsers.createFailed')), 'error'),
+      onSettled: () => setCreating(false),
+    });
   };
 
-  const changeRole = async (u: UserRow, role: UserRole) => {
+  const changeRole = (u: UserRow, role: UserRole) => {
     if (u.role === role) return;
     setBusyId(u.id);
-    try {
+    void writes.follow(async () => {
       const res = await fetch(`/api/users/${u.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -92,24 +108,21 @@ export function SettingsUsersPage() {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as UserRow;
-      setUsers((current) => current.map((item) => item.id === data.id ? data : item));
-      if (currentUser?.id === data.id) {
-        try { await refreshAuth(); } catch {
-          showToast(t('settingsUsers.refreshAfterSaveFailed'), 'error');
-        }
-      }
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('settingsUsers.createFailed')), 'error');
-    } finally {
-      setBusyId(null);
-    }
+      return (await res.json()) as UserRow;
+    }, {
+      onSuccess: (data) => {
+        setUsers((current) => current.map((item) => item.id === data.id ? data : item));
+        refreshOwnAccount(data.id);
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsUsers.createFailed')), 'error'),
+      onSettled: () => setBusyId(null),
+    });
   };
 
-  const submitReset = async () => {
+  const submitReset = () => {
     if (!resetTarget || resetPassword.length < 8) return;
     setBusyId(resetTarget.id);
-    try {
+    void writes.follow(async () => {
       const res = await fetch(`/api/users/${resetTarget.id}/password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -117,41 +130,40 @@ export function SettingsUsersPage() {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as { user: UserRow };
-      setUsers((current) => current.map((item) => item.id === data.user.id ? data.user : item));
-      showToast(t('settingsUsers.resetSuccess'), 'success');
-      setResetTarget(null);
-      setResetPassword('');
-      if (currentUser?.id === data.user.id) {
-        try { await refreshAuth(); } catch {
-          showToast(t('settingsUsers.refreshAfterSaveFailed'), 'error');
-        }
-      }
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('settingsUsers.resetFailed')), 'error');
-    } finally {
-      setBusyId(null);
-    }
+      return (await res.json()) as { user: UserRow };
+    }, {
+      onSuccess: (data) => {
+        setUsers((current) => current.map((item) => item.id === data.user.id ? data.user : item));
+        showToast(t('settingsUsers.resetSuccess'), 'success');
+        setResetTarget(null);
+        setResetPassword('');
+        refreshOwnAccount(data.user.id);
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsUsers.resetFailed')), 'error'),
+      onSettled: () => setBusyId(null),
+    });
   };
 
-  const submitDelete = async () => {
+  const submitDelete = () => {
     if (!deleteTarget) return;
-    setBusyId(deleteTarget.id);
-    try {
-      const res = await fetch(`/api/users/${deleteTarget.id}`, {
+    const target = deleteTarget;
+    setBusyId(target.id);
+    void writes.follow(async () => {
+      const res = await fetch(`/api/users/${target.id}`, {
         method: 'DELETE',
         headers: { ...localeHeaders(), ...csrfHeaders() },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      showToast(t('settingsUsers.deleted'), 'success');
-      setDeleteTarget(null);
-      setUsers((current) => current.filter((item) => item.id !== deleteTarget.id));
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('settingsUsers.deleteFailed')), 'error');
-    } finally {
-      setBusyId(null);
-    }
+    }, {
+      onSuccess: () => {
+        showToast(t('settingsUsers.deleted'), 'success');
+        setDeleteTarget(null);
+        setUsers((current) => current.filter((item) => item.id !== target.id));
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsUsers.deleteFailed')), 'error'),
+      onSettled: () => setBusyId(null),
+    });
   };
 
   return (

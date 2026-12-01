@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { HttpError, REQUEST_TIMEOUT_MS, localeHeaders, throwIfNotOk } from '../../api/http';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { HttpError, localeHeaders, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { Activity, AlertTriangle, CheckCircle2, Clock3, Copy, ExternalLink, Layers3, Link2, PlugZap, QrCode, RefreshCw, Server, TabletSmartphone, Wifi, XCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettings } from '../../features/settings-editor';
@@ -64,24 +65,27 @@ export function SettingsConnectionsPage() {
   const [savingProtocol, setSavingProtocol] = useState<'opds' | 'mihon' | null>(null);
   const [data, setData] = useState<ClientConnectionsResponse | null>(null);
 
-  const loadConnections = async () => {
+  // 连接只认最新一次读取，离开页面之后迟到的结果不落地、不提示。
+  const connections = useLatestRequest();
+  const loadConnections = useCallback(async () => {
     setLoading(true);
-    try {
-      const res = await fetch('/api/system/client-connections', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    await connections.run(async (signal) => {
+      const res = await fetch('/api/system/client-connections', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      setData((await res.json()) as ClientConnectionsResponse);
-    } catch (error) {
-      console.error(error);
-      showToast(t('settings.connections.loadFailed'), 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+      return (await res.json()) as ClientConnectionsResponse;
+    }, {
+      onSuccess: setData,
+      onError: (error) => {
+        console.error(error);
+        showToast(t('settings.connections.loadFailed'), 'error');
+      },
+      onSettled: () => setLoading(false),
+    });
+  }, [connections, showToast, t]);
 
   useEffect(() => {
     void loadConnections();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadConnections]);
 
   const metrics = useMemo(() => [
     { label: t('settings.connections.metric.baseUrl'), value: data?.base_url || t('common.none') },

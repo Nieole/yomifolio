@@ -205,15 +205,13 @@ export function ToastOutlet() {
   return registry ? <LiveRegion ref={ref} /> : null;
 }
 
+// 没包在 ToastProvider 里时的替身。它必须是同一个对象：showToast 常被放进 effect 依赖，每次渲染换一个就会让 effect 反复重跑。
+const FALLBACK_TOAST: ToastContextValue = {
+  showToast: (text, type) => {
+    console.warn('[Toast fallback]', type, text);
+  },
+};
+
 export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
-    // Fallback for components not wrapped in ToastProvider
-    return {
-      showToast: (text, type) => {
-        console.warn('[Toast fallback]', type, text);
-      },
-    };
-  }
-  return ctx;
+  return useContext(ToastContext) ?? FALLBACK_TOAST;
 }
