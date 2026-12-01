@@ -90,7 +90,7 @@ func TestCoverReceiptCleanupKeepsItsBoundaries(t *testing.T) {
 	var login struct {
 		CSRF string `json:"csrf_token"`
 	}
-	_ = json.Unmarshal(web("POST", "/auth/setup", map[string]string{"username": "owner", "password": "correct horse battery staple"}, 200), &login)
+	_ = json.Unmarshal(web("POST", "/auth/setup", map[string]string{"username": "owner", "password": "correct horse battery staple"}, 201), &login)
 	csrf = login.CSRF
 	var issued struct{ ID, Token string }
 	_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": 1, "name": "covers", "library_ids": []int64{lib.ID}, "capabilities": []string{"read", "metadata_write"}}, 200), &issued)

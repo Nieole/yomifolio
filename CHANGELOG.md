@@ -13,6 +13,7 @@
 - 系列识别相关的错误提示（待人工页的各项决定、系列详情页的识别页签、手动搜索挑中条目、证据包预取）随界面语言显示，参数不合法、请求格式不对时提示一致；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文。预取被拒绝时提示原因（如资料库暂时不可用）。
 - 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页会自己刷新，新书直接出现，不用手动刷新页面。
 - 网络断开又恢复后，书架和系列页会自己刷新一次，补上断线期间别人或后台做的改动。
+- 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时提示要检查的几项，不再显示服务端的内部错误原文，原因记在服务端日志里。
 
 **`/api` 脚本**
 
@@ -20,6 +21,11 @@
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。
+- 会话（`/api/auth/…`）、用户管理（`/api/users…`）、系统配置与诊断接口（`/api/system/config`、`capabilities`、`client-connections`、`logs`、`performance`、`test-llm`，`/api/health/report`，`/api/browse-dirs`）的错误一律带 `code`，如 `invalid_credentials`、`too_many_attempts`、`setup_done`、`password_incorrect`、`username_taken`、`last_admin`、`cannot_delete_self`、`user_not_found`、`config_invalid`、`llm_target_unsupported`、`llm_test_failed`、`not_a_directory`；`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`，健康报告的 `library_id`、`limit` 不合法回 400 `invalid_query`。
+- `POST /api/auth/setup`（建首个管理员）与 `POST /api/users`（建账户）成功时由 `200` 改为 `201`，响应体不变。
+- 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
+- 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
+- `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

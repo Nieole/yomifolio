@@ -9,12 +9,4 @@ export interface Library {
   relocation_protected?: boolean;
 }
 
-export interface BrowseDirEntry {
-  name: string;
-  path: string;
-}
-
-export interface BrowseDrive {
-  name: string;
-  path: string;
-}
+export type { DirectoryEntry as BrowseDirEntry, DirectoryEntry as BrowseDrive } from '../../api/generated';

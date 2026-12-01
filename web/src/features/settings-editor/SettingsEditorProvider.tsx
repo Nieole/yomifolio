@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { errorBody, HttpError, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
+import { errorBody, errorCode, getApiErrorMessage, HttpError, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type { FieldEffect, Publication, ValidationResult } from '../../api/generated';
-import type { Capabilities, Config, ConfigEnvelope, ConfigSaveResponse } from './types';
+import type { ConfigRejection, FieldEffect, Publication, SystemConfigResponse, SystemConfigSaved, ValidationResult } from '../../api/generated';
+import type { Capabilities, Config } from './types';
 import { applySectionSnapshot, type ConfigSectionKey, type EditorSectionKey } from './sections';
 import type { KOReaderForm, KOReaderStatus } from '../koreader-settings/types';
 import { EditSession } from './EditSession';
@@ -40,7 +40,7 @@ interface EditorValue {
 const EditorContext = createContext<EditorValue | null>(null);
 const validResult: ValidationResult = { valid: true, issues: [] };
 
-// saveInit 是带版本前提的保存请求：If-Match 不是服务端当前的版本时，后端答 409。
+// saveInit 是带版本前提的保存请求：If-Match 不是服务端当前的版本时，后端拒绝为 version_changed。
 function saveInit(payload: unknown, version: string): RequestInit {
   return {
     method: 'POST',
@@ -50,9 +50,9 @@ function saveInit(payload: unknown, version: string): RequestInit {
   };
 }
 
-// rejectedValidation 取 422 响应体里的字段级校验结果；响应体不带它时为 undefined。
-function rejectedValidation(error: HttpError): ValidationResult | undefined {
-  return errorBody<{ validation?: ValidationResult }>(error)?.validation;
+// rejectedValidation 取校验拒绝（config_invalid）里的字段级校验结果；响应体不带它时为 undefined。
+function rejectedValidation(error: unknown): ValidationResult | undefined {
+  return errorBody<Partial<ConfigRejection>>(error)?.validation;
 }
 
 export function SettingsEditorProvider({ children }: { children: ReactNode }) {
@@ -87,7 +87,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
   const fetchConfig = useCallback((failureMessage: string, afterReceive?: () => void) => configRequest.run(async (signal) => {
     const res = await fetch('/api/system/config', { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
-    return { data: (await res.json()) as ConfigEnvelope, etag: res.headers.get('etag') };
+    return { data: (await res.json()) as SystemConfigResponse, etag: res.headers.get('etag') };
   }, {
     onSuccess: ({ data, etag }) => {
       session.receive(data.config, etag || data.publication?.version || '');
@@ -119,7 +119,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const saved = await saves.follow(async () => {
       const res = await fetch('/api/system/config', saveInit(request.payload, request.version));
       await throwIfNotOk(res);
-      return { data: (await res.json()) as ConfigSaveResponse, etag: res.headers.get('etag') };
+      return { data: (await res.json()) as SystemConfigSaved, etag: res.headers.get('etag') };
     }, {
       onSuccess: ({ data, etag }) => {
         session.acknowledge(section, request.sent, data.config || request.payload, etag || data.publication?.version || request.version);
@@ -132,13 +132,14 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
       },
       onError: (error) => {
         console.error(error);
-        if (error instanceof HttpError && error.status === 409) {
+        const code = errorCode(error);
+        if (code === 'version_changed') {
           session.reject(section);
-          showToast(t('settings.toast.configChanged'), 'error');
-        } else if (error instanceof HttpError && error.status === 422) {
+          showToast(getApiErrorMessage(error, t('settings.toast.configChanged')), 'error');
+        } else if (code === 'config_invalid') {
           const rejected = rejectedValidation(error);
           if (rejected) setValidation(rejected);
-          showToast(t('settings.toast.configInvalid'), 'error');
+          showToast(getApiErrorMessage(error, t('settings.toast.configInvalid')), 'error');
         } else showToast(t('settings.toast.configSaveFailed'), 'error');
       },
     });
@@ -158,7 +159,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const saved = await saves.follow(async () => {
       const res = await fetch('/api/system/config', saveInit(payload, request.version));
       await throwIfNotOk(res);
-      return { data: (await res.json()) as ConfigSaveResponse, etag: res.headers.get('etag') };
+      return { data: (await res.json()) as SystemConfigSaved, etag: res.headers.get('etag') };
     }, {
       onSuccess: ({ data, etag }) => {
         session.acknowledge('connections', request.sent, data.config || payload, etag || data.publication?.version || request.version);

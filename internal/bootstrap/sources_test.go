@@ -58,7 +58,7 @@ func sourceHTTP(t *testing.T, process *bootstrap.Process) func(string, string, s
 		}
 		return rec
 	}
-	setup := request("POST", "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 200)
+	setup := request("POST", "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 201)
 	cookie = setup.Result().Cookies()[0]
 	var session struct {
 		CSRF string `json:"csrf_token"`

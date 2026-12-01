@@ -241,11 +241,7 @@ func seedBookArchivePages(t testing.TB, controller *apiFixture, book database.Bo
 func TestGetAndUpdateSystemConfig(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
-	getReq := httptest.NewRequest(http.MethodGet, "/api/system/config", nil)
-	getRec := httptest.NewRecorder()
-	// /api/system/config 是管理员专属端点；直接调处理器拿不到 authGate 的角色标记，
-	// jsonResponse 会按普通用户把配置里的路径裁掉（见 redactHostPaths），故显式补上标记。
-	controller.admin.getSystemConfig(&adminResponseWriter{ResponseWriter: getRec}, getReq)
+	getRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/config", nil))
 
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", getRec.Code)
@@ -281,9 +277,8 @@ func TestGetAndUpdateSystemConfig(t *testing.T) {
 	}
 
 	postReq := httptest.NewRequest(http.MethodPost, "/api/system/config", bytes.NewReader(body))
-	postRec := httptest.NewRecorder()
 	postReq.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateSystemConfig(postRec, postReq)
+	postRec := controller.serveAsAdmin(t, postReq)
 
 	if postRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", postRec.Code)
@@ -976,20 +971,19 @@ func TestUpdateSystemConfigRejectsInvalidConfiguration(t *testing.T) {
 		"llm":{"provider":"openai","api_mode":"","base_url":"","request_path":"","model":"","timeout":5}
 	}`)
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/system/config", bytes.NewReader(payload))
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateSystemConfig(rec, req)
-
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := controller.serveAsAdmin(t, req)
 
 	var body struct {
+		Code       string                  `json:"code"`
 		Validation config.ValidationResult `json:"validation"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode validation failed: %v", err)
+	}
+	if rec.Code != http.StatusUnprocessableEntity || body.Code != "config_invalid" {
+		t.Fatalf("expected 422 config_invalid, got %d %+v", rec.Code, body)
 	}
 	if body.Validation.Valid {
 		t.Fatal("expected invalid validation result")
@@ -2430,16 +2424,7 @@ func TestRecentReadValidationAndBrowseDirs(t *testing.T) {
 		t.Fatalf("write file failed: %v", err)
 	}
 
-	browseInvalidRec := httptest.NewRecorder()
-	missingBrowsePath := filepath.Join(t.TempDir(), "definitely-missing")
-	controller.admin.browseDirs(browseInvalidRec, httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(missingBrowsePath), nil))
-	if browseInvalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid browse path 400, got %d", browseInvalidRec.Code)
-	}
-
-	browseReq := httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(rootDir), nil)
-	browseRec := httptest.NewRecorder()
-	controller.admin.browseDirs(browseRec, browseReq)
+	browseRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/browse-dirs?path="+url.QueryEscape(rootDir), nil))
 	if browseRec.Code != http.StatusOK {
 		t.Fatalf("expected browse dirs 200, got %d", browseRec.Code)
 	}
@@ -3893,8 +3878,7 @@ func TestTestLLMConfigReturnsErrorForInvalidEndpoint(t *testing.T) {
 		"/api/system/test-llm",
 		bytes.NewReader([]byte(`{"provider":"ollama","base_url":"http://127.0.0.1:1","model":"fake","prompt":"ping"}`)),
 	)
-	rec := httptest.NewRecorder()
-	controller.admin.testLLMConfig(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d body=%s", rec.Code, rec.Body.String())

@@ -1,13 +1,9 @@
 import { useState } from 'react';
 import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import type { DirectoryListing } from '../../api/generated';
 import type { BrowseDirEntry, BrowseDrive } from './types';
 
-interface BrowseResponse {
-  dirs?: BrowseDirEntry[];
-  current: string;
-  parent: string;
-  drives?: BrowseDrive[];
-}
+type BrowseResponse = DirectoryListing;
 
 /**
  * listDirectory 列出服务端设备上 path 下的子目录，资料库与外部库的目录选择器共用。

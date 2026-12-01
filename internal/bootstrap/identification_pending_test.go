@@ -419,7 +419,7 @@ func TestPendingListAndDecisionsNeedAnAdministrator(t *testing.T) {
 		t.Fatalf("escalations %+v", web.pending(""))
 	}
 
-	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusOK {
+	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create reader %d %s", rec.Code, rec.Body)
 	}
 	web.loginAs("reader", "initialpass")

@@ -234,7 +234,7 @@ it('disables both protocol toggles until the connections save completes', async 
 });
 
 it.each([
- ['an invalid configuration when validation rejects it', jsonResponse({ error: 'Configuration validation failed', validation: { valid: false, issues: [] } }, { status: 422 }), 'settings.toast.configInvalid'],
+ ['an invalid configuration when validation rejects it', jsonResponse({ code: 'config_invalid', validation: { valid: false, issues: [] } }, { status: 422 }), 'settings.toast.configInvalid'],
  ['a failed save when the server errors', jsonResponse({ error: 'boom' }, { status: 500 }), 'settings.toast.configSaveFailed'],
 ])('reports a protocol toggle rejected as %s', async (_label, reply, toast) => {
  stub.on('GET', '/api/system/client-connections', { base_url: 'http://localhost', endpoints: [], status: { opds_enabled: false, mihon_enabled: false } });

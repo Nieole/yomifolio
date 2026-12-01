@@ -77,8 +77,7 @@ func TestPasswordChangeRollsBackWhenSessionRevocationFails(t *testing.T) {
 	if _, err := store.DB().Exec("CREATE TRIGGER reject_revoke BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'revoke failed');END"); err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	c.admin.changePassword(rec, withUserContext(httptest.NewRequest(http.MethodPost, "/", jsonBody(`{"current_password":"password1","new_password":"password2"}`)), user))
+	rec := c.serve(c.signedIn(t, user, httptest.NewRequest(http.MethodPost, "/api/auth/change-password", jsonBody(`{"current_password":"password1","new_password":"password2"}`))))
 	if rec.Code != 500 {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -103,16 +102,17 @@ func TestPasswordChangeSessionFailureReportsCommittedAndRejectsOldCredentials(t 
 		t.Fatal("initial basic")
 	}
 	c.admin.store = failedSetupSession{store}
-	rec := httptest.NewRecorder()
-	c.admin.changePassword(rec, withUserContext(httptest.NewRequest(http.MethodPost, "/", jsonBody(`{"current_password":"password1","new_password":"password2"}`)), user))
+	rec := c.serve(c.signedIn(t, user, httptest.NewRequest(http.MethodPost, "/api/auth/change-password", jsonBody(`{"current_password":"password1","new_password":"password2"}`))))
 	var body struct {
-		Committed     bool `json:"password_committed"`
-		LoginRequired bool `json:"login_required"`
+		Code          string `json:"code"`
+		Committed     bool   `json:"password_committed"`
+		LoginRequired bool   `json:"login_required"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
-	if rec.Code != 500 || !body.Committed || !body.LoginRequired {
+	if rec.Code != 500 || body.Code != "password_changed_without_session" || !body.Committed || !body.LoginRequired {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	requireCookieCleared(t, rec.Result().Cookies(), sessionCookieName)
 	if _, ok := c.admin.resolveBasicAuthUser(context.Background(), user.Username, "password1"); ok {
 		t.Fatal("old Basic cache remains eligible")
 	}

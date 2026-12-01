@@ -102,9 +102,9 @@ func TestSetupRoutesEnforcesSession(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	// 带 CSRF 创建用户：200。
-	if resp := do(http.MethodPost, "/api/users", lr.CSRFToken, []byte(`{"username":"bob","password":"password1","role":"regular"}`)); resp.StatusCode != http.StatusOK {
-		t.Fatalf("mutating with csrf should 200, got %d", resp.StatusCode)
+	// 带 CSRF 创建用户：201。
+	if resp := do(http.MethodPost, "/api/users", lr.CSRFToken, []byte(`{"username":"bob","password":"password1","role":"regular"}`)); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("mutating with csrf should 201, got %d", resp.StatusCode)
 	} else {
 		resp.Body.Close()
 	}
@@ -127,9 +127,7 @@ func TestGetSystemConfigMasksSecrets(t *testing.T) {
 	cfg.Scrapers.ComicVineAPIKey = "topsecrettoken"
 	c.config.Replace(&cfg)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/config", nil)
-	rec := httptest.NewRecorder()
-	c.admin.getSystemConfig(rec, req)
+	rec := c.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/config", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -163,8 +161,7 @@ func TestUpdateSystemConfigPreservesMaskedSecret(t *testing.T) {
 	post := c.currentConfig()
 	post.LLM.APIKey = config.SecretMask
 	body, _ := json.Marshal(post)
-	rec := httptest.NewRecorder()
-	c.admin.updateSystemConfig(rec, versionedConfigRequest(c, body, "/api/system/config"))
+	rec := c.serveAsAdmin(t, versionedConfigRequest(c, body, "/api/system/config"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update with masked key expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -176,8 +173,7 @@ func TestUpdateSystemConfigPreservesMaskedSecret(t *testing.T) {
 	post2 := c.currentConfig()
 	post2.LLM.APIKey = "brand-new-key"
 	body2, _ := json.Marshal(post2)
-	rec2 := httptest.NewRecorder()
-	c.admin.updateSystemConfig(rec2, versionedConfigRequest(c, body2, "/api/system/config"))
+	rec2 := c.serveAsAdmin(t, versionedConfigRequest(c, body2, "/api/system/config"))
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("update with new key expected 200, got %d: %s", rec2.Code, rec2.Body.String())
 	}

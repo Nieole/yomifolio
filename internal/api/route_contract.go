@@ -84,6 +84,9 @@ func Contract() BrowserContract {
 func mountTypedFamilies(r chi.Router) {
 	r.Route("/api", func(r chi.Router) {
 		(*administrationHTTP)(nil).mountIdentification(r)
+		(*administrationHTTP)(nil).mountSession(r)
+		(*administrationHTTP)(nil).mountAccounts(r)
+		(*administrationHTTP)(nil).mountSettings(r)
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,12 +35,8 @@ func TestConcurrentAccountDemotionsPreserveAdministrator(t *testing.T) {
 	c.admin.management = accounts.NewManagement(barrier, hashPassword)
 	codes := make(chan int, 2)
 	for _, user := range []database.User{a, b} {
-		go func(user database.User) {
-			rec := httptest.NewRecorder()
-			req := requestWithRouteParam(http.MethodPatch, "/", []byte(`{"role":"regular"}`), "userId", strconv.FormatInt(user.ID, 10))
-			c.admin.updateUser(rec, withUserContext(req, user))
-			codes <- rec.Code
-		}(user)
+		req := c.signedIn(t, user, httptest.NewRequest(http.MethodPatch, "/api/users/"+strconv.FormatInt(user.ID, 10), strings.NewReader(`{"role":"regular"}`)))
+		go func() { codes <- c.serve(req).Code }()
 	}
 	x, y := <-codes, <-codes
 	if (x != 200 || y != 403) && (x != 403 || y != 200) {
@@ -54,10 +51,8 @@ func TestAccountManagementAuthorizesActorWithoutRouteMiddleware(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	actor := mkTestUser(t, store, "regular", "regular")
 	target := mkTestUser(t, store, "target", "regular")
-	rec := httptest.NewRecorder()
-	c.admin.updateUser(rec, withUserContext(requestWithRouteParam(http.MethodPatch, "/", []byte(`{"display_name":"changed"}`), "userId", strconv.FormatInt(target.ID, 10)), actor))
-	if rec.Code != 403 {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	if _, err := c.admin.management.Update(context.Background(), accounts.Actor{ID: actor.ID}, target.ID, accounts.UpdateInput{DisplayName: "changed"}); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("a regular actor updated an account: %v", err)
 	}
 }
 

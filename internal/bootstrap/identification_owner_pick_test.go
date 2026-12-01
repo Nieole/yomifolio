@@ -397,7 +397,7 @@ func TestOwnerPickRefusesWhatIsNoIdentification(t *testing.T) {
 		t.Fatalf("a refused pick changed the identification %+v", got)
 	}
 
-	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusOK {
+	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create reader %d %s", rec.Code, rec.Body)
 	}
 	web.loginAs("reader", "initialpass")
@@ -475,7 +475,7 @@ func TestLibraryBrowsingFiltersByIdentificationStatus(t *testing.T) {
 	web.browse(lib, "identification=matched", http.StatusBadRequest)
 
 	// Identification is the owner's business: a regular account cannot filter by it.
-	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusOK {
+	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create reader %d %s", rec.Code, rec.Body)
 	}
 	web.loginAs("reader", "initialpass")
