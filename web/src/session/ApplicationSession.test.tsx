@@ -27,7 +27,7 @@ it('shares one connection, decodes refresh once, and preserves consumer local in
   render(<ApplicationSessionProvider identity="1:regular" isAdmin={false}><Consumer /><Consumer /></ApplicationSessionProvider>);
   expect(Source.instances).toHaveLength(1);
   fireEvent.change(screen.getAllByLabelText('filter')[0], { target: { value: 'keep' } });
-  act(() => Source.instances[0].onmessage?.({ data: 'refresh' }));
+  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{}' }));
   expect(screen.getAllByText('1:0')).toHaveLength(2);
   expect((screen.getAllByLabelText('filter')[0] as HTMLInputElement).value).toBe('keep');
 });
@@ -44,7 +44,7 @@ it('replaces sensitive projections on identity/role change and rejects old conne
   act(() => {
     old.onmessage?.({ data: payload });
     Source.instances[1].onmessage?.({ data: payload });
-    Source.instances[1].onmessage?.({ data: 'refresh' });
+    Source.instances[1].onmessage?.({ data: 'refresh:{}' });
   });
   expect(screen.getByText('1:0')).toBeTruthy();
   view.rerender(<ApplicationSessionProvider identity="2:admin" isAdmin><Consumer /></ApplicationSessionProvider>);
@@ -103,4 +103,43 @@ it('invalidates the affected library without resetting unrelated view input', ()
   expect(screen.getByTestId('1').textContent).toBe('1');
   expect(screen.getByTestId('2').textContent).toBe('0');
   expect((screen.getByLabelText('1') as HTMLInputElement).value).toBe('draft');
+});
+
+function Watermarks() {
+  const scopes = { library1: useLibraryRefresh({ libraryId: '1' }), library2: useLibraryRefresh({ libraryId: '2' }), series5: useLibraryRefresh({ seriesId: '5' }), series6: useLibraryRefresh({ seriesId: '6' }), reviews: useLibraryRefresh({ area: 'reviews' }) };
+  return <output data-testid="watermarks">{JSON.stringify(scopes)}</output>;
+}
+const watermarks = () => JSON.parse(screen.getByTestId('watermarks').textContent ?? '{}') as Record<string, number>;
+
+it('advances only the watermarks a scoped refresh names', () => {
+  vi.stubGlobal('EventSource', Source);
+  render(<ApplicationSessionProvider identity="1:regular" isAdmin={false}><Watermarks /></ApplicationSessionProvider>);
+  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{"areas":["catalog","stats"],"library_id":1}' }));
+  expect(watermarks()).toEqual({ library1: 1, library2: 0, series5: 0, series6: 0, reviews: 0 });
+  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{"library_id":1,"series_id":5}' }));
+  expect(watermarks()).toEqual({ library1: 2, library2: 0, series5: 1, series6: 0, reviews: 0 });
+  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{"areas":["reviews"]}' }));
+  expect(watermarks()).toEqual({ library1: 2, library2: 0, series5: 1, series6: 0, reviews: 1 });
+});
+
+it('invalidates every watermark when a refresh names no scope', () => {
+  vi.stubGlobal('EventSource', Source);
+  render(<ApplicationSessionProvider identity="1:regular" isAdmin={false}><Watermarks /></ApplicationSessionProvider>);
+  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{}' }));
+  expect(watermarks()).toEqual({ library1: 1, library2: 1, series5: 1, series6: 1, reviews: 1 });
+});
+
+it.each([
+  ['a reader', false],
+  ['an administrator', true],
+])('invalidates every watermark when %s reconnects', (_role, isAdmin) => {
+  vi.stubGlobal('EventSource', Source);
+  const recover = vi.fn();
+  function Observer() { useSessionRecovery(recover); return null; }
+  render(<ApplicationSessionProvider identity={isAdmin ? '1:admin' : '1:regular'} isAdmin={isAdmin}><Watermarks /><Observer /></ApplicationSessionProvider>);
+  act(() => Source.instances[0].onopen?.());
+  expect(watermarks()).toEqual({ library1: 0, library2: 0, series5: 0, series6: 0, reviews: 0 });
+  act(() => Source.instances[0].onopen?.());
+  expect(watermarks()).toEqual({ library1: 1, library2: 1, series5: 1, series6: 1, reviews: 1 });
+  expect(recover).toHaveBeenCalledTimes(isAdmin ? 1 : 0);
 });

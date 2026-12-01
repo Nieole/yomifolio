@@ -1,14 +1,14 @@
 import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { RunPush } from '../api/generated';
+import type { RefreshArea, RunPush } from '../api/generated';
 import { parseRunPush, trackRunPush } from '../utils/runPush';
+import { parseRefresh } from './refreshFrame';
 import { useEventStream } from './useEventStream';
 import { useAuth } from '../auth/AuthProvider';
 
-export type LibraryArea = 'catalog' | 'collections' | 'organize' | 'reviews' | 'stats' | 'reading-lists';
 export interface LibraryChange {
   libraryId?: string;
   seriesId?: string;
-  areas?: LibraryArea[];
+  areas?: RefreshArea[];
 }
 interface Session {
   queryScope: object;
@@ -60,11 +60,14 @@ function SessionInstance({ isAdmin, children }: { isAdmin: boolean; children: Re
   useEventStream('/api/events', {
     onReconnect() {
       lastSequence.current = null;
+      // 断线期间漏掉的刷新补不回来，只能全量失效。
+      invalidateLibrary();
       if (isAdmin) recoveries.forEach(listener => listener());
     },
     onMessage(data) {
-      if (data === 'refresh') {
-        invalidateLibrary();
+      const change = parseRefresh(data);
+      if (change !== null) {
+        invalidateLibrary(change);
         return;
       }
       if (!isAdmin) return;
@@ -94,7 +97,7 @@ const ignoreInvalidation = () => {};
 export function useLibraryInvalidation() { return useContext(SessionContext)?.invalidateLibrary ?? ignoreInvalidation; }
 
 /** 只发布失效水位，查询结果和视图草稿始终由功能消费者持有。 */
-export function useLibraryRefresh(scope: { libraryId?: string; seriesId?: string; area?: LibraryArea } = {}) {
+export function useLibraryRefresh(scope: { libraryId?: string; seriesId?: string; area?: RefreshArea } = {}) {
   const versions = useContext(SessionContext)?.refresh ?? {};
   const area = scope.area ?? 'catalog';
   const keys = new Set(['*']);

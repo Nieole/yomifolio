@@ -10,7 +10,7 @@ parent: mm-web
 
 一个身份/角色作用域内建立一条 `/api/events` SSE 连接，解码推送、跟踪投递链并广播刷新水位、运行帧和恢复通知。身份或角色改变时，通过 keyed 实例释放旧连接、监听集合和投影；不触碰设备偏好或离线数据归属。
 
-普通刷新失效藏书查询；管理员的运行推送才进入运行订阅。重连或投递链缺口通知消费者补拉，不能从序号数字是否连续推断是否漏帧。功能消费者使用 `useSessionRunPush`、`useSessionRecovery`，不再解析 SSE 或另开连接。
+刷新帧 `refresh:{json}` 按载荷里的区域、库与系列作用域推进命中的水位，不带作用域即全量失效；管理员的运行推送才进入运行订阅。重连时所有用户全量失效藏书查询，管理员另收运行恢复；投递链缺口同样通知消费者补拉，不能从序号数字是否连续推断是否漏帧。帧名与载荷取生成类型（`ServerEventName`、`Refresh`）。功能消费者使用 `useSessionRunPush`、`useSessionRecovery`，不再解析 SSE 或另开连接。
 
 ## 边界
 
@@ -18,4 +18,4 @@ parent: mm-web
 
 兄弟功能间不通过会话对象共享任意可变结果。作用域外的全屏路由不为获取一个无关水位而强行接入全站连接。
 
-核对入口：`ApplicationSessionProvider`、`useEventStream`、`ApplicationSession.test.tsx`、`catalogConsumers.test.tsx`。
+核对入口：`ApplicationSessionProvider`、`parseRefresh`、`useEventStream`、`ApplicationSession.test.tsx`、`catalogConsumers.*.test.tsx`。
