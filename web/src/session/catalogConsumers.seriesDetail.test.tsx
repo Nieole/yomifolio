@@ -11,7 +11,8 @@ import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
 import { useSeriesContext } from '../features/series-context/useSeriesContext';
-import { seriesContext } from '../test/fixtures';
+import { readMarkResult, seriesContext } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import { useSeriesEdit } from '../features/series-metadata/useSeriesEdit';
 import type { PropsWithChildren } from 'react';
 class Source {
@@ -137,7 +138,9 @@ it.each(['edit', 'reading', 'partial reading'] as const)('%s retains its refresh
   serve(async (method, path) => {
     if (method === 'PUT' || method === 'POST') {
       committed = true;
-      return { data: { committed_book_ids: [7] }, status: kind === 'partial reading' ? 500 : 200 };
+      return kind === 'partial reading'
+        ? { data: refusal('read_marks_incomplete', '标记阅读状态没有全部完成', { committed_book_ids: [7] }), status: 500 }
+        : { data: readMarkResult([7]) };
     }
     if (path.endsWith('/context') && committed) await new Promise<void>((_, reject) => pending.push(() => reject(new Error('refresh unavailable'))));
     return { data: seriesContext(8, { series: { title: 'Title' }, metadata_version: 'v1' }) };
@@ -178,7 +181,9 @@ it.each([
     if (method === 'PUT' || method === 'POST') {
       if (phase === 'write') await new Promise<void>(resolve => { finishWrite = resolve; });
       committed = true;
-      return { data: { committed_book_ids: [7] }, status: kind === 'partial reading' ? 500 : 200 };
+      return kind === 'partial reading'
+        ? { data: refusal('read_marks_incomplete', '标记阅读状态没有全部完成', { committed_book_ids: [7] }), status: 500 }
+        : { data: readMarkResult([7]) };
     }
     const id = Number(/series\/(\d+)\/context/.exec(path)?.[1]);
     if (id === 8 && committed) await new Promise<void>((_, reject) => { rejectRefresh = () => reject(new Error('old refresh failed')); });
