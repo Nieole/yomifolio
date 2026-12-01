@@ -4,7 +4,6 @@ import type { BookView } from '../../api/generated';
 import { useSeriesContext } from '../../features/series-context/useSeriesContext';
 import { volumeOfBook } from '../../features/series-context/volumes';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type { ReaderBookInfo } from './types';
 
 export interface SiblingBook {
   id: number;
@@ -20,14 +19,12 @@ export interface VolumeBookEntry {
   volume: string;
 }
 
-function toSibling(info: ReaderBookInfo | null): SiblingBook | null {
-  if (!info || !info.id) return null;
-  const title = info.title?.Valid && info.title.String ? info.title.String : info.name;
+function toSibling(book: BookView): SiblingBook {
   return {
-    id: info.id,
-    name: info.name,
-    title,
-    volume: info.volume || '',
+    id: book.id,
+    name: book.name,
+    title: book.title || book.name,
+    volume: book.volume,
   };
 }
 
@@ -76,7 +73,7 @@ export function useReaderSiblings({
       void neighbours.follow(async (signal) => {
         const res = await fetch(`/api/book-${direction}/${bookId}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return toSibling((await res.json()) as ReaderBookInfo);
+        return toSibling((await res.json()) as BookView);
       }, {
         onSuccess: land,
         onError: (err) => {

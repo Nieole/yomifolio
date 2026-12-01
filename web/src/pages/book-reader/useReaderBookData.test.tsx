@@ -15,6 +15,7 @@ import type { RefusalCode, StorageFailure } from '../../api/generated';
 import { fetchStub, jsonResponse, networkError, type StubReply } from '../../test/fetchStub';
 import { loadLocaleMessages, translateInLocale } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { bookView } from '../../test/fixtures';
 import { useReaderBookData } from './useReaderBookData';
 
 const BOOK_ID = '3108127';
@@ -44,8 +45,8 @@ function stubBook(replies: { pages?: StubReply; info?: StubReply; next?: StubRep
   return stub;
 }
 
-const PAGES = [{ number: 1, url: '/api/books/page/1/1' }];
-const INFO = { id: 3108127, name: 'vol01', series_id: 1, volume: '' };
+const PAGES = [{ number: 1 }];
+const INFO = bookView(3108127, { name: 'vol01' });
 
 // 直接用真实词条翻译，避免测试自己抄一份文案而与 locale 漂移。
 const t = (key: string, params?: Record<string, string | number | boolean | null | undefined>) =>
@@ -152,8 +153,8 @@ describe('useReaderBookData 的失败路径', () => {
 
   it('取页成功时不退化：加载态正常结束、没有错误', async () => {
     stubBook({
-      pages: [{ number: 2, url: '/api/books/page/1/2' }, { number: 1, url: '/api/books/page/1/1' }],
-      info: { id: 1, name: 'vol01', series_id: 1, volume: '01' },
+      pages: [{ number: 2 }, { number: 1 }],
+      info: bookView(1, { name: 'vol01', volume: '01' }),
       next: { id: null },
     });
 
@@ -200,13 +201,12 @@ describe('reader consumes the flat subject-bound book response', () => {
     { name: 'an unknown-page completion without a page sentinel', page: 0, valid: false, completed: true, expectedIndex: 0 },
   ])('opens $name and keeps the navigation target', async ({ page, valid, completed, expectedIndex }) => {
     const stub = stubBook({
-      pages: [1, 2, 3, 4, 5].map((number) => ({ number, url: `/api/books/page/${BOOK_ID}/${number}` })),
-      next: { id: 3108128, name: 'next', series_id: 7, last_read_page: { Int64: 0, Valid: false }, is_read: false },
-      info: {
-        id: Number(BOOK_ID), name: 'volume', title: { String: 'Selected reader book', Valid: true },
-        volume: '02', series_id: 7, page_count: valid ? 5 : 0,
-        last_read_page: { Int64: page, Valid: valid }, is_read: completed,
-      },
+      pages: [1, 2, 3, 4, 5].map((number) => ({ number })),
+      next: bookView(3108128, { name: 'next', series_id: 7 }),
+      info: bookView(Number(BOOK_ID), {
+        name: 'volume', title: 'Selected reader book', volume: '02', series_id: 7, page_count: valid ? 5 : 0,
+        last_read_page: valid ? page : null, is_read: completed,
+      }),
     });
 
     const { result } = renderReaderData();
@@ -248,8 +248,8 @@ describe('快速切书', () => {
     const stub = fetchStub()
       .on('GET', '/api/pages/1', () => latePages.promise)
       .on('GET', '/api/book-info/1', () => new Promise(() => {}))
-      .on('GET', '/api/pages/2', [{ number: 1, url: '/api/books/page/2/1' }, { number: 2, url: '/api/books/page/2/2' }])
-      .on('GET', '/api/book-info/2', { id: 2, name: 'vol02', series_id: 1, volume: '02' })
+      .on('GET', '/api/pages/2', [{ number: 1 }, { number: 2 }])
+      .on('GET', '/api/book-info/2', bookView(2, { name: 'vol02', volume: '02' }))
       .on('GET', '/api/book-next/2', jsonResponse({ error: 'no next book' }, { status: 404 }));
     const view = renderSwitchable('1');
 
@@ -259,7 +259,7 @@ describe('快速切书', () => {
     const old = [...stub.requests('GET', '/api/pages/1'), ...stub.requests('GET', '/api/book-info/1')];
     expect(old.map((req) => req.signal?.aborted)).toEqual([true, true]);
     await act(async () => {
-      latePages.resolve([{ number: 1, url: '/api/books/page/1/1' }]);
+      latePages.resolve([{ number: 1 }]);
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(view.result.current.activePages).toHaveLength(2);
@@ -268,11 +268,11 @@ describe('快速切书', () => {
 
   it('换书打断的「下一本」请求不把上一本记成没有下一本', async () => {
     const stub = fetchStub()
-      .on('GET', '/api/pages/1', [{ number: 1, url: '/api/books/page/1/1' }])
-      .on('GET', '/api/book-info/1', { id: 1, name: 'vol01', series_id: 1, volume: '01' })
+      .on('GET', '/api/pages/1', [{ number: 1 }])
+      .on('GET', '/api/book-info/1', bookView(1, { name: 'vol01', volume: '01' }))
       .on('GET', '/api/book-next/1', () => new Promise(() => {}))
-      .on('GET', '/api/pages/2', [{ number: 1, url: '/api/books/page/2/1' }])
-      .on('GET', '/api/book-info/2', { id: 2, name: 'vol02', series_id: 1, volume: '02' })
+      .on('GET', '/api/pages/2', [{ number: 1 }])
+      .on('GET', '/api/book-info/2', bookView(2, { name: 'vol02', volume: '02' }))
       .on('GET', '/api/book-next/2', jsonResponse({ error: 'no next book' }, { status: 404 }));
     const view = renderSwitchable('1');
     await waitFor(() => expect(stub.requests('GET', '/api/book-next/1')).toHaveLength(1));

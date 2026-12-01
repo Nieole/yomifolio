@@ -45,13 +45,7 @@ const PAGE_IMAGE = /^\/api\/pages\/42\/\d+/;
 function mockApi() {
   const stub = fetchStub()
     .on('GET', '/api/pages/42', [{ number: 1 }, { number: 2 }, { number: 3 }])
-    .on('GET', '/api/book-info/42', {
-      id: 42,
-      name: '第 1 话',
-      series_id: 7,
-      volume: '1',
-      last_read_page: { Valid: true, Int64: 1 },
-    })
+    .on('GET', '/api/book-info/42', bookView(42, { name: '第 1 话', series_id: 7, volume: '1', page_count: 3, last_read_page: 1 }))
     .on('GET', '/api/series/7/context', seriesContext(7, { books: [bookView(42, { series_id: 7, name: '第 1 话', volume: '1' })] }))
     .on('GET', /^\/api\/book-(prev|next)\/42$/, jsonResponse({ error: 'not found' }, { status: 404 }))
     .on('GET', '/api/books/42/bookmarks', [])

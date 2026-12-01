@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { storageFailureMessageFromError } from '../../api/storageFailure';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import type { BookView } from '../../api/generated';
+import { readerBookOf, type BookInfoBody } from './readerBook';
 import type { ReaderBookCache } from './usePageImageCache';
-import type { Page, ReaderBookInfo } from './types';
+import type { Page } from './types';
 
 interface UseReaderBookDataOptions {
   bookId?: string;
@@ -74,7 +76,7 @@ export function useReaderBookData({
 
     return fetch(`/api/book-info/${targetBookId}`, { headers: localeHeaders(), signal }).then(async (res) => {
       await throwIfNotOk(res);
-      const bookInfo = (await res.json()) as ReaderBookInfo;
+      const bookInfo = readerBookOf((await res.json()) as BookInfoBody);
       cache.bookInfo = bookInfo;
       return bookInfo;
     });
@@ -89,8 +91,8 @@ export function useReaderBookData({
     return fetch(`/api/book-next/${targetBookId}`, { headers: localeHeaders(), signal })
       .then(async (res) => {
         await throwIfNotOk(res);
-        const nextBook = (await res.json()) as ReaderBookInfo;
-        cache.nextBookId = nextBook.id ?? null;
+        const nextBook = (await res.json()) as BookView;
+        cache.nextBookId = nextBook.id;
         return cache.nextBookId;
       })
       .catch((err) => {
@@ -171,9 +173,9 @@ export function useReaderBookData({
         setPagesBookId(targetBookId);
         pagesBookIdRef.current = targetBookId;
 
-        const lastPage = bookInfo.last_read_page?.Valid ? bookInfo.last_read_page.Int64 ?? 1 : 1;
+        const lastPage = bookInfo.last_read_page ?? 1;
         seriesIdRef.current = bookInfo.series_id || null;
-        setBookTitle(bookInfo.title?.Valid ? bookInfo.title.String ?? bookInfo.name : bookInfo.name);
+        setBookTitle(bookInfo.title ?? bookInfo.name);
         setBookVolume(bookInfo.volume || '');
 
         void request.follow((signal) => deps.fetchNextBookIdForBook(targetBookId, signal), {

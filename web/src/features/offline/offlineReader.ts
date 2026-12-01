@@ -1,3 +1,4 @@
+import type { PageView } from '../../api/generated';
 import { getCsrfToken } from '../../utils/apiAuth';
 import { randomId } from '../../utils/randomId';
 
@@ -24,12 +25,6 @@ const OFFLINE_PROGRESS_KEY = 'manga-manager:offline-progress';
 // 从不点登出，登出时的清理根本不会被触发。
 const OFFLINE_OWNER_KEY = 'manga-manager:offline-owner';
 let offlineOwnerGeneration = 0;
-
-export interface OfflinePage {
-  number: number;
-  width: number;
-  height: number;
-}
 
 export interface OfflineBookStatus {
   bookId: string;
@@ -73,9 +68,9 @@ export interface OfflineProgressSyncResult {
 export interface CacheOfflineBookOptions {
   bookId: string;
   title: string;
-  pages: OfflinePage[];
+  pages: PageView[];
   imageProfile: string;
-  imageUrlForPage: (page: OfflinePage) => string;
+  imageUrlForPage: (page: PageView) => string;
   onProgress?: (cachedPages: number, pageCount: number) => void;
 }
 
