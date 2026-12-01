@@ -12,7 +12,7 @@ func (c *apiFixture) assembleScanUseCases() {
 		InvalidateStats:   c.invalidateDashboardStatsCache,
 		WarmStats:         c.warmDashboardStatsCacheAsync,
 		Backfill:          func(ctx context.Context, reason string) { c.maintenance.ChainBookHashBackfill(ctx, reason) },
-		Publish:           c.PublishEvent,
+		Publish:           c.sse.publishRefresh,
 	})
 	c.families.library = &libraryHTTP{store: c.store, scans: c.scans, libraryManagement: c.libraryManagement}
 	if c.runtime != nil {
