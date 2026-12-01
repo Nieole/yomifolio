@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../../api/http';
-import { useLatestRequest } from '../../../hooks/useLatestRequest';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import type {
-  Author,
-  Book,
-  MetaTag,
-  MetadataProvenance,
-  MetadataReview,
-  Series,
+  AuthorView,
+  BookView,
+  MetadataProvenanceView,
+  MetadataReviewView,
+  RunSnapshot,
   SeriesContextResponse,
   SeriesContinue,
-  SeriesFailedTask,
-  SeriesLink,
+  SeriesLinkView,
   SeriesRelation,
-} from '../types';
+  SeriesView,
+  SeriesVolumeSummary,
+  TagView,
+} from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { seriesVolumes, type SeriesVolume } from './volumes';
 
 interface UseSeriesContextParams {
   seriesId: string | undefined;
@@ -25,26 +27,35 @@ export interface SeriesContextState {
   // 渲染错误 + 重试。
   error: string | null;
   retry: () => void;
-  series: Series | null;
-  books: Book[];
-  tags: MetaTag[];
-  authors: Author[];
-  links: SeriesLink[];
+  series: SeriesView | null;
+  /** 系列的全部书，按服务端的书序。 */
+  books: BookView[];
+  /** 服务端的分卷与卷序，每卷带上它的书。 */
+  volumes: SeriesVolume[];
+  /** 不属于任何一卷的书，按服务端的书序。 */
+  standaloneBooks: BookView[];
+  tags: TagView[];
+  authors: AuthorView[];
+  links: SeriesLinkView[];
   // metadataVersion 是本次取到的元数据版本，用户按下保存时原样带回，服务端据此判断编辑
   // 期间有没有别的途径写过这个系列。系列未加载时为 null。
   metadataVersion: string | null;
   relations: SeriesRelation[];
-  metadataReviews: MetadataReview[];
-  metadataProvenance: MetadataProvenance[];
-  failedTasks: SeriesFailedTask[];
+  metadataReviews: MetadataReviewView[];
+  metadataProvenance: MetadataProvenanceView[];
+  failedTasks: RunSnapshot[];
   continueInfo: SeriesContinue | null;
   reload: (requireFresh?: boolean) => Promise<void>;
   setRelations: React.Dispatch<React.SetStateAction<SeriesRelation[]>>;
-  setMetadataReviews: React.Dispatch<React.SetStateAction<MetadataReview[]>>;
-  setMetadataProvenance: React.Dispatch<React.SetStateAction<MetadataProvenance[]>>;
-  setFailedTasks: React.Dispatch<React.SetStateAction<SeriesFailedTask[]>>;
+  setMetadataReviews: React.Dispatch<React.SetStateAction<MetadataReviewView[]>>;
+  setMetadataProvenance: React.Dispatch<React.SetStateAction<MetadataProvenanceView[]>>;
+  setFailedTasks: React.Dispatch<React.SetStateAction<RunSnapshot[]>>;
 }
 
+/**
+ * useSeriesContext 读一个系列的上下文，系列页与阅读器共用。书序与分卷照服务端，不在前端重排；
+ * 只认最新一次请求，本系列或全局的目录刷新到来时静默重取。
+ */
 export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesContextState {
   const activeScope = useRef({ seriesId });
   if (activeScope.current.seriesId !== seriesId) activeScope.current = { seriesId };
@@ -54,16 +65,17 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
     return () => { if (activeScope.current === scope) activeScope.current = { seriesId: undefined }; };
   }, [scope]);
   const [loading, setLoading] = useState(true);
-  const [series, setSeries] = useState<Series | null>(null);
-  const [books, setBooks] = useState<Book[]>([]);
-  const [tags, setTags] = useState<MetaTag[]>([]);
-  const [authors, setAuthors] = useState<Author[]>([]);
-  const [links, setLinks] = useState<SeriesLink[]>([]);
+  const [series, setSeries] = useState<SeriesView | null>(null);
+  const [books, setBooks] = useState<BookView[]>([]);
+  const [volumeSummaries, setVolumeSummaries] = useState<SeriesVolumeSummary[]>([]);
+  const [tags, setTags] = useState<TagView[]>([]);
+  const [authors, setAuthors] = useState<AuthorView[]>([]);
+  const [links, setLinks] = useState<SeriesLinkView[]>([]);
   const [metadataVersion, setMetadataVersion] = useState<string | null>(null);
   const [relations, setRelations] = useState<SeriesRelation[]>([]);
-  const [metadataReviews, setMetadataReviews] = useState<MetadataReview[]>([]);
-  const [metadataProvenance, setMetadataProvenance] = useState<MetadataProvenance[]>([]);
-  const [failedTasks, setFailedTasks] = useState<SeriesFailedTask[]>([]);
+  const [metadataReviews, setMetadataReviews] = useState<MetadataReviewView[]>([]);
+  const [metadataProvenance, setMetadataProvenance] = useState<MetadataProvenanceView[]>([]);
+  const [failedTasks, setFailedTasks] = useState<RunSnapshot[]>([]);
   const [continueInfo, setContinueInfo] = useState<SeriesContinue | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,16 +102,17 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
         {
           onSuccess: (data) => {
             setSeries(data.series);
-            setBooks(Array.isArray(data.books) ? data.books : []);
-            setTags(Array.isArray(data.tags) ? data.tags : []);
-            setAuthors(Array.isArray(data.authors) ? data.authors : []);
-            setLinks(Array.isArray(data.links) ? data.links : []);
-            setMetadataVersion(data.metadata_version ?? null);
-            setRelations(Array.isArray(data.relations) ? data.relations : []);
-            setMetadataReviews(Array.isArray(data.metadata_review?.reviews) ? data.metadata_review!.reviews : []);
-            setMetadataProvenance(Array.isArray(data.metadata_review?.provenance) ? data.metadata_review!.provenance : []);
-            setFailedTasks(Array.isArray(data.failed_tasks) ? data.failed_tasks : []);
-            setContinueInfo(data.continue ?? null);
+            setBooks(data.books);
+            setVolumeSummaries(data.volumes);
+            setTags(data.tags);
+            setAuthors(data.authors);
+            setLinks(data.links);
+            setMetadataVersion(data.metadata_version);
+            setRelations(data.relations);
+            setMetadataReviews(data.metadata_review.reviews);
+            setMetadataProvenance(data.metadata_review.provenance);
+            setFailedTasks(data.failed_tasks);
+            setContinueInfo(data.continue);
           },
           onError: (err) => {
             console.error('Failed to load series context', err);
@@ -133,6 +146,7 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
       // 会把 A 的 title/summary/tags 打到 PUT /api/series/info/{B}。
       setSeries(null);
       setBooks([]);
+      setVolumeSummaries([]);
       setTags([]);
       setAuthors([]);
       setLinks([]);
@@ -146,6 +160,8 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
     void load(!switching);
   }, [seriesId, load, request]);
 
+  const { volumes, standaloneBooks } = useMemo(() => seriesVolumes(books, volumeSummaries), [books, volumeSummaries]);
+
   // retry：主数据加载失败后的重试入口，非静默重取（显示 loading、清除错误）。
   const retry = useCallback(() => {
     void load(false);
@@ -157,6 +173,8 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
     retry,
     series,
     books,
+    volumes,
+    standaloneBooks,
     tags,
     authors,
     links,

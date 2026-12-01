@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { SeriesBookCard } from './SeriesBookCard';
-import type { Book } from './types';
+import { bookView } from '../../test/fixtures';
 import { downloadBookFile } from '../../utils/download';
 import { uploadBookCover } from '../../utils/cover';
 
@@ -15,7 +15,7 @@ vi.mock('../../components/ToastProvider', () => ({ useToast: () => ({ showToast 
 vi.mock('../../utils/download', () => ({ downloadBookFile: vi.fn() }));
 vi.mock('../../utils/cover', () => ({ uploadBookCover: vi.fn() }));
 
-const book: Book = { id: 11, name: 'Book eleven', library_id: 1, volume: '', page_count: 10 };
+const book = bookView(11, { name: 'Book eleven' });
 function rect(left: number, top: number, width: number, height: number): DOMRect {
   return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON: () => ({}) };
 }

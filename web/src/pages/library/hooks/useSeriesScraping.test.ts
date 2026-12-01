@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { fetchStub, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
-import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
+import type { TagView } from '../../../api/generated';
+import type { SearchResult } from '../../series-detail/types';
 import type { Series } from '../types';
-import { useSeriesScraping } from './useSeriesScraping';
+import { useSeriesScraping, type ShelfSeriesDetail } from './useSeriesScraping';
 
 function makeCard(id: number): Series {
   return {
@@ -26,13 +27,10 @@ function makeCard(id: number): Series {
   };
 }
 
-function makeDetail(id: number): DetailSeries {
+function makeDetail(id: number): ShelfSeriesDetail {
   return {
     id,
     name: `系列${id}`,
-    library_id: 1,
-    path: `/lib/${id}`,
-    book_count: 0,
     locked_fields: { String: '', Valid: false },
   };
 }
@@ -52,7 +50,7 @@ function makeCandidate(title: string): SearchResult {
   };
 }
 
-function bodyFor(url: string): DetailSeries | MetaTag[] | { results: SearchResult[]; total: number } {
+function bodyFor(url: string): ShelfSeriesDetail | TagView[] | { results: SearchResult[]; total: number } {
   const id = Number(/^\/api\/series\/(\d+)/.exec(url)?.[1]);
   if (url.includes('/scrape-search')) return { results: [makeCandidate(`系列${id}候选`)], total: 1 };
   if (url.includes('/tags')) return [{ id, name: `标签${id}` }];

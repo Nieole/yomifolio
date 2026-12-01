@@ -17,22 +17,12 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import type { SeriesContextResponse } from './types';
+import { bookView, runSnapshot, seriesContext } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
-const CONTEXT: SeriesContextResponse = {
-  series: {
-    id: 1,
-    name: '测试系列',
-    library_id: 1,
-    path: '/lib/1',
-    book_count: 1,
-    locked_fields: { String: '', Valid: false },
-  },
-  books: [{ id: 11, name: '书11', library_id: 1, volume: '', page_count: 10, last_read_page: { Valid: false, Int64: 0 } }],
-  tags: [],
-  authors: [],
-  links: [],
+const CONTEXT = seriesContext(1, {
+  series: { name: '测试系列' },
+  books: [bookView(11)],
   relations: [{ id: 5, target_series_id: 2, target_series_name: '续作系列', relation_type: 'sequel' }],
   metadata_review: {
     reviews: [
@@ -56,10 +46,8 @@ const CONTEXT: SeriesContextResponse = {
     ],
     provenance: [],
   },
-  failed_tasks: [
-    { task_id: 11, key: 'scrape_series_1', type: 'scrape', message: '刮削失败', retryable: true, updated_at: '2026-01-01T00:00:00Z' },
-  ],
-};
+  failed_tasks: [runSnapshot(31, { task_id: 11, type: 'scrape', message: '刮削失败', retryable: true })],
+});
 
 // 探针消费真的 useAuth，只用来把「鉴权已落地」变成一条可等待的判据：普通用户那侧全是
 // 「找不到」，不等这一步的话，鉴权还没回来时用例就跑完了，任何实现都能通过。

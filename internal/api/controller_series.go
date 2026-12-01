@@ -1,18 +1,14 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"yomifolio/internal/database"
-	"yomifolio/internal/reading"
-	"yomifolio/internal/seriescontext"
 )
 
 // parseReadState 归一化阅读状态查询参数，未识别值按“不筛选”处理。
@@ -107,56 +103,6 @@ func (c *catalogMaintenanceHTTP) openSeriesDirectory(w http.ResponseWriter, r *h
 	}
 
 	jsonResponse(w, http.StatusOK, map[string]any{"success": true})
-}
-
-type SeriesContextResponse struct {
-	Series            database.Series         `json:"series"`
-	Books             []database.Book         `json:"books"`
-	Tags              []database.Tag          `json:"tags"`
-	Authors           []database.Author       `json:"authors"`
-	Links             []database.SeriesLink   `json:"links"`
-	Volumes           []SeriesVolumeSummary   `json:"volumes"`
-	Relations         []SeriesRelation        `json:"relations"`
-	MetadataReview    metadataReviewResponse  `json:"metadata_review"`
-	MetadataSummary   SeriesMetadataSummary   `json:"metadata_summary"`
-	FailedTasks       []RunSnapshot           `json:"failed_tasks"`
-	FailedTaskSummary SeriesFailedTaskSummary `json:"failed_task_summary"`
-	Continue          SeriesContinue          `json:"continue"`
-	// MetadataVersion 是本次下发的元数据版本，用户按下保存时原样带回（见 seriesmeta.Version）。
-	MetadataVersion string `json:"metadata_version"`
-}
-
-// SeriesContinue is the shared subject reading summary exposed over HTTP.
-type SeriesContinue = reading.Continue
-
-type SeriesVolumeSummary struct {
-	Name        string          `json:"name"`
-	BookCount   int             `json:"book_count"`
-	TotalPages  int64           `json:"total_pages"`
-	ReadPages   int64           `json:"read_pages"`
-	CoverBookID int64           `json:"cover_book_id,omitempty"`
-	CoverPath   sql.NullString  `json:"cover_path"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	Books       []database.Book `json:"books,omitempty"`
-}
-
-type SeriesFailedTaskSummary struct {
-	Count    int        `json:"count"`
-	LatestAt *time.Time `json:"latest_at,omitempty"`
-}
-
-type SeriesMetadataSummary struct {
-	PendingReviewCount int `json:"pending_review_count"`
-	ProvenanceCount    int `json:"provenance_count"`
-}
-
-func buildSeriesVolumeSummaries(books []reading.BookView, includeBooks bool) []SeriesVolumeSummary {
-	volumes := seriescontext.Volumes(books, includeBooks)
-	out := make([]SeriesVolumeSummary, 0, len(volumes))
-	for _, v := range volumes {
-		out = append(out, SeriesVolumeSummary{Name: v.Name, BookCount: v.BookCount, TotalPages: v.TotalPages, ReadPages: v.ReadPages, CoverBookID: v.CoverBookID, CoverPath: v.CoverPath, UpdatedAt: v.UpdatedAt, Books: readerBookResponses(v.Books)})
-	}
-	return out
 }
 
 // getSeriesCustomFields 返回某系列的自定义字段列表。

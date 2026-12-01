@@ -37,10 +37,10 @@ func TestSeriesContextAncillaryFailureIsNotEmptySuccess(t *testing.T) {
 	c, store, _, root := newTestController(t)
 	_, series, _ := seedBookFixture(t, store, root, "Library", "Series", "01.cbz", 10)
 	c.reader.context = seriescontext.New(failedContextTags{store}, c.relations, c.proposals, c.taskEngine.engine)
-	rec := httptest.NewRecorder()
-	c.reader.getSeriesContext(rec, requestWithRouteParam(http.MethodGet, "/", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if rec.Code != 500 {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	answer := newRouteServer(t, c).signIn("reader").refused(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/context", nil, http.StatusInternalServerError, "internal")
+	if _, leaked := answer.Body["error"]; leaked {
+		t.Fatalf("an unnamed failure answered its text: %v", answer.Body)
 	}
 }
 

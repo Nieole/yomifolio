@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, GitCompareArrows, Loader2, RefreshCw, Repeat2, X } from 'lucide-react';
-import type { MetadataProvenance, MetadataReview, SeriesFailedTask, SeriesRelation, SeriesRelationCandidate } from './types';
+import type { RunSnapshot } from '../../api/generated';
+import type { MetadataProvenance, MetadataReview, SeriesRelation, SeriesRelationCandidate } from './types';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { SeriesRelationsPanel } from './SeriesRelationsPanel';
@@ -38,7 +39,7 @@ interface SeriesSidePanelProps {
   onApplyMetadataReview: (id: number) => void;
   onRejectMetadataReview: (id: number) => void;
 
-  failedTasks: SeriesFailedTask[];
+  failedTasks: RunSnapshot[];
   retryingTaskId: number | null;
   onRetryFailedTask: (taskId: number) => void;
   taskTypeLabel: (type: string) => string;
@@ -233,7 +234,7 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
                   </div>
                 ) : (
                   props.failedTasks.map((task) => (
-                    <div key={task.key} className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
+                    <div key={task.run_id} className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
                       <div className="mb-2 flex items-center gap-2 text-xs text-red-200/70">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         <span>{props.taskTypeLabel(task.type)}</span>

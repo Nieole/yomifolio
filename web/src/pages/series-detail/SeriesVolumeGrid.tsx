@@ -1,15 +1,15 @@
 import { bookReadingState } from '../../reading/bookState';
 import { CheckCircle2, FolderOpen } from 'lucide-react';
-import type { VolumeItem } from './hooks/useSeriesVolumes';
+import type { SeriesVolume } from '../../features/series-context/volumes';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface SeriesVolumeGridProps {
-  volumes: VolumeItem[];
+  volumes: SeriesVolume[];
   isSelectionMode: boolean;
   selectedVolumes: string[];
   onToggleVolumeSelection: (name: string) => void;
   onCardClick: (volumeName: string) => void;
-  onQuickToggleVolumeRead: (volume: VolumeItem, makeRead: boolean) => void;
+  onQuickToggleVolumeRead: (volume: SeriesVolume, makeRead: boolean) => void;
   seriesUpdatedAt?: string;
 }
 
@@ -29,10 +29,10 @@ export function SeriesVolumeGrid({
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-6">
       {volumes.map((volume) => {
         const selected = selectedVolumes.includes(volume.name);
-        const isFullyRead = volume.is_read ?? (volume.books.length > 0 && volume.books.every((book) => bookReadingState(book).completed));
+        const isFullyRead = volume.books.length > 0 && volume.books.every((book) => bookReadingState(book).completed);
         const progressPct = isFullyRead ? 100 : volume.total_pages > 0 ? Math.min(100, (volume.read_pages / volume.total_pages) * 100) : 0;
         const coverSrc =
-          volume.cover_path?.Valid && volume.cover_path?.String && volume.cover_book_id
+          volume.cover_book_id != null
             ? `/api/covers/${volume.cover_book_id}${seriesUpdatedAt ? `?v=${new Date(seriesUpdatedAt).getTime()}` : ''}`
             : null;
 

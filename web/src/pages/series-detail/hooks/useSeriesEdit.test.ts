@@ -13,35 +13,25 @@ import { act, renderHook } from '@testing-library/react';
 import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
-import type { SeriesContextResponse } from '../types';
-import { useSeriesContext } from './useSeriesContext';
+import type { SeriesContextResponse } from '../../../api/generated';
+import { seriesContext } from '../../../test/fixtures';
+import { useSeriesContext } from '../../../features/series-context/useSeriesContext';
 import { useSeriesEdit } from '../../../features/series-metadata/useSeriesEdit';
 
 // 服务端此刻的简介，用例可在两次取数之间改它，模拟刮削应用提案后值真的变了。
 let serverSummary = new Map<number, string>();
 // 服务端此刻的元数据版本，随内容一起变。
 let serverVersion = new Map<number, string>();
-// 这些系列的上下文里没有元数据版本：详情载入降级、旧后端、将来某个新入口忘了带都是这个形状。
+// 这些系列的上下文里元数据版本是空的：详情载入降级、将来某个新入口忘了带都是这个形状。
 let versionMissing = new Set<number>();
 
 function contextOf(seriesId: number): SeriesContextResponse {
-  return {
-    series: {
-      id: seriesId,
-      name: `系列${seriesId}`,
-      library_id: 1,
-      path: `/lib/${seriesId}`,
-      title: { String: `系列${seriesId}标题`, Valid: true },
-      summary: { String: serverSummary.get(seriesId) ?? `系列${seriesId}简介`, Valid: true },
-      book_count: 1,
-      locked_fields: { String: '', Valid: false },
-    },
-    books: [],
+  return seriesContext(seriesId, {
+    series: { title: `系列${seriesId}标题`, summary: serverSummary.get(seriesId) ?? `系列${seriesId}简介` },
     tags: [{ id: seriesId, name: `标签${seriesId}` }],
     authors: [{ id: seriesId, name: `作者${seriesId}`, role: 'author' }],
-    links: [],
-    metadata_version: versionMissing.has(seriesId) ? undefined : (serverVersion.get(seriesId) ?? `v1-${seriesId}`),
-  };
+    metadata_version: versionMissing.has(seriesId) ? '' : (serverVersion.get(seriesId) ?? `v1-${seriesId}`),
+  });
 }
 
 let stub: FetchStub;

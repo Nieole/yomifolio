@@ -1,6 +1,6 @@
 import { AlertTriangle, Lock, Sparkles, Unlock, X } from 'lucide-react';
 import { useState } from 'react';
-import type { Author, MetaTag } from '../../features/series-metadata/types';
+import type { AuthorView, TagView } from '../../api/generated';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from '../../features/series-metadata/draft';
 import { SeriesCustomFieldsEditor } from './SeriesCustomFieldsEditor';
 import { ModalShell } from '../../components/ui/ModalShell';
@@ -20,8 +20,8 @@ import {
 
 interface SeriesMetadataEditorModalProps {
   open: boolean;
-  allTags: MetaTag[];
-  allAuthors: Author[];
+  allTags: TagView[];
+  allAuthors: AuthorView[];
   editForm: SeriesEditForm;
   lockedFields: Set<string>;
   // conflict：上一次保存被服务端以「编辑期间有人改过」为由拒绝。为真时弹窗给出提示，

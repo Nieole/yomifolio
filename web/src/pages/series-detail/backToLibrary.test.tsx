@@ -24,7 +24,7 @@ import {
   type UseLibraryFiltersResult,
 } from '../library/hooks/useLibraryFilters';
 import type { Series as CardSeries } from '../library/types';
-import type { SeriesContextResponse } from './types';
+import { bookView, seriesContext } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
 const LIBRARY_ID = 1;
@@ -41,29 +41,10 @@ const CARD_SERIES: CardSeries = {
   is_favorite: false,
 };
 
-const CONTEXT: SeriesContextResponse = {
-  series: {
-    id: SERIES_ID,
-    name: SERIES_NAME,
-    library_id: LIBRARY_ID,
-    path: '/lib/1',
-    book_count: 1,
-    locked_fields: { String: '', Valid: false },
-  },
-  books: [
-    {
-      id: 101,
-      name: '书101',
-      library_id: LIBRARY_ID,
-      volume: '',
-      page_count: 10,
-      last_read_page: { Valid: false, Int64: 0 },
-    },
-  ],
-  tags: [],
-  authors: [],
-  links: [],
-};
+const CONTEXT = seriesContext(SERIES_ID, {
+  series: { name: SERIES_NAME, library_id: LIBRARY_ID },
+  books: [bookView(101, { series_id: SERIES_ID })],
+});
 
 // 资料库列表的检索接口只用来让筛选状态活起来，卡片本身由用例直接给定。
 // 详情页与资料库卡片上的动作按 isAdmin 决定渲不渲染，本文件守的是导航，故一律以管理员登录。

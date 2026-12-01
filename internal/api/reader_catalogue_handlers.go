@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
 	"yomifolio/internal/reading"
-	"yomifolio/internal/seriescontext"
 )
 
 func (c *ReaderHTTP) getBooksBySeries(w http.ResponseWriter, r *http.Request) {
@@ -237,37 +235,25 @@ func (c *ReaderHTTP) getSeriesLinks(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, links)
 }
 
-func (c *ReaderHTTP) getSeriesContext(w http.ResponseWriter, r *http.Request) {
+// getSeriesContext answers the series page's and the reader's whole view of one series.
+func (c *ReaderHTTP) getSeriesContext(r *http.Request) (SeriesContextResponse, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
+		return SeriesContextResponse{}, err
 	}
-
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return SeriesContextResponse{}, err
 	}
 	out, err := c.context.Load(r.Context(), subject, seriesID)
 	if err != nil {
-		if errors.Is(err, seriescontext.ErrMissing) {
-			jsonError(w, http.StatusNotFound, "Series not found")
-		} else {
-			jsonError(w, http.StatusInternalServerError, "Failed to load series context")
-		}
-		return
+		return SeriesContextResponse{}, err
 	}
 	failedTasks, err := c.failedRuns(r.Context(), out.FailedRuns)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to load series tasks")
-		return
+		return SeriesContextResponse{}, err
 	}
-	if failedTasks == nil {
-		failedTasks = []RunSnapshot{}
-	}
-	metadataReview := metadataReviewResponseFrom(out.Proposals)
-	jsonResponse(w, http.StatusOK, SeriesContextResponse{Series: out.Series, Books: readerBookResponses(out.Books.Books), Tags: out.Tags, Authors: out.Authors, Links: out.Links, Volumes: buildSeriesVolumeSummaries(out.Books.Books, false), Relations: out.Relations, MetadataReview: metadataReview, MetadataSummary: SeriesMetadataSummary{PendingReviewCount: out.PendingReviews, ProvenanceCount: out.ProvenanceCount}, FailedTasks: failedTasks, FailedTaskSummary: SeriesFailedTaskSummary{Count: len(out.FailedRuns), LatestAt: out.LatestFailure}, Continue: out.Books.Continue, MetadataVersion: out.MetadataVersion})
+	return seriesContextOf(out, failedTasks), nil
 }
 
 func (c *ReaderHTTP) getSeriesContinueEndpoint(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,5 @@
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 import { SeriesSearchModal } from '../series-detail/SeriesSearchModal';
-import type { Series as DetailSeries } from '../series-detail/types';
 
 import type { Series } from './types';
 import type { useSeriesScraping } from './hooks/useSeriesScraping';
@@ -27,7 +26,7 @@ export function LibraryScrapeModal({ scraping, providers }: LibraryScrapeModalPr
       searchResults={scraping.scrapeSearchResults}
       currentOffset={scraping.scrapeOffset}
       searchTotal={scraping.scrapeTotal}
-      currentSeries={scraping.scrapeSeriesDetail || (scraping.scrapingSeries as unknown as DetailSeries)}
+      currentSeries={scraping.scrapeSubject}
       currentTags={scraping.scrapeCurrentTags}
       lockedFields={scraping.scrapeLockedFields}
       selectedResult={scraping.selectedScrapeResult}
