@@ -14,7 +14,7 @@ func (c *apiFixture) assembleIntelligenceUseCases() {
 	c.intelligence = intelligence.New(c.taskEngine.runs, c.store, organize.NewAIGrouping(c.store, nil), intelligence.Sources{Grouping: func() intelligence.GroupingProvider {
 		cfg := c.currentConfig()
 		return metadata.NewAIProvider(cfg.LLM.Provider, cfg.LLM.APIMode, cfg.LLM.BaseURL, cfg.LLM.RequestPath, cfg.LLM.Model, cfg.LLM.APIKey, cfg.LLM.Timeout)
-	}}, c.PublishEvent)
+	}}, c.sse.publishRefresh)
 	if c.families.maintenance != nil {
 		c.families.maintenance.intelligence = c.intelligence
 	}

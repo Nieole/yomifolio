@@ -50,7 +50,7 @@ it('actual navigation routes share the session, refresh the library and release 
   const sidebarFilter = screen.getByPlaceholderText('搜索资料库...');
   fireEvent.change(sidebarFilter, { target: { value: 'My library 1' } });
   const before = requests.filter(url => url.includes('/api/series')).length;
-  act(() => Source.instances[0].onmessage?.({ data: 'refresh' }));
+  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{}' }));
   await waitFor(() => expect(requests.filter(url => url.includes('/api/series')).length).toBeGreaterThan(before));
   expect(Source.instances).toHaveLength(1);
   expect((sidebarFilter as HTMLInputElement).value).toBe('My library 1');

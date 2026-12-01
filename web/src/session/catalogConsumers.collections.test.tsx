@@ -18,7 +18,7 @@ class Source {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
-function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
+function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh:{}' })); }
 it('scan refresh updates selected collection members and preserves the unsaved creation form', async () => {
   vi.stubGlobal('EventSource', Source);
   let title = 'Original member';

@@ -44,7 +44,7 @@ func TestTransferCancelledDuringCurrentBookPublishesOnlyCommittedFacts(t *testin
 		}
 	}()
 	publications := 0
-	service := diskjobs.New(application.NewRuns(engine, nil), rig.store, rig.manager, diskjobs.Effects{Publish: func(string) { publications++ }})
+	service := diskjobs.New(application.NewRuns(engine, nil), rig.store, rig.manager, diskjobs.Effects{Publish: func(application.Refresh) { publications++ }})
 	launch, err := service.TransferExternal(context.Background(), rig.lib.ID, session.SessionID, []int64{rig.series.ID})
 	if err != nil {
 		t.Fatal(err)

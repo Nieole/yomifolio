@@ -69,7 +69,7 @@ func TestWatcherStopDoesNotWaitForFrozenQueuedCleanup(t *testing.T) {
 	if err = watcher.WatchLibrary(lib.ID, lib.Path, lib.ScanFormats); err != nil {
 		t.Fatal(err)
 	}
-	watcher.Start(nil)
+	watcher.Start()
 	source.events <- fsnotify.Event{Name: books[0].Path, Op: fsnotify.Remove}
 	var blocker int64
 	select {

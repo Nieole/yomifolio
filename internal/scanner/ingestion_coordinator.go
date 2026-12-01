@@ -57,7 +57,7 @@ func (fw *ingestionCoordinator) requeueScan(id int64) {
 	}
 }
 
-func (fw *ingestionCoordinator) start(publish func(string)) {
+func (fw *ingestionCoordinator) start() {
 	fw.coordinationLoop.Add(1)
 	go func() {
 		defer fw.coordinationLoop.Done()
@@ -69,7 +69,7 @@ func (fw *ingestionCoordinator) start(publish func(string)) {
 				return
 			case now := <-ticker.C:
 				fw.mu.Lock()
-				fw.dispatchDueLocked(now, publish)
+				fw.dispatchDueLocked(now)
 				fw.mu.Unlock()
 			}
 		}
@@ -184,7 +184,7 @@ func (fw *ingestionCoordinator) scanFinished(libID int64) {
 }
 
 // dispatchDueLocked 派发本轮到期的扫描与清理。调用方须持有 fw.mu。
-func (fw *ingestionCoordinator) dispatchDueLocked(now time.Time, publishEvent func(string)) {
+func (fw *ingestionCoordinator) dispatchDueLocked(now time.Time) {
 	// 停机已经开始：此刻派出去的工作只会拿着已取消的 baseCtx 立刻返回，而那次 Add 会与
 	// Stop 的 Wait 撞在一起。见 stopping。
 	if fw.stopping {
@@ -213,9 +213,6 @@ func (fw *ingestionCoordinator) dispatchDueLocked(now time.Time, publishEvent fu
 			delete(fw.pendingCleanup, libID)
 		}
 		slog.Info("Hot reload triggered by file watcher", "library_id", libID, "forced_by_cleanup", forcedByCleanup)
-		if publishEvent != nil {
-			publishEvent("hot_reload:")
-		}
 		fw.scansInFlight[libID]++
 		version := fw.changeVersion[libID]
 		fw.inFlight.Add(1)

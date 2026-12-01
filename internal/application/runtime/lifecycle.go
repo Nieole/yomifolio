@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"yomifolio/internal/application"
 	"yomifolio/internal/config"
 	"yomifolio/internal/task"
 )
@@ -83,7 +84,7 @@ func (r *Runtime) Start(ctx context.Context) error {
 	if r.WatcherError != nil {
 		slog.WarnContext(ctx, "Failed to create file watcher", "error", r.WatcherError)
 	} else {
-		r.Watcher.Start(e.Publish)
+		r.Watcher.Start()
 		r.Go(r.watchLibraries)
 	}
 	r.started = true
@@ -225,7 +226,7 @@ func (r *Runtime) repairFranchises() {
 		}
 		attempted, err := r.Relations.RepairDue(ctx, time.Now())
 		if attempted {
-			r.options.Effects.Publish("refresh")
+			r.options.Effects.Publish(application.Refresh{})
 		}
 		if err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Franchise repair remains pending", "error", err)

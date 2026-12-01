@@ -41,12 +41,12 @@ const (
 	taskInterruptedMessageCode = "task.msg.control.interrupted"
 )
 
-// 推送通道上那两种帧的事件名。两种都只投给管理员：任务快照带着宿主机路径，而**实况汇总**
+// 推送通道上那两种帧的前缀。两种都只投给管理员：任务快照带着宿主机路径，而**实况汇总**
 // 说的是「这台机器此刻在干几件事」——任务列表接口对普通用户是 403，事件流不按同一把尺子过滤，
 // 那条 403 就等于没有。
 const (
-	runSnapshotEventPrefix = "run_snapshot:"
-	runLiveEventPrefix     = "run_live:"
+	runSnapshotEventPrefix = string(EventRunSnapshot) + ":"
+	runLiveEventPrefix     = string(EventRunLive) + ":"
 )
 
 // taskEngine 是领域引擎的适配器：两侧的翻译、按**运行**与**任务**寻址的那几个入口，与一份身份缓存。
