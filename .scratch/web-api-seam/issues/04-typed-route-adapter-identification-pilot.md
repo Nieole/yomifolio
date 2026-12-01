@@ -34,3 +34,7 @@
 - [ ] `internal/api/SPEC.md`（mm-api）补上 adapter、拒绝目录与视图约定的当前契约。
 - [ ] CHANGELOG 记一条：识别相关的错误提示随界面语言显示。另给写 `/api` 脚本的人记一条：识别接口的错误一律带 `code`，意外错误不再带 `error`。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`；前端测试有改动，加 `--stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
