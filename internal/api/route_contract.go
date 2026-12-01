@@ -95,6 +95,7 @@ func mountTypedFamilies(r chi.Router) {
 		r.Route("/books", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountBookViews(r)
 		})
+		(*ReaderHTTP)(nil).mountInsights(r)
 		(*runsHTTP)(nil).mountRuns(r)
 		(*maintenanceHTTP)(nil).mountRebuilds(r)
 		(*contentHTTP)(nil).mountPageCache(r)

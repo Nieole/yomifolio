@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 136
+const unmigratedCeiling = 124
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -44,13 +44,9 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/book-info/{bookId}":                                                     true,
 	"GET /api/book-next/{bookId}":                                                     true,
 	"GET /api/book-prev/{bookId}":                                                     true,
-	"GET /api/books/{bookId}/bookmarks":                                               true,
-	"POST /api/books/{bookId}/bookmarks":                                              true,
-	"DELETE /api/books/{bookId}/bookmarks/{bookmarkId}":                               true,
 	"POST /api/books/{bookId}/comicinfo":                                              true,
 	"POST /api/books/{bookId}/cover":                                                  true,
 	"POST /api/books/{bookId}/cover/upload":                                           true,
-	"POST /api/books/{bookId}/reading-time":                                           true,
 	"GET /api/books/duplicates":                                                       true,
 	"POST /api/books/remove":                                                          true,
 	"GET /api/books/{seriesId}":                                                       true,
@@ -105,7 +101,6 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/reading-lists/{listId}/items":                                          true,
 	"DELETE /api/reading-lists/{listId}/items/{itemId}":                               true,
 	"POST /api/reading-lists/{listId}/items/reorder":                                  true,
-	"GET /api/recommendations":                                                        true,
 	"DELETE /api/relations/{relationId}":                                              true,
 	"PUT /api/relations/{relationId}":                                                 true,
 	"GET /api/relocation-operations/{operationId}":                                    true,
@@ -143,13 +138,6 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/series/{seriesId}/tags":                                                 true,
 	"DELETE /api/smart-filters/{filterId}":                                            true,
 	"PUT /api/smart-filters/{filterId}":                                               true,
-	"GET /api/stats/activity-heatmap":                                                 true,
-	"GET /api/stats/dashboard":                                                        true,
-	"GET /api/stats/period":                                                           true,
-	"GET /api/stats/reading-time":                                                     true,
-	"GET /api/stats/recent-read":                                                      true,
-	"GET /api/stats/recommendations":                                                  true,
-	"GET /api/stats/streak":                                                           true,
 	"GET /api/system/koreader":                                                        true,
 	"POST /api/system/koreader":                                                       true,
 	"GET /api/system/koreader/accounts":                                               true,

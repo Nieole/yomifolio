@@ -145,7 +145,8 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 				if len(mihon) != 1 || mihon[0].LastReadPage != wantPage {
 					t.Fatalf("mihon=%+v", mihon)
 				}
-				for _, endpoint := range []http.HandlerFunc{c.reader.getRecentReadAll, c.reader.mihonContinueReading} {
+				recentRead := (&typedRoute{status: http.StatusOK, serve: func(_ http.ResponseWriter, r *http.Request) (any, error) { return c.reader.getRecentReadAll(r) }}).ServeHTTP
+				for _, endpoint := range []http.HandlerFunc{recentRead, c.reader.mihonContinueReading} {
 					var items []json.RawMessage
 					if err = json.Unmarshal(run(endpoint, user, "", 0, "/?limit=10"), &items); err != nil {
 						t.Fatal(err)

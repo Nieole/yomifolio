@@ -1,0 +1,281 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strconv"
+	"testing"
+
+	"yomifolio/internal/database"
+	"yomifolio/internal/recommendation"
+)
+
+// fieldsOf lists the fields of a JSON object answer.
+func fieldsOf(answer map[string]any) []string {
+	fields := make([]string, 0, len(answer))
+	for field := range answer {
+		fields = append(fields, field)
+	}
+	sort.Strings(fields)
+	return fields
+}
+
+// readPage reports page of book as the session reader.
+func readPage(t *testing.T, session *routeSession, bookID, page int64) {
+	t.Helper()
+	session.call(http.MethodPost, progressPath(bookID), map[string]int64{"page": page}, http.StatusOK, nil)
+}
+
+// dashboardOf is the session reader's dashboard overview.
+func dashboardOf(t *testing.T, session *routeSession) DashboardStats {
+	t.Helper()
+	var stats DashboardStats
+	session.call(http.MethodGet, "/api/stats/dashboard", nil, http.StatusOK, &stats)
+	return stats
+}
+
+// heatmapOf is the session reader's activity per day over the last weeks.
+func heatmapOf(t *testing.T, session *routeSession, query string) []ActivityDay {
+	t.Helper()
+	var days []ActivityDay
+	session.call(http.MethodGet, "/api/stats/activity-heatmap"+query, nil, http.StatusOK, &days)
+	return days
+}
+
+func TestDashboardOverviewCountsTheLibraryAndTheReadersOwnReading(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	_, _, first := seedBookFixture(t, store, t.TempDir(), "LibA", "SeriesA", "book-a.cbz", 12)
+	_, _, second := seedBookFixture(t, store, t.TempDir(), "LibB", "SeriesB", "book-b.cbz", 8)
+	server := newRouteServer(t, c)
+	alice, _ := readerAt(t, server, store, "alice")
+	bob, _ := readerAt(t, server, store, "bob")
+	readPage(t, alice, first.ID, 5)
+	readPage(t, alice, second.ID, 8)
+
+	answer := answerOf(t, alice.call(http.MethodGet, "/api/stats/dashboard", nil, http.StatusOK, nil))
+	if want := []string{"active_days_7", "library_sizes", "read_books", "total_books", "total_pages", "total_series"}; !reflect.DeepEqual(fieldsOf(answer), want) {
+		t.Fatalf("the overview answers %v, want %v", fieldsOf(answer), want)
+	}
+	if sizes, ok := answer["library_sizes"].([]any); !ok || len(sizes) != 2 {
+		t.Fatalf("the overview lists library sizes %v, want one per library", answer["library_sizes"])
+	}
+	got := dashboardOf(t, alice)
+	if got.TotalSeries != 2 || got.TotalBooks != 2 || got.TotalPages != 20 || got.ReadBooks != 2 || got.ActiveDays7 != 1 {
+		t.Fatalf("alice's overview is %+v, want 2 series, 2 books, 20 pages, 2 read and 1 active day", got)
+	}
+	if got := dashboardOf(t, bob); got.TotalBooks != 2 || got.ReadBooks != 0 || got.ActiveDays7 != 0 {
+		t.Fatalf("bob's overview is %+v: the library is shared, alice's reading is not", got)
+	}
+}
+
+func TestDashboardActiveDaysMatchTheHeatmap(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 30)
+	server := newRouteServer(t, c)
+	alice, _ := readerAt(t, server, store, "alice")
+	bob, _ := readerAt(t, server, store, "bob")
+	readPage(t, alice, book.ID, 7)
+
+	since := database.DayKeyDaysAgo(7)
+	for name, session := range map[string]*routeSession{"alice": alice, "bob": bob} {
+		days := 0
+		for _, day := range heatmapOf(t, session, "?weeks=16") {
+			if day.Date >= since {
+				days++
+			}
+		}
+		if got := dashboardOf(t, session).ActiveDays7; got != days {
+			t.Fatalf("%s's active_days_7 is %d but the heatmap has %d days in the last week", name, got, days)
+		}
+	}
+}
+
+func TestDashboardStatsAreCachedUntilTheLibraryOrTheReadingChanges(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 12)
+	counting := &countingStore{Store: store}
+	c.reader.store = counting
+	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
+
+	first, second := dashboardOf(t, session), dashboardOf(t, session)
+	if counting.structuralStatsCalls != 1 || counting.volatileStatsCalls != 1 {
+		t.Fatalf("two reads queried the structural stats %d and the reading stats %d times, want once each", counting.structuralStatsCalls, counting.volatileStatsCalls)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("the cached overview changed: %+v then %+v", first, second)
+	}
+
+	c.handleScannerBatchEvent(1, "batch_inserted")
+	dashboardOf(t, session)
+	if counting.structuralStatsCalls != 2 {
+		t.Fatalf("a scanned batch left the structural stats cached: %d queries", counting.structuralStatsCalls)
+	}
+
+	readPage(t, session, book.ID, 5)
+	structural := counting.structuralStatsCalls
+	if got := dashboardOf(t, session); got.ReadBooks != 1 {
+		t.Fatalf("after reading a page the overview is %+v, want 1 read book", got)
+	}
+	if counting.structuralStatsCalls != structural {
+		t.Fatalf("a progress report requeried the structural stats: %d then %d", structural, counting.structuralStatsCalls)
+	}
+}
+
+// failedReaderFacts cannot read the reader's facts.
+type failedReaderFacts struct{ database.Store }
+
+func (failedReaderFacts) GetUserReadBooksCount(context.Context, int64) (int64, error) {
+	return 0, errors.New("reader facts unavailable")
+}
+func (failedReaderFacts) GetUserTopReadingTags(context.Context, int64, int64) ([]database.GetTopReadingTagsRow, error) {
+	return nil, errors.New("preferences unavailable")
+}
+
+func TestInsightsThatCannotReadTheReaderAreAnInternalFailure(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	c.reader.store = failedReaderFacts{store}
+	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
+	for _, path := range []string{"/api/stats/dashboard", "/api/stats/recommendations?refresh=true"} {
+		answer := session.refused(http.MethodGet, path, nil, http.StatusInternalServerError, "internal")
+		if _, leaked := answer.Body["error"]; leaked {
+			t.Fatalf("GET %s answered the failure's text: %v", path, answer.Body)
+		}
+	}
+}
+
+func TestReadingStatsAreTheReadersOwn(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	_, series, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 10)
+	server := newRouteServer(t, c)
+	alice, _ := readerAt(t, server, store, "alice")
+	bob, _ := readerAt(t, server, store, "bob")
+	readPage(t, alice, book.ID, 3)
+	alice.call(http.MethodPost, readingTimePath(book.ID), map[string]int{"seconds": 120}, http.StatusOK, nil)
+	year, month := database.CurrentPeriod()
+	period := "/api/stats/period?year=" + strconv.Itoa(year) + "&month=" + strconv.Itoa(month)
+
+	var streak ReadingStreak
+	alice.call(http.MethodGet, "/api/stats/streak", nil, http.StatusOK, &streak)
+	if streak != (ReadingStreak{Current: 1, Longest: 1}) {
+		t.Fatalf("alice's streak is %+v, want 1 day", streak)
+	}
+	var readingTime ReadingTimeStats
+	alice.call(http.MethodGet, "/api/stats/reading-time?limit=10", nil, http.StatusOK, &readingTime)
+	wantTop := []BookReadingTime{{BookID: book.ID, BookName: book.Name, BookTitle: book.Title.String, SeriesID: series.ID, SeriesName: series.Name, TotalSeconds: 120}}
+	if readingTime.TotalSeconds != 120 || !reflect.DeepEqual(readingTime.Top, wantTop) {
+		t.Fatalf("alice's reading time is %+v, want 120 seconds all in %q", readingTime, book.Name)
+	}
+	var review PeriodStats
+	alice.call(http.MethodGet, period, nil, http.StatusOK, &review)
+	if review.Pages != 3 || review.ReadSeconds != 120 || review.ActiveDays != 1 || review.BooksTouched != 1 || !reflect.DeepEqual(review.TopSeries, []PeriodTopSeries{{SeriesID: series.ID, SeriesName: series.Name, Pages: 3}}) {
+		t.Fatalf("alice's month is %+v", review)
+	}
+	if days := heatmapOf(t, alice, ""); len(days) != 1 || days[0].PageCount != 3 {
+		t.Fatalf("alice's heatmap is %+v, want one day of 3 pages", days)
+	}
+
+	for path, want := range map[string]string{
+		"/api/stats/streak":           `{"current":0,"longest":0}`,
+		"/api/stats/reading-time":     `{"total_seconds":0,"top":[]}`,
+		period:                        `{"pages":0,"read_seconds":0,"active_days":0,"books_touched":0,"books_completed":0,"top_series":[]}`,
+		"/api/stats/activity-heatmap": `[]`,
+	} {
+		if got := string(bob.call(http.MethodGet, path, nil, http.StatusOK, nil)); got != want+"\n" {
+			t.Fatalf("bob reads %s as %s, want %s", path, got, want)
+		}
+	}
+}
+
+func TestHeatmapWeeksOutsideAYearFallBackToTheDefault(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 10)
+	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
+	readPage(t, session, book.ID, 4)
+	for _, query := range []string{"?weeks=1", "?weeks=52", "?weeks=100", "?weeks=0", "?weeks=abc"} {
+		if days := heatmapOf(t, session, query); len(days) != 1 || days[0].PageCount != 4 {
+			t.Fatalf("the heatmap for %s is %+v, want today's 4 pages", query, days)
+		}
+	}
+}
+
+func TestContinueReadingListsTheReadersBooksThenSequelsOfFinishedSeries(t *testing.T) {
+	c, store, _, dir := newTestController(t)
+	ctx := context.Background()
+	lib, finished, last := seedBookFixture(t, store, dir, "Lib", "Finished", "finished.cbz", 6)
+	newSeries := func(name string) database.Series {
+		t.Helper()
+		series, err := store.CreateSeries(ctx, database.CreateSeriesParams{LibraryID: lib.ID, Name: name, Path: filepath.Join(lib.Path, name), NameInitial: database.SeriesInitial("", name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return series
+	}
+	untitled, sequel := newSeries("Reading"), newSeries("Sequel")
+	reading := createSeriesBook(t, store, lib, untitled, "reading-01.cbz")
+	createSeriesBook(t, store, lib, sequel, "sequel-01.cbz")
+	for _, series := range []database.Series{finished, untitled, sequel} {
+		if err := store.UpdateSeriesStatistics(ctx, database.UpdateSeriesStatisticsParams{SeriesID: series.ID, SeriesID_2: series.ID, SeriesID_3: series.ID, ID: series.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.CreateSeriesRelation(ctx, database.CreateSeriesRelationParams{SourceSeriesID: finished.ID, TargetSeriesID: sequel.ID, RelationType: "sequel"}); err != nil {
+		t.Fatal(err)
+	}
+	// Sequels follow the library's completion: the finished series is read to its end without an account.
+	reportPageAs(t, c, nil, last.ID, last.PageCount)
+	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
+	readPage(t, session, reading.ID, 7)
+
+	data := session.call(http.MethodGet, "/api/stats/recent-read?limit=10", nil, http.StatusOK, nil)
+	var items []map[string]any
+	if err := json.Unmarshal(data, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("continue reading lists %s, want the book being read and the sequel", data)
+	}
+	book, suggestion := items[0], items[1]
+	if book["book_id"] != float64(reading.ID) || book["book_title"] != nil || book["last_read_page"] != float64(7) || book["page_count"] != float64(reading.PageCount) || book["last_read_at"] == nil {
+		t.Fatalf("the book being read is listed as %v", book)
+	}
+	for _, field := range []string{"is_sequel_suggestion", "relation_type", "source_series_name"} {
+		if _, present := book[field]; present {
+			t.Fatalf("the book being read carries %s: %v", field, book)
+		}
+	}
+	if suggestion["series_id"] != float64(sequel.ID) || suggestion["is_sequel_suggestion"] != true || suggestion["relation_type"] != "sequel" || suggestion["source_series_name"] != "Finished" ||
+		suggestion["book_id"] != float64(0) || suggestion["book_title"] != nil || suggestion["last_read_page"] != nil || suggestion["last_read_at"] != nil {
+		t.Fatalf("the sequel of the finished series is listed as %v", suggestion)
+	}
+
+	var limited []ContinueReadingItem
+	session.call(http.MethodGet, "/api/stats/recent-read?limit=1", nil, http.StatusOK, &limited)
+	if len(limited) != 2 || limited[0].BookID != reading.ID || !limited[1].IsSequelSuggestion {
+		t.Fatalf("with limit=1 continue reading lists %+v, want one book and the sequel", limited)
+	}
+}
+
+func TestRecommendationsAnswerTheReadersPicks(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	server := newRouteServer(t, c)
+	session, user := readerAt(t, server, store, "reader")
+	c.recommendations.StoreAt(c.recommendations.SnapshotGen(), recommendation.Key("zh-CN", user.ID), []recommendation.Item{{SeriesID: 99, Reason: "Cached reason", Title: "Cached title", CoverPath: "cached.webp"}})
+
+	want := []Recommendation{{SeriesID: 99, Reason: "Cached reason", Title: "Cached title", CoverPath: "cached.webp"}}
+	for _, path := range []string{"/api/stats/recommendations", "/api/recommendations"} {
+		var got []Recommendation
+		session.call(http.MethodGet, path, nil, http.StatusOK, &got)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("GET %s answered %+v, want %+v", path, got, want)
+		}
+	}
+	other, _ := readerAt(t, server, store, "other")
+	if data := other.call(http.MethodGet, "/api/stats/recommendations", nil, http.StatusOK, nil); string(data) != "[]\n" {
+		t.Fatalf("a reader with nothing to pick from is recommended %s, want []", data)
+	}
+}

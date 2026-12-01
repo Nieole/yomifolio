@@ -43,30 +43,3 @@ func TestSeriesContextAncillaryFailureIsNotEmptySuccess(t *testing.T) {
 		t.Fatalf("an unnamed failure answered its text: %v", answer.Body)
 	}
 }
-
-type failedReaderFacts struct{ database.Store }
-
-func (failedReaderFacts) GetUserReadBooksCount(context.Context, int64) (int64, error) {
-	return 0, errors.New("reader facts unavailable")
-}
-func (failedReaderFacts) GetUserTopReadingTags(context.Context, int64, int64) ([]database.GetTopReadingTagsRow, error) {
-	return nil, errors.New("preferences unavailable")
-}
-func TestDashboardFailureDoesNotReturnGlobalReaderFacts(t *testing.T) {
-	c, store, _, _ := newTestController(t)
-	c.reader.store = failedReaderFacts{store}
-	rec := httptest.NewRecorder()
-	c.reader.getDashboardStats(rec, withUserContext(httptest.NewRequest(http.MethodGet, "/", nil), database.User{ID: 1}))
-	if rec.Code != 500 {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-	}
-}
-func TestRecommendationPreferenceFailureIsNotEmptySuccess(t *testing.T) {
-	c, store, _, _ := newTestController(t)
-	c.reader.store = failedReaderFacts{store}
-	rec := httptest.NewRecorder()
-	c.reader.getRecommendations(rec, withUserContext(httptest.NewRequest(http.MethodGet, "/?refresh=true", nil), database.User{ID: 1}))
-	if rec.Code != 500 {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-	}
-}

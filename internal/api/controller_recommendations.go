@@ -6,13 +6,6 @@ import (
 	"yomifolio/internal/task"
 )
 
-type AIRecommendationResponse struct {
-	SeriesID  int64  `json:"series_id"`
-	Reason    string `json:"reason"`
-	Title     string `json:"title"`
-	CoverPath string `json:"cover_path"`
-}
-
 func (c *maintenanceHTTP) aiGroupingLibrary(w http.ResponseWriter, r *http.Request) {
 	libID, err := parseID(r, "libraryId")
 	if err != nil {
