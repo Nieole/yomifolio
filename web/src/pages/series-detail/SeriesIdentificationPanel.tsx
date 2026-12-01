@@ -3,10 +3,11 @@
  * 并从某个来源的手动搜索撤换它的识别。每次操作都以服务端返回的识别为准重绘，不按请求意图乐观改写。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BadgeCheck, ExternalLink, Loader2, Replace, ShieldCheck, Undo2, Unlink } from 'lucide-react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { Conclusion, OwnerWithdrawal, SeriesIdentification } from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -31,77 +32,73 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [withdrawing, setWithdrawing] = useState<Conclusion | null>(null);
-  // 切换系列后，上一个系列迟到的响应不得画到新系列上。
-  const current = useRef(seriesId);
-  current.current = seriesId;
+  // 审定与撤回只 follow，换系列时一并作废：上一个系列迟到的结果既不画到新系列上，也不提示。写请求不接 follow 的 signal。
+  const read = useLatestRequest();
+  const writes = useLatestRequest();
 
   useEffect(() => {
-    let cancelled = false;
+    writes.invalidate();
+    setSaving(false);
+    setWithdrawing(null);
+  }, [seriesId, writes]);
+
+  useEffect(() => {
     setLoading(true);
     setIdentification(null);
-    fetch(`/api/identification/series/${seriesId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        return (await res.json()) as SeriesIdentification;
-      })
-      .then((data) => {
-        if (!cancelled) setIdentification(data);
-      })
-      .catch((err) => {
-        if (!cancelled) showToast(getApiErrorMessage(err, t('series.identification.loadFailed')), 'error');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [seriesId, revision, t, showToast]);
+    void read.run(async (signal) => {
+      const res = await fetch(`/api/identification/series/${seriesId}`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as SeriesIdentification;
+    }, {
+      onSuccess: setIdentification,
+      onError: (err) => showToast(getApiErrorMessage(err, t('series.identification.loadFailed')), 'error'),
+      onSettled: () => setLoading(false),
+    });
+  }, [seriesId, revision, t, showToast, read]);
 
-  const decide = async (reviewed: boolean) => {
-    const target = seriesId;
-    const path = `/api/identification/series/${target}/owner-review`;
+  const decide = (reviewed: boolean) => {
     setSaving(true);
-    try {
-      const res = await fetch(path, {
+    void writes.follow(async () => {
+      const res = await fetch(`/api/identification/series/${seriesId}/owner-review`, {
         method: reviewed ? 'PUT' : 'DELETE',
         headers: { ...localeHeaders(), ...csrfHeaders() },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as SeriesIdentification;
-      if (current.current !== target) return;
-      setIdentification(data);
-      showToast(t(reviewed ? 'series.identification.ownerReviewSet' : 'series.identification.ownerReviewWithdrawn'), 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('series.identification.decisionFailed')), 'error');
-    } finally {
-      setSaving(false);
-    }
+      return (await res.json()) as SeriesIdentification;
+    }, {
+      onSuccess: (data) => {
+        setIdentification(data);
+        showToast(t(reviewed ? 'series.identification.ownerReviewSet' : 'series.identification.ownerReviewWithdrawn'), 'success');
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('series.identification.decisionFailed')), 'error'),
+      onSettled: () => setSaving(false),
+    });
   };
 
   // 撤回一个来源的识别：旧条目记为排除候选，撤回它带来、之后没被改动的字段；没有其它识别时系列回到未处理。
-  const withdraw = async (c: Conclusion) => {
-    const target = seriesId;
+  const withdraw = (c: Conclusion) => {
     setSaving(true);
-    try {
-      const res = await fetch(`/api/identification/series/${target}/conclusions/${c.source}`, {
+    void writes.follow(async () => {
+      const res = await fetch(`/api/identification/series/${seriesId}/conclusions/${c.source}`, {
         method: 'DELETE',
         headers: { ...localeHeaders(), ...csrfHeaders() },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as OwnerWithdrawal;
-      if (current.current !== target) return;
-      setIdentification(data.identification);
-      showToast(t('series.identification.withdrawn'), 'success');
-      onChanged?.();
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('series.identification.decisionFailed')), 'error');
-    } finally {
-      setSaving(false);
-      setWithdrawing(null);
-    }
+      return (await res.json()) as OwnerWithdrawal;
+    }, {
+      onSuccess: (data) => {
+        setIdentification(data.identification);
+        showToast(t('series.identification.withdrawn'), 'success');
+        onChanged?.();
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('series.identification.decisionFailed')), 'error'),
+      onSettled: () => {
+        setSaving(false);
+        setWithdrawing(null);
+      },
+    });
   };
 
   if (loading) {
@@ -270,7 +267,7 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
         })}
         confirmLabel={t('series.identification.withdrawConfirm')}
         onClose={() => setWithdrawing(null)}
-        onConfirm={() => withdrawing && void withdraw(withdrawing)}
+        onConfirm={() => withdrawing && withdraw(withdrawing)}
       />
     </div>
   );

@@ -32,26 +32,29 @@ func backoffMaxDelay(hours int) time.Duration {
 	return runtime.BackoffPolicy(cfg).MaxDelay
 }
 
+// TaskAutoLaunch is a task's manual switch after disable or enable: a disabled task is never
+// launched automatically, while a retry still launches it.
+type TaskAutoLaunch struct {
+	TaskID   int64 `json:"task_id"`
+	Disabled bool  `json:"disabled"`
+}
+
 // setTaskAutoLaunch switches automatic admission by persistent task identity.
-func (c *runsHTTP) setTaskAutoLaunch(disabled bool, okMessage string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		taskID, err := parseID(r, "taskID")
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, "Invalid task ID")
-			return
-		}
-		if err := c.taskEngine.setTaskDisabled(r.Context(), taskID, disabled); err != nil {
-			writeTaskControlError(w, err)
-			return
-		}
-		jsonResponse(w, http.StatusAccepted, map[string]string{"message": okMessage})
+func (c *runsHTTP) setTaskAutoLaunch(r *http.Request, disabled bool) (TaskAutoLaunch, error) {
+	taskID, err := parseID(r, "taskID")
+	if err != nil {
+		return TaskAutoLaunch{}, err
 	}
+	if err := c.taskEngine.setTaskDisabled(r.Context(), taskID, disabled); err != nil {
+		return TaskAutoLaunch{}, err
+	}
+	return TaskAutoLaunch{TaskID: taskID, Disabled: disabled}, nil
 }
 
-func (c *runsHTTP) disableTask(w http.ResponseWriter, r *http.Request) {
-	c.setTaskAutoLaunch(true, "Automatic launches disabled")(w, r)
+func (c *runsHTTP) disableTask(r *http.Request) (TaskAutoLaunch, error) {
+	return c.setTaskAutoLaunch(r, true)
 }
 
-func (c *runsHTTP) enableTask(w http.ResponseWriter, r *http.Request) {
-	c.setTaskAutoLaunch(false, "Automatic launches enabled")(w, r)
+func (c *runsHTTP) enableTask(r *http.Request) (TaskAutoLaunch, error) {
+	return c.setTaskAutoLaunch(r, false)
 }

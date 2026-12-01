@@ -122,3 +122,18 @@ describe('tag input during IME composition', () => {
     expect(chips()).toHaveLength(1);
   });
 });
+
+it('aborts the tag suggestion read still in flight when the dialog closes', async () => {
+  const stub = fetchStub().on('GET', '/api/tags/all', () => new Promise(() => {}));
+  const dialog = (open: boolean) => (
+    <ApplicationSessionProvider identity="reader" isAdmin={false}><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      {open ? <BulkEditSeriesModal seriesIds={[8, 9]} onClose={vi.fn()} onSuccess={vi.fn()} onError={vi.fn()} /> : null}
+    </LocaleProvider></ApplicationSessionProvider>
+  );
+  const view = render(dialog(true));
+  await waitFor(() => expect(stub.requests('GET', '/api/tags/all')).toHaveLength(1));
+
+  view.rerender(dialog(false));
+
+  expect(stub.requests('GET', '/api/tags/all')[0].signal?.aborted).toBe(true);
+});

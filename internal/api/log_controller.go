@@ -56,7 +56,7 @@ type LogsResponse struct {
 
 // getSystemLogs 提供分页或者只取最新的错误日志
 // 此处我们实现一个基本逻辑：从 data/yomifolio.log 倒序读取包含 level=ERROR 的行
-func (c *administrationHTTP) getSystemLogs(w http.ResponseWriter, r *http.Request) {
+func (c *administrationHTTP) getSystemLogs(r *http.Request) (LogsResponse, error) {
 	limitStr := r.URL.Query().Get("limit")
 	limit := 100 // 默认返回最新的 100 条错误
 	if l, err := fmt.Sscanf(limitStr, "%d", &limit); err != nil || l != 1 || limit <= 0 {
@@ -84,20 +84,6 @@ func (c *administrationHTTP) getSystemLogs(w http.ResponseWriter, r *http.Reques
 		logFilePath = filepath.Join(filepath.Dir(c.configuration.DatabasePath()), "yomifolio.log")
 	}
 
-	file, err := os.Open(logFilePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			jsonResponse(w, http.StatusOK, []LogEntry{})
-			return
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to open log file")
-		return
-	}
-	defer file.Close()
-
-	// 由于日志文件可能很大，我们简单暴力点：扫描一遍，存下符合条件的行。
-	// 对于非常巨大的日志可能需要特殊倒序读取库，此处假定只读当前 .log 并收集
-	matchedLogs := make([]LogEntry, 0, limit)
 	summary := LogSummary{
 		ByLevel: map[string]int{
 			"DEBUG": 0,
@@ -106,6 +92,18 @@ func (c *administrationHTTP) getSystemLogs(w http.ResponseWriter, r *http.Reques
 			"INFO":  0,
 		},
 	}
+	file, err := os.Open(logFilePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return LogsResponse{Summary: summary}, nil
+		}
+		return LogsResponse{}, err
+	}
+	defer file.Close()
+
+	// 由于日志文件可能很大，我们简单暴力点：扫描一遍，存下符合条件的行。
+	// 对于非常巨大的日志可能需要特殊倒序读取库，此处假定只读当前 .log 并收集
+	matchedLogs := make([]LogEntry, 0, limit)
 	collect := func(line string) {
 		entry := parseLogLine(line)
 		level := strings.ToUpper(entry.Level)
@@ -140,8 +138,7 @@ func (c *administrationHTTP) getSystemLogs(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := forEachLogLine(file, collect); err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to read log file")
-		return
+		return LogsResponse{}, err
 	}
 
 	// 倒序排列：最新的在前面
@@ -149,10 +146,10 @@ func (c *administrationHTTP) getSystemLogs(w http.ResponseWriter, r *http.Reques
 		matchedLogs[i], matchedLogs[j] = matchedLogs[j], matchedLogs[i]
 	}
 
-	jsonResponse(w, http.StatusOK, LogsResponse{
+	return LogsResponse{
 		Items:   matchedLogs,
 		Summary: summary,
-	})
+	}, nil
 }
 
 // logAttrNeedle 拼一条按日志属性过滤的子串，值为空即「这一条不过滤」。

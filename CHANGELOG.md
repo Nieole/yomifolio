@@ -14,14 +14,30 @@
 - 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页会自己刷新，新书直接出现，不用手动刷新页面。
 - 网络断开又恢复后，书架和系列页会自己刷新一次，补上断线期间别人或后台做的改动。
 - 系列页的书序与分卷改用服务端的结果，与阅读器一致：从系列页点开一本、读完翻到下一本不再跳顺序，阅读器顶栏的卷内列表与系列页的分卷相同。部分系列在系列页上的顺序与分卷会因此变化：卷名用「巻」的系列按卷号排（「第二巻 / 第十巻 / 第十二巻」）；书名开头方括号里的年份（如「[2019] Title 10」）不参与排序；文件名里取不到序号的书按标题里的序号排（标题为「第3话」的书排在第 2 话与第 4 话之间，不再排到最后）；卷名只差首尾空格的书归为同一卷。
+- 快速切换时不再串数据：连着切换系列、资料库、阅读清单、书、筛选条件或目录时，只显示最后选中那一项的内容，前面还没回来的请求直接取消，晚到的结果不会盖上来。切换账号或退出登录后，上一个账号迟到的请求不再弹出提示，也不写进离线阅读数据。全局搜索等被接着输入打断的旧请求不提示失败，真正超时才提示。
+- 新建或编辑资料库后，如果保存成功而资料库列表没刷新出来，会提示「资料库已保存，但导航刷新失败」；之前这条提示总被随后的自动刷新吞掉，从来不出现。
+- 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
+- 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
+- 有改动时只刷新受影响的页面：系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新，其他页面不受打扰。改变待审队列的改动（系列被识别、资料库被删除、AI 分组生成与应用）照样让开着的审核页和仪表盘的待审核横幅自己更新。
 
 **`/api` 脚本**
 
-- `/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新；扫描完成改发带 `library_id` 和 `["catalog","stats"]` 的刷新帧。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
+- `/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新；扫描完成改发带 `library_id` 和 `["catalog","stats"]` 的刷新帧；资料库保存同样带 `library_id` 和 `["catalog","stats"]`，删除带 `library_id` 和 `["catalog","stats","reviews"]`；外部库扫描与转移结束带 `library_id`；元数据补全、撤销与关联变更带 `series_id` 和 `library_id`，系列识别（确认、挑选、撤回、纠正、替换、裁决）带 `series_id`、`library_id` 和 `["catalog","reviews"]`；AI 分组生成带 `library_id` 和 `["reviews"]`，应用带 `["collections","reviews"]`；作品群重建仍是全量刷新。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。
 - `GET /api/series/{id}/context` 的书只剩 `id`、`series_id`、`name`、`title`、`volume`、`page_count`、`last_read_page`、`is_read` 与取代 `cover_path` 的 `has_cover`，不再带资料库 ID、路径、大小、修改时间、哈希与指纹、`summary`、`number`、`sort_number`、`cover_locked`、`last_read_at`、`created_at`、`updated_at`。空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`（书的 `title`、`last_read_page`，系列的 `title`、`summary`、`publisher`、`status`、`rating`、`language`、`locked_fields`）。每卷新增按书序排列的 `book_ids`，没有封面时 `cover_book_id` 为 `null`，去掉 `cover_path` 与 `updated_at`；标签只剩 `id`、`name`，作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`。系列不存在时回 404 `{"code":"series_not_found"}`，`error` 随界面语言。
+- 读不到书的字节时（页清单、页图、整卷下载，含 Mihon 与 OPDS 的页图和下载），拒绝改用 `code` 判别，取代原来的 `reason`：`storage_offline`（503，带 `Retry-After: 30`）、`file_missing`（404）、`archive_unreadable`（422）、`path_unreadable`（500），状态码不变。`library_id`、`library_name`、`library_path`、`path` 照旧与 `code` 并列；`error` 改为按界面语言给出的一句说明，不再拼路径。
+- 任务中心、维护重建、页缓存与存储 IO 接口（`/api/system/tasks…`、`/api/system/runs/…`、`/api/system/rebuild-*`、`/api/system/cleanup-thumbnails`、`/api/system/page-cache`、`/api/system/storage-io`）的错误一律带 `code`，如 `task_not_found`、`run_not_found`、`no_retryable_run`、`task_not_retryable`、`run_not_paused`、`run_not_pausable`、`run_not_cancelable`，意外错误只回 500 `{"code":"internal"}`。状态码变化：运行的暂停、恢复、取消，任务的禁用、启用，以及全部暂停、全部恢复由 `202` 改为 `200`；`rebuild-index`、`rebuild-thumbnails`、`cleanup-thumbnails` 启动的是后台运行，由 `200` 改为 `202`。响应体不再是英文句子：暂停、恢复、取消回 `{run_id}`，禁用、启用回 `{task_id, disabled}`，重试回 `{task_id}`；`rebuild-initials` 由 `{"status":"success"}` 改为与其它重建相同的 `{message}`；清空页缓存的结果去掉 `message`。
+- 资料库删除结果改用 `code` 判别：`DELETE /api/libraries/{id}` 成功回 `200` 与删除结果（`deleted: true`），不再带 `status: "deleted"`；没删成时回 `library_busy`（409）、`library_delete_cancelled`（408）、`library_delete_failed`（500）或 `library_not_found`（404），前三种照旧带取消、退出与占用的事实（`cancellation_requested`、`exited_runs`、`conflicts`、`drain_timed_out` 等）。
+- 资料库保存（`POST /api/libraries`、`PUT /api/libraries/{id}`）被拒：设置有误回 `422` `library_invalid`，字段问题在 `issues: [{field, message}]`，不再在 `validation` 里；缺名称或路径也回它，不再是 `400`。资料库暂时被占用回 `503` `library_unavailable` 与 `Retry-After: 1`，`conflicts` 列出占着它的阅读与运行，没有可列的时为空数组；别的接口回 `library_unavailable` 时同样带 `conflicts`。
+- 资料库列表与保存结果里的 `created_at` 由 `{Time, Valid}` 改为时间字符串或 `null`，保存结果的 `warnings` 总是数组。
+- `POST /api/libraries/{id}/scan` 与 `/cleanup` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体由 `{"status":"Scan initiated"}` 这类英文句子改为 `{run_id, outcome}`：`outcome` 为 `started`，或在并进已排队的同一运行时为 `coalesced`；强制扫描并进不带强制的排队扫描时照旧带 `message`。同类任务已在运行时回 `409` `task_already_running`。
+- 会话（`/api/auth/…`）、用户管理（`/api/users…`）、系统配置与诊断接口（`/api/system/config`、`capabilities`、`client-connections`、`logs`、`performance`、`test-llm`，`/api/health/report`，`/api/browse-dirs`）的错误一律带 `code`，如 `invalid_credentials`、`too_many_attempts`、`setup_done`、`password_incorrect`、`username_taken`、`last_admin`、`cannot_delete_self`、`user_not_found`、`config_invalid`、`llm_target_unsupported`、`not_a_directory`；LLM 连通测试失败按原因回 500 `llm_auth_failed`、`llm_model_not_found`、`llm_unreachable`、`llm_upstream_error`，其余为 `llm_test_failed`；`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`，健康报告的 `library_id`、`limit` 不合法回 400 `invalid_query`。
+- `POST /api/auth/setup`（建首个管理员）与 `POST /api/users`（建账户）成功时由 `200` 改为 `201`，响应体不变。
+- 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
+- 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
+- `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

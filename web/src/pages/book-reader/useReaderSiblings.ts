@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { HttpError, localeHeaders, throwIfNotOk } from '../../api/http';
 import type { BookView } from '../../api/generated';
 import { useSeriesContext } from '../../features/series-context/useSeriesContext';
 import { volumeOfBook } from '../../features/series-context/volumes';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { ReaderBookInfo } from './types';
 
 export interface SiblingBook {
@@ -62,44 +63,33 @@ export function useReaderSiblings({
 }: UseReaderSiblingsOptions): UseReaderSiblingsResult {
   const [prev, setPrev] = useState<SiblingBook | null>(null);
   const [next, setNext] = useState<SiblingBook | null>(null);
+  // 前后书各自落地，换书时一并作废。
+  const neighbours = useLatestRequest();
 
   useEffect(() => {
-    if (!bookId || loading) return undefined;
-    let cancelled = false;
-     
+    neighbours.invalidate();
+    if (!bookId || loading) return;
     setPrev(null);
     setNext(null);
 
-    fetch(`/api/book-prev/${bookId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
+    const load = (direction: 'prev' | 'next', label: string, land: (sibling: SiblingBook | null) => void) => {
+      void neighbours.follow(async (signal) => {
+        const res = await fetch(`/api/book-${direction}/${bookId}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        const info = (await res.json()) as ReaderBookInfo;
-        if (!cancelled) setPrev(toSibling(info));
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (!(err instanceof HttpError) || err.status !== 404) {
-          console.error('Failed to load previous book', err);
-        }
-        setPrev(null);
+        return toSibling((await res.json()) as ReaderBookInfo);
+      }, {
+        onSuccess: land,
+        onError: (err) => {
+          if (!(err instanceof HttpError) || err.status !== 404) {
+            console.error(`Failed to load ${label} book`, err);
+          }
+          land(null);
+        },
       });
-
-    fetch(`/api/book-next/${bookId}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        const info = (await res.json()) as ReaderBookInfo;
-        if (!cancelled) setNext(toSibling(info));
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (!(err instanceof HttpError) || err.status !== 404) {
-          console.error('Failed to load next book', err);
-        }
-        setNext(null);
-      });
-
-    return () => { cancelled = true; };
-  }, [bookId, loading]);
+    };
+    load('prev', 'previous', setPrev);
+    load('next', 'next', setNext);
+  }, [bookId, loading, neighbours]);
 
   // 系列 ID 由书籍数据那一侧在书信息落地时命令式写下，紧接着结束加载、重新渲染，这里在渲染时读它。
   // 换到别的系列时上下文当场清空：两个系列都有「第 1 卷」时（极常见），留着旧系列的书就会让

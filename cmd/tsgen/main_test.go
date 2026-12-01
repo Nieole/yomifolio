@@ -96,6 +96,30 @@ func TestPointerFieldsAreNullUnlessOmittedWhenEmpty(t *testing.T) {
 	assertContains(t, out, "export interface Series {\n  rating: number | null;\n  cover: Cover | null;\n  note?: string;\n  summary?: string;\n  name: string;\n}\n")
 }
 
+func TestAnonymousStructFieldsAreWrittenInline(t *testing.T) {
+	type Origin struct {
+		Host string `json:"host"`
+	}
+	type Settings struct {
+		Server struct {
+			Port    int      `json:"port"`
+			Origins []string `json:"origins"`
+			Proxy   struct {
+				Trusted bool   `json:"trusted"`
+				Origin  Origin `json:"origin"`
+			} `json:"proxy"`
+		} `json:"server"`
+		Hooks []struct {
+			Name string `json:"name"`
+		} `json:"hooks,omitempty"`
+	}
+
+	out := mustGenerate(t, typesOf(Settings{}), nil)
+
+	assertContains(t, out, "export interface Settings {\n  server: {\n    port: number;\n    origins: string[];\n    proxy: {\n      trusted: boolean;\n      origin: Origin;\n    };\n  };\n  hooks?: {\n    name: string;\n  }[];\n}\n")
+	assertContains(t, out, "export interface Origin {\n  host: string;\n}\n")
+}
+
 func TestRegisteredStringTypeBecomesUnionOfItsConstants(t *testing.T) {
 	type Paint struct {
 		Tone  fixture.Tone   `json:"tone"`

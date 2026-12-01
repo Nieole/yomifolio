@@ -82,3 +82,20 @@ it('ignores an old save after leaving a book and returning to the same book', as
   await act(async () => { save.resolve(saved); });
   expect(reader.result.current.bookmarks).toEqual([]);
 });
+
+it('aborts the previous book bookmark read when the reader switches books', async () => {
+  const stub = fetchStub()
+    .on('GET', BOOKMARKS, () => new Promise(() => {}))
+    .on('GET', '/api/books/2/bookmarks', [{ ...saved, id: 42, book_id: 2, note: 'second book note' }]);
+  const reader = renderHook(({ bookId }) => {
+    const currentBookIdRef = useRef<string | null>(bookId);
+    currentBookIdRef.current = bookId;
+    return useReaderBookmarks({ bookId, currentBookIdRef, activePageCount: 12, currentPageNumber: 5 });
+  }, { initialProps: { bookId: '1' } });
+  await waitFor(() => expect(stub.requests('GET', BOOKMARKS)).toHaveLength(1));
+
+  reader.rerender({ bookId: '2' });
+
+  await waitFor(() => expect(reader.result.current.bookmarks.map((item) => item.note)).toEqual(['second book note']));
+  expect(stub.requests('GET', BOOKMARKS)[0].signal?.aborted).toBe(true);
+});

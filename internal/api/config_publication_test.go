@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -24,10 +25,9 @@ func TestConfigurationSaveReportsDeferredEffectsSeparatelyFromPersistence(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := requestWithRouteParam(http.MethodPost, "/config", data, "", "")
+	req := httptest.NewRequest(http.MethodPost, "/api/system/config", bytes.NewReader(data))
 	req.Header.Set("If-Match", c.config.Version(before))
-	rec := httptest.NewRecorder()
-	c.admin.updateSystemConfig(rec, req)
+	rec := c.serveAsAdmin(t, req)
 	var response struct {
 		Publication struct {
 			Saved           bool     `json:"saved"`

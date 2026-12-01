@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -99,12 +100,12 @@ func (o *OpenAIProvider) sendRequest(ctx context.Context, prompt string, require
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("openai: API returned status %d: %s", resp.StatusCode, truncateUpstreamBody(respBody))
+		return "", &LLMStatusError{Provider: "openai", Status: resp.StatusCode, Body: truncateUpstreamBody(respBody)}
 	}
 
 	var aiResp openAIResponse
 	if err := json.NewDecoder(resp.Body).Decode(&aiResp); err != nil {
-		return "", fmt.Errorf("openai: failed to decode response: %w", err)
+		return "", malformedLLMResponse(fmt.Errorf("openai: failed to decode response: %w", err))
 	}
 
 	var finalOutput strings.Builder
@@ -120,7 +121,7 @@ func (o *OpenAIProvider) sendRequest(ctx context.Context, prompt string, require
 
 	result := finalOutput.String()
 	if result == "" {
-		return "", fmt.Errorf("openai: no output_text found in response output")
+		return "", malformedLLMResponse(errors.New("openai: no output_text found in response output"))
 	}
 
 	return result, nil

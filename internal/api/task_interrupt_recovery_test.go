@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -57,8 +56,7 @@ func restartAndListInterrupted(t *testing.T, prev *apiFixture, store database.St
 		t.Fatal(err)
 	}
 
-	rec := httptest.NewRecorder()
-	reloaded.families.runs.listTasks(rec, httptest.NewRequest(http.MethodGet, "/api/system/tasks", nil))
+	rec := adminRoutesOf(t, reloaded).serve(http.MethodGet, "/api/system/tasks")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("列任务返回 %d, body=%s", rec.Code, rec.Body.String())
 	}

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { beforeEach, afterEach, it, vi, expect } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
@@ -98,4 +98,21 @@ it('shows the localized fallback when the account list cannot be reached', async
   stub.on('GET', '/api/users', networkError());
   setup();
   expect(await screen.findByText(messages['settingsUsers.loadFailed'])).toBeTruthy();
+});
+
+it('aborts the account list read when the page is left and never reports its late failure', async () => {
+  const late = Promise.withResolvers<Response>();
+  stub.on('GET', '/api/users', () => late.promise);
+  const page = (show: boolean) => <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider>{show ? <SettingsUsersPage /> : null}</ToastProvider></LocaleProvider>;
+  const view = render(page(true));
+  await waitFor(() => expect(stub.requests('GET', '/api/users')).toHaveLength(1));
+
+  view.rerender(page(false));
+  await act(async () => {
+    late.resolve(jsonResponse({ error: '迟到的失败' }, { status: 500 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(stub.requests('GET', '/api/users')[0].signal?.aborted).toBe(true);
+  expect(screen.queryByText('迟到的失败')).toBeNull();
 });

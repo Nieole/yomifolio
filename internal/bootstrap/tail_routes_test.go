@@ -104,7 +104,7 @@ func TestHostTailRoutesShareAuthenticationAndContent(t *testing.T) {
 		csrf = body.CSRF
 	}
 	request("GET", "/api/libraries", "", 401)
-	session(request("POST", "/api/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 200))
+	session(request("POST", "/api/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 201))
 	sid, bid := fmt.Sprint(series.ID), fmt.Sprint(book.ID)
 	request("POST", "/api/series/bulk-update", `{"series_ids":[`+sid+`],"is_favorite":true}`, 200)
 	if rec := request("GET", "/api/series/info/"+sid, "", 200); !strings.Contains(rec.Body.String(), `"is_favorite":true`) {

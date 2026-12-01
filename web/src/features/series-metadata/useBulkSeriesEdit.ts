@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { csrfHeaders, errorBody, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
+import { SERIES_AND_READING_LIST_AREAS } from '../../session/refreshScopes';
 
 export interface SelectionEdit {
   seriesIds: number[];
@@ -56,7 +57,7 @@ export function useBulkSeriesEdit() {
     const updated = Array.isArray(knownIDs) ? knownIDs.length : (data.updated ?? 0);
     // Responses without an explicit commit flag retain compatibility with older servers.
     const committed = data.committed === true || !!knownIDs?.length || (data.committed === undefined && updated > 0);
-    if (committed) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats', 'reading-lists'] });
+    if (committed) invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
     return { committed, updated, refreshFailed: !!data.refresh_failed_series_ids?.length, laterError };
   }, [invalidateLibrary]);
 }

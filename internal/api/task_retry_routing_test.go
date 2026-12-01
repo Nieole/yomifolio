@@ -82,14 +82,14 @@ func TestTaskEndpointsTakeTheirOwnPathParam(t *testing.T) {
 	}
 
 	// 禁用 / 启用：同一个数字、同一段路径，只翻自动发起那个开关。
-	if code, body := rig.post(t, path+"/disable"); code != http.StatusAccepted {
-		t.Fatalf("禁用返回 %d, want 202: %s", code, body)
+	if code, body := rig.post(t, path+"/disable"); code != http.StatusOK {
+		t.Fatalf("禁用返回 %d, want 200: %s", code, body)
 	}
 	if !summaryOf(t, rig.controller).Disabled {
 		t.Fatal("禁用之后任务没被禁用 —— 这一下打到了重试那条端点上")
 	}
-	if code, body := rig.post(t, path+"/enable"); code != http.StatusAccepted {
-		t.Fatalf("启用返回 %d, want 202: %s", code, body)
+	if code, body := rig.post(t, path+"/enable"); code != http.StatusOK {
+		t.Fatalf("启用返回 %d, want 200: %s", code, body)
 	}
 	if summaryOf(t, rig.controller).Disabled {
 		t.Fatal("启用之后任务仍是禁用的")

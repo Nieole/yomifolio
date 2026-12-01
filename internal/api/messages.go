@@ -23,6 +23,7 @@ var apiMessages = map[string]map[string]string{
 		"koreader.task.match_apply_started":     "KOReader 匹配规则应用任务已启动",
 		"koreader.task.reconcile_started":       "未匹配同步记录重关联已启动",
 
+		"maintenance.initials_rebuilt":              "首字母索引重建完成",
 		"maintenance.search_index_rebuilt":          "搜索索引已在线重建，并已触发全库重新建立索引。",
 		"maintenance.thumbnails_rebuilding":         "当前的所有缩略图缓存已彻底撕毁，后台已发起全量静默遍历来重制封面。",
 		"maintenance.cover_cleanup_started":         "已在后台启动无效封面资源清理任务。",
@@ -40,21 +41,10 @@ var apiMessages = map[string]map[string]string{
 		"cover.upload.too_large": "封面图片过大（上限 16 MiB）。",
 
 		"auth.login_required":           "请先登录。",
-		"auth.invalid_credentials":      "用户名或密码不正确。",
-		"auth.too_many_attempts":        "登录尝试过于频繁，请稍后再试。",
 		"auth.csrf_invalid":             "会话校验失败，请刷新页面后重试。",
 		"auth.forbidden":                "没有权限执行此操作。",
 		"auth.admin_required":           "仅管理员可执行此操作。",
 		"auth.password_change_required": "请先修改初始密码后再继续。",
-		"auth.setup_done":               "站点已完成初始化，无法再次创建首个管理员。",
-		"auth.username_required":        "用户名不能为空。",
-		"auth.username_taken":           "该用户名已被占用。",
-		"auth.password_too_short":       "密码至少需要 8 个字符。",
-		"auth.password_incorrect":       "当前密码不正确。",
-		"auth.role_invalid":             "角色无效。",
-		"auth.last_admin":               "不能删除或降级最后一个管理员。",
-		"auth.user_not_found":           "账户不存在。",
-		"auth.cannot_delete_self":       "不能删除当前登录的账户。",
 
 		"review.rating_range": "评分需在 0 到 5 之间。",
 
@@ -81,6 +71,7 @@ var apiMessages = map[string]map[string]string{
 		"koreader.task.match_apply_started":     "KOReader match-rule apply task started",
 		"koreader.task.reconcile_started":       "Reconcile of unmatched sync records started",
 
+		"maintenance.initials_rebuilt":              "Rebuilt initial letters successfully",
 		"maintenance.search_index_rebuilt":          "Search index rebuilt online; a full re-index has been triggered.",
 		"maintenance.thumbnails_rebuilding":         "All thumbnail caches were cleared; a full background sweep is regenerating covers.",
 		"maintenance.cover_cleanup_started":         "Started a background task to clean up orphaned cover assets.",
@@ -98,21 +89,10 @@ var apiMessages = map[string]map[string]string{
 		"cover.upload.too_large": "Cover image is too large (16 MiB max).",
 
 		"auth.login_required":           "Please sign in first.",
-		"auth.invalid_credentials":      "Incorrect username or password.",
-		"auth.too_many_attempts":        "Too many login attempts — please try again later.",
 		"auth.csrf_invalid":             "Session validation failed — please refresh and try again.",
 		"auth.forbidden":                "You do not have permission to perform this action.",
 		"auth.admin_required":           "Only an administrator can perform this action.",
 		"auth.password_change_required": "You must change your initial password before continuing.",
-		"auth.setup_done":               "The site is already initialized; the first admin cannot be created again.",
-		"auth.username_required":        "Username cannot be empty.",
-		"auth.username_taken":           "That username is already taken.",
-		"auth.password_too_short":       "Password must be at least 8 characters.",
-		"auth.password_incorrect":       "Current password is incorrect.",
-		"auth.role_invalid":             "Invalid role.",
-		"auth.last_admin":               "Cannot delete or demote the last administrator.",
-		"auth.user_not_found":           "User not found.",
-		"auth.cannot_delete_self":       "You cannot delete the account you are signed in with.",
 
 		"review.rating_range": "Rating must be between 0 and 5.",
 
@@ -122,7 +102,7 @@ var apiMessages = map[string]map[string]string{
 
 // messageTables are every message table apiText reads. A family whose refusals have their own texts
 // keeps them in its own table beside its refusal table and adds it here; a key lives in one table.
-var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, readerMessages}
+var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages}
 
 // apiText 返回给定 locale 的 API 响应文案；未知 locale/key 回退 zh-CN，再回退 key 本身。
 // 语义与 opdsText 一致。

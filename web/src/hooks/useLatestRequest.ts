@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { REQUEST_TIMEOUT_MS } from '../api/http';
-import { useLibraryRefresh, useSessionActive, type LibraryRefreshScope } from '../session/ApplicationSessionProvider';
+import { refreshScopeList, useLibraryRefresh, useSessionActive, type LibraryRefreshScopes } from '../session/ApplicationSessionProvider';
 
 /**
  * Load 是一次取数：把 signal 原样交给 fetch，`fetch(url, { signal, headers: localeHeaders() })`。
@@ -36,11 +36,12 @@ export interface LatestRequest {
 }
 
 /**
- * RefreshSubscription 声明这个消费者关心的刷新作用域。作用域命中的水位推进时原语调用 onRefresh，通常就是
- * 用 run 静默重取一遍；不命中的推进不调用。作用域本身换了（比如换了系列）不算刷新，那次取数由消费者自己发。
+ * RefreshSubscription 声明这个消费者关心的刷新作用域，可以是一个或几个。任一作用域命中的水位推进时原语调用
+ * onRefresh，一次推进命中几个也只调用一次，通常就是用 run 静默重取一遍；不命中的推进不调用。作用域本身换了
+ * （比如换了系列）不算刷新，那次取数由消费者自己发。
  */
 export interface RefreshSubscription {
-  refresh: LibraryRefreshScope;
+  refresh: LibraryRefreshScopes;
   onRefresh: () => void;
 }
 
@@ -59,13 +60,20 @@ export function useLatestRequest(subscription?: RefreshSubscription): LatestRequ
   const isSessionActive = useSessionActive();
   useRefreshSubscription(subscription);
   const generationRef = useRef(0);
+  const mounted = useRef(true);
   const inFlight = useRef(new Set<AbortController>());
 
   const invalidate = useCallback(() => {
     generationRef.current += 1;
     inFlight.current.forEach((controller) => controller.abort());
   }, []);
-  useEffect(() => invalidate, [invalidate]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      invalidate();
+    };
+  }, [invalidate]);
 
   const settle = useCallback(
     async <T>(generation: number, load: Load<T>, handlers: LatestRequestHandlers<T>) => {
@@ -74,7 +82,9 @@ export function useLatestRequest(subscription?: RefreshSubscription): LatestRequ
       inFlight.current.add(controller);
       const timer = setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
       // 会话结束会卸载整棵会话子树，这里另查会话，是为了堵住会话已结束、卸载清理还没跑到的那一段。
-      const current = () => generation === generationRef.current && isSessionActive();
+      const current = () => mounted.current && generation === generationRef.current && isSessionActive();
+      // 卸载或会话结束之后才发起的（比如写完接着读）一出生就作废：load 照样调用，写请求不接 signal 所以照常发出。
+      if (!current()) controller.abort();
       try {
         const value = await load(controller.signal);
         if (!current()) return undefined;
@@ -119,7 +129,7 @@ function isAbortFailure(error: unknown): boolean {
 function useRefreshSubscription(subscription: RefreshSubscription | undefined) {
   const scope = subscription?.refresh;
   const watermark = useLibraryRefresh(scope);
-  const scopeKey = scope ? [scope.area ?? 'catalog', scope.libraryId ?? '', scope.seriesId ?? ''].join('\0') : '';
+  const scopeKey = scope ? refreshScopeList(scope).map((s) => [s.area ?? 'catalog', s.libraryId ?? '', s.seriesId ?? ''].join('\0')).join('\n') : '';
   const onRefresh = useRef(subscription?.onRefresh);
   onRefresh.current = subscription?.onRefresh;
   const seen = useRef({ scopeKey, watermark });

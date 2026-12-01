@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -393,8 +394,7 @@ func TestRestorationCleanCheckStillNeedsConfirmationAndDuplicateCannotOverwriteL
 		t.Fatalf("clean release: %+v", op)
 	}
 	body, _ = json.Marshal(map[string]any{"name": "later edit", "path": target, "scan_mode": "interval", "scan_interval": 61, "scan_formats": "cbz"})
-	rec = httptest.NewRecorder()
-	c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/edit", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec = signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("later edit: %d %s", rec.Code, rec.Body.String())
 	}
@@ -492,10 +492,9 @@ func TestRestorationCancelledCheckRemainsProtectedAfterHistoryPruning(t *testing
 		t.Fatalf("start: %d %s %v", rec.Code, rec.Body.String(), err)
 	}
 	<-files.entered
-	cancel := httptest.NewRecorder()
-	c.families.runs.cancelRun(cancel, requestWithRouteParam(http.MethodPost, "/cancel", nil, "runID", strconv.FormatInt(plan.RunID, 10)))
+	cancel := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(plan.RunID, 10)+"/cancel")
 	close(files.resume)
-	if cancel.Code != http.StatusAccepted {
+	if cancel.Code != http.StatusOK {
 		t.Fatalf("cancel: %d %s", cancel.Code, cancel.Body.String())
 	}
 	plan = awaitRelocationPlan(t, c, plan.ID)

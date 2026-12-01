@@ -3,6 +3,7 @@ import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvi
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { Series } from '../types';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
+import { SERIES_LISTING_AREAS } from '../../../session/refreshScopes';
 
 interface UseLibrarySelectionParams {
   libId?: string;
@@ -111,7 +112,7 @@ export function useLibrarySelection({
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         await throwIfNotOk(res);
-        invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
+        invalidateLibrary({ areas: SERIES_LISTING_AREAS });
         if (active.current !== scope) return;
         clearSelection();
         onChanged();

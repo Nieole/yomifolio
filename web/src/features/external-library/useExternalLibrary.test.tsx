@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { fetchStub, jsonResponse, type StubRequest } from '../../test/fetchStub';
+import { fetchStub, hang, jsonResponse, type StubRequest } from '../../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 import { useExternalLibrary } from './useExternalLibrary';
 import type { PropsWithChildren } from 'react';
@@ -159,6 +159,21 @@ it('recovers a missed transfer terminal after reconnect without a snapshot DOM b
   expect(stub.calls.slice(before).filter(req => req.path.endsWith('/s1'))).toHaveLength(1);
   const [tasks] = stub.requests('GET', '/api/system/tasks');
   expect(Object.fromEntries(tasks.query)).toEqual({ type: 'transfer_external_library', scope: 'library', scope_id: '1', limit: '20' });
+});
+
+it('aborts the transfer-run recovery still in flight when the library switches', async () => {
+  const stub = stubReadySession(() => []).on('GET', '/api/system/tasks', hang());
+  const view = setup();
+  act(() => Source.current.onopen?.());
+  act(() => view.result.current.external.setExternalPath('/device'));
+  await act(async () => view.result.current.external.startExternalLibraryScan());
+  await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
+  await act(async () => Source.current.onopen?.());
+  await waitFor(() => expect(stub.requests('GET', '/api/system/tasks')).toHaveLength(1));
+
+  view.rerender({ id: '2' });
+
+  expect(stub.requests('GET', '/api/system/tasks')[0].signal?.aborted).toBe(true);
 });
 
 it('browses device directories by path and deletes the server session when cleared', async () => {

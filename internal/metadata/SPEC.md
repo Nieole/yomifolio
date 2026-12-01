@@ -15,6 +15,7 @@ parent: mm-architecture
 - `Provider` 提供按标题获取与分页搜索；`AIProvider` 扩展推荐、分组和 `TestLLM`。结果携带来源、置信度及封面 URL，分页与无结果口径由各适配器实现。
 - `WithLocale` 决定提示词语言：英文前缀归 `en-US`，其余及缺省归 `zh-CN`。源侧状态只报告已知事实，缺失、无法识别及源侧 `unknown` 留空；写入端专用的 `StatusCodeOrUnknown` 不用于候选出口。
 - 五个公共数据源的真实 HTTP 请求共享进程级并发闸门；重试识别 `Retry-After`，退避和等令牌可取消，POST 重试重建请求体。上游错误处理脱敏密钥、截断响应体，不能将完整错误页直接写日志。
+- LLM 请求的失败由 `LLMFailureOf` 归类：鉴权被拒（401、403）、模型不存在（404 或 400 且响应体说找不到模型）、连不上或超时（没有拿到答复）、上游异常（其余错误状态，或成功状态却读不出的答复）、未知。非 200 的答复是 `LLMStatusError`，读不出的成功答复带 `ErrLLMMalformedResponse`，错误文本不因归类改变。
 
 - `Catalogue`（`catalogue.go`）是目录型来源的唯一描述：键、显示名（与 provider 的 `Name()` 相同，提案以它记来源、命名链接）、网页来源列表的说明、历史提案里的其它写法、条目 URL 的形状与规范地址、封面所在的图片域名，以及是否要凭据。顺序与 `config.DefaultSourcePriority` 一致。识别的来源键与条目解析、候选封面的域名白名单、补充追加的来源链接名与网页来源列表都从它取，不另抄一份；`TestCatalogueFollowsTheDefaultPriorityAndTheProvidersNames` 守卫这几处对齐。
 - `SourceFanout.Search` 按 `CatalogueSources` 的顺序逐个搜索当前配置启用的目录型来源：Bangumi、AniList、MangaDex 恒在，MyAnimeList、Comic Vine 仅在配置了对应凭据时加入；LLM 别名不是目录型来源。网页刮削来源列表也由 `CatalogueSources` 派生，再附加 LLM。每次访问来源前后都调用调用方给的检查点，检查点出错即停止扇出、丢弃在途页并原样返回该错误。每个来源独立报告 available、failed（不可达、结果多于请求数或总数为负）、invalid_response（任一结果未通过快照校验，整页丢弃）或 too_large（结果有效但调用方预算已满，由调用方经 `SourcePage.TooLarge` 判定）；一个来源不可用不隐藏其他来源。快照校验要求：结果非空、不携带 `MatchEvidence`、来源 ID 与册数非负、十分制评分在 0–10 内（0 表示未提供）、可 JSON 编码（非有限数值拒绝）、单条编码不超过 32 KiB、标签、标签票数、作者与别名各不超过 100 项、票数非负；任一不满足即整页 invalid_response，不截断字段。通过的结果经 JSON 深拷贝脱离来源对象，`Provider` 盖为来源名。结果预算、候选编号、分页与运行结局归调用方。
@@ -34,7 +35,7 @@ parent: mm-architecture
 - `fanout.go`、`pacing.go`：多来源搜索扇出与来源节拍；`fanout_test.go` 的 `TestEachCatalogueSourceKeepsItsOwnStatus`、`TestAnInvalidAnswerMakesOnlyItsSourceUnavailable` 守卫逐源状态与快照校验。
 - `bangumi.go`：Bangumi 搜索结果保留标签票数，由 `TestBangumiSearchKeepsTagVotes` 守卫。
 - `aliases_test.go` 的 `TestSourcesNameTheEntrysOriginalTitleAndAliases` 守卫各来源的原名与别名。
-- `llm_status_test.go`、`prompts_locale_test.go`、`provider_routing_test.go`：状态缺省、语言与 LLM 路由。
+- `llm_status_test.go`、`prompts_locale_test.go`、`provider_routing_test.go`：状态缺省、语言与 LLM 路由。`llm_failure.go` 是 LLM 失败归类，由 `internal/api` 的 `TestLLMConnectionTestSaysWhyItFailedWithoutTheUpstreamText` 穿过连通测试路由逐类守卫。
 - `provider_budget_test.go`、`retry_loop_test.go`、`errors_test.go`：跨实例并发、重试取消、请求体重建与脱敏截断。
 
 

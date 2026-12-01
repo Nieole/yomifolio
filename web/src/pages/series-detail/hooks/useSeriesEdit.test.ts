@@ -183,6 +183,26 @@ describe('useSeriesEdit 编辑器候选', () => {
   });
 });
 
+describe('useSeriesEdit 候选取数的生命周期', () => {
+  it('退出编辑时中止还在途的标签与作者读取，迟到的候选不落地', async () => {
+    const lateTags = Promise.withResolvers<unknown>();
+    stub.on('GET', '/api/tags/all', () => lateTags.promise).on('GET', '/api/authors/all', () => new Promise(() => {}));
+    const { result } = renderEditor('1');
+    await flush();
+    act(() => result.current.edit.setIsEditing(true));
+    await flush();
+
+    act(() => result.current.edit.setIsEditing(false));
+    const reads = [...stub.requests('GET', '/api/tags/all'), ...stub.requests('GET', '/api/authors/all')];
+    expect(reads.map((req) => req.signal?.aborted)).toEqual([true, true]);
+    await act(async () => {
+      lateTags.resolve([{ id: 90, name: '全库标签' }]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.edit.allTags).toEqual([]);
+  });
+});
+
 /** 造一个 409 应答，模拟服务端认出「编辑期间有人改过」。 */
 function conflictResponse(currentVersion: string) {
   return jsonResponse({ error: 'conflict', current_version: currentVersion }, { status: 409 });

@@ -14,7 +14,8 @@ function Editor() {
 }
 const config = { server: {}, database: {}, library: { storage_policies: [] }, cache: {}, logging: {}, scanner: { workers: 4 }, llm: { api_key: '__mm_secret_unchanged__' }, tasks: {}, protocols: {}, koreader: { enabled: false, base_path: '/koreader', match_mode: 'binary_hash' } };
 const valid = { valid: true, issues: [] };
-const conflict = () => jsonResponse({ error: 'configuration changed' }, { status: 409 });
+const versionChanged = '设置已在别处保存过（比如另一个标签页），请重新载入后再改。';
+const conflict = () => jsonResponse({ code: 'version_changed', error: versionChanged }, { status: 409 });
 function envelope(served: object = config, etag = '"version-one"') {
  return jsonResponse({ config: served, validation: valid, capabilities: {} }, { headers: { ETag: etag } });
 }
@@ -79,14 +80,14 @@ it('sends the version belonging to the displayed server snapshot', async () => {
  expect(saves()[0].body).toEqual(expect.objectContaining({ scanner: expect.objectContaining({ workers: 7 }) }));
  expect(saves()[0].headers.get('If-Match')).toBe('"version-one"');
 });
-it('retains the draft and prompts review when another update made it stale', async () => {
+it('retains the draft and says the version changed when another tab saved the settings first', async () => {
  stub.on('POST', '/api/system/config', conflict());
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   render(<SettingsProvider><Editor /></SettingsProvider>);
   fireEvent.change(await screen.findByLabelText('Workers'), { target: { value: '7' } });
   fireEvent.click(screen.getByText('Save'));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.configChanged', 'error'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(versionChanged, 'error'));
   expect((screen.getByLabelText('Workers') as HTMLInputElement).value).toBe('7');
   expect(screen.getByLabelText('Library conflict').textContent).toBe('true');
  } finally { log.mockRestore(); }
@@ -94,13 +95,13 @@ it('retains the draft and prompts review when another update made it stale', asy
 
 it('keeps the draft and shows the server field errors when validation rejects the save', async () => {
  const rejected = { valid: false, issues: [{ field: 'scanner.workers', message: 'workers must be between 1 and 64' }] };
- stub.on('POST', '/api/system/config', jsonResponse({ error: 'Configuration validation failed', validation: rejected }, { status: 422 }));
+ stub.on('POST', '/api/system/config', jsonResponse({ code: 'config_invalid', error: '设置没有通过校验，请按字段提示修改。', validation: rejected }, { status: 422 }));
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   render(<SettingsProvider><Editor /></SettingsProvider>);
   fireEvent.change(await screen.findByLabelText('Workers'), { target: { value: '700' } });
   fireEvent.click(screen.getByText('Save'));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.configInvalid', 'error'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('设置没有通过校验，请按字段提示修改。', 'error'));
   expect(screen.getByLabelText('Workers errors').textContent).toBe('workers must be between 1 and 64');
   expect((screen.getByLabelText('Workers') as HTMLInputElement).value).toBe('700');
   expect(screen.getByLabelText('Library dirty').textContent).toBe('true');
@@ -133,7 +134,7 @@ it('retains the original version for a dirty library draft after another save re
   await waitFor(() => expect(configReads()).toBe(2));
   expect((screen.getByLabelText('Workers') as HTMLInputElement).value).toBe('7');
   fireEvent.click(screen.getByText('Save'));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.configChanged', 'error'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(versionChanged, 'error'));
   expect(saves()[1].headers.get('If-Match')).toBe('"version-one"');
  } finally { log.mockRestore(); }
 });

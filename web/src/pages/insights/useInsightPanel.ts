@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { localeHeaders, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type { LibraryRefreshScope } from '../../session/ApplicationSessionProvider';
+import type { LibraryRefreshScopes } from '../../session/ApplicationSessionProvider';
 
 export interface InsightPanelOptions {
-  /** refresh 是这块面板关心的刷新作用域；命中时静默重取，期间照旧显示上一份数字。不给就不跟随刷新。 */
-  refresh?: LibraryRefreshScope;
+  /** refresh 是这块面板关心的刷新作用域，一个或几个；命中时静默重取，期间照旧显示上一份数字。不给就不跟随刷新。 */
+  refresh?: LibraryRefreshScopes;
   /** enabled 为 false 时不取，在飞的那次也作废。 */
   enabled?: boolean;
 }

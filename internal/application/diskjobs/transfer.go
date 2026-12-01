@@ -81,7 +81,7 @@ func (c *Service) TransferPrepared(ctx context.Context, libraryID int64, session
 	}
 
 	return c.runs.Start(ctx, spec, func(ctx context.Context, handle *runhandle.Handle) (task.Result, error) {
-		defer c.publish()
+		defer c.publish(libraryID)
 		if err := ctx.Err(); err != nil {
 			return task.Result{}, err
 		}

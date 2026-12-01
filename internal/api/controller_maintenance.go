@@ -2,39 +2,55 @@ package api
 
 import (
 	"net/http"
+
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/task"
 )
 
-func (c *maintenanceHTTP) rebuildIndex(w http.ResponseWriter, r *http.Request) {
-	if err := c.launchRebuildIndexTask(task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A search index rebuild is already running", "Failed to rebuild search index")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"message": apiText(requestLocale(r), "maintenance.search_index_rebuilt")})
+// mountRebuilds serves the maintenance page's rebuilds. Each one but the series initials starts a
+// run and answers 202; the run itself arrives in the task center. A rebuild that cannot start
+// answers a shared refusal (the same run already going, a library under relocation protection).
+func (c *maintenanceHTTP) mountRebuilds(r chi.Router) {
+	jsonRoute(r, http.MethodPost, "/system/rebuild-index", http.StatusAccepted, nil, c.rebuildIndex)
+	jsonRoute(r, http.MethodPost, "/system/rebuild-thumbnails", http.StatusAccepted, nil, c.rebuildThumbnails)
+	jsonRoute(r, http.MethodPost, "/system/cleanup-thumbnails", http.StatusAccepted, nil, c.cleanupThumbnails)
+	jsonRoute(r, http.MethodPost, "/system/rebuild-file-identities", http.StatusAccepted, nil, c.rebuildFileIdentities)
+	jsonRoute(r, http.MethodPost, "/system/rebuild-initials", http.StatusOK, nil, c.rebuildInitials)
 }
 
-func (c *maintenanceHTTP) rebuildThumbnails(w http.ResponseWriter, r *http.Request) {
-	if err := c.launchRebuildThumbnailsTask(task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A thumbnail rebuild is already running", "Failed to start thumbnail rebuild")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"message": apiText(requestLocale(r), "maintenance.thumbnails_rebuilding")})
+// MaintenanceNotice is what a maintenance action tells the page to show, in the request's interface
+// language.
+type MaintenanceNotice struct {
+	Message string `json:"message"`
 }
 
-func (c *maintenanceHTTP) cleanupThumbnails(w http.ResponseWriter, r *http.Request) {
-	if err := c.launchCleanupThumbnailsTask(task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A thumbnail cleanup is already running", "Failed to start thumbnail cleanup")
-		return
+// maintenanceNotice answers the notice key once the action went through.
+func maintenanceNotice(r *http.Request, err error, key string) (MaintenanceNotice, error) {
+	if err != nil {
+		return MaintenanceNotice{}, err
 	}
-	jsonResponse(w, http.StatusOK, map[string]string{"message": apiText(requestLocale(r), "maintenance.cover_cleanup_started")})
+	return MaintenanceNotice{Message: apiText(requestLocale(r), key)}, nil
 }
 
-func (c *maintenanceHTTP) rebuildFileIdentities(w http.ResponseWriter, r *http.Request) {
-	if err := c.launchRebuildFileIdentitiesTask(task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A file identity rebuild is already running", "Failed to start file identity rebuild")
-		return
-	}
-	jsonResponse(w, http.StatusAccepted, map[string]string{"message": apiText(requestLocale(r), "maintenance.file_identity_rebuild_started")})
+func (c *maintenanceHTTP) rebuildIndex(r *http.Request) (MaintenanceNotice, error) {
+	return maintenanceNotice(r, c.launchRebuildIndexTask(task.TriggerManual), "maintenance.search_index_rebuilt")
+}
+
+func (c *maintenanceHTTP) rebuildThumbnails(r *http.Request) (MaintenanceNotice, error) {
+	return maintenanceNotice(r, c.launchRebuildThumbnailsTask(task.TriggerManual), "maintenance.thumbnails_rebuilding")
+}
+
+func (c *maintenanceHTTP) cleanupThumbnails(r *http.Request) (MaintenanceNotice, error) {
+	return maintenanceNotice(r, c.launchCleanupThumbnailsTask(task.TriggerManual), "maintenance.cover_cleanup_started")
+}
+
+func (c *maintenanceHTTP) rebuildFileIdentities(r *http.Request) (MaintenanceNotice, error) {
+	return maintenanceNotice(r, c.launchRebuildFileIdentitiesTask(task.TriggerManual), "maintenance.file_identity_rebuild_started")
+}
+
+// rebuildInitials backfills every series' initial letter within the request.
+func (c *maintenanceHTTP) rebuildInitials(r *http.Request) (MaintenanceNotice, error) {
+	return maintenanceNotice(r, c.initials.BackfillSeriesInitials(r.Context()), "maintenance.initials_rebuilt")
 }
 func (c *maintenanceHTTP) launchRebuildThumbnailsTask(trigger task.Trigger) error {
 	return taskLaunchError(c.maintenance.RebuildThumbnails(trigger))

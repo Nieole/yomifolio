@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { LibraryView } from '../api/generated';
 import { csrfHeaders, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, ShieldAlert, Tags } from 'lucide-react';
@@ -7,38 +8,8 @@ import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { DuplicatesPanel } from '../components/DuplicatesPanel';
+import type { HealthIssue, HealthIssueSummary, HealthReport } from '../api/generated';
 
-interface LibraryOption {
-  id: number;
-  name: string;
-}
-
-interface HealthSummary {
-  type: string;
-  severity: string;
-  count: number;
-}
-
-interface HealthIssue {
-  type: string;
-  severity: string;
-  library_id?: number;
-  library_name?: string;
-  series_id?: number;
-  series_name?: string;
-  book_id?: number;
-  book_name?: string;
-  path?: string;
-  detail?: string;
-  count?: number;
-  last_run_id?: number;
-}
-
-interface HealthReport {
-  summary: HealthSummary[];
-  issues: HealthIssue[];
-  limit: number;
-}
 
 const ISSUE_TYPES = [
   'empty_pages',
@@ -86,7 +57,7 @@ export default function Organize() {
   const { isAdmin } = useAuth();
   const { t, formatNumber } = useI18n();
   const navigate = useNavigate();
-  const [libraries, setLibraries] = useState<LibraryOption[]>([]);
+  const [libraries, setLibraries] = useState<LibraryView[]>([]);
   const [report, setReport] = useState<HealthReport | null>(null);
   const [libraryId, setLibraryId] = useState('ALL');
   const [issueType, setIssueType] = useState('ALL');
@@ -101,10 +72,10 @@ export default function Organize() {
   const fetchReport = useCallback(async () => {
     setLoading(true);
     const search = queryString({ limit: 80, library_id: libraryId === 'ALL' ? undefined : libraryId });
-    const loadLibraries = async (signal: AbortSignal): Promise<unknown> => {
+    const loadLibraries = async (signal: AbortSignal): Promise<LibraryView[]> => {
       const res = await fetch('/api/libraries', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return res.json();
+      return (await res.json()) as LibraryView[];
     };
     const loadReport = async (signal: AbortSignal) => {
       const res = await fetch(`/api/health/report${search}`, { headers: localeHeaders(), signal });
@@ -116,7 +87,7 @@ export default function Organize() {
       (signal) => Promise.all([loadLibraries(signal).catch(() => []), loadReport(signal)]),
       {
         onSuccess: ([libraryList, healthReport]) => {
-          setLibraries(Array.isArray(libraryList) ? (libraryList as LibraryOption[]) : []);
+          setLibraries(libraryList);
           setReport(healthReport);
         },
         onError: (error) => {
@@ -151,7 +122,7 @@ export default function Organize() {
   }, [fetchReport]);
 
   const summaryByType = useMemo(() => {
-    const map = new Map<string, HealthSummary>();
+    const map = new Map<string, HealthIssueSummary>();
     report?.summary.forEach((item) => map.set(item.type, item));
     return map;
   }, [report]);
