@@ -59,13 +59,20 @@ export function useLatestRequest(subscription?: RefreshSubscription): LatestRequ
   const isSessionActive = useSessionActive();
   useRefreshSubscription(subscription);
   const generationRef = useRef(0);
+  const mounted = useRef(true);
   const inFlight = useRef(new Set<AbortController>());
 
   const invalidate = useCallback(() => {
     generationRef.current += 1;
     inFlight.current.forEach((controller) => controller.abort());
   }, []);
-  useEffect(() => invalidate, [invalidate]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      invalidate();
+    };
+  }, [invalidate]);
 
   const settle = useCallback(
     async <T>(generation: number, load: Load<T>, handlers: LatestRequestHandlers<T>) => {
@@ -74,7 +81,9 @@ export function useLatestRequest(subscription?: RefreshSubscription): LatestRequ
       inFlight.current.add(controller);
       const timer = setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
       // 会话结束会卸载整棵会话子树，这里另查会话，是为了堵住会话已结束、卸载清理还没跑到的那一段。
-      const current = () => generation === generationRef.current && isSessionActive();
+      const current = () => mounted.current && generation === generationRef.current && isSessionActive();
+      // 卸载或会话结束之后才发起的（比如写完接着读）一出生就作废：load 照样调用，写请求不接 signal 所以照常发出。
+      if (!current()) controller.abort();
       try {
         const value = await load(controller.signal);
         if (!current()) return undefined;

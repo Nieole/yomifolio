@@ -163,6 +163,30 @@ describe('useLatestRequest 有效期', () => {
     expect(catalogWatermark).toBe(0);
   });
 
+  it('卸载之后才发起的 run 与 follow 一出生就作废：请求即刻中止，handler 一个也不调', async () => {
+    const stub = stubItems();
+    const called = vi.fn();
+    const { result, unmount } = renderHook(() => useLatestRequest());
+    const request = result.current;
+    unmount();
+
+    // 写完接着读：await 之后才发起的读，组件可能已经卸载了。
+    let ran: Array<Promise<string | undefined>> = [];
+    act(() => {
+      ran = [
+        request.run((signal) => getItem(1, signal), { onSuccess: called, onError: called, onSettled: called }),
+        request.follow((signal) => getItem(2, signal), { onSuccess: called, onError: called, onSettled: called }),
+      ];
+    });
+    const requests = stub.requests('GET', ITEM);
+    expect(requests.map((req) => req.signal?.aborted)).toEqual([true, true]);
+    await deliver(1);
+    await deliver(2);
+
+    await expect(Promise.all(ran)).resolves.toEqual([undefined, undefined]);
+    expect(called).not.toHaveBeenCalled();
+  });
+
   it('会话结束（切换账号）时中止请求，迟到的结果与副作用一律不执行', async () => {
     stubItems();
     const toast = vi.fn();

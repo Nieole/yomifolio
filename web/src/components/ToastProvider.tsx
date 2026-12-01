@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -97,13 +98,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const target = layer.outlet ?? pageOutlet;
 
+  // 每条提示到点自己消失。卸载时清掉还没到点的定时器，不让它在页面（或测试环境）拆掉之后才触发；
+  // 清掉的记成 null：StrictMode 先拆再装，装回来时给这些提示补排上。
+  const [expiries] = useState(() => new Map<number, number | null>());
+  const mounted = useRef(true);
+  const expire = useCallback((id: number) => {
+    expiries.set(id, mounted.current ? window.setTimeout(() => {
+      expiries.delete(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3200) : null);
+  }, [expiries]);
+  useEffect(() => {
+    mounted.current = true;
+    expiries.forEach((timer, id) => { if (timer === null) expire(id); });
+    return () => {
+      mounted.current = false;
+      expiries.forEach((timer, id) => {
+        if (timer !== null) window.clearTimeout(timer);
+        expiries.set(id, null);
+      });
+    };
+  }, [expiries, expire]);
+
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
     const id = ++nextId;
     setToasts((prev) => [...prev, { id, text, type }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3200);
-  }, []);
+    expire(id);
+  }, [expire]);
 
   const dismiss = useCallback((id: number) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
