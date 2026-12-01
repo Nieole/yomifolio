@@ -24,7 +24,6 @@ func TestSeriesReaderQueriesRejectInvalidSubject(t *testing.T) {
 	}{
 		{"search", c.reader.searchSeriesPaged, "/?libraryId=" + strconv.FormatInt(lib.ID, 10), "", 0},
 		{"recent", c.reader.getRecentReadSeries, "/?libraryId=" + strconv.FormatInt(lib.ID, 10), "", 0},
-		{"context", c.reader.getSeriesContext, "/", "seriesId", series.ID},
 		{"continue", c.reader.getSeriesContinueEndpoint, "/", "seriesId", series.ID},
 	} {
 		t.Run(test.name, func(t *testing.T) {

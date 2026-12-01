@@ -1,12 +1,14 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
-import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
+import type { NullFloat64, NullString } from '../../../api/contracts';
+import type { OwnerIdentification, SeriesIdentification, TagView } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
 import { searchScrapeCandidates } from '../../series-detail/hooks/useSeriesScrape';
-import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
+import type { SeriesSearchSubject } from '../../series-detail/SeriesSearchModal';
+import type { SearchResult } from '../../series-detail/types';
 import type { Series } from '../types';
 
 interface ScrapeApplyResponse {
@@ -15,16 +17,41 @@ interface ScrapeApplyResponse {
   message?: string;
 }
 
-async function fetchSeriesDetail(seriesId: number, signal: AbortSignal): Promise<DetailSeries> {
-  const res = await fetch(`/api/series/${seriesId}`, { headers: localeHeaders(), signal });
-  await throwIfNotOk(res);
-  return (await res.json()) as DetailSeries;
+/** ShelfSeriesDetail 是书架读到的系列详情，空值是 {String, Valid} 的形状。 */
+export interface ShelfSeriesDetail {
+  id: number;
+  name: string;
+  title?: NullString;
+  summary?: NullString;
+  publisher?: NullString;
+  status?: NullString;
+  rating?: NullFloat64;
+  locked_fields?: NullString;
 }
 
-async function fetchSeriesTags(seriesId: number, signal: AbortSignal): Promise<MetaTag[]> {
+async function fetchSeriesDetail(seriesId: number, signal: AbortSignal): Promise<ShelfSeriesDetail> {
+  const res = await fetch(`/api/series/${seriesId}`, { headers: localeHeaders(), signal });
+  await throwIfNotOk(res);
+  return (await res.json()) as ShelfSeriesDetail;
+}
+
+async function fetchSeriesTags(seriesId: number, signal: AbortSignal): Promise<TagView[]> {
   const res = await fetch(`/api/series/${seriesId}/tags`, { headers: localeHeaders(), signal });
   await throwIfNotOk(res);
-  return (await res.json()) as MetaTag[];
+  return (await res.json()) as TagView[];
+}
+
+/** searchSubjectOf 把书架这一侧的系列换成刮削弹窗对比用的字段。 */
+function searchSubjectOf(series: Omit<ShelfSeriesDetail, 'id'>): SeriesSearchSubject {
+  const text = (value?: NullString) => (value?.Valid ? value.String : null);
+  return {
+    name: series.name,
+    title: text(series.title),
+    summary: text(series.summary),
+    publisher: text(series.publisher),
+    status: text(series.status),
+    rating: series.rating?.Valid ? series.rating.Float64 : null,
+  };
 }
 
 interface UseSeriesScrapingParams {
@@ -45,8 +72,10 @@ interface UseSeriesScrapingResult {
   scrapeOffset: number;
   isScraping: boolean;
   scrapingSeries: Series | null;
-  scrapeSeriesDetail: DetailSeries | null;
-  scrapeCurrentTags: MetaTag[];
+  scrapeSeriesDetail: ShelfSeriesDetail | null;
+  /** 弹窗对比列用的系列字段：读到详情就用详情，否则用书架卡片。 */
+  scrapeSubject: SeriesSearchSubject | null;
+  scrapeCurrentTags: TagView[];
   scrapeLockedFields: Set<string>;
   /** 弹窗所指系列的识别；不是目录来源或读不到时为 null。 */
   scrapeIdentification: SeriesIdentification | null;
@@ -71,8 +100,8 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
   const [scrapeOffset, setScrapeOffset] = useState(0);
   const [isScraping, setIsScraping] = useState(false);
   const [scrapingSeries, setScrapingSeries] = useState<Series | null>(null);
-  const [scrapeSeriesDetail, setScrapeSeriesDetail] = useState<DetailSeries | null>(null);
-  const [scrapeCurrentTags, setScrapeCurrentTags] = useState<MetaTag[]>([]);
+  const [scrapeSeriesDetail, setScrapeSeriesDetail] = useState<ShelfSeriesDetail | null>(null);
+  const [scrapeCurrentTags, setScrapeCurrentTags] = useState<TagView[]>([]);
   const [scrapeLockedFields, setScrapeLockedFields] = useState<Set<string>>(new Set());
   const [scrapeIdentification, setScrapeIdentification] = useState<SeriesIdentification | null>(null);
   const [scrapeMenuOpenId, setScrapeMenuOpenId] = useState<number | null>(null);
@@ -100,7 +129,7 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
       await candidatesRequest.run(
         (signal) => Promise.all([
           fetchSeriesDetail(series.id, signal),
-          fetchSeriesTags(series.id, signal).catch(() => [] as MetaTag[]),
+          fetchSeriesTags(series.id, signal).catch(() => [] as TagView[]),
           searchScrapeCandidates(series.id, { provider: providerKey, q: series.title?.Valid ? series.title.String : series.name, offset: 0 }, signal),
           isIdentificationSource(providerKey) ? loadIdentification(series.id, signal) : Promise.resolve(null),
         ]),
@@ -208,6 +237,9 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
     [scrapingSeries, scrapeProvider, onSuccess, onIdentified, closeScrapeModal, onError, invalidateLibrary],
   );
 
+  const shown = scrapeSeriesDetail ?? scrapingSeries;
+  const scrapeSubject = useMemo(() => (shown ? searchSubjectOf(shown) : null), [shown]);
+
   return {
     scrapeProvider,
     scrapeModalSearchQuery,
@@ -219,6 +251,7 @@ export function useSeriesScraping({ onSuccess, onError, onIdentified }: UseSerie
     isScraping,
     scrapingSeries,
     scrapeSeriesDetail,
+    scrapeSubject,
     scrapeCurrentTags,
     scrapeLockedFields,
     scrapeIdentification,

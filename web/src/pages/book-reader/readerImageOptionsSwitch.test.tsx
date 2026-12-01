@@ -16,6 +16,7 @@ import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import BookReader from '../BookReader';
 import { PREFERENCE_KEYS } from '../../utils/browserPreferences';
 import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { bookView, seriesContext } from '../../test/fixtures';
 
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
 
@@ -51,7 +52,7 @@ function mockApi() {
       volume: '1',
       last_read_page: { Valid: true, Int64: 1 },
     })
-    .on('GET', '/api/series/7/context', { series: { id: 7 }, books: [{ id: 42, name: '第 1 话', volume: '1' }] })
+    .on('GET', '/api/series/7/context', seriesContext(7, { books: [bookView(42, { series_id: 7, name: '第 1 话', volume: '1' })] }))
     .on('GET', /^\/api\/book-(prev|next)\/42$/, jsonResponse({ error: 'not found' }, { status: 404 }))
     .on('GET', '/api/books/42/bookmarks', [])
     .on('POST', /^\/api\/books\/42\/(progress|reading-time)$/, {});

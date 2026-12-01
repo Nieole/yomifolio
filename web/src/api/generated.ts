@@ -52,6 +52,12 @@ export interface Author {
   role: string;
 }
 
+export interface AuthorView {
+  id: number;
+  name: string;
+  role: string;
+}
+
 export interface AwaitingCategory {
   category: string;
   class: string;
@@ -73,6 +79,18 @@ export interface AwaitingSeries {
   book_count: number;
   cover_book_id: number;
   identification: SeriesIdentification;
+}
+
+export interface BookView {
+  id: number;
+  series_id: number;
+  name: string;
+  title: string | null;
+  volume: string;
+  page_count: number;
+  last_read_page: number | null;
+  is_read: boolean;
+  has_cover: boolean;
 }
 
 export interface BrowserSession {
@@ -541,6 +559,50 @@ export interface MaterialResult {
   outcome: string;
 }
 
+export interface MetadataProvenanceView {
+  field_name: string;
+  label: string;
+  value: string;
+  source: string;
+  source_url: string;
+  confidence: number;
+  updated_at: string;
+}
+
+export interface MetadataReviewFieldView {
+  name: string;
+  label: string;
+  current: string;
+  proposed: string;
+  confidence: number;
+  locked: boolean;
+  source: string;
+  source_url: string;
+}
+
+export interface MetadataReviewResponse {
+  reviews: MetadataReviewView[];
+  provenance: MetadataProvenanceView[];
+}
+
+export interface MetadataReviewView {
+  id: number;
+  series_id: number;
+  provider: string;
+  source_url: string;
+  source_id: number;
+  source_query: string;
+  summary: string;
+  confidence: number;
+  status: string;
+  raw_payload: string;
+  created_at: string;
+  updated_at: string;
+  applied_at?: string;
+  rejected_at?: string;
+  fields: MetadataReviewFieldView[];
+}
+
 export interface NotFoundVerdict {
   searched_sources: string[];
   confirmer: Confirmer;
@@ -950,6 +1012,38 @@ export interface SeriesAuthor {
   Role: string;
 }
 
+export interface SeriesContextResponse {
+  series: SeriesView;
+  books: BookView[];
+  tags: TagView[];
+  authors: AuthorView[];
+  links: SeriesLinkView[];
+  volumes: SeriesVolumeSummary[];
+  relations: SeriesRelation[];
+  metadata_review: MetadataReviewResponse;
+  metadata_summary: SeriesMetadataSummary;
+  failed_tasks: RunSnapshot[];
+  failed_task_summary: SeriesFailedTaskSummary;
+  continue: SeriesContinue;
+  metadata_version: string;
+}
+
+export interface SeriesContinue {
+  next_unread_book_id?: number;
+  last_read_book_id?: number;
+  last_read_page?: number;
+  last_read_at?: string;
+  total_books: number;
+  read_books: number;
+  total_pages: number;
+  read_pages: number;
+}
+
+export interface SeriesFailedTaskSummary {
+  count: number;
+  latest_at?: string;
+}
+
 export interface SeriesIdentification {
   series_id: number;
   library_id: number;
@@ -960,6 +1054,12 @@ export interface SeriesIdentification {
   escalations?: Escalation[];
   owner_review?: OwnerReview;
   evidence?: EvidencePacket;
+}
+
+export interface SeriesLinkView {
+  id: number;
+  name: string;
+  url: string;
 }
 
 export interface SeriesMetadata {
@@ -982,6 +1082,48 @@ export interface SeriesMetadata {
   Confidence: number;
   ReleaseDate: string;
   VolumeCount: number;
+}
+
+export interface SeriesMetadataSummary {
+  pending_review_count: number;
+  provenance_count: number;
+}
+
+export interface SeriesRelation {
+  id: number;
+  target_series_id: number;
+  target_series_name: string;
+  relation_type: string;
+}
+
+export interface SeriesView {
+  id: number;
+  library_id: number;
+  name: string;
+  title: string | null;
+  summary: string | null;
+  publisher: string | null;
+  status: string | null;
+  rating: number | null;
+  language: string | null;
+  locked_fields: string | null;
+  name_initial: string;
+  path: string;
+  created_at: string;
+  updated_at: string;
+  is_favorite: boolean;
+  volume_count: number;
+  book_count: number;
+  total_pages: number;
+}
+
+export interface SeriesVolumeSummary {
+  name: string;
+  book_count: number;
+  total_pages: number;
+  read_pages: number;
+  cover_book_id: number | null;
+  book_ids: number[];
 }
 
 export type ServerEventName = "refresh" | "run_snapshot" | "run_live";
@@ -1166,6 +1308,11 @@ export interface TagPolicy {
   min_votes: number;
   blocklist: string[];
   max_per_series: number;
+}
+
+export interface TagView {
+  id: number;
+  name: string;
 }
 
 export interface TagVote {

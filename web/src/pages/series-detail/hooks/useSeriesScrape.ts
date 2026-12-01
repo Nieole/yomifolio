@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { SeriesIdentification } from '../../../api/generated';
+import type { SeriesIdentification, SeriesView } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification, ownerPickMessage } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
-import type { SearchResult, Series } from '../types';
+import type { SearchResult } from '../types';
 
 // ScrapeSearchResponse 是 scrape-search 的应答；来源没有匹配时 results 是 null。
 interface ScrapeSearchResponse {
@@ -24,7 +24,7 @@ interface ScrapeOutcomeResponse {
 
 interface UseSeriesScrapeParams {
   seriesId: string | undefined;
-  series: Series | null;
+  series: SeriesView | null;
   reload: () => Promise<void>;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
@@ -70,7 +70,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           ]);
           setSearchIdentification(identification);
           setSearchProvider(providerKey);
-          setModalSearchQuery(series?.title?.Valid && series.title.String ? series.title.String : series?.name || '');
+          setModalSearchQuery(series?.title || series?.name || '');
           setShowSearchModal(true);
 
           if (data.results && data.results.length > 0) {

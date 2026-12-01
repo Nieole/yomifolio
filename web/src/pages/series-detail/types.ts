@@ -2,9 +2,6 @@
 export type { NullString, NullFloat64 } from '../../api/contracts';
 import type { NullString } from '../../api/contracts';
 
-export type { Series, MetaTag, Author, SeriesLink } from '../../features/series-metadata/types';
-import type { Series, MetaTag, Author, SeriesLink } from '../../features/series-metadata/types';
-
 export interface SeriesRelation {
   id: number;
   target_series_id: number;
@@ -28,21 +25,6 @@ export interface SeriesRelationCandidate {
   name: string;
   title?: NullString;
   cover_path?: NullString;
-}
-
-export interface Book {
-  id: number;
-  name: string;
-  library_id: number;
-  volume: string;
-  title?: NullString;
-  summary?: NullString;
-  page_count: number;
-  last_read_page?: { Valid: boolean; Int64: number };
-  is_read?: boolean;
-  last_read_at?: { Valid: boolean; Time: string };
-  cover_path?: NullString;
-  updated_at?: string;
 }
 
 export interface SearchResult {
@@ -121,57 +103,4 @@ export interface MetadataProvenance {
 export interface MetadataReviewResponse {
   reviews: MetadataReview[];
   provenance: MetadataProvenance[];
-}
-
-export interface SeriesFailedTask {
-  // 重试按**任务 id** 寻址（ADR 0007：**任务键**退出寻址）；key 只留给人眼辨认那一行。
-  task_id: number;
-  key: string;
-  type: string;
-  scope_name?: string;
-  message: string;
-  error?: string;
-  retryable: boolean;
-  updated_at: string;
-}
-
-export interface SeriesVolumeSummary {
-  name: string;
-  book_count: number;
-  total_pages: number;
-  read_pages: number;
-  cover_book_id?: number;
-  cover_path?: NullString;
-  updated_at?: string;
-}
-
-export interface SeriesMetadataSummary {
-  pending_review_count: number;
-  provenance_count: number;
-}
-
-export interface SeriesContinue {
-  next_unread_book_id?: number;
-  last_read_book_id?: number;
-  last_read_page?: number;
-  last_read_at?: string;
-  total_books: number;
-  read_books: number;
-  total_pages: number;
-  read_pages: number;
-}
-
-export interface SeriesContextResponse {
-  series: Series;
-  books: Book[];
-  tags: MetaTag[];
-  authors: Author[];
-  links: SeriesLink[];
-  volumes?: SeriesVolumeSummary[];
-  relations?: SeriesRelation[];
-  metadata_review?: MetadataReviewResponse;
-  metadata_summary?: SeriesMetadataSummary;
-  failed_tasks?: SeriesFailedTask[];
-  continue?: SeriesContinue;
-  metadata_version?: string;
 }

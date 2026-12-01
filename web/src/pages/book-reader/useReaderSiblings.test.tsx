@@ -10,18 +10,18 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
+import { bookView, seriesContext, volumeSummary } from '../../test/fixtures';
 import { useReaderSiblings } from './useReaderSiblings';
 
 const SERIES_ID = 7;
 
-const CONTEXT_PAYLOAD = {
-  series: { id: SERIES_ID },
+const CONTEXT_PAYLOAD = seriesContext(SERIES_ID, {
   books: [
-    { id: 1, name: '第 1 话', volume: '1' },
-    { id: 2, name: '第 2 话', volume: '1' },
-    { id: 3, name: '第 3 话', volume: '2' },
+    bookView(1, { series_id: SERIES_ID, name: '第 1 话', volume: '1' }),
+    bookView(2, { series_id: SERIES_ID, name: '第 2 话', volume: '1' }),
+    bookView(3, { series_id: SERIES_ID, name: '第 3 话', volume: '2' }),
   ],
-};
+});
 
 const NEIGHBOURS = /^\/api\/book-(prev|next)\/\d+$/;
 
@@ -52,10 +52,9 @@ function renderSiblings(bookId: string) {
 const OTHER_SERIES_ID = 8;
 
 // 另一个系列同样有「第 1 卷」——跨系列换书时最常见的形态。
-const OTHER_CONTEXT_PAYLOAD = {
-  series: { id: OTHER_SERIES_ID },
-  books: [{ id: 91, name: '别的系列 第 1 话', volume: '1' }],
-};
+const OTHER_CONTEXT_PAYLOAD = seriesContext(OTHER_SERIES_ID, {
+  books: [bookView(91, { series_id: OTHER_SERIES_ID, name: '别的系列 第 1 话', volume: '1' })],
+});
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -96,6 +95,25 @@ describe('跨系列换书时的卷内章节列表', () => {
     });
     await waitFor(() => expect(result.current.allInVolume).toHaveLength(1));
     expect(result.current.currentIndexInVolume).toBe(0);
+  });
+});
+
+describe('卷内章节列表', () => {
+  it('列的是服务端这一卷的书，按服务端的书序，卷名只差首尾空格的书也在内', async () => {
+    // 服务端把「 第二巻」与「第二巻」并成一卷，卷内 b 在 a 前；阅读器拿到的本书卷名是原值。
+    const spaced = bookView(11, { series_id: SERIES_ID, name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
+    const plain = bookView(12, { series_id: SERIES_ID, name: 'a.cbz', title: '第2话', volume: '第二巻' });
+    const other = bookView(21, { series_id: SERIES_ID, name: 'c.cbz', volume: '第十巻' });
+    stubApi().on('GET', `/api/series/${SERIES_ID}/context`, seriesContext(SERIES_ID, {
+      books: [spaced, plain, other],
+      volumes: [volumeSummary('第二巻', [spaced, plain]), volumeSummary('第十巻', [other])],
+    }));
+    const seriesIdRef = { current: SERIES_ID as number | null };
+    const { result } = renderHook(() => useReaderSiblings({ bookId: '12', seriesIdRef, bookVolume: '第二巻', loading: false }));
+
+    await waitFor(() => expect(result.current.allInVolume).toHaveLength(2));
+    expect(result.current.allInVolume.map((book) => [book.id, book.title])).toEqual([[11, '第1话'], [12, '第2话']]);
+    expect(result.current.currentIndexInVolume).toBe(1);
   });
 });
 

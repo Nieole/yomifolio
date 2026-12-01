@@ -1369,12 +1369,9 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBook volume failed: %v", err)
 	}
-	if err := testfixture.BookProgress(context.Background(), store, database.UpdateBookProgressParams{
-		LastReadPage: sql.NullInt64{Int64: 8, Valid: true},
-		ID:           volumeBook.ID,
-	}); err != nil {
-		t.Fatalf("UpdateBookProgress volume failed: %v", err)
-	}
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	session := newRouteServer(t, controller).signIn("reader")
+	session.call(http.MethodPost, "/api/books/"+strconv.FormatInt(volumeBook.ID, 10)+"/progress", map[string]any{"page": 8}, http.StatusOK, nil)
 
 	targetSeries, err := store.CreateSeries(context.Background(), database.CreateSeriesParams{
 		LibraryID:   series.LibraryID,
@@ -1411,16 +1408,8 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		Terminal: "failed", FailError: "archive error",
 	})
 
-	contextRec := httptest.NewRecorder()
-	controller.reader.getSeriesContext(contextRec, requestWithRouteParam(http.MethodGet, "/api/series/1/context", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if contextRec.Code != http.StatusOK {
-		t.Fatalf("expected get series context 200, got %d", contextRec.Code)
-	}
-
 	var seriesContext SeriesContextResponse
-	if err := json.NewDecoder(contextRec.Body).Decode(&seriesContext); err != nil {
-		t.Fatalf("decode series context failed: %v", err)
-	}
+	session.call(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/context", nil, http.StatusOK, &seriesContext)
 	if seriesContext.Series.ID != series.ID || len(seriesContext.Books) != 2 || len(seriesContext.Tags) != 2 || len(seriesContext.Authors) != 2 || len(seriesContext.Links) != 1 {
 		t.Fatalf("unexpected series context payload: %+v", seriesContext)
 	}
@@ -3620,7 +3609,7 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("expected metadata review list 200, got %d body=%s", listRec.Code, listRec.Body.String())
 	}
-	var listPayload metadataReviewResponse
+	var listPayload MetadataReviewResponse
 	if err := json.NewDecoder(listRec.Body).Decode(&listPayload); err != nil {
 		t.Fatalf("decode review list failed: %v", err)
 	}
@@ -3683,7 +3672,7 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 	if afterRec.Code != http.StatusOK {
 		t.Fatalf("expected metadata review list 200 after apply, got %d body=%s", afterRec.Code, afterRec.Body.String())
 	}
-	var afterPayload metadataReviewResponse
+	var afterPayload MetadataReviewResponse
 	if err := json.NewDecoder(afterRec.Body).Decode(&afterPayload); err != nil {
 		t.Fatalf("decode review list after apply failed: %v", err)
 	}
@@ -4107,23 +4096,12 @@ func TestGetSeriesContextIncludesContinue(t *testing.T) {
 	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series", "01.cbz", 10)
 	_ = seedBookInSeries(t, store, series, lib.ID, "02.cbz", 10)
 
-	if err := testfixture.BookProgress(context.Background(), store, database.UpdateBookProgressParams{
-		LastReadPage: sql.NullInt64{Int64: 4, Valid: true},
-		LastReadAt:   sql.NullTime{Time: time.Now(), Valid: true},
-		ID:           firstBook.ID,
-	}); err != nil {
-		t.Fatalf("update progress: %v", err)
-	}
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	session := newRouteServer(t, controller).signIn("reader")
+	session.call(http.MethodPost, "/api/books/"+strconv.FormatInt(firstBook.ID, 10)+"/progress", map[string]any{"page": 4}, http.StatusOK, nil)
 
-	rec := httptest.NewRecorder()
-	controller.reader.getSeriesContext(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/context", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected context 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
 	var resp SeriesContextResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode context: %v", err)
-	}
+	session.call(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/context", nil, http.StatusOK, &resp)
 	if resp.Continue.NextUnreadBookID != firstBook.ID {
 		t.Fatalf("expected continue.next_unread=first, got %+v", resp.Continue)
 	}

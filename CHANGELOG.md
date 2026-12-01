@@ -13,6 +13,7 @@
 - 系列识别相关的错误提示（待人工页的各项决定、系列详情页的识别页签、手动搜索挑中条目、证据包预取）随界面语言显示，参数不合法、请求格式不对时提示一致；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文。预取被拒绝时提示原因（如资料库暂时不可用）。
 - 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页会自己刷新，新书直接出现，不用手动刷新页面。
 - 网络断开又恢复后，书架和系列页会自己刷新一次，补上断线期间别人或后台做的改动。
+- 系列页的书序与分卷改用服务端的结果，与阅读器一致：从系列页点开一本、读完翻到下一本不再跳顺序，阅读器顶栏的卷内列表与系列页的分卷相同。部分系列在系列页上的顺序与分卷会因此变化：卷名用「巻」的系列按卷号排（「第二巻 / 第十巻 / 第十二巻」）；书名开头方括号里的年份（如「[2019] Title 10」）不参与排序；文件名里取不到序号的书按标题里的序号排（标题为「第3话」的书排在第 2 话与第 4 话之间，不再排到最后）；卷名只差首尾空格的书归为同一卷。
 - 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
 
 **`/api` 脚本**
@@ -21,6 +22,7 @@
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。
+- `GET /api/series/{id}/context` 的书只剩 `id`、`series_id`、`name`、`title`、`volume`、`page_count`、`last_read_page`、`is_read` 与取代 `cover_path` 的 `has_cover`，不再带资料库 ID、路径、大小、修改时间、哈希与指纹、`summary`、`number`、`sort_number`、`cover_locked`、`last_read_at`、`created_at`、`updated_at`。空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`（书的 `title`、`last_read_page`，系列的 `title`、`summary`、`publisher`、`status`、`rating`、`language`、`locked_fields`）。每卷新增按书序排列的 `book_ids`，没有封面时 `cover_book_id` 为 `null`，去掉 `cover_path` 与 `updated_at`；标签只剩 `id`、`name`，作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`。系列不存在时回 404 `{"code":"series_not_found"}`，`error` 随界面语言。
 - 会话（`/api/auth/…`）、用户管理（`/api/users…`）、系统配置与诊断接口（`/api/system/config`、`capabilities`、`client-connections`、`logs`、`performance`、`test-llm`，`/api/health/report`，`/api/browse-dirs`）的错误一律带 `code`，如 `invalid_credentials`、`too_many_attempts`、`setup_done`、`password_incorrect`、`username_taken`、`last_admin`、`cannot_delete_self`、`user_not_found`、`config_invalid`、`llm_target_unsupported`、`not_a_directory`；LLM 连通测试失败按原因回 500 `llm_auth_failed`、`llm_model_not_found`、`llm_unreachable`、`llm_upstream_error`，其余为 `llm_test_failed`；`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`，健康报告的 `library_id`、`limit` 不合法回 400 `invalid_query`。
 - `POST /api/auth/setup`（建首个管理员）与 `POST /api/users`（建账户）成功时由 `200` 改为 `201`，响应体不变。
 - 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。

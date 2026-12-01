@@ -2,7 +2,7 @@ import { bookReadingState } from '../../reading/bookState';
 import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookImage, CheckCircle2, MoreHorizontal } from 'lucide-react';
-import type { Book } from './types';
+import type { BookView } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { downloadBookFile } from '../../utils/download';
 import { uploadBookCover } from '../../utils/cover';
@@ -12,14 +12,14 @@ import { useToast } from '../../components/ToastProvider';
 import { AnchoredPopover } from '../../components/ui/AnchoredPopover';
 
 interface SeriesBookCardProps {
-  book: Book;
+  book: BookView;
   isSelectionMode: boolean;
   isSelected: boolean;
-  onCardClick: (book: Book) => void;
-  onQuickToggleRead: (book: Book, makeRead: boolean) => void;
-  onExportComicInfo: (book: Book) => void;
-  onWriteComicInfo: (book: Book) => void;
-  onCopyPath: (book: Book) => void;
+  onCardClick: (book: BookView) => void;
+  onQuickToggleRead: (book: BookView, makeRead: boolean) => void;
+  onExportComicInfo: (book: BookView) => void;
+  onWriteComicInfo: (book: BookView) => void;
+  onCopyPath: (book: BookView) => void;
 }
 
 export function SeriesBookCard({
@@ -65,7 +65,7 @@ export function SeriesBookCard({
   // 都使所有封面 URL 失效、全部重下一遍。
   // 常规刷新交给 HTTP 缓存：封面端点下发 private, max-age=0, must-revalidate
   // 并带基于 cover_path + mtime + size 的弱 ETag，封面真变了浏览器自然会拿到新图。
-  const coverSrc = book.cover_path?.Valid || coverBust > 0
+  const coverSrc = book.has_cover || coverBust > 0
     ? `/api/covers/${book.id}${coverBust > 0 ? `?v=${coverBust}` : ''}`
     : null;
 
@@ -249,7 +249,7 @@ export function SeriesBookCard({
       </div>
       <div className="p-4 flex-1 bg-linear-to-b from-transparent to-gray-950/20">
         <h4 className="text-sm font-bold text-gray-200 line-clamp-2 leading-snug group-hover:text-white transition-colors drop-shadow-xs">
-          {book.title?.Valid ? book.title.String : book.name}
+          {book.title || book.name}
         </h4>
       </div>
     </Link>

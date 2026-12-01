@@ -1,15 +1,15 @@
-import type { Book } from './types';
+import type { BookView } from '../../api/generated';
 import { SeriesBookCard } from './SeriesBookCard';
 
 interface SeriesBookGridProps {
-  books: Book[];
+  books: BookView[];
   isSelectionMode: boolean;
   selectedBooks: number[];
-  onCardClick: (book: Book) => void;
-  onQuickToggleRead: (book: Book, makeRead: boolean) => void;
-  onExportComicInfo: (book: Book) => void;
-  onWriteComicInfo: (book: Book) => void;
-  onCopyPath: (book: Book) => void;
+  onCardClick: (book: BookView) => void;
+  onQuickToggleRead: (book: BookView, makeRead: boolean) => void;
+  onExportComicInfo: (book: BookView) => void;
+  onWriteComicInfo: (book: BookView) => void;
+  onCopyPath: (book: BookView) => void;
 }
 
 export function SeriesBookGrid({
