@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { BrowseDirEntry, BrowseDrive } from './types';
 
 interface BrowseResponse {
@@ -37,17 +38,21 @@ export function useDirectoryBrowser() {
     setBrowseDrives(data.drives || []);
   };
 
-  const openDirectoryBrowser = () => {
-    setBrowsing(true);
-    listDirectory()
-      .then(applyBrowseResponse)
-      .catch(() => { });
+  // 连点几层目录时只认最后一次；列不出来就停在原处。
+  const listing = useLatestRequest();
+  const browse = (path?: string) => {
+    void listing.run((signal) => listDirectory(path, signal), {
+      onSuccess: applyBrowseResponse,
+      onError: (err) => console.error('Failed to browse directory', err),
+    });
   };
 
-  const navigateDirectoryBrowser = (path: string) => {
-    listDirectory(path)
-      .then(applyBrowseResponse);
+  const openDirectoryBrowser = () => {
+    setBrowsing(true);
+    browse();
   };
+
+  const navigateDirectoryBrowser = (path: string) => browse(path);
 
   return {
     browsing,

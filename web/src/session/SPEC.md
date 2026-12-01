@@ -14,8 +14,8 @@ parent: mm-web
 
 ## 边界
 
-这里只提供连接和水位，不缓存目录查询、不持有页面筛选草稿、不决定任务列表展示。`useLibraryRefresh` 根据区域、库或系列选择水位；失效发出不等于查询已成功恢复，恢复请求的竞态与错误归消费者处理。
+这里只提供连接和水位，不缓存目录查询、不持有页面筛选草稿、不决定任务列表展示。`useLibraryRefresh` 根据区域、库或系列选择水位；失效发出不等于查询已成功恢复。功能消费者经取数原语 `useLatestRequest`（mm-adr-0020）声明刷新作用域并发起恢复请求，竞态（最新者胜、挂载与本会话的有效期、中止、超时与打断的归类）与刷新订阅由原语持有，错误如何提示仍归消费者。
 
 兄弟功能间不通过会话对象共享任意可变结果。作用域外的全屏路由不为获取一个无关水位而强行接入全站连接。
 
-核对入口：`ApplicationSessionProvider`、`parseRefresh`、`useEventStream`、`ApplicationSession.test.tsx`、`catalogConsumers.*.test.tsx`。
+核对入口：`ApplicationSessionProvider`、`parseRefresh`、`useEventStream`、`useLatestRequest`、`ApplicationSession.test.tsx`、`catalogConsumers.*.test.tsx`、`useLatestRequest.test.tsx`。

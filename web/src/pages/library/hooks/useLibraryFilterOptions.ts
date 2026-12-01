@@ -34,24 +34,25 @@ export function useLibraryFilterOptions({ activeTag, activeAuthor }: UseLibraryF
   // 下拉里列的就是上一次输入的候选。两条链路互不作废。
   const tagRequest = useLatestRequest();
   const authorRequest = useLatestRequest();
+  const optionsRequest = useLatestRequest();
 
   const loadFilterOptions = useCallback(() => {
     if (filterOptionsLoaded || filterOptionsLoading) return;
     setFilterOptionsLoading(true);
-    Promise.all([
-      searchOptions('tags', 30).catch(() => [] as NamedOption[]),
-      searchOptions('authors', 30).catch(() => [] as NamedOption[]),
-    ])
-      .then(([tNames, aList]) => {
+    void optionsRequest.run((signal) => Promise.all([
+      searchOptions('tags', 30, undefined, signal).catch(() => [] as NamedOption[]),
+      searchOptions('authors', 30, undefined, signal).catch(() => [] as NamedOption[]),
+    ]), {
+      onSuccess: ([tNames, aList]) => {
         const map = new Map<string, NamedOption>();
         aList.forEach((a) => map.set(a.name, a));
         setAllTags(includeActiveOption(tNames, activeTag));
         setAllAuthors(includeActiveOption(Array.from(map.values()), activeAuthor));
         setFilterOptionsLoaded(true);
-      })
-      .catch((err) => console.error('Failed to load filter options', err))
-      .finally(() => setFilterOptionsLoading(false));
-  }, [filterOptionsLoaded, filterOptionsLoading, activeTag, activeAuthor]);
+      },
+      onSettled: () => setFilterOptionsLoading(false),
+    });
+  }, [filterOptionsLoaded, filterOptionsLoading, activeTag, activeAuthor, optionsRequest]);
 
   useEffect(() => {
      

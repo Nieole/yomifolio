@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
 import { useLibraryManagement } from './useLibraryManagement';
 
 const { toast, invalidate } = vi.hoisted(() => ({toast:vi.fn(),invalidate:vi.fn()}));
@@ -70,6 +70,31 @@ it('fills default scan formats from server capabilities for an administrator',as
  const {result}=renderHook(()=>useLibraryManagement(true,vi.fn()));
  await waitFor(()=>expect(result.current.supportedScanFormats).toBe('cbz,epub'));
  expect(result.current.addForm.values.scanFormats).toBe('cbz,epub');
+});
+
+it('aborts the capability read and the directory listing still in flight when it unmounts',async()=>{
+ stub.on('GET','/api/system/capabilities',hang()).on('GET','/api/browse-dirs',hang());
+ const {result,unmount}=renderHook(()=>useLibraryManagement(true,vi.fn()));
+ await waitFor(()=>expect(stub.requests('GET','/api/system/capabilities')).toHaveLength(1));
+ act(()=>result.current.openDirectoryBrowser());
+ unmount();
+ expect(stub.requests('GET','/api/system/capabilities')[0].signal?.aborted).toBe(true);
+ expect(stub.requests('GET','/api/browse-dirs')[0].signal?.aborted).toBe(true);
+});
+
+it('shows only the latest directory when an earlier listing answers late',async()=>{
+ const {result}=renderHook(()=>useLibraryManagement(false,vi.fn()));
+ await waitFor(()=>expect(result.current.loading).toBe(false));
+ const slow=Promise.withResolvers<unknown>();
+ stub.on('GET','/api/browse-dirs',req=>req.query.get('path')==='/slow'?slow.promise:{current:req.query.get('path'),parent:'/',dirs:[],drives:[]});
+ act(()=>result.current.navigateDirectoryBrowser('/slow'));
+ act(()=>result.current.navigateDirectoryBrowser('/fast'));
+ await waitFor(()=>expect(result.current.browseCurrent).toBe('/fast'));
+ const [late]=stub.requests('GET','/api/browse-dirs');
+ expect(late.signal?.aborted).toBe(true);
+ slow.resolve({current:'/slow',parent:'/',dirs:[],drives:[]});
+ await act(async()=>{ await new Promise(resolve=>setTimeout(resolve,0)); });
+ expect(result.current.browseCurrent).toBe('/fast');
 });
 
 it('keeps the edit draft and explains temporary occupancy from its API code',async()=>{
