@@ -87,8 +87,8 @@ export default function ReadingLists() {
       queueMicrotask(() => setItems([]));
       return;
     }
-    // 切清单先清空右栏，再按世代号收响应：留着上一个清单的系列、标题却是新清单的，用户分辨不出来。
-    // 失败同样要认世代号——落到空列表加一条报错，而不是把旧成员冒充成新清单的成员。
+    // 切清单先清空右栏，只收最新一次的响应：留着上一个清单的系列、标题却是新清单的，用户分辨不出来。
+    // 失败同样只认最新一次——落到空列表加一条报错，而不是把旧成员冒充成新清单的成员。
     setItems([]);
     void itemsRequest.run(
       async (signal) => {
@@ -203,7 +203,7 @@ export default function ReadingLists() {
     if (!selected) return;
     const id = Number((hit.id || hit.fields?.id || '').replace('s_', ''));
     if (!id) return;
-    // 这条重取也整份覆盖右栏，同样要认世代号：加完这一步用户可能已经切走了。用 follow 而不是 run
+    // 这条重取也整份覆盖右栏，同样只认最新一次：加完这一步用户可能已经切走了。用 follow 而不是 run
     // ——它该被后发的切换作废，却不该反过来作废右栏正在取的那一份。
     // 写入不接原语的 signal：已经发出的添加不该因为用户切走就半路断开。
     void itemsRequest.follow(

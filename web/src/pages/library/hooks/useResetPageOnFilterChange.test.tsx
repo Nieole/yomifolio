@@ -64,7 +64,6 @@ function useLibraryQueryHarness() {
     advanced: filters.advanced,
     sortByField: filters.sortByField,
     sortDir: filters.sortDir,
-    refreshTrigger: 0,
     enabled: filters.settingsReady && debouncedKeyword === filters.keyword.trim(),
     keyword: debouncedKeyword,
   });
