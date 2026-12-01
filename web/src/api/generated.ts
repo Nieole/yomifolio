@@ -40,6 +40,14 @@ export interface AwaitingSeries {
   identification: SeriesIdentification;
 }
 
+export interface CandidateExclusionRequest {
+  candidate_id: string;
+}
+
+export interface CandidatePickRequest {
+  candidate_ids: string[];
+}
+
 export interface CleanupResult {
   retry_request_key?: string;
   id: string;
@@ -209,6 +217,15 @@ export interface IdentificationBasis {
   retracted?: IdentifiedEntry;
 }
 
+export interface IdentificationPrefetchRequest {
+  library_id?: number;
+}
+
+export interface IdentificationResearchRequest {
+  query: string;
+  wait_ms?: number;
+}
+
 export interface IdentifiedEntry {
   candidate_id: string;
   entry_url: string;
@@ -238,6 +255,16 @@ export interface LibraryRelocationProtection {
 export interface Link {
   name: string;
   url: string;
+}
+
+export interface MatchEvidence {
+  summary: string;
+  query: string;
+  user_id: number;
+  credential_id: string;
+  identity_confirmed: boolean;
+  edition_confirmed: boolean;
+  fields: Record<string, FieldEvidence>;
 }
 
 export interface MaterialResult {
@@ -289,6 +316,10 @@ export interface OwnerIdentification {
   operation_id?: string;
 }
 
+export interface OwnerIdentificationRequest {
+  result: SeriesMetadata | null;
+}
+
 export interface OwnerIdentified {
   identification: SeriesIdentification;
   operation_ids: string[];
@@ -325,6 +356,10 @@ export interface Publication {
   next_operation: string[];
   restart_required: string[];
 }
+
+export type RefusalCode = "admin_required" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "series_not_found";
+
+export type RefusalDetails = Record<never, never>;
 
 export interface RelationChange {
   id: number;
@@ -594,6 +629,28 @@ export interface SeriesIdentification {
   escalations?: Escalation[];
   owner_review?: OwnerReview;
   evidence?: EvidencePacket;
+}
+
+export interface SeriesMetadata {
+  MatchEvidence?: MatchEvidence;
+  Title: string;
+  OriginalTitle: string;
+  Aliases?: string[];
+  Summary: string;
+  Publisher: string;
+  Status: string;
+  CoverURL: string;
+  SiteRating?: SiteRating;
+  Rating: number;
+  Tags: string[];
+  TagVotes?: TagVote[];
+  Authors: SeriesAuthor[];
+  SourceID: number;
+  SourceURL: string;
+  Provider: string;
+  Confidence: number;
+  ReleaseDate: string;
+  VolumeCount: number;
 }
 
 export interface SiteRating {

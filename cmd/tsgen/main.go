@@ -1,6 +1,7 @@
 // 前后端契约类型的生成器：以 Go 侧的响应结构体为单一事实源，反射生成对应的 TypeScript 声明到
 // web/src/api/generated.ts。sql.Null* 复用 web/src/api/contracts.ts 的单一定义（生成文件 import 之）。
-// 新增受管契约时只把根类型加入 targets；CI 会 `go run ./cmd/tsgen` 后用 git diff 校验不漂移。
+// 生成的根来自 api.Contract() 的路由表（视图、输入、拒绝码与详情）和下面两份手工清单；CI 会
+// `go run ./cmd/tsgen` 后用 git diff 校验不漂移。
 
 package main
 
@@ -16,12 +17,18 @@ import (
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
-	"yomifolio/internal/application/identification"
 	"yomifolio/internal/config"
 )
 
-// targets 是生成的根：前端直接拿到的契约结构体。它们引用到的具名结构体自动一并生成，不在此列出。
-var targets = []reflect.Type{
+// pushContracts are the contracts that reach the browser without a route: the run push payload.
+var pushContracts = []reflect.Type{
+	reflect.TypeOf(api.RunPush{}),
+}
+
+// unmigratedTargets are the views of routes that still answer through jsonResponse by hand. A family
+// that migrates its routes to the adapter drops its views here; tsgen then reads them off the route
+// table. The list ends empty.
+var unmigratedTargets = []reflect.Type{
 	reflect.TypeOf(enrichment.CleanupResult{}),
 	reflect.TypeOf(enrichment.Page{}),
 	reflect.TypeOf(delegated.Restrictions{}),
@@ -29,7 +36,6 @@ var targets = []reflect.Type{
 	reflect.TypeOf(delegated.IssuedCredential{}),
 	reflect.TypeOf(api.SearchResult{}),
 	reflect.TypeOf(api.RunLive{}),
-	reflect.TypeOf(api.RunPush{}),
 	reflect.TypeOf(api.TaskSummary{}),
 	reflect.TypeOf(api.RunEventsResponse{}),
 	reflect.TypeOf(api.RunSamplesResponse{}),
@@ -42,12 +48,6 @@ var targets = []reflect.Type{
 	reflect.TypeOf(api.RelocationDetails{}),
 	reflect.TypeOf(api.RelocationOperation{}),
 	reflect.TypeOf(api.RelocationRestoration{}),
-	reflect.TypeOf(identification.PrefetchLaunch{}),
-	reflect.TypeOf(identification.ResearchResult{}),
-	reflect.TypeOf(identification.AwaitingPage{}),
-	reflect.TypeOf(identification.OwnerIdentified{}),
-	reflect.TypeOf(identification.OwnerIdentification{}),
-	reflect.TypeOf(identification.OwnerWithdrawal{}),
 }
 
 // unions 是登记为字符串字面量联合的具名字符串类型。联合的取值就是该类型在自己包里声明的全部常量，
@@ -63,7 +63,14 @@ var nullTypeNames = map[string]string{
 }
 
 func main() {
-	out, err := generate(targets, unions)
+	contract := api.Contract()
+	roots, err := routeRoots(contract.Routes)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	roots = append(append(roots, pushContracts...), unmigratedTargets...)
+	out, err := generate(roots, unions, contract.Refusals)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -76,9 +83,30 @@ func main() {
 	fmt.Printf("generated %s\n", path)
 }
 
+// routeRoots 是路由视图与输入里要生成接口的具名结构体：列表、映射与指针取元素类型，标量没有接口可生成。
+func routeRoots(routes []api.RouteContract) ([]reflect.Type, error) {
+	var roots []reflect.Type
+	for _, route := range routes {
+		for _, t := range []reflect.Type{route.View, route.Input} {
+			for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
+				t = t.Elem()
+			}
+			switch {
+			case t == nil || t.Kind() != reflect.Struct:
+			case t.Name() == "":
+				return nil, fmt.Errorf("%s %s declares an anonymous struct; name the view or input type", route.Method, route.Pattern)
+			default:
+				roots = append(roots, t)
+			}
+		}
+	}
+	return roots, nil
+}
+
 // generate 渲染整份 TypeScript 模块：roots 各生成一个接口，它们引用到的具名结构体（逐层）一并生成，
-// 不必列进 roots；unions 各生成一个字符串字面量联合。声明按名字排序输出，与传入顺序无关。
-func generate(roots, unions []reflect.Type) (string, error) {
+// 不必列进 roots；unions 各生成一个字符串字面量联合；refusals 生成拒绝码联合 RefusalCode 与按 code
+// 取详情类型的 RefusalDetails。声明按名字排序输出，与传入顺序无关。
+func generate(roots, unions []reflect.Type, refusals []api.RefusalContract) (string, error) {
 	g := &generator{
 		owners:    map[string]reflect.Type{},
 		decls:     map[string]string{},
@@ -92,6 +120,9 @@ func generate(roots, unions []reflect.Type) (string, error) {
 	}
 	for _, t := range roots {
 		g.emitInterface(t)
+	}
+	if len(refusals) > 0 {
+		g.emitRefusals(refusals)
 	}
 	if g.err != nil {
 		return "", g.err
@@ -178,6 +209,37 @@ func (g *generator) emitUnion(t reflect.Type) {
 		literals[i] = string(quoted)
 	}
 	g.decls[t.Name()] = fmt.Sprintf("export type %s = %s;\n\n", t.Name(), strings.Join(literals, " | "))
+}
+
+// emitRefusals 生成拒绝码的字面量联合 RefusalCode，以及把带详情的 code 映射到详情类型的
+// RefusalDetails；没有 code 带详情时它是空对象类型。
+func (g *generator) emitRefusals(refusals []api.RefusalContract) {
+	for _, name := range []string{"RefusalCode", "RefusalDetails"} {
+		if owner, taken := g.owners[name]; taken {
+			g.fail("type name %s is reserved for the refusal contract but %s.%s uses it", name, owner.PkgPath(), owner.Name())
+			return
+		}
+	}
+	codes := make([]string, 0, len(refusals))
+	var details strings.Builder
+	var refs []reflect.Type
+	for _, r := range refusals {
+		quoted, _ := json.Marshal(r.Code)
+		codes = append(codes, string(quoted))
+		if r.Detail != nil {
+			fmt.Fprintf(&details, "  %s: %s;\n", r.Code, g.tsType(r.Detail, &refs))
+		}
+	}
+	sort.Strings(codes)
+	g.decls["RefusalCode"] = fmt.Sprintf("export type RefusalCode = %s;\n\n", strings.Join(codes, " | "))
+	if details.Len() == 0 {
+		g.decls["RefusalDetails"] = "export type RefusalDetails = Record<never, never>;\n\n"
+	} else {
+		g.decls["RefusalDetails"] = "export interface RefusalDetails {\n" + details.String() + "}\n\n"
+	}
+	for _, r := range refs {
+		g.emitInterface(r)
+	}
 }
 
 func (g *generator) emitInterface(t reflect.Type) {

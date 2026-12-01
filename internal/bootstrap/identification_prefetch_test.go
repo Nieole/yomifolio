@@ -122,7 +122,7 @@ type prefetchLaunch struct {
 func (w *identificationWeb) prefetch(body string) (prefetchLaunch, task.Run) {
 	w.t.Helper()
 	rec := w.raw("POST", "/api/identification/prefetch", body)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		w.t.Fatalf("prefetch %s: %d %s", body, rec.Code, rec.Body)
 	}
 	var launch prefetchLaunch

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { PrefetchLaunch } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -7,7 +7,7 @@ import { useRequestLifetime } from '../../session/useRequestLifetime';
 
 /**
  * 启动证据包预取并用一条提示报告结果。给了资料库只预取它，不给就覆盖全部资料库；
- * 没有待预取的系列时服务端不建运行，提示也照实说。
+ * 没有待预取的系列时服务端不建运行，提示也照实说；被拒绝时提示服务端给的原因。
  */
 export function useEvidencePrefetch() {
   const { t } = useI18n();
@@ -29,7 +29,7 @@ export function useEvidencePrefetch() {
     } catch (error) {
       if (!alive()) return;
       console.error(error);
-      showToast(t('identification.prefetch.failed'), 'error');
+      showToast(getApiErrorMessage(error, t('identification.prefetch.failed')), 'error');
     }
   }, [beginRequest, showToast, t]);
 }

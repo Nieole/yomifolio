@@ -269,7 +269,7 @@ func (c *ReaderHTTP) mihonReadingLists(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ReaderHTTP) mihonReadingListSeries(w http.ResponseWriter, r *http.Request) {
-	listID, err := parseID(r, "listId")
+	listID, err := rawPathID(r, "listId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid reading list ID")
 		return
@@ -305,7 +305,7 @@ func (c *ReaderHTTP) mihonReadingListSeries(w http.ResponseWriter, r *http.Reque
 }
 
 func (c *ReaderHTTP) mihonCollectionSeries(w http.ResponseWriter, r *http.Request) {
-	collectionID, err := parseID(r, "collectionId")
+	collectionID, err := rawPathID(r, "collectionId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid collection ID")
 		return
@@ -335,7 +335,7 @@ func (c *ReaderHTTP) mihonCollectionSeries(w http.ResponseWriter, r *http.Reques
 }
 
 func (c *ReaderHTTP) mihonSmartCollectionSeries(w http.ResponseWriter, r *http.Request) {
-	filterID, err := parseID(r, "filterId")
+	filterID, err := rawPathID(r, "filterId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid smart collection ID")
 		return
@@ -502,7 +502,7 @@ func (c *ReaderHTTP) mihonSeries(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ReaderHTTP) mihonSeriesDetail(w http.ResponseWriter, r *http.Request) {
-	seriesID, err := parseID(r, "seriesId")
+	seriesID, err := rawPathID(r, "seriesId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid series ID")
 		return
@@ -541,7 +541,7 @@ func (c *ReaderHTTP) mihonSeriesDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ReaderHTTP) mihonSeriesBooks(w http.ResponseWriter, r *http.Request) {
-	seriesID, err := parseID(r, "seriesId")
+	seriesID, err := rawPathID(r, "seriesId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid series ID")
 		return
@@ -565,7 +565,7 @@ func (c *ReaderHTTP) mihonSeriesBooks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ReaderHTTP) mihonBookPages(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return

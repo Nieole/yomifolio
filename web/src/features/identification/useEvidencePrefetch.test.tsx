@@ -18,18 +18,27 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 );
 
 it('prefetches only the library it is given', async () => {
-  const stub = fetchStub().on('POST', '/api/identification/prefetch', { run_id: 4, series: 12 });
+  const stub = fetchStub().on('POST', '/api/identification/prefetch', jsonResponse({ run_id: 4, series: 12 }, { status: 202 }));
   const { result } = renderHook(() => useEvidencePrefetch(), { wrapper });
   await act(async () => { await result.current(7); });
   expect(stub.requests('POST', '/api/identification/prefetch').map((req) => req.body)).toEqual([{ library_id: 7 }]);
   expect(screen.getByText(messages['identification.prefetch.started'].replace('{{series}}', '12'))).toBeTruthy();
 });
 
-it('covers every library when none is given, and reports a rejected prefetch instead of claiming it started', async () => {
+it('covers every library when none is given, and says why the server refused the prefetch', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const stub = fetchStub().on('POST', '/api/identification/prefetch', jsonResponse({ error: 'busy' }, { status: 409 }));
+  const refusal = { code: 'library_unavailable', error: 'The library is temporarily unavailable. Try again shortly.' };
+  const stub = fetchStub().on('POST', '/api/identification/prefetch', jsonResponse(refusal, { status: 503 }));
   const { result } = renderHook(() => useEvidencePrefetch(), { wrapper });
   await act(async () => { await result.current(); });
   expect(stub.requests('POST', '/api/identification/prefetch').map((req) => req.body)).toEqual([{}]);
+  expect(screen.getByText(refusal.error)).toBeTruthy();
+});
+
+it('reports an unexpected failure in its own words instead of claiming the prefetch started', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  fetchStub().on('POST', '/api/identification/prefetch', jsonResponse({ code: 'internal' }, { status: 500 }));
+  const { result } = renderHook(() => useEvidencePrefetch(), { wrapper });
+  await act(async () => { await result.current(7); });
   expect(screen.getByText(messages['identification.prefetch.failed'])).toBeTruthy();
 });

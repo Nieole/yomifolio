@@ -281,36 +281,36 @@ describe('IdentificationPending', () => {
   it('reads the series again when another decision got there first, and shows what it holds', async () => {
     const elsewhere: SeriesIdentification = { ...escalated, status: 'identified', escalations: [] };
     serve((call) => listOr(call, () => {
-      if (call.method === 'post') return { status: 409, data: { code: 'not_pending', error: 'The series no longer waits for this decision' } };
+      if (call.method === 'post') return { status: 409, data: { code: 'not_pending', error: '这个系列已在别处处理，不再等这个决定。' } };
       return { data: elsewhere };
     }));
     renderPage();
 
     fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
-    expect(await screen.findByText(zhCN['identification.pending.conflict.not_pending'])).toBeTruthy();
+    expect(await screen.findByText('这个系列已在别处处理，不再等这个决定。')).toBeTruthy();
     expect(within(card(7)).getByText('已处理，当前识别状态：已识别')).toBeTruthy();
     expect(lastDecision()).toEqual({ method: 'get', url: '/api/identification/series/7', body: undefined });
   });
 
-  it('names the conflict the server reports, and reads the series again', async () => {
+  it('says what the server reports about the conflict, and reads the series again', async () => {
     serve((call) => listOr(call, () => {
-      if (call.method === 'post') return { status: 409, data: { code: 'candidate_unavailable', error: 'The candidate is no longer in the evidence' } };
+      if (call.method === 'post') return { status: 409, data: { code: 'candidate_unavailable', error: '这个候选已不在这个系列的证据包里。' } };
       return { data: { ...escalated, evidence: { ...evidence, candidates: evidence.candidates.filter((c) => c.id !== 'bangumi:1') } } };
     }));
     renderPage();
 
     fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
-    expect(await screen.findByText(zhCN['identification.pending.conflict.candidate_unavailable'])).toBeTruthy();
+    expect(await screen.findByText('这个候选已不在这个系列的证据包里。')).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId('pending-candidate-bangumi:1')).toBeNull());
     expect(lastDecision()).toEqual({ method: 'get', url: '/api/identification/series/7', body: undefined });
   });
 
-  it('keeps the series as shown when a decision fails without a conflict', async () => {
-    serve((call) => listOr(call, () => ({ status: 500, data: { error: 'Identification unavailable' } })));
+  it('keeps the series as shown when a decision fails unexpectedly, saying the decision failed', async () => {
+    serve((call) => listOr(call, () => ({ status: 500, data: { code: 'internal' } })));
     renderPage();
 
     fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
-    expect(await screen.findByText('Identification unavailable')).toBeTruthy();
+    expect(await screen.findByText(zhCN['identification.pending.actionFailed'])).toBeTruthy();
     expect(within(card(7)).getByRole('button', { name: '判为查无此作' })).toBeTruthy();
     expect(within(card(7)).queryByText(/已处理/)).toBeNull();
   });
