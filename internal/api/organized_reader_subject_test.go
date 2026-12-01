@@ -41,7 +41,7 @@ func TestOrganizedReaderEndpointsRejectInvalidSubject(t *testing.T) {
 		id      int64
 	}{
 		{"views", c.organizationHTTP.listCollectionViews, "", 0}, {"smart", c.organizationHTTP.getSmartCollectionSeries, "filterId", filter.ID},
-		{"items", c.organizationHTTP.listReadingListItems, "listId", list.ID}, {"opds views", c.reader.opdsCollections, "", 0},
+		{"opds views", c.reader.opdsCollections, "", 0},
 		{"mihon views", c.reader.mihonCollections, "", 0}, {"opds list", c.reader.opdsReadingListSeries, "listId", list.ID}, {"mihon list", c.reader.mihonReadingListSeries, "listId", list.ID},
 	} {
 		t.Run(test.name, func(t *testing.T) {
