@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -104,21 +105,21 @@ func (o *OpenAILegacyProvider) sendRequest(ctx context.Context, prompt string, r
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("openai-legacy: API returned status %d: %s", resp.StatusCode, truncateUpstreamBody(respBody))
+		return "", &LLMStatusError{Provider: "openai-legacy", Status: resp.StatusCode, Body: truncateUpstreamBody(respBody)}
 	}
 
 	var aiResp openAILegacyResponse
 	if err := json.NewDecoder(resp.Body).Decode(&aiResp); err != nil {
-		return "", fmt.Errorf("openai-legacy: failed to decode response: %w", err)
+		return "", malformedLLMResponse(fmt.Errorf("openai-legacy: failed to decode response: %w", err))
 	}
 
 	if len(aiResp.Choices) == 0 {
-		return "", fmt.Errorf("openai-legacy: no choices found in response")
+		return "", malformedLLMResponse(errors.New("openai-legacy: no choices found in response"))
 	}
 
 	result := aiResp.Choices[0].Message.Content
 	if result == "" {
-		return "", fmt.Errorf("openai-legacy: empty content in response")
+		return "", malformedLLMResponse(errors.New("openai-legacy: empty content in response"))
 	}
 
 	return result, nil

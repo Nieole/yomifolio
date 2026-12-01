@@ -51,7 +51,7 @@ func TestOrganizationHTTPThroughProductionHost(t *testing.T) {
 		}
 		return rec
 	}
-	setup := request(http.MethodPost, "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, http.StatusOK)
+	setup := request(http.MethodPost, "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, http.StatusCreated)
 	cookie = setup.Result().Cookies()[0]
 	var session struct {
 		CSRFToken string `json:"csrf_token"`

@@ -53,7 +53,7 @@ func TestBoundReaderPositionRatingAndProtocolConsumers(t *testing.T) {
 	var session struct {
 		CSRF string `json:"csrf_token"`
 	}
-	if setup.Code != 200 || json.Unmarshal(setup.Body.Bytes(), &session) != nil || session.CSRF == "" {
+	if setup.Code != 201 || json.Unmarshal(setup.Body.Bytes(), &session) != nil || session.CSRF == "" {
 		t.Fatalf("setup=%d %s", setup.Code, setup.Body.String())
 	}
 	cookie := setup.Result().Cookies()[0]

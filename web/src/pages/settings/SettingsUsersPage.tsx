@@ -10,17 +10,13 @@ import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, thr
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
-import { useAuth, type UserRole } from '../../auth/AuthProvider';
+import { useAuth } from '../../auth/AuthProvider';
+import type { Account, AccountCreateRequest, AccountRole, AccountUpdateRequest, PasswordReset, PasswordResetRequest } from '../../api/generated';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SettingsPageIntro, sectionClassName, inputClassName } from './shared';
 
-interface UserRow {
-  id: number;
-  username: string;
-  role: UserRole;
-  display_name: string;
-  must_change_password: boolean;
-}
+type UserRole = AccountRole;
+type UserRow = Account;
 
 export function SettingsUsersPage() {
   const { t } = useI18n();
@@ -45,7 +41,7 @@ export function SettingsUsersPage() {
     void list.run(async (signal) => {
       const res = await fetch('/api/users', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return ((await res.json()) as UserRow[] | null) || [];
+      return (await res.json()) as UserRow[];
     }, {
       onSuccess: setUsers,
       onError: (err) => showToast(getApiErrorMessage(err, t('settingsUsers.loadFailed')), 'error'),
@@ -81,7 +77,7 @@ export function SettingsUsersPage() {
           password: form.password,
           display_name: form.display_name.trim(),
           role: form.role,
-        }),
+        } satisfies AccountCreateRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
@@ -104,7 +100,7 @@ export function SettingsUsersPage() {
       const res = await fetch(`/api/users/${u.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ display_name: u.display_name, role }),
+        body: JSON.stringify({ display_name: u.display_name, role } satisfies AccountUpdateRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
@@ -126,11 +122,11 @@ export function SettingsUsersPage() {
       const res = await fetch(`/api/users/${resetTarget.id}/password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ password: resetPassword }),
+        body: JSON.stringify({ password: resetPassword } satisfies PasswordResetRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      return (await res.json()) as { user: UserRow };
+      return (await res.json()) as PasswordReset;
     }, {
       onSuccess: (data) => {
         setUsers((current) => current.map((item) => item.id === data.user.id ? data.user : item));

@@ -48,7 +48,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		return w
 	}
 	setup := request("POST", "/api/auth/setup", `{"username":"admin","password":"password123"}`)
-	if setup.Code != 200 {
+	if setup.Code != 201 {
 		t.Fatalf("setup %d %s", setup.Code, setup.Body)
 	}
 	cookie = setup.Result().Cookies()[0]

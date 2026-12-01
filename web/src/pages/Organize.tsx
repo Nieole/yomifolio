@@ -8,34 +8,8 @@ import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { DuplicatesPanel } from '../components/DuplicatesPanel';
+import type { HealthIssue, HealthIssueSummary, HealthReport } from '../api/generated';
 
-
-interface HealthSummary {
-  type: string;
-  severity: string;
-  count: number;
-}
-
-interface HealthIssue {
-  type: string;
-  severity: string;
-  library_id?: number;
-  library_name?: string;
-  series_id?: number;
-  series_name?: string;
-  book_id?: number;
-  book_name?: string;
-  path?: string;
-  detail?: string;
-  count?: number;
-  last_run_id?: number;
-}
-
-interface HealthReport {
-  summary: HealthSummary[];
-  issues: HealthIssue[];
-  limit: number;
-}
 
 const ISSUE_TYPES = [
   'empty_pages',
@@ -148,7 +122,7 @@ export default function Organize() {
   }, [fetchReport]);
 
   const summaryByType = useMemo(() => {
-    const map = new Map<string, HealthSummary>();
+    const map = new Map<string, HealthIssueSummary>();
     report?.summary.forEach((item) => map.set(item.type, item));
     return map;
   }, [report]);

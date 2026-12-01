@@ -4,12 +4,47 @@
  * 重新生成：`go run ./cmd/tsgen`；CI 会校验其与源一致。
  */
 
+export interface Account {
+  id: number;
+  username: string;
+  role: AccountRole;
+  display_name: string;
+  must_change_password: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccountCreateRequest {
+  username: string;
+  password: string;
+  role?: AccountRole;
+  display_name: string;
+}
+
+export interface AccountDeleted {
+  status: string;
+}
+
+export type AccountRole = "admin" | "regular";
+
+export interface AccountUpdateRequest {
+  display_name: string;
+  role?: AccountRole;
+}
+
 export interface AdjudicationResult {
   accepted: boolean;
   proposal_id: number;
   mode: string;
   reason: string;
   status: string;
+}
+
+export interface AuthStatus {
+  setup_required: boolean;
+  authenticated: boolean;
+  user?: Account;
+  csrf_token?: string;
 }
 
 export interface Author {
@@ -58,6 +93,11 @@ export interface BookView {
   has_cover: boolean;
 }
 
+export interface BrowserSession {
+  user: Account;
+  csrf_token: string;
+}
+
 export interface CandidateExclusionRequest {
   candidate_id: string;
 }
@@ -78,6 +118,58 @@ export interface CleanupResult {
   replayed: boolean;
 }
 
+export interface ClientConnectionEndpoint {
+  key: string;
+  category: string;
+  client_type: string;
+  label: string;
+  url: string;
+  path: string;
+  description: string;
+  enabled: boolean;
+  health: string;
+  auth_note: string;
+  diagnostics: string[];
+  requests: ClientEndpointRequestDiagnostics;
+}
+
+export interface ClientConnectionStatus {
+  opds_enabled: boolean;
+  mihon_enabled: boolean;
+  koreader_enabled: boolean;
+  koreader_account_count: number;
+  koreader_enabled_accounts: number;
+  koreader_match_mode: string;
+}
+
+export interface ClientConnectionsResponse {
+  base_url: string;
+  endpoints: ClientConnectionEndpoint[];
+  status: ClientConnectionStatus;
+}
+
+export interface ClientEndpointRequestDiagnostics {
+  total: number;
+  success: number;
+  warnings: number;
+  errors: number;
+  slow: number;
+  last_seen?: string;
+  last_status: number;
+  last_duration_ms: number;
+  last_path: string;
+  recent: ClientEndpointRequestSnapshot[];
+}
+
+export interface ClientEndpointRequestSnapshot {
+  time: string;
+  method: string;
+  path: string;
+  status: number;
+  duration_ms: number;
+  remote_ip: string;
+}
+
 export interface Conclusion {
   source: string;
   entry_id: string;
@@ -89,6 +181,96 @@ export interface Conclusion {
   confirmed_at: string;
   reason: string;
   proposal_id: number;
+}
+
+export interface Config {
+  mcp: MCPConfig;
+  server: {
+    host: string;
+    port: number;
+    allowed_origins: string[];
+    trusted_proxies: string[];
+    cookie_secure: string;
+  };
+  database: {
+    path: string;
+  };
+  library: {
+    paths: string[];
+    storage_profile: string;
+    io_policy: StorageIOPolicy;
+    storage_policies: LibraryStoragePolicy[];
+  };
+  cache: {
+    dir: string;
+    page_disk_cache_enabled: boolean;
+    page_disk_cache_max_bytes: number;
+  };
+  logging: {
+    level: string;
+  };
+  scanner: {
+    workers: number;
+    scan_profile: string;
+    thumbnail_format: string;
+    waifu2x_path: string;
+    realcugan_path: string;
+    archive_pool_size: number;
+    max_ai_concurrency: number;
+  };
+  tasks: {
+    run_slots: number;
+    retain_runs_per_task: number;
+    retain_terminal_run_days: number;
+    retain_sample_days: number;
+    sample_interval_seconds: number;
+    backoff_factor: number;
+    backoff_max_hours: number;
+    backoff_stop_after: number;
+    resume_after_restart: boolean | null;
+  };
+  ollama: {
+    endpoint: string;
+    model: string;
+  };
+  llm: {
+    provider: string;
+    api_mode: string;
+    base_url: string;
+    request_path: string;
+    endpoint: string;
+    model: string;
+    api_key: string;
+    timeout: number;
+  };
+  scrapers: {
+    mal_client_id: string;
+    comicvine_api_key: string;
+  };
+  identification: {
+    source_intervals_ms: SourceIntervals;
+    source_priority: string[];
+    tags: TagPolicy;
+  };
+  protocols: {
+    opds: {
+      enabled: boolean;
+    };
+    mihon: {
+      enabled: boolean;
+    };
+  };
+  koreader: {
+    enabled: boolean;
+    base_path: string;
+    allow_registration: boolean;
+    match_mode: string;
+    path_ignore_extension: boolean;
+  };
+}
+
+export interface ConfigRejection {
+  validation: ValidationResult;
 }
 
 export interface Confirmer {
@@ -125,6 +307,18 @@ export interface Credential {
   library_ids: number[];
   capabilities: string[];
   revoked: boolean;
+}
+
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+}
+
+export interface DirectoryListing {
+  current: string;
+  parent: string;
+  dirs: DirectoryEntry[];
+  drives?: DirectoryEntry[];
 }
 
 export interface Escalation {
@@ -228,6 +422,33 @@ export interface FieldSourceRecord {
   operation_id?: string;
 }
 
+export interface HealthIssue {
+  type: string;
+  severity: string;
+  library_id?: number;
+  library_name?: string;
+  series_id?: number;
+  series_name?: string;
+  book_id?: number;
+  book_name?: string;
+  path?: string;
+  detail?: string;
+  count?: number;
+  last_run_id?: number;
+}
+
+export interface HealthIssueSummary {
+  type: string;
+  severity: string;
+  count: number;
+}
+
+export interface HealthReport {
+  summary: HealthIssueSummary[];
+  issues: HealthIssue[];
+  limit: number;
+}
+
 export interface IdentificationBasis {
   entries: IdentifiedEntry[];
   placeholder_title?: boolean;
@@ -263,6 +484,21 @@ export interface IssuedCredential {
   capabilities: string[];
   revoked: boolean;
   token: string;
+}
+
+export interface LLMTestRequest {
+  provider: string;
+  api_mode: string;
+  base_url: string;
+  request_path: string;
+  endpoint: string;
+  model: string;
+  api_key: string;
+  prompt: string;
+}
+
+export interface LLMTestResult {
+  response: string;
 }
 
 export interface LibraryConflict {
@@ -346,6 +582,12 @@ export interface LibrarySaveResult {
   warnings: string[];
 }
 
+export interface LibraryStoragePolicy {
+  path: string;
+  storage_profile: string;
+  io_policy: StorageIOPolicy;
+}
+
 export interface LibraryView {
   id: number;
   name: string;
@@ -361,6 +603,33 @@ export interface LibraryView {
 export interface Link {
   name: string;
   url: string;
+}
+
+export interface LogEntry {
+  time: string;
+  level: string;
+  msg: string;
+  raw: string;
+}
+
+export interface LogSummary {
+  total: number;
+  by_level: Record<string, number>;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface LogsResponse {
+  items: LogEntry[];
+  summary: LogSummary;
+}
+
+export interface MCPConfig {
+  public_url: string;
+  allow_lan_http: boolean;
 }
 
 export interface MaintenanceNotice {
@@ -509,6 +778,33 @@ export interface PageCacheStats {
   file_count: number;
 }
 
+export interface PasswordChangeRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface PasswordChanged {
+  status: string;
+  csrf_token: string;
+  user: Account;
+  password_committed: boolean;
+}
+
+export interface PasswordCommitted {
+  password_committed: boolean;
+  login_required: boolean;
+}
+
+export interface PasswordReset {
+  status: string;
+  password_committed: boolean;
+  user: Account;
+}
+
+export interface PasswordResetRequest {
+  password: string;
+}
+
 export interface PrefetchLaunch {
   run_id?: number;
   series: number;
@@ -531,16 +827,19 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_required" | "archive_unreadable" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "no_conclusion" | "no_retryable_run" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
+  admin_created_without_session: SetupCommitted;
   archive_unreadable: StorageFailure;
+  config_invalid: ConfigRejection;
   file_missing: StorageFailure;
   library_busy: LibraryDeletion;
   library_delete_cancelled: LibraryDeletion;
   library_delete_failed: LibraryDeletion;
   library_invalid: LibraryIssues;
   library_unavailable: LibraryOccupancy;
+  password_changed_without_session: PasswordCommitted;
   path_unreadable: StorageFailure;
   storage_offline: StorageFailure;
 }
@@ -640,6 +939,29 @@ export interface RelocationSourceRoots {
   library_root: string;
   records_outside_current_root: boolean;
   candidates: string[];
+}
+
+export interface RequestDiagnosticEvent {
+  time: string;
+  method: string;
+  path: string;
+  route: string;
+  status: number;
+  bytes: number;
+  duration_ms: number;
+  remote_ip: string;
+  cache_hit: boolean;
+  cache_source?: string;
+  book_id?: number;
+  page_number?: number;
+  transform?: string;
+  archive_open: boolean;
+  manifest_cache_hit: boolean;
+  raw_passthrough: boolean;
+  processed: boolean;
+  storage_profile?: string;
+  volume_key?: string;
+  io_wait_ms?: number;
 }
 
 export interface ResearchResult {
@@ -935,6 +1257,28 @@ export interface SeriesVolumeSummary {
 
 export type ServerEventName = "refresh" | "run_snapshot" | "run_live";
 
+export interface SetupCommitted {
+  account_committed: boolean;
+  warnings: string[];
+}
+
+export interface SetupRequest {
+  username: string;
+  password: string;
+  display_name: string;
+}
+
+export interface SetupSession {
+  user: Account;
+  csrf_token: string;
+  account_committed: boolean;
+  warnings: string[];
+}
+
+export interface SignedOut {
+  status: string;
+}
+
 export interface SiteRating {
   value: number;
   scale: number;
@@ -959,6 +1303,14 @@ export interface SourceFacts {
   Confidence: number;
   ReleaseDate: string;
   VolumeCount: number;
+}
+
+export interface SourceIntervals {
+  bangumi: number;
+  anilist: number;
+  mangadex: number;
+  myanimelist: number;
+  comicvine: number;
 }
 
 export interface State {
@@ -1038,6 +1390,85 @@ export interface SystemCapabilitiesResponse {
   default_scan_interval: number;
   supported_llm_providers: string[];
   supported_llm_api_modes: string[];
+}
+
+export interface SystemConfigResponse {
+  config: Config;
+  validation: ValidationResult;
+  capabilities: SystemCapabilitiesResponse;
+  field_effects: FieldEffect[];
+  publication: Publication;
+}
+
+export interface SystemConfigSaved {
+  message: string;
+  config: Config;
+  validation: ValidationResult;
+  publication: Publication;
+}
+
+export interface SystemPerformanceResponse {
+  sample_count: number;
+  started_at?: string;
+  ended_at?: string;
+  slow_threshold_ms: number;
+  total_requests: number;
+  error_requests: number;
+  slow_requests: number;
+  total_bytes: number;
+  cache_hits: number;
+  page_image_requests: number;
+  page_image_cache_hits: number;
+  page_image_archive_opens: number;
+  page_image_manifest_hits: number;
+  page_image_raw_passthroughs: number;
+  page_image_processed: number;
+  page_image_io_wait_ms: number;
+  average_ms: number;
+  p95_ms: number;
+  max_ms: number;
+  routes: SystemRoutePerformance[];
+  transforms: SystemTransformPerformance[];
+  recent_slow: RequestDiagnosticEvent[];
+  recent_errors: RequestDiagnosticEvent[];
+  protocol_counts: SystemProtocolCounts;
+}
+
+export interface SystemProtocolCounts {
+  api: number;
+  opds: number;
+  mihon: number;
+  koreader: number;
+  other: number;
+}
+
+export interface SystemRoutePerformance {
+  route: string;
+  path: string;
+  count: number;
+  errors: number;
+  slow: number;
+  average_ms: number;
+  p95_ms: number;
+  max_ms: number;
+  last_seen: string;
+  last_status: number;
+  last_path: string;
+}
+
+export interface SystemTransformPerformance {
+  transform: string;
+  count: number;
+  cache_hits: number;
+  average_ms: number;
+  p95_ms: number;
+  max_ms: number;
+}
+
+export interface TagPolicy {
+  min_votes: number;
+  blocklist: string[];
+  max_per_series: number;
 }
 
 export interface TagView {

@@ -17,6 +17,7 @@
 - 快速切换时不再串数据：连着切换系列、资料库、阅读清单、书、筛选条件或目录时，只显示最后选中那一项的内容，前面还没回来的请求直接取消，晚到的结果不会盖上来。切换账号或退出登录后，上一个账号迟到的请求不再弹出提示，也不写进离线阅读数据。全局搜索等被接着输入打断的旧请求不提示失败，真正超时才提示。
 - 新建或编辑资料库后，如果保存成功而资料库列表没刷新出来，会提示「资料库已保存，但导航刷新失败」；之前这条提示总被随后的自动刷新吞掉，从来不出现。
 - 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
+- 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
 
 **`/api` 脚本**
 
@@ -31,6 +32,11 @@
 - 资料库保存（`POST /api/libraries`、`PUT /api/libraries/{id}`）被拒：设置有误回 `422` `library_invalid`，字段问题在 `issues: [{field, message}]`，不再在 `validation` 里；缺名称或路径也回它，不再是 `400`。资料库暂时被占用回 `503` `library_unavailable` 与 `Retry-After: 1`，`conflicts` 列出占着它的阅读与运行，没有可列的时为空数组；别的接口回 `library_unavailable` 时同样带 `conflicts`。
 - 资料库列表与保存结果里的 `created_at` 由 `{Time, Valid}` 改为时间字符串或 `null`，保存结果的 `warnings` 总是数组。
 - `POST /api/libraries/{id}/scan` 与 `/cleanup` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体由 `{"status":"Scan initiated"}` 这类英文句子改为 `{run_id, outcome}`：`outcome` 为 `started`，或在并进已排队的同一运行时为 `coalesced`；强制扫描并进不带强制的排队扫描时照旧带 `message`。同类任务已在运行时回 `409` `task_already_running`。
+- 会话（`/api/auth/…`）、用户管理（`/api/users…`）、系统配置与诊断接口（`/api/system/config`、`capabilities`、`client-connections`、`logs`、`performance`、`test-llm`，`/api/health/report`，`/api/browse-dirs`）的错误一律带 `code`，如 `invalid_credentials`、`too_many_attempts`、`setup_done`、`password_incorrect`、`username_taken`、`last_admin`、`cannot_delete_self`、`user_not_found`、`config_invalid`、`llm_target_unsupported`、`not_a_directory`；LLM 连通测试失败按原因回 500 `llm_auth_failed`、`llm_model_not_found`、`llm_unreachable`、`llm_upstream_error`，其余为 `llm_test_failed`；`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`，健康报告的 `library_id`、`limit` 不合法回 400 `invalid_query`。
+- `POST /api/auth/setup`（建首个管理员）与 `POST /api/users`（建账户）成功时由 `200` 改为 `201`，响应体不变。
+- 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
+- 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
+- `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

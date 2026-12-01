@@ -36,7 +36,7 @@ func scanRoute(t *testing.T, c *apiFixture) (*httptest.Server, *http.Client, str
 	cl := newAuthClient(t)
 	resp, data := authDo(t, cl, http.MethodPost, srv.URL+"/api/auth/setup", "",
 		map[string]string{"username": "admin", "password": "password1"})
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("建管理员失败: %d %s", resp.StatusCode, data)
 	}
 	var session authSessionResponse

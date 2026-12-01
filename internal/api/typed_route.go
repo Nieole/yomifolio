@@ -31,8 +31,26 @@ func (t *typedRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		t.refuse(w, r, err)
 		return
 	}
+	if v, ok := view.(versioned); ok {
+		w.Header().Set("ETag", v.version())
+	}
+	if v, ok := view.(headerSetter); ok {
+		v.setHeaders(w.Header())
+	}
 	jsonResponse(w, t.status, emptySlices(view))
 }
+
+// headerSetter is a view or a refused error that sets response headers of its own beyond what its
+// route and refusal row declare: the cookies of an answer that starts, renames or ends the browser
+// session (sessionCookies), the wait a locked-out login is told.
+type headerSetter interface{ setHeaders(http.Header) }
+
+// versioned is a view of a resource saved under a version precondition, such as the system
+// configuration: the route answers its version as the ETag, and a save sends that version back in
+// If-Match. The save refuses a missing If-Match as version_required and one that no longer names
+// the current version as version_changed (sharedRefusals), so it never overwrites a version its
+// page has not read.
+type versioned interface{ version() string }
 
 // routeOption adjusts how a typed route reads its JSON body.
 type routeOption func(*bodyRules)

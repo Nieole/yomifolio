@@ -1,61 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { HttpError, localeHeaders, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import type { ClientConnectionEndpoint, ClientConnectionsResponse } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { Activity, AlertTriangle, CheckCircle2, Clock3, Copy, ExternalLink, Layers3, Link2, PlugZap, QrCode, RefreshCw, Server, TabletSmartphone, Wifi, XCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettings } from '../../features/settings-editor';
 import { copyFailureKey } from '../../utils/clipboard';
 import { SettingsPageIntro, sectionClassName } from './shared';
-
-interface ClientEndpointRequestSnapshot {
-  time: string;
-  method: string;
-  path: string;
-  status: number;
-  duration_ms: number;
-  remote_ip: string;
-}
-
-interface ClientEndpointRequestDiagnostics {
-  total: number;
-  success: number;
-  warnings: number;
-  errors: number;
-  slow: number;
-  last_seen?: string;
-  last_status: number;
-  last_duration_ms: number;
-  last_path: string;
-  recent: ClientEndpointRequestSnapshot[];
-}
-
-interface ClientConnectionEndpoint {
-  key: string;
-  category: 'catalog' | 'collections' | 'sync' | string;
-  client_type: 'opds' | 'mihon' | 'koreader' | string;
-  label: string;
-  url: string;
-  path: string;
-  description: string;
-  enabled: boolean;
-  health: 'ready' | 'needs_account' | 'disabled' | string;
-  auth_note: string;
-  diagnostics: string[];
-  requests: ClientEndpointRequestDiagnostics;
-}
-
-interface ClientConnectionsResponse {
-  base_url: string;
-  endpoints: ClientConnectionEndpoint[];
-  status: {
-    opds_enabled: boolean;
-    mihon_enabled: boolean;
-    koreader_enabled: boolean;
-    koreader_account_count: number;
-    koreader_enabled_accounts: number;
-    koreader_match_mode: string;
-  };
-}
 
 export function SettingsConnectionsPage() {
   const { t } = useI18n();
@@ -172,10 +123,10 @@ export function SettingsConnectionsPage() {
       await loadConnections();
     } catch (error) {
       console.error(error);
-      // 422 单独归类：连接页没有任何字段级错误 UI，混进泛化的「保存失败」里
+      // 校验拒绝单独归类：连接页没有任何字段级错误 UI，混进泛化的「保存失败」里
       // 用户完全无从判断是配置不合法还是服务端出错。
-      if (error instanceof HttpError && error.status === 422) {
-        showToast(t('settings.toast.configInvalid'), 'error');
+      if (errorCode(error) === 'config_invalid') {
+        showToast(getApiErrorMessage(error, t('settings.toast.configInvalid')), 'error');
       } else {
         showToast(t('settings.toast.configSaveFailed'), 'error');
       }
