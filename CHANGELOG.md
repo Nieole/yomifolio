@@ -43,6 +43,7 @@
 - 保存 KOReader 设置（`POST /api/system/koreader`）缺 `If-Match` 回 428 `version_required`，不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
 - 签发 MCP 凭据（`POST /api/mcp/credentials`）成功时由 `200` 改为 `201`，响应体不变。
 - `GET /api/system/koreader` 的 `stats.latest_sync_at` 由 `{Time, Valid}` 改为时间字符串或 `null`。
+- 阅读进度上报 `POST /api/books/{id}/progress` 成功时回 `{outcome}`，`outcome` 为 `updated` 或 `unchanged`，取代 `{"status":"Progress updated"}` 与 `{"status":"Progress unchanged"}` 这两句英文；Mihon 的 `/api/mihon/v1/books/{id}/progress` 照旧回 `status` 与 `outcome`。离线补传 `POST /api/books/bulk-progress/sync` 每条结果去掉英文 `message`，`status` 照旧。标记阅读状态（`POST /api/books/bulk-progress`、`POST /api/series/bulk-progress`）成功时回 `{updated, committed_book_ids, warnings}`，没选书时也是这个形状，不再带英文 `message`；后面的批次失败、前面已写进去时回 500 `read_marks_incomplete`，`committed_book_ids` 列出已写进去的书，不再带 `updated`、`warnings`、`message`；一次标记超过上限回 400 `read_marks_over_limit`。书不存在回 404 `book_not_found`，ID 或请求体不合法回 400 `invalid_id`、`invalid_body`，意外错误只回 500 `{"code":"internal"}`；`error` 随界面语言。这几条成功时仍回 `200`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

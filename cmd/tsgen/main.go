@@ -15,6 +15,7 @@ import (
 
 	"yomifolio/internal/api"
 	"yomifolio/internal/application"
+	"yomifolio/internal/reading"
 )
 
 // pushContracts are the contracts that reach the browser without a route: the run push payload
@@ -42,6 +43,8 @@ var unions = []reflect.Type{
 	reflect.TypeOf(application.RefreshArea("")),
 	reflect.TypeOf(api.LibraryRunOutcome("")),
 	reflect.TypeOf(api.AccountRole("")),
+	reflect.TypeOf(api.ProgressOutcome("")),
+	reflect.TypeOf(reading.SyncStatus("")),
 }
 
 // nullTypeNames 记录 sql.Null* 到 contracts.ts 导出名的映射；用到哪些就 import 哪些。

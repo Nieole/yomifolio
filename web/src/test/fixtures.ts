@@ -3,7 +3,7 @@
  * 新的视图夹具加在这里，不在各测试文件里手写一份。
  */
 
-import type { BookView, KOReaderAccountResponse, KOReaderDeviceDiagnosticsResponse, KOReaderSystemResponse, RunSnapshot, SeriesContextResponse, SeriesView, SeriesVolumeSummary } from '../api/generated';
+import type { BookView, KOReaderAccountResponse, KOReaderDeviceDiagnosticsResponse, KOReaderSystemResponse, ReadMarkResult, RunSnapshot, SeriesContextResponse, SeriesView, SeriesVolumeSummary } from '../api/generated';
 
 /** bookView 是系列 1 里一本 10 页、没读过、没有封面的书。 */
 export function bookView(id: number, fields: Partial<BookView> = {}): BookView {
@@ -57,6 +57,11 @@ export function volumeSummary(name: string, books: BookView[]): SeriesVolumeSumm
     cover_book_id: books.find((book) => book.has_cover)?.id ?? null,
     book_ids: books.map((book) => book.id),
   };
+}
+
+/** readMarkResult 是一次标记阅读状态写进了 committed 这几本书、没有活动记录失败的答复。 */
+export function readMarkResult(committed: number[] = [], fields: Partial<ReadMarkResult> = {}): ReadMarkResult {
+  return { updated: committed.length, committed_book_ids: committed, warnings: 0, ...fields };
 }
 
 /** runSnapshot 是系列 1 上一次失败了的扫描运行。 */

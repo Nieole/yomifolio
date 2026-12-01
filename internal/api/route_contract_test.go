@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 118
+const unmigratedCeiling = 114
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -50,10 +50,7 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/books/{bookId}/comicinfo":                                              true,
 	"POST /api/books/{bookId}/cover":                                                  true,
 	"POST /api/books/{bookId}/cover/upload":                                           true,
-	"POST /api/books/{bookId}/progress":                                               true,
 	"POST /api/books/{bookId}/reading-time":                                           true,
-	"POST /api/books/bulk-progress":                                                   true,
-	"POST /api/books/bulk-progress/sync":                                              true,
 	"GET /api/books/duplicates":                                                       true,
 	"POST /api/books/remove":                                                          true,
 	"GET /api/books/{seriesId}":                                                       true,
@@ -110,7 +107,6 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/reviews/inbox/summary":                                                  true,
 	"GET /api/search":                                                                 true,
 	"POST /api/series/bulk-edit":                                                      true,
-	"POST /api/series/bulk-progress":                                                  true,
 	"POST /api/series/bulk-update":                                                    true,
 	"GET /api/series/info/{seriesId}":                                                 true,
 	"PUT /api/series/info/{seriesId}":                                                 true,
