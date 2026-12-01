@@ -18,7 +18,7 @@ class Source {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:regular" isAdmin={false}>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
-function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
+function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh:{}' })); }
 const report = (seriesName: string) => ({
   summary: [{ type: 'empty_pages', severity: 'error', count: 1 }],
   issues: [{ type: 'empty_pages', severity: 'error', series_id: 1, series_name: seriesName }],

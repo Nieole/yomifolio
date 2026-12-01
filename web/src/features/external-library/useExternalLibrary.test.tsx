@@ -118,7 +118,7 @@ it('refetches ready-session coverage once when the catalog refreshes', async () 
   await waitFor(() => expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(1));
   const before = stub.requests('GET', COVERAGE).length;
   matched = 2;
-  await act(async () => Source.current.onmessage?.({ data: 'refresh' }));
+  await act(async () => Source.current.onmessage?.({ data: 'refresh:{}' }));
   await waitFor(() => expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(2));
   expect(stub.requests('GET', COVERAGE).length - before).toBe(1);
 });

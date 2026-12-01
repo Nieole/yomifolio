@@ -16,7 +16,7 @@ class Source {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></ToastProvider></LocaleProvider>; }
-function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
+function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh:{}' })); }
 
 it('目录刷新时重取资料库列表，不动正在填的表单', async () => {
   vi.stubGlobal('EventSource', Source);

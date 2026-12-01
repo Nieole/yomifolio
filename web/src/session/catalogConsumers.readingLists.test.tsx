@@ -18,7 +18,7 @@ class Source {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:regular" isAdmin={false}>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
-function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
+function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh:{}' })); }
 const item = (seriesName: string) => ({ id: 1, reading_list_id: 1, series_id: 10, series_name: seriesName, series_title: '', book_count: 1, cover_path: '', next_book_id: 0, note: '', read_books: 0, completed_books: 0, total_books: 1 });
 
 it('目录刷新时重取阅读清单与选中清单的成员', async () => {

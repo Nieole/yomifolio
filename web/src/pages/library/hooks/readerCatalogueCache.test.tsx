@@ -58,7 +58,7 @@ it('refreshes completed-series facts within the dedup window while keeping selec
   await settle();
   fireEvent.change(screen.getByLabelText('selection'), { target: { value: 'keep selected' } });
   name = 'new completed series';
-  act(() => Source.current.onmessage?.({ data: 'refresh' }));
+  act(() => Source.current.onmessage?.({ data: 'refresh:{}' }));
   await settle();
   expect(screen.getByText('new completed series')).toBeTruthy();
   expect((screen.getByLabelText('selection') as HTMLInputElement).value).toBe('keep selected');
