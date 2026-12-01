@@ -122,11 +122,25 @@ func (g *generator) fail(format string, args ...any) {
 	}
 }
 
+// claim 为 t 占下它的 TS 名，返回 t 是否还需要输出。TS 名只取 Go 类型名，所以两个包里的同名类型
+// 会争同一个名字：那是错误而不是谁覆盖谁，生成的文件里两种形状只能留一种。
+func (g *generator) claim(t reflect.Type) bool {
+	owner, taken := g.owners[t.Name()]
+	if !taken {
+		g.owners[t.Name()] = t
+		return true
+	}
+	if owner != t {
+		g.fail("type name %s is used by both %s.%s and %s.%s; rename one of them",
+			t.Name(), owner.PkgPath(), owner.Name(), t.PkgPath(), t.Name())
+	}
+	return false
+}
+
 func (g *generator) emitInterface(t reflect.Type) {
-	if _, done := g.owners[t.Name()]; done {
+	if !g.claim(t) {
 		return
 	}
-	g.owners[t.Name()] = t
 	var refs []reflect.Type
 	var b strings.Builder
 	fmt.Fprintf(&b, "export interface %s {\n", t.Name())

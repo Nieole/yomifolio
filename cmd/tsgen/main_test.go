@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"yomifolio/cmd/tsgen/internal/fixture"
 )
 
 func mustGenerate(t *testing.T, roots ...reflect.Type) string {
@@ -44,5 +46,26 @@ func TestReferencedStructsAreGeneratedWithoutBeingListed(t *testing.T) {
 	assertContains(t, out, "export interface Link {\n  url: string;\n}\n")
 	if n := strings.Count(out, "export interface Author "); n != 1 {
 		t.Fatalf("Author emitted %d times, want once:\n%s", n, out)
+	}
+}
+
+func TestSameTypeNameFromTwoPackagesIsRefused(t *testing.T) {
+	type Swatch struct {
+		Hex string `json:"hex"`
+	}
+	type Palette struct {
+		Local  Swatch         `json:"local"`
+		Shared fixture.Swatch `json:"shared"`
+	}
+
+	_, err := generate([]reflect.Type{reflect.TypeOf(Palette{})})
+
+	if err == nil {
+		t.Fatal("generate succeeded, want a name collision error")
+	}
+	for _, want := range []string{"yomifolio/cmd/tsgen.Swatch", "yomifolio/cmd/tsgen/internal/fixture.Swatch"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q does not name %s", err, want)
+		}
 	}
 }
