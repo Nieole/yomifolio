@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { listDirectory } from '../libraries/useDirectoryBrowser';
@@ -10,7 +10,7 @@ import {
   type ExternalTransferResponse,
 } from './types';
 
-import { useLibraryInvalidation, useLibraryRefresh, useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
+import { useLibraryInvalidation, useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
 import { isTerminalRunStatus } from '../../utils/runStatus';
 import type { RunSnapshot } from '../../api/generated';
 
@@ -24,19 +24,19 @@ function sessionPath(libId: string, sessionId: string) {
 }
 
 // 读会话与覆盖都带 _ts：轮询期间同一地址反复请求，不能让中间缓存回旧结果。
-async function fetchSession(libId: string, sessionId: string): Promise<ExternalSession> {
+async function fetchSession(libId: string, sessionId: string, signal: AbortSignal): Promise<ExternalSession> {
   const res = await fetch(`${sessionPath(libId, sessionId)}${query({ _ts: Date.now() })}`, {
     headers: localeHeaders(),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal,
   });
   await throwIfNotOk(res);
   return (await res.json()) as ExternalSession;
 }
 
-async function fetchSeriesStatus(libId: string, sessionId: string, ids: number[]): Promise<ExternalSeriesStatus[] | null> {
+async function fetchSeriesStatus(libId: string, sessionId: string, ids: number[], signal: AbortSignal): Promise<ExternalSeriesStatus[] | null> {
   const res = await fetch(`${sessionPath(libId, sessionId)}/series${query({ ids: ids.join(','), _ts: Date.now() })}`, {
     headers: localeHeaders(),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal,
   });
   await throwIfNotOk(res);
   return (await res.json()) as ExternalSeriesStatus[] | null;
@@ -124,7 +124,6 @@ export function useExternalLibrary({
   allSeriesIds,
   onError,
 }: UseExternalLibraryParams): UseExternalLibraryResult {
-  const refreshTrigger = useLibraryRefresh({ libraryId: libId });
   const invalidateLibrary = useLibraryInvalidation();
   const currentScope = useRef({ libId });
   if (currentScope.current.libId !== libId) currentScope.current = { libId };
@@ -149,8 +148,17 @@ export function useExternalLibrary({
   const [externalBrowseParent, setExternalBrowseParent] = useState('');
   const [externalBrowseDrives, setExternalBrowseDrives] = useState<BrowseDrive[]>([]);
   const sessionRequest = useLatestRequest();
-  const coverageRequest = useLatestRequest();
+  // 本库的目录刷新时，会话就绪就重拉当前页的系列覆盖。
+  const coverageRequest = useLatestRequest({
+    refresh: { libraryId: libId },
+    onRefresh: () => {
+      if (externalSession?.session_id && externalSession.status === 'ready') void fetchExternalSeriesStatus(externalSession.session_id);
+    },
+  });
   const browserRequest = useLatestRequest();
+  // 当前页的系列只按内容认：列表换了对象而 id 没变（比如收藏了一本）不重拉覆盖。
+  const seriesKey = allSeriesIds.join(',');
+  const seriesIds = useMemo(() => (seriesKey ? seriesKey.split(',').map(Number) : []), [seriesKey]);
   useEffect(() => {
     currentScope.current = scope;
     return () => {
@@ -213,7 +221,7 @@ export function useExternalLibrary({
     async (sessionId: string | undefined): Promise<ExternalSession | null> => {
       if (!libId || !sessionId) return null;
       const session = await sessionRequest.run(
-        () => fetchSession(libId, sessionId),
+        (signal) => fetchSession(libId, sessionId, signal),
         {
           onSuccess: (data) => { if (isCurrent()) setExternalSession(data); },
           onError: (err) => {
@@ -230,33 +238,35 @@ export function useExternalLibrary({
   );
 
   const requestSeriesStatus = useCallback(
-    async (sessionId: string, ids: number[]): Promise<ExternalSeriesStatus[]> =>
-      (await fetchSeriesStatus(libId ?? '', sessionId, ids)) || [],
+    async (sessionId: string, ids: number[], signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<ExternalSeriesStatus[]> =>
+      (await fetchSeriesStatus(libId ?? '', sessionId, ids, signal)) || [],
     [libId],
   );
 
   const fetchExternalSeriesStatus = useCallback(
-    async (sessionId?: string, ids: number[] = allSeriesIds) => {
+    async (sessionId?: string, ids: number[] = seriesIds) => {
       const sid = sessionId ?? externalSession?.session_id;
       if (!libId || !sid || ids.length === 0) {
         setExternalSeriesMap({});
         return;
       }
-      try {
-        const items = await coverageRequest.run(() => requestSeriesStatus(sid, ids));
-        if (!items || !isCurrent()) return;
-        const next: Record<number, ExternalSeriesStatus> = {};
-        items.forEach((item) => {
-          next[item.series_id] = item;
-        });
-        setExternalSeriesMap(next);
-      } catch (err) {
-        if (!isCurrent()) return;
-        console.error('Failed to fetch external series coverage', err);
-        setExternalSeriesMap({});
-      }
+      await coverageRequest.run((signal) => requestSeriesStatus(sid, ids, signal), {
+        onSuccess: (items) => {
+          if (!isCurrent()) return;
+          const next: Record<number, ExternalSeriesStatus> = {};
+          items.forEach((item) => {
+            next[item.series_id] = item;
+          });
+          setExternalSeriesMap(next);
+        },
+        onError: (err) => {
+          if (!isCurrent()) return;
+          console.error('Failed to fetch external series coverage', err);
+          setExternalSeriesMap({});
+        },
+      });
     },
-    [libId, externalSession?.session_id, allSeriesIds, requestSeriesStatus, coverageRequest, isCurrent],
+    [libId, externalSession?.session_id, seriesIds, requestSeriesStatus, coverageRequest, isCurrent],
   );
 
   // 把覆盖结果交回调用方而不写进 externalSeriesMap：那张表是当前页卡片的数据源，
@@ -319,7 +329,7 @@ export function useExternalLibrary({
 
   const browse = useCallback((path?: string) => {
     // 空路径与不给路径一样，从服务端的默认位置列起。
-    void browserRequest.run(() => listDirectory(path || undefined), {
+    void browserRequest.run((signal) => listDirectory(path || undefined, signal), {
       onSuccess: data => {
         if (!isCurrent()) return;
         setExternalBrowseDirs(data.dirs || []);
@@ -409,12 +419,11 @@ export function useExternalLibrary({
     return () => window.clearInterval(timer);
   }, [externalSession?.session_id, externalSession?.status, externalTransferTaskKey, recover]);
 
-  // 5. allSeries 变化或 refresh：会话就绪时重拉系列覆盖
+  // 5. 会话就绪、当前页的系列变了或运行结束（coverageRevision）时重拉系列覆盖
   useEffect(() => {
     if (!externalSession?.session_id || externalSession.status !== 'ready') return;
-    fetchExternalSeriesStatus(externalSession.session_id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [externalSession?.session_id, externalSession?.status, allSeriesIds.join(','), refreshTrigger, coverageRevision]);
+    void fetchExternalSeriesStatus(externalSession.session_id);
+  }, [externalSession?.session_id, externalSession?.status, fetchExternalSeriesStatus, coverageRevision]);
 
   return {
     externalSession,

@@ -109,6 +109,20 @@ it.each(['cancelled', 'failed'])('uses the session to refresh coverage and catal
   expect(view.result.current.external.externalSeriesMap[7]?.external_sync_status).toBe('complete');
 });
 
+it('refetches ready-session coverage once when the catalog refreshes', async () => {
+  let matched = 1;
+  const stub = stubReadySession(() => [{ series_id: 7, external_match_count: matched, external_total_count: 2, external_sync_status: 'partial' }]);
+  const view = setup();
+  act(() => view.result.current.external.setExternalPath('/device'));
+  await act(async () => view.result.current.external.startExternalLibraryScan());
+  await waitFor(() => expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(1));
+  const before = stub.requests('GET', COVERAGE).length;
+  matched = 2;
+  await act(async () => Source.current.onmessage?.({ data: 'refresh' }));
+  await waitFor(() => expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(2));
+  expect(stub.requests('GET', COVERAGE).length - before).toBe(1);
+});
+
 it('does not apply old-library coverage over a newly opened session', async () => {
   let finishOldCoverage: (() => void) | undefined;
   const libraryOf = (req: StubRequest) => req.path.includes('/libraries/1/') ? 1 : 2;

@@ -206,4 +206,26 @@ describe('阅读清单的系列搜索', () => {
     expect(first.signal?.aborted).toBe(true);
     expect(screen.queryByText(zhCN['readingLists.toast.searchFailed'])).toBeNull();
   });
+
+  it('被打断的旧搜索静默放弃，新搜索真正超时才提示，且只提示一次', async () => {
+    const stub = stubSearchPage().on('GET', '/api/search', hang());
+    const input = await searchBox();
+
+    vi.useFakeTimers();
+    fireEvent.change(input, { target: { value: '孤' } });
+    fireEvent.change(input, { target: { value: '孤独' } });
+    // 打断本身不提示：新词的请求还没到点之前，页面上没有失败提示。
+    await act(async () => { await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1); });
+    expect(screen.queryByText(zhCN['readingLists.toast.searchFailed'])).toBeNull();
+    // 新词的请求到点按失败提示；被打断的那次不跟着再报一次。
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    vi.useRealTimers();
+
+    expect(await screen.findAllByText(zhCN['readingLists.toast.searchFailed'])).toHaveLength(1);
+    const [interrupted, timedOut] = stub.requests('GET', '/api/search');
+    expect(interrupted.query.get('q')).toBe('孤');
+    expect(interrupted.signal?.aborted).toBe(true);
+    expect(timedOut.query.get('q')).toBe('孤独');
+    expect(timedOut.signal?.aborted).toBe(true);
+  });
 });
