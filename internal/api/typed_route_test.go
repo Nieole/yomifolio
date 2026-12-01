@@ -216,3 +216,22 @@ func TestTypedRouteRefusesPathIDsThatAreNotPositive(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedRouteSharesTheRefusalsOfAStartThatCannotRun(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{errTaskAlreadyRunning, http.StatusConflict, "task_already_running"},
+		{database.ErrLibraryProtected, http.StatusConflict, "relocation_protected"},
+	} {
+		server := newProbeServer(t, probeFailing(fmt.Errorf("launch: %w", tc.err)))
+
+		got := server.signIn("admin").refused(http.MethodGet, "/api/probe/fail", nil, tc.status, tc.code)
+
+		if got.ZH == "" || got.EN == "" || got.ZH == got.EN || got.Header.Get("Retry-After") != "" {
+			t.Fatalf("%s: messages %q / %q, Retry-After %q", tc.code, got.ZH, got.EN, got.Header.Get("Retry-After"))
+		}
+	}
+}

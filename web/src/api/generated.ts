@@ -357,7 +357,7 @@ export interface Publication {
   restart_required: string[];
 }
 
-export type RefusalCode = "admin_required" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "series_not_found";
+export type RefusalCode = "admin_required" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "series_not_found" | "task_already_running";
 
 export type RefusalDetails = Record<never, never>;
 

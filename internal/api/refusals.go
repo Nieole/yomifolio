@@ -78,13 +78,15 @@ var (
 )
 
 // sharedRefusals answers what every typed route can be refused for, after the route's own table:
-// malformed requests, and the library states any use case that touches a library can run into.
+// malformed requests, the library states any use case that touches a library can run into, and a
+// run that cannot start because the same work is already running.
 var sharedRefusals = refusalTable{
 	{err: errInvalidID, status: http.StatusBadRequest, code: "invalid_id", message: "request.invalid_id"},
 	{err: errInvalidBody, status: http.StatusBadRequest, code: "invalid_body", message: "request.invalid_body"},
 	{err: errInvalidQuery, status: http.StatusBadRequest, code: "invalid_query", message: "request.invalid_query"},
 	{err: database.ErrLibraryProtected, status: http.StatusConflict, code: "relocation_protected", message: "relocation.protected"},
 	{err: errLibraryUnavailable, status: http.StatusServiceUnavailable, code: "library_unavailable", message: "library.unavailable", retryAfter: 1},
+	{err: errTaskAlreadyRunning, status: http.StatusConflict, code: "task_already_running", message: "task.already_running"},
 }
 
 // internalRefusal answers an error no table names. It carries no message: what failed stays in the
@@ -163,6 +165,7 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.unavailable":   "资料库暂时不可用，请稍后重试。",
 		"library.not_found":     "资料库不存在。",
 		"series.not_found":      "系列不存在。",
+		"task.already_running":  "同样的任务已在运行，等它结束后再试。",
 	},
 	"en-US": {
 		"request.invalid_id":    "Invalid parameter: the ID is not a valid number.",
@@ -172,5 +175,6 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.unavailable":   "The library is temporarily unavailable. Try again shortly.",
 		"library.not_found":     "Library not found.",
 		"series.not_found":      "Series not found.",
+		"task.already_running":  "The same task is already running. Try again after it finishes.",
 	},
 }
