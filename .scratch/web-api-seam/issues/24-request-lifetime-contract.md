@@ -13,3 +13,7 @@
 - [ ] 为刷新水位加的 `exhaustive-deps` 豁免不再出现。
 - [ ] `web/src/session/SPEC.md`（mm-session）把「竞态与错误归消费者处理」改为当前事实：竞态与刷新订阅由取数原语持有，错误仍归消费者。核对入口补上原语的测试。
 - [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 归属补充：21–23 没点名的取数生命周期写法由本票迁：`SeriesReviewPanel`、`SeriesIdentificationPanel`、`useReaderSiblings`、`useReaderBookData`、`useReaderBookmarks`、`SettingsMetadataOperationsPage`、`useTaskBubbles`。页面图片缓存、离线阅读、SSE 连接自己的生命周期除外。
