@@ -13,7 +13,7 @@
 - [x] 关系、阅读清单两处按功能写的错误翻译改为拒绝表，带中英文案键，不再把 `err.Error()` 发给用户。
 - [x] 前端作品群图、系列关系、阅读清单消费处改用生成类型；新夹具用共享构造器。
 - [x] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
