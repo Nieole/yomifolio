@@ -24,3 +24,7 @@
 - [ ] 前端测试：另一个标签页改过配置后保存，显示本地化的「版本已变」提示。
 - [ ] 后端测试穿过 `Host.SetupRoutes`。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。

@@ -25,3 +25,7 @@
 - [ ] 前端渲染测试（`fetchStub`）断言：系列页的书序与分卷；阅读器卷内列表；切换系列的竞态测试照旧通过。
 - [ ] CHANGELOG 记一条：系列页书序与阅读器一致，并写明可见变化（「巻」、方括号年份、title 退位、卷名空格）。另给写 `/api` 脚本的人记一条：系列上下文的书字段已裁剪，空值改为 `null`。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
