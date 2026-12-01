@@ -165,6 +165,7 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.unavailable":   "资料库暂时不可用，请稍后重试。",
 		"library.not_found":     "资料库不存在。",
 		"series.not_found":      "系列不存在。",
+		"book.not_found":        "书不存在。",
 		"task.already_running":  "同样的任务已在运行，等它结束后再试。",
 	},
 	"en-US": {
@@ -175,6 +176,7 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.unavailable":   "The library is temporarily unavailable. Try again shortly.",
 		"library.not_found":     "Library not found.",
 		"series.not_found":      "Series not found.",
+		"book.not_found":        "Book not found.",
 		"task.already_running":  "The same task is already running. Try again after it finishes.",
 	},
 }
