@@ -46,7 +46,6 @@ var unmigratedTargets = []reflect.Type{
 	reflect.TypeOf(config.FieldEffect{}),
 	reflect.TypeOf(configuration.Publication{}),
 	reflect.TypeOf(api.SystemCapabilitiesResponse{}),
-	reflect.TypeOf(api.StorageFailureResponse{}),
 	reflect.TypeOf(api.RelocationSourceRoots{}),
 	reflect.TypeOf(api.RelocationDetails{}),
 	reflect.TypeOf(api.RelocationOperation{}),

@@ -86,7 +86,7 @@ func (c *contentHTTP) servePageImageByNumber(w http.ResponseWriter, r *http.Requ
 		case errors.Is(err, bookcontent.ErrBusy):
 			jsonError(w, http.StatusServiceUnavailable, "Storage is busy")
 		default:
-			writeStorageFailure(w, c.diagnoseStorageFailure(r.Context(), storageTargetFromSource(result.Source), err), "page_image")
+			c.writeStorageFailure(w, r, storageTargetFromSource(result.Source), err, "page_image")
 		}
 		return
 	}
@@ -445,7 +445,7 @@ func (c *contentHTTP) serveBookFile(w http.ResponseWriter, r *http.Request) {
 		default:
 			var fileErr *bookcontent.FileError
 			if errors.As(err, &fileErr) {
-				writeStorageFailure(w, c.diagnoseStorageFailure(r.Context(), storageTargetFromSource(fileErr.Source), err), "download_book")
+				c.writeStorageFailure(w, r, storageTargetFromSource(fileErr.Source), err, "download_book")
 			} else {
 				jsonError(w, http.StatusInternalServerError, "Failed to open book")
 			}
@@ -494,7 +494,7 @@ func (c *contentHTTP) getPagesByBook(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, http.StatusNotFound, "Book not found")
 			return
 		}
-		writeStorageFailure(w, c.diagnoseStorageFailure(ctx, storageTargetFromSource(manifest.Source), err), "list_pages")
+		c.writeStorageFailure(w, r, storageTargetFromSource(manifest.Source), err, "list_pages")
 		return
 	}
 	pagesInfo := manifest.Pages

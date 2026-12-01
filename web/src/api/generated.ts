@@ -365,9 +365,14 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_required" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "series_not_found" | "task_already_running";
+export type RefusalCode = "admin_required" | "archive_unreadable" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "series_not_found" | "storage_offline" | "task_already_running";
 
-export type RefusalDetails = Record<never, never>;
+export interface RefusalDetails {
+  archive_unreadable: StorageFailure;
+  file_missing: StorageFailure;
+  path_unreadable: StorageFailure;
+  storage_offline: StorageFailure;
+}
 
 export interface RelationChange {
   id: number;
@@ -701,9 +706,7 @@ export interface State {
   links: Link[];
 }
 
-export interface StorageFailureResponse {
-  error: string;
-  reason: string;
+export interface StorageFailure {
   library_id: number;
   library_name: string;
   library_path: string;
