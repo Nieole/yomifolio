@@ -37,21 +37,27 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function push(frame: string) { act(() => Source.current.onmessage?.({ data: frame })); }
 const banner = (count: number) => messages['dashboard.reviewPending.label'].replace('{{count}}', String(count));
 
-it('the pending review banner follows refreshes of the review queues and of the statistics, and no others', async () => {
+async function renderDashboard() {
   render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><ApplicationSessionProvider identity="1:admin" isAdmin><Dashboard /></ApplicationSessionProvider></MemoryRouter></LocaleProvider>);
   await vi.waitFor(() => expect(stub.requests('GET', SUMMARY)).toHaveLength(1));
+}
 
+it.each([
+  ['a change to the review queues', 'refresh:{"areas":["reviews"],"library_id":1}'],
+  ['a change to the statistics', 'refresh:{"areas":["catalog","stats"],"library_id":1}'],
+])('the pending review banner updates on %s', async (_change, frame) => {
+  await renderDashboard();
   pending = 2;
-  push('refresh:{"areas":["collections"]}');
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  expect(stub.requests('GET', SUMMARY)).toHaveLength(1);
-
-  push('refresh:{"areas":["reviews"],"library_id":1}');
+  push(frame);
   expect(await screen.findByText(banner(2))).toBeTruthy();
   expect(stub.requests('GET', SUMMARY)).toHaveLength(2);
+});
 
-  pending = 3;
-  push('refresh:{"areas":["catalog","stats"],"library_id":1}');
-  expect(await screen.findByText(banner(3))).toBeTruthy();
-  expect(stub.requests('GET', SUMMARY)).toHaveLength(3);
+it('the pending review banner ignores refreshes of other pages', async () => {
+  await renderDashboard();
+  pending = 2;
+  push('refresh:{"areas":["collections"]}');
+  push('refresh:{"areas":["reading-lists"]}');
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(stub.requests('GET', SUMMARY)).toHaveLength(1);
 });
