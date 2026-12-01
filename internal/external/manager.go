@@ -103,12 +103,21 @@ type SessionSnapshot struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// CoverageStatus says how much of a series an external library holds.
+type CoverageStatus string
+
+const (
+	CoverageMissing  CoverageStatus = "missing"
+	CoveragePartial  CoverageStatus = "partial"
+	CoverageComplete CoverageStatus = "complete"
+)
+
 type SeriesCoverage struct {
-	SeriesID           int64  `json:"series_id"`
-	SeriesName         string `json:"series_name"`
-	ExternalMatchCount int    `json:"external_match_count"`
-	ExternalTotalCount int    `json:"external_total_count"`
-	ExternalSyncStatus string `json:"external_sync_status"`
+	SeriesID           int64          `json:"series_id"`
+	SeriesName         string         `json:"series_name"`
+	ExternalMatchCount int            `json:"external_match_count"`
+	ExternalTotalCount int            `json:"external_total_count"`
+	ExternalSyncStatus CoverageStatus `json:"external_sync_status"`
 }
 
 type TransferOperation struct {
@@ -196,7 +205,7 @@ func (m *Manager) CreateSession(ctx context.Context, libraryID int64, externalPa
 		return SessionSnapshot{}, err
 	}
 	if !info.IsDir() {
-		return SessionSnapshot{}, fmt.Errorf("external path is not a directory")
+		return SessionSnapshot{}, fmt.Errorf("%w: not a directory", ErrExternalPathInvalid)
 	}
 
 	physical, err := m.validateExternalRoot(ctx, externalPath)
@@ -252,11 +261,11 @@ func (m *Manager) GetSeriesCoverage(libraryID int64, sessionID string, seriesIDs
 
 	items := make([]SeriesCoverage, 0)
 	appendEntry := func(entry *seriesEntry) {
-		status := "missing"
+		status := CoverageMissing
 		if entry.Total > 0 && entry.Matched >= entry.Total {
-			status = "complete"
+			status = CoverageComplete
 		} else if entry.Matched > 0 {
-			status = "partial"
+			status = CoveragePartial
 		}
 		items = append(items, SeriesCoverage{
 			SeriesID:           entry.SeriesID,
@@ -291,7 +300,7 @@ func (m *Manager) GetSeriesCoverage(libraryID int64, sessionID string, seriesIDs
 				SeriesID:           seriesID,
 				ExternalMatchCount: 0,
 				ExternalTotalCount: 0,
-				ExternalSyncStatus: "missing",
+				ExternalSyncStatus: CoverageMissing,
 			})
 			continue
 		}

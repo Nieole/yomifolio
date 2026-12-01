@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,8 +37,7 @@ func TestRelocationRepairEditedRootRequiresExplicitSourceAndPreservesReading(t *
 	if _, err := store.DB().Exec(`UPDATE libraries SET path=? WHERE id=?`, target, lib.ID); err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	c.families.relocation.relocationSourceRoots(rec, requestWithRouteParam(http.MethodGet, "/api/libraries/1/relocation-source-roots", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/libraries/%d/relocation-source-roots", lib.ID), nil)
 	var hints RelocationSourceRoots
 	if err := json.Unmarshal(rec.Body.Bytes(), &hints); err != nil || rec.Code != http.StatusOK || !hints.RecordsOutsideCurrentRoot {
 		t.Fatalf("hints: %d %s %v", rec.Code, rec.Body.String(), err)
@@ -153,8 +153,7 @@ func TestRelocationRepairMixedAndPrefixLookalikeRecordsRemainUntouched(t *testin
 			if len(details.Items) == 0 || details.Items[0].Reason != "outside_source_root" {
 				t.Fatalf("specific blocker: %+v", details)
 			}
-			rec := httptest.NewRecorder()
-			c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(plan.ID, 10)))
+			rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(`{}`))
 			if rec.Code != http.StatusConflict {
 				t.Fatalf("blocked confirmation: %d %s", rec.Code, rec.Body.String())
 			}
@@ -177,8 +176,7 @@ func TestRelocationRepairMixedAndPrefixLookalikeRecordsRemainUntouched(t *testin
 func startRepairPreview(t *testing.T, c *apiFixture, libraryID int64, source, target string) RelocationPlan {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"source_root": source, "target_root": target})
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(libraryID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", libraryID), body)
 	var plan RelocationPlan
 	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("repair preview: %d %s %v", rec.Code, rec.Body.String(), err)

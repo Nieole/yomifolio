@@ -17,6 +17,7 @@ import (
 	"yomifolio/internal/application"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
+	"yomifolio/internal/external"
 )
 
 // pushContracts are the contracts that reach the browser without a route: the run push payload
@@ -36,10 +37,6 @@ var unmigratedTargets = []reflect.Type{
 	reflect.TypeOf(delegated.Credential{}),
 	reflect.TypeOf(delegated.IssuedCredential{}),
 	reflect.TypeOf(api.SearchResult{}),
-	reflect.TypeOf(api.RelocationSourceRoots{}),
-	reflect.TypeOf(api.RelocationDetails{}),
-	reflect.TypeOf(api.RelocationOperation{}),
-	reflect.TypeOf(api.RelocationRestoration{}),
 }
 
 // unions 是登记为字符串字面量联合的具名字符串类型。联合的取值就是该类型在自己包里声明的全部常量，
@@ -48,6 +45,8 @@ var unions = []reflect.Type{
 	reflect.TypeOf(api.ServerEventName("")),
 	reflect.TypeOf(application.RefreshArea("")),
 	reflect.TypeOf(api.LibraryRunOutcome("")),
+	reflect.TypeOf(api.ExternalTransferOutcome("")),
+	reflect.TypeOf(external.CoverageStatus("")),
 	reflect.TypeOf(api.AccountRole("")),
 }
 

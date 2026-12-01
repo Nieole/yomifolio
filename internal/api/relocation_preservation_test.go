@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -163,6 +164,8 @@ func assertRelocationPreservesAssociations(t *testing.T, repair bool) {
 		}
 		return string(encoded)
 	}
+	// The administrator confirming the relocation signs in before the snapshot: signing in is not a change relocation makes.
+	adminRoutesOf(t, c)
 	before := make(map[string]string, len(tables))
 	for table, minimum := range tables {
 		before[table] = snapshot(table, minimum)
@@ -184,8 +187,7 @@ func assertRelocationPreservesAssociations(t *testing.T, repair bool) {
 	if plan.Status != "checked" || plan.BlockerCount != 0 || plan.AnomalyCount != 0 {
 		t.Fatalf("preview: %+v", plan)
 	}
-	rec := httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(plan.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(`{}`))
 	var op RelocationOperation
 	if err = json.Unmarshal(rec.Body.Bytes(), &op); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("confirm: %d %s (%v)", rec.Code, rec.Body.String(), err)
@@ -200,8 +202,7 @@ func assertRelocationPreservesAssociations(t *testing.T, repair bool) {
 			t.Fatalf("migration did not complete: %+v", op)
 		default:
 		}
-		rec = httptest.NewRecorder()
-		c.families.relocation.getRelocationOperation(rec, requestWithRouteParam(http.MethodGet, "/api/relocation-operations/1", nil, "operationId", strconv.FormatInt(op.ID, 10)))
+		rec = asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-operations/%d", op.ID), nil)
 		if err = json.Unmarshal(rec.Body.Bytes(), &op); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("result: %d %s (%v)", rec.Code, rec.Body.String(), err)
 		}

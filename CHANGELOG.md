@@ -19,6 +19,7 @@
 - 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
 - 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
 - 有改动时只刷新受影响的页面：系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新，其他页面不受打扰。改变待审队列的改动（系列被识别、资料库被删除、AI 分组生成与应用）照样让开着的审核页和仪表盘的待审核横幅自己更新。
+- 资料库路径迁移、恢复自动处理与外部库的每种失败都有随界面语言的说明，不再落到通用的「操作失败」：确认迁移或恢复被拒时说明原因（如检查后文件、记录或设置已变化，需先接受文件异常，相关读取或工作尚未退出，检查尚未完成），发起检查被拒时说明原因（如这个资料库已经排着一次检查、资料库暂时不可用）；外部库扫描或传输失败时说明原因（如目录不存在、不是绝对路径、与资料库重叠、会话已失效、仍在扫描）。服务端出了意料之外的错，提示说的是哪项操作失败。
 
 **`/api` 脚本**
 
@@ -38,6 +39,10 @@
 - 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
 - 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
 - `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
+- 迁移、恢复与外部库接口（`/api/libraries/{id}/relocation-…`、`/api/relocation-plans/…`、`/api/relocation-operations/…`、`/api/libraries/{id}/external-libraries/session…`）的错误一律带 `code`，`error` 随界面语言。原有的 `relocation_check_queued`、`relocation_conflict`、`relocation_stale_plan`、`relocation_anomalies_require_confirmation`、`relocation_plan_not_ready` 不变；新增 `relocation_not_found`（404，计划、操作或资料库不存在，此前没有 `code`）、`restoration_check_not_found`（404）、`relocation_target_required`（400）、`external_session_not_found`（404）、`external_session_not_ready`（409）、`external_path_required`、`external_path_invalid`、`external_path_missing`、`external_path_unreadable`、`external_series_required`、`external_too_many_series`（均为 400，此前没有 `code`，不存在的路径等还带服务端错误原文）与 `library_not_found`（404，此前为 400）。`relocation_persistence_failed` 取消，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`；计划明细的 `kind`、`offset`、`limit` 与覆盖查询的 `ids` 不合法回 400 `invalid_query`，此前 `offset`、`limit` 不合法时按默认值处理。同类扫描或传输已在运行回 409 `task_already_running`，此前 409 没有 `code`。
+- 建外部库会话时，目录与资料库重叠（`external_root_overlap`）或目录边界无法安全解析（`external_root_unresolvable`）由 `400` 改为 `409`，与传输相同。
+- 外部库传输（`POST /api/libraries/{id}/external-libraries/session/{sessionId}/transfer`）不论有没有书要复制都回 `202`，此前所选系列已全部在外部库时回 `200`。响应体去掉英文 `message`，改用 `outcome` 区分：`queued`（带 `task_key`）或 `already_present`（不带 `task_key`）。
+- 迁移保护（`GET /api/libraries/{id}/relocation-restoration` 的 `protection`，以及计划里的 `protection`）不再带 `facts_digest`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

@@ -139,8 +139,7 @@ func TestRestorationRejectsConfigPolicyEditedOnDiskAfterCheck(t *testing.T) {
 
 func startRestorationCheck(t *testing.T, c *apiFixture, libraryID int64) RelocationPlan {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRestorationCheck(rec, requestWithRouteParam(http.MethodPost, "/restore/checks", []byte(`{}`), "libraryId", strconv.FormatInt(libraryID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/checks", libraryID), []byte(`{}`))
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("check: %d %s", rec.Code, rec.Body.String())
 	}
@@ -154,8 +153,7 @@ func startRestorationCheck(t *testing.T, c *apiFixture, libraryID int64) Relocat
 func submitRestoration(t *testing.T, c *apiFixture, libraryID, planID int64, mode string, accept bool) RelocationOperation {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"plan_id": planID, "confirm_release": true, "accept_loss_risk": accept, "scan_mode": mode, "scan_interval": 23, "scan_formats": "cbz"})
-	rec := httptest.NewRecorder()
-	c.families.relocation.releaseRelocationProtection(rec, requestWithRouteParam(http.MethodPost, "/restore/release", body, "libraryId", strconv.FormatInt(libraryID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", libraryID), body)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("release: %d %s", rec.Code, rec.Body.String())
 	}
@@ -332,8 +330,7 @@ func TestRestorationConsentExpiresWithRelevantFacts(t *testing.T) {
 				}
 			}
 			payload, _ := json.Marshal(map[string]any{"plan_id": check.ID, "confirm_release": true, "accept_loss_risk": true, "scan_mode": "none", "scan_interval": 23, "scan_formats": "cbz"})
-			rec := httptest.NewRecorder()
-			c.families.relocation.releaseRelocationProtection(rec, requestWithRouteParam(http.MethodPost, "/release", payload, "libraryId", strconv.FormatInt(lib.ID, 10)))
+			rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", lib.ID), payload)
 			if change == "generation" {
 				if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relocation_stale_plan") {
 					t.Fatalf("old generation: %d %s", rec.Code, rec.Body.String())
@@ -378,14 +375,12 @@ func TestRestorationCleanCheckStillNeedsConfirmationAndDuplicateCannotOverwriteL
 		t.Fatal("clean files automatically released protection")
 	}
 	body, _ := json.Marshal(map[string]any{"plan_id": check.ID, "scan_mode": "interval", "scan_interval": 23, "scan_formats": "cbz"})
-	rec := httptest.NewRecorder()
-	c.families.relocation.releaseRelocationProtection(rec, requestWithRouteParam(http.MethodPost, "/release", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", lib.ID), body)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("implicit clean release: %d %s", rec.Code, rec.Body.String())
 	}
 	// A restoration check can never be consumed by the migration endpoint.
-	rec = httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/commit", []byte(`{}`), "planId", strconv.FormatInt(check.ID, 10)))
+	rec = asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", check.ID), []byte(`{}`))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("restoration check migrated: %d %s", rec.Code, rec.Body.String())
 	}
@@ -485,8 +480,7 @@ func TestRestorationCancelledCheckRemainsProtectedAfterHistoryPruning(t *testing
 	acceptRelocationAnomalies(t, c, startRelocationPreview(t, c, lib.ID, target).ID)
 	files := &delayedPreviewFiles{entered: make(chan struct{}), resume: make(chan struct{})}
 	c.relocation.Files = files
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRestorationCheck(rec, requestWithRouteParam(http.MethodPost, "/checks", []byte(`{}`), "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/checks", lib.ID), []byte(`{}`))
 	var plan RelocationPlan
 	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("start: %d %s %v", rec.Code, rec.Body.String(), err)
@@ -510,8 +504,7 @@ func TestRestorationCancelledCheckRemainsProtectedAfterHistoryPruning(t *testing
 		t.Fatalf("prune erased cancellation: %+v", plan)
 	}
 	body, _ := json.Marshal(map[string]any{"plan_id": plan.ID, "confirm_release": true, "accept_loss_risk": true, "scan_mode": "none", "scan_interval": 23, "scan_formats": "cbz"})
-	rec = httptest.NewRecorder()
-	fresh.families.relocation.releaseRelocationProtection(rec, requestWithRouteParam(http.MethodPost, "/release", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec = asAdmin(t, fresh, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", lib.ID), body)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("cancelled check released: %d %s", rec.Code, rec.Body.String())
 	}
@@ -611,8 +604,7 @@ func TestRestorationExclusiveAccessRejectsRelatedReadsAndKeepsUnrelatedLibraryRe
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]any{"plan_id": check.ID, "confirm_release": true, "accept_loss_risk": true, "scan_mode": "none", "scan_interval": 23, "scan_formats": "cbz"})
-	blocked := httptest.NewRecorder()
-	c.families.relocation.releaseRelocationProtection(blocked, requestWithRouteParam(http.MethodPost, "/release", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	blocked := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", lib.ID), body)
 	release()
 	if blocked.Code != http.StatusConflict || !strings.Contains(blocked.Body.String(), "relocation_conflict") {
 		t.Fatalf("active read crossed release: %d %s", blocked.Code, blocked.Body.String())
@@ -626,8 +618,7 @@ func TestRestorationExclusiveAccessRejectsRelatedReadsAndKeepsUnrelatedLibraryRe
 		return effects(ctx, op)
 	}
 	payload, _ := json.Marshal(map[string]any{"plan_id": check.ID, "confirm_release": true, "accept_loss_risk": true, "scan_mode": "none", "scan_interval": 23, "scan_formats": "cbz"})
-	rec := httptest.NewRecorder()
-	c.families.relocation.releaseRelocationProtection(rec, requestWithRouteParam(http.MethodPost, "/release", payload, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", lib.ID), payload)
 	var pending RelocationOperation
 	if err = json.Unmarshal(rec.Body.Bytes(), &pending); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("release: %d %s %v", rec.Code, rec.Body.String(), err)
@@ -671,8 +662,7 @@ func TestRestorationCurrentDetailsAreBoundedAndSurvivePrunedHistory(t *testing.T
 		t.Fatal(err)
 	}
 	fresh, _ := freshRestorationController(t, c, store, root)
-	rec := httptest.NewRecorder()
-	fresh.families.relocation.getRelocationRestoration(rec, requestWithRouteParam(http.MethodGet, "/restore", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, fresh, http.MethodGet, fmt.Sprintf("/api/libraries/%d/relocation-restoration", lib.ID), nil)
 	var state RelocationRestoration
 	if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil || state.Check == nil || state.Check.ID != check.ID || state.Check.Status != "checked" || state.Check.AnomalyCount != 105 || state.Accepted == nil || state.Accepted.ID != migration.ID || state.Accepted.AnomalyCount != 1 {
 		t.Fatalf("history/current lost after reopen: %d %s %v", rec.Code, rec.Body.String(), err)
@@ -710,8 +700,7 @@ func TestRestorationRejectsQueuedOrActiveRelatedWorkBeforeAdmission(t *testing.T
 			}
 			hold(lib.ID, "related_hold")
 			payload, _ := json.Marshal(map[string]any{"plan_id": check.ID, "confirm_release": true, "accept_loss_risk": true, "scan_mode": "none", "scan_interval": 23, "scan_formats": "cbz"})
-			rec := httptest.NewRecorder()
-			c.families.relocation.releaseRelocationProtection(rec, requestWithRouteParam(http.MethodPost, "/release", payload, "libraryId", strconv.FormatInt(lib.ID, 10)))
+			rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", lib.ID), payload)
 			if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relocation_conflict") {
 				t.Fatalf("related work admitted release: %d %s", rec.Code, rec.Body.String())
 			}
@@ -744,8 +733,7 @@ func TestRestorationConcurrentConfirmationsShareOneDurableDecision(t *testing.T)
 	for range 2 {
 		go func() {
 			<-start
-			rec := httptest.NewRecorder()
-			c.families.relocation.releaseRelocationProtection(rec, requestWithRouteParam(http.MethodPost, "/release", payload, "libraryId", strconv.FormatInt(lib.ID, 10)))
+			rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/release", lib.ID), payload)
 			responses <- rec
 		}()
 	}
