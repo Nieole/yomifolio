@@ -24,3 +24,9 @@
 - [ ] 后端测试穿过 `Host.SetupRoutes`，覆盖每条迁移路由的成功形状与至少一条拒绝；前端渲染测试照旧通过。
 - [ ] CHANGELOG 给写 `/api` 脚本的人记一条：系列列表与详情的空值改为 `null`，错误带 `code`。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
+- 2026-12-01 用户决定：书架刮削（`useSeriesScraping.fetchSeriesDetail`）原本误调 `GET /api/series/{libraryId}`，导致从书架刮削时锁定字段不生效。改为读真正的系列详情；`GET /api/series/{libraryId}` 随后没有调用方，比照 `/api/books/{seriesId}` 删除，CHANGELOG 记一笔。
+- 2026-12-01 归属补充：本票还迁 `GET /api/series/recent-read`、`GET /api/series/{seriesId}/continue`、`GET /api/tags/all`、`GET /api/authors/all`、`GET /api/tags/search`、`GET /api/authors/search`。`continue` 现回 `reading.Continue`（ID 与计数），照现有语义迁成视图，不改成返回书。

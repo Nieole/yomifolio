@@ -25,3 +25,7 @@
   - 重连时非管理员也全量失效。
 - [x] CHANGELOG 记两条：扫描完成后页面自动刷新；断线重连后自动补拉。另给写 `/api` 脚本的人记一条：刷新帧改为 `refresh:{json}`。
 - [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：第四种没有消费者的帧 `thumbnail_updated`（扫描器生成封面后经 `onBatchIngested` 发出）一并删除，测试里与另外三种死帧一起断言不再出现。

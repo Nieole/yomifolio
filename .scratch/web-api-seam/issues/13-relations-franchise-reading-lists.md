@@ -14,3 +14,8 @@
 - [ ] 前端作品群图、系列关系、阅读清单消费处改用生成类型；新夹具用共享构造器。
 - [ ] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
+- 2026-12-01 归属补充：`PUT /api/relations/{relationId}`、`GET /api/libraries/{libraryId}/franchise` 归本票。

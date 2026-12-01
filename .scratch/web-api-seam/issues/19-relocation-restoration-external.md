@@ -17,3 +17,9 @@
 - [ ] 后端测试穿过 `Host.SetupRoutes`，覆盖每种拒绝；前端渲染测试覆盖改为后端文案后的提示。
 - [ ] CHANGELOG 记一条：迁移与恢复的每种失败都有本地化说明。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
+- 2026-12-01 用户决定：`external_root_overlap`、`external_root_unresolvable` 统一回 409（建外部库会话那条原来回 400），CHANGELOG 记一笔。
+- 2026-12-01 归属补充：`/api/libraries/{libraryId}/` 下迁移相关的 6 条（`relocation-plans`、`relocation-plans/latest`、`relocation-source-roots`、`relocation-restoration`、`relocation-restoration/checks`、`relocation-restoration/release`），以及 `external-libraries/session…` 4 条归本票。
