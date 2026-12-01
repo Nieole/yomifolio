@@ -9,6 +9,7 @@ import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import ReadingLists from '../pages/ReadingLists';
 import { fetchStub } from '../test/fetchStub';
+import { readingList, readingListItem } from '../test/fixtures';
 import type { PropsWithChildren } from 'react';
 class Source {
   static current: Source;
@@ -19,7 +20,7 @@ class Source {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:regular" isAdmin={false}>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh:{}' })); }
-const item = (seriesName: string) => ({ id: 1, reading_list_id: 1, series_id: 10, series_name: seriesName, series_title: '', book_count: 1, cover_path: '', next_book_id: 0, note: '', read_books: 0, completed_books: 0, total_books: 1 });
+const item = (seriesName: string) => readingListItem(1, 10, { series_name: seriesName });
 
 it('目录刷新时重取阅读清单与选中清单的成员', async () => {
   vi.stubGlobal('EventSource', Source);
@@ -27,7 +28,7 @@ it('目录刷新时重取阅读清单与选中清单的成员', async () => {
   let seriesName = '原来的系列';
   const stub = fetchStub()
     .on('GET', '/api/auth/status', { authenticated: true, setup_required: false, user: { id: 1, role: 'regular' } })
-    .on('GET', '/api/reading-lists/', () => [{ id: 1, name: listName, description: '', item_count: 1 }])
+    .on('GET', '/api/reading-lists/', () => [readingList(1, { name: listName })])
     .on('GET', '/api/reading-lists/1/items', () => [item(seriesName)]);
   render(<ReadingLists />, { wrapper });
   await screen.findByText('原来的系列');

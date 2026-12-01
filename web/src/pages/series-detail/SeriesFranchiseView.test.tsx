@@ -11,13 +11,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { fetchStub, hang, jsonResponse } from '../../test/fetchStub';
-import type { FranchiseRelation } from './types';
+import { franchiseRelation } from '../../test/fixtures';
 import { SeriesFranchiseView } from './SeriesFranchiseView';
 
-const SEQUEL: FranchiseRelation = {
-  id: 1, source_series_id: 2, target_series_id: 3, relation_type: 'sequel',
-  source_series_name: '本作', target_series_name: '第二部', source_cover_path: '', target_cover_path: '',
-};
+const SEQUEL = franchiseRelation(1, 2, 3, { source_series_name: '本作', target_series_name: '第二部' });
 
 function page(seriesId: number) {
   return (
@@ -52,7 +49,7 @@ describe('SeriesFranchiseView', () => {
   it('abandons the previous series\' franchise when switching series', async () => {
     const stub = fetchStub()
       .on('GET', '/api/series/2/franchise', hang())
-      .on('GET', '/api/series/4/franchise', [{ ...SEQUEL, id: 2, source_series_id: 4, source_series_name: '另一部', target_series_id: 5, target_series_name: '另一部续作' }]);
+      .on('GET', '/api/series/4/franchise', [franchiseRelation(2, 4, 5, { source_series_name: '另一部', target_series_name: '另一部续作' })]);
     const view = renderView(2);
     await vi.waitFor(() => expect(stub.requests('GET', '/api/series/2/franchise')).toHaveLength(1));
 
