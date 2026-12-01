@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, BookOpen, CheckCircle2, ExternalLink, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { csrfHeaders, errorCode, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { Escalation, EvidenceCandidate, OwnerIdentified, AwaitingSeries, ResearchResult, SeriesIdentification } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -15,12 +15,10 @@ import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { sourceLabel } from '../../features/identification/sources';
 import { categoryLabel, waitingEscalations } from './labels';
 
-const CONFLICT_CODES = new Set(['not_pending', 'candidate_unavailable', 'not_a_note']);
-
-function conflictCode(error: unknown) {
-  if (!(error instanceof HttpError) || error.status !== 409) return null;
+// 决定落到已经变了的系列上：服务端说明了什么变了，页面重读这个系列，照实画它现在的样子。
+function seriesChangedUnder(error: unknown): boolean {
   const code = errorCode(error);
-  return code && CONFLICT_CODES.has(code) ? code : 'not_pending';
+  return code === 'not_pending' || code === 'candidate_unavailable' || code === 'not_a_note';
 }
 
 interface PendingSeriesCardProps {
@@ -71,16 +69,13 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
         onChange?.();
       },
       onError: (error) => {
-        const code = conflictCode(error);
-        if (code) {
-          showToast(t(`identification.pending.conflict.${code}`), 'error');
+        showToast(getApiErrorMessage(error, t('identification.pending.actionFailed')), 'error');
+        if (seriesChangedUnder(error)) {
           rereading = true;
           void reread(() => {
             onChange?.();
             setBusy(null);
           });
-        } else {
-          showToast(getApiErrorMessage(error, t('identification.pending.actionFailed')), 'error');
         }
       },
       onSettled: () => {

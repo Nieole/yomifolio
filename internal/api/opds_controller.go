@@ -1027,7 +1027,7 @@ func (c *ReaderHTTP) opdsSeriesBooks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ReaderHTTP) opdsStreamPageImage(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return

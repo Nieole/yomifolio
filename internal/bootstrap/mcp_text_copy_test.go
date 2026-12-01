@@ -196,7 +196,7 @@ func TestMCPEveryToolResultCarriesItsJSONText(t *testing.T) {
 	var launch struct {
 		RunID int64 `json:"run_id"`
 	}
-	if err = json.Unmarshal(web("POST", "/identification/prefetch", fmt.Sprintf(`{"library_id":%d}`, lib.ID), 200).Body.Bytes(), &launch); err != nil {
+	if err = json.Unmarshal(web("POST", "/identification/prefetch", fmt.Sprintf(`{"library_id":%d}`, lib.ID), http.StatusAccepted).Body.Bytes(), &launch); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = process.Application.Engine.Await(ctx, launch.RunID); err != nil {

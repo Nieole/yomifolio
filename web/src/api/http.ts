@@ -4,6 +4,7 @@
  */
 
 import { getCsrfToken } from '../utils/apiAuth';
+import type { RefusalCode } from './generated';
 
 /** REQUEST_TIMEOUT_MS 是每个请求的超时：`signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)`。 */
 export const REQUEST_TIMEOUT_MS = 30_000;
@@ -69,10 +70,15 @@ export function errorBody<T extends object = Record<string, unknown>>(err: unkno
   return err.body as T;
 }
 
-/** errorCode 返回 HttpError 响应体里字符串型的 code；拿不到响应、没有 code 或 code 不是字符串时为 undefined。 */
-export function errorCode(err: unknown): string | undefined {
+/**
+ * errorCode 返回 HttpError 响应体里的拒绝码；拿不到响应、没有 code 或 code 不是字符串时为 undefined。
+ *
+ * 返回类型是后端生成的拒绝码联合，和后端从不发的码比较过不了 tsc。拒绝码只决定行为分支，
+ * 提示文案用响应里按界面语言给出的 error（getApiErrorMessage）。
+ */
+export function errorCode(err: unknown): RefusalCode | undefined {
   const code = errorBody(err)?.code;
-  return typeof code === 'string' ? code : undefined;
+  return typeof code === 'string' ? (code as RefusalCode) : undefined;
 }
 
 const unauthorizedListeners = new Set<() => void>();

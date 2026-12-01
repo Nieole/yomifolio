@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"yomifolio/cmd/tsgen/internal/fixture"
+	"yomifolio/internal/api"
 )
 
 func typesOf(values ...any) []reflect.Type {
@@ -18,7 +19,7 @@ func typesOf(values ...any) []reflect.Type {
 
 func mustGenerate(t *testing.T, roots, unions []reflect.Type) string {
 	t.Helper()
-	out, err := generate(roots, unions)
+	out, err := generate(roots, unions, nil)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
@@ -66,7 +67,7 @@ func TestSameTypeNameFromTwoPackagesIsRefused(t *testing.T) {
 		Shared fixture.Swatch `json:"shared"`
 	}
 
-	_, err := generate(typesOf(Palette{}), nil)
+	_, err := generate(typesOf(Palette{}), nil, nil)
 
 	if err == nil {
 		t.Fatal("generate succeeded, want a name collision error")
@@ -106,4 +107,61 @@ func TestRegisteredStringTypeBecomesUnionOfItsConstants(t *testing.T) {
 
 	assertContains(t, out, "export type Tone = \"warm\" | \"cool\" | \"neutral\";\n")
 	assertContains(t, out, "export interface Paint {\n  tone: Tone;\n  tones: Tone[];\n  label: string;\n}\n")
+}
+
+func TestRefusalCodesBecomeAUnionAndTheirDetailsAreKeyedByCode(t *testing.T) {
+	type Holder struct {
+		RunID int64 `json:"run_id"`
+	}
+	type Holders struct {
+		Holders []Holder `json:"holders"`
+	}
+	refusals := []api.RefusalContract{
+		{Code: "internal"},
+		{Code: "library_busy", Detail: reflect.TypeOf(Holders{})},
+		{Code: "invalid_id"},
+	}
+
+	out, err := generate(nil, nil, refusals)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertContains(t, out, "export type RefusalCode = \"internal\" | \"invalid_id\" | \"library_busy\";\n")
+	assertContains(t, out, "export interface RefusalDetails {\n  library_busy: Holders;\n}\n")
+	assertContains(t, out, "export interface Holders {\n  holders: Holder[];\n}\n")
+	assertContains(t, out, "export interface Holder {\n  run_id: number;\n}\n")
+}
+
+func TestRefusalDetailsStayAnObjectTypeWhenNoCodeCarriesOne(t *testing.T) {
+	out, err := generate(nil, nil, []api.RefusalContract{{Code: "internal"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertContains(t, out, "export type RefusalCode = \"internal\";\n")
+	assertContains(t, out, "export type RefusalDetails = Record<never, never>;\n")
+}
+
+func TestRouteViewsAreGeneratedFromTheElementsOfListsAndMaps(t *testing.T) {
+	type Shelf struct {
+		Name string `json:"name"`
+	}
+	type Pick struct {
+		IDs []string `json:"ids"`
+	}
+	routes := []api.RouteContract{
+		{Method: "GET", Pattern: "/api/shelves", View: reflect.TypeOf([]Shelf{})},
+		{Method: "POST", Pattern: "/api/picks", View: reflect.TypeOf(map[string]*Shelf{}), Input: reflect.TypeOf(Pick{})},
+		{Method: "GET", Pattern: "/api/count", View: reflect.TypeOf(0)},
+	}
+
+	roots, err := routeRoots(routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := mustGenerate(t, roots, nil)
+
+	assertContains(t, out, "export interface Shelf {\n  name: string;\n}\n")
+	assertContains(t, out, "export interface Pick {\n  ids: string[];\n}\n")
 }
