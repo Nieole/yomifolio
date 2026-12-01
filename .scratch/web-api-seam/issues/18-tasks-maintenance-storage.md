@@ -17,7 +17,7 @@
 - [x] 前端任务中心、维护页消费处改用生成类型（多数已是生成类型），`features/task-observation` 里剩下的手写类型删除。
 - [x] 后端测试穿过 `Host.SetupRoutes`；任务中心与存储故障的前端测试照旧通过。
 - [x] CHANGELOG 给写 `/api` 脚本的人记一条：存储故障改用 `code` 判别。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
