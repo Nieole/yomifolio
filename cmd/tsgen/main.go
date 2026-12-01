@@ -182,17 +182,14 @@ func (g *generator) emitFields(t reflect.Type, refs *[]reflect.Type, b *strings.
 				omitempty = true
 			}
 		}
-		optional := omitempty || f.Type.Kind() == reflect.Pointer
-		if t == reflect.TypeOf(enrichment.State{}) && !omitempty {
-			optional = false
-		}
+		// 带 omitempty 的字段可能缺席（指针为 nil 时同样缺席）；不带的总会出现，指针为 nil 时编码成 null。
 		tsT := g.tsType(f.Type, refs)
-		if t == reflect.TypeOf(enrichment.State{}) && !omitempty && f.Type.Kind() == reflect.Pointer {
-			tsT += " | null"
-		}
 		opt := ""
-		if optional {
+		switch {
+		case omitempty:
 			opt = "?"
+		case f.Type.Kind() == reflect.Pointer:
+			tsT += " | null"
 		}
 		fmt.Fprintf(b, "  %s%s: %s;\n", name, opt, tsT)
 	}

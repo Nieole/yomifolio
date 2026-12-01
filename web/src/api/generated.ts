@@ -412,9 +412,9 @@ export interface RelocationPolicy {
 }
 
 export interface RelocationRestoration {
-  protection?: LibraryRelocationProtection;
-  accepted?: RelocationPlan;
-  check?: RelocationPlan;
+  protection: LibraryRelocationProtection | null;
+  accepted: RelocationPlan | null;
+  check: RelocationPlan | null;
 }
 
 export interface RelocationSourceRoots {

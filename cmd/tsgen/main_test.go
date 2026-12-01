@@ -69,3 +69,20 @@ func TestSameTypeNameFromTwoPackagesIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestPointerFieldsAreNullUnlessOmittedWhenEmpty(t *testing.T) {
+	type Cover struct {
+		Path string `json:"path"`
+	}
+	type Series struct {
+		Rating  *float64 `json:"rating"`
+		Cover   *Cover   `json:"cover"`
+		Note    *string  `json:"note,omitempty"`
+		Summary string   `json:"summary,omitempty"`
+		Name    string   `json:"name"`
+	}
+
+	out := mustGenerate(t, reflect.TypeOf(Series{}))
+
+	assertContains(t, out, "export interface Series {\n  rating: number | null;\n  cover: Cover | null;\n  note?: string;\n  summary?: string;\n  name: string;\n}\n")
+}
