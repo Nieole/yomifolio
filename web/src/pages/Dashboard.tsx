@@ -6,51 +6,8 @@ import { InsightNotice } from './insights/InsightNotice';
 import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon, ClipboardCheck, ArrowRight } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
-import type { LibraryView } from '../api/generated';
+import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation } from '../api/generated';
 import { REVIEW_BANNER_REFRESH, STATS_REFRESH } from '../session/refreshScopes';
-
-
-interface LibrarySize {
-    library_id: number;
-    library_name: string;
-    total_size: number;
-}
-
-interface DashboardStats {
-    total_series: number;
-    total_books: number;
-    read_books: number;
-    total_pages: number;
-    active_days_7: number;
-    library_sizes: LibrarySize[];
-}
-
-interface ActivityDay {
-    date: string;
-    page_count: number;
-}
-
-interface RecentReadItem {
-    series_id: number;
-    series_name: string;
-    book_id: number;
-    book_name: string;
-    book_title: { String: string; Valid: boolean } | null;
-    cover_path: string;
-    last_read_page: { Int64: number; Valid: boolean } | null;
-    last_read_at: { Time: string; Valid: boolean } | null;
-    page_count: number;
-    is_sequel_suggestion?: boolean;
-    relation_type?: string;
-    source_series_name?: string;
-}
-
-interface RecommendedItem {
-    series_id: number;
-    title: string;
-    cover_path: string;
-    reason: string;
-}
 
 export default function Dashboard() {
     const { user } = useAuth();
@@ -69,11 +26,11 @@ function DashboardContent() {
 
     const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', { refresh: STATS_REFRESH });
     const librariesPanel = useInsightPanel<LibraryView[]>('/api/libraries', { refresh: STATS_REFRESH });
-    const recentPanel = useInsightPanel<RecentReadItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
+    const recentPanel = useInsightPanel<ContinueReadingItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
     const reviewPanel = useInsightPanel<{ counts: { total: number } }>('/api/reviews/inbox/summary', { refresh: REVIEW_BANNER_REFRESH, enabled: isAdmin });
     const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, { refresh: STATS_REFRESH });
     // 推荐只在用户要时取，也只随「换一批」重取，不跟随统计刷新。
-    const recommendationsPanel = useInsightPanel<RecommendedItem[]>(recommendationsForced ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', { enabled: recommendationsRequested });
+    const recommendationsPanel = useInsightPanel<Recommendation[]>(recommendationsForced ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', { enabled: recommendationsRequested });
     const stats = statsPanel.data;
     const libraries = librariesPanel.data;
     const recentReads = recentPanel.data ?? [];
@@ -220,8 +177,8 @@ function DashboardContent() {
                     >
                         {recentReads.map((item) => {
                             const isSequel = item.is_sequel_suggestion;
-                            const progress = !isSequel && item.page_count > 0 && item.last_read_page?.Valid
-                                ? Math.round((item.last_read_page.Int64 / item.page_count) * 100) : 0;
+                            const progress = !isSequel && item.page_count > 0 && item.last_read_page !== null
+                                ? Math.round((item.last_read_page / item.page_count) * 100) : 0;
                             const coverUrl = item.cover_path ? `/api/thumbnails/${item.cover_path}` : '';
                             const keyStr = isSequel ? `sequel-${item.series_id}` : `${item.series_id}-${item.book_id}`;
 
@@ -260,7 +217,7 @@ function DashboardContent() {
                                             <span className="text-xs text-white font-medium">
                                                 {isSequel 
                                                     ? t('series.continue.start', { book: item.series_name })
-                                                    : t('dashboard.continueReading.resumeToPage', { page: item.last_read_page?.Valid ? item.last_read_page.Int64 : 1 })
+                                                    : t('dashboard.continueReading.resumeToPage', { page: item.last_read_page ?? 1 })
                                                 }
                                             </span>
                                         </div>
@@ -271,7 +228,7 @@ function DashboardContent() {
                                         <p className="text-xs text-gray-500 truncate mt-0.5">
                                             {isSequel 
                                                 ? t('series.franchise.description')
-                                                : (item.book_title?.Valid ? item.book_title.String : item.book_name)
+                                                : (item.book_title ?? item.book_name)
                                             }
                                         </p>
                                         {!isSequel && <p className="text-[10px] text-gray-600 mt-1">{t('dashboard.continueReading.readPercent', { percent: progress })}</p>}
