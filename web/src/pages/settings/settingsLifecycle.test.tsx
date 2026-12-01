@@ -73,7 +73,7 @@ it('does not show a late connection result under a newly edited provider', async
 });
 
 it.each([
- ['the server explanation when the provider rejects the test', jsonResponse({ error: 'model not found' }, { status: 502 }), 'common.errorPrefix: model not found'],
+ ['why the LLM refused the test, in the interface language', jsonResponse({ code: 'llm_model_not_found', error: 'LLM 服务上找不到这个模型：请检查模型名；用 Ollama 时要先拉取模型。' }, { status: 500 }), 'common.errorPrefix: LLM 服务上找不到这个模型：请检查模型名；用 Ollama 时要先拉取模型。'],
  ['the localized fallback when the test times out', timeoutError(), 'common.errorPrefix: settings.toast.llmTestFallback'],
 ])('shows %s', async (_label, reply, shown) => {
  stub.on('POST', '/api/system/test-llm', reply);

@@ -157,8 +157,22 @@ type LLMTestResult struct {
 	Response string `json:"response"`
 }
 
-// errLLMTestFailed is an LLM connection test the model did not answer; why is in the server log.
-var errLLMTestFailed = errors.New("llm test failed")
+// The LLM connection test's failures, one per metadata.LLMFailure. The upstream's own text stays in
+// the server log; the page reads only which of them it was.
+var (
+	errLLMAuthFailed    = errors.New("llm refused the credentials")
+	errLLMModelNotFound = errors.New("llm has no such model")
+	errLLMUnreachable   = errors.New("llm unreachable")
+	errLLMUpstreamError = errors.New("llm answered an error")
+	errLLMTestFailed    = errors.New("llm test failed")
+)
+
+var llmTestFailures = map[metadata.LLMFailure]error{
+	metadata.LLMFailureAuth:          errLLMAuthFailed,
+	metadata.LLMFailureModelNotFound: errLLMModelNotFound,
+	metadata.LLMFailureUnreachable:   errLLMUnreachable,
+	metadata.LLMFailureUpstream:      errLLMUpstreamError,
+}
 
 // testLLMConfig sends the test prompt over the connection the settings page holds.
 func (c *administrationHTTP) testLLMConfig(r *http.Request, req LLMTestRequest) (LLMTestResult, error) {
@@ -184,8 +198,12 @@ func (c *administrationHTTP) testLLMConfig(r *http.Request, req LLMTestRequest) 
 	var provider metadata.ConnectionTester = c.sources.ai(req.Provider, req.APIMode, req.BaseURL, req.RequestPath, req.Model, req.APIKey, cfg.LLM.Timeout)
 	response, err := provider.TestLLM(r.Context(), req.Prompt)
 	if err != nil {
-		slog.WarnContext(r.Context(), "LLM connection test failed", "provider", req.Provider, "base_url", req.BaseURL, "model", req.Model, "error", err)
-		return LLMTestResult{}, fmt.Errorf("%w: %w", errLLMTestFailed, err)
+		failure := metadata.LLMFailureOf(err)
+		slog.WarnContext(r.Context(), "LLM connection test failed", "provider", req.Provider, "base_url", req.BaseURL, "model", req.Model, "failure", failure, "error", err)
+		if refused, ok := llmTestFailures[failure]; ok {
+			return LLMTestResult{}, refused
+		}
+		return LLMTestResult{}, errLLMTestFailed
 	}
 	return LLMTestResult{Response: response}, nil
 }
