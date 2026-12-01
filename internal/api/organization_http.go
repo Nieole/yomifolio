@@ -158,7 +158,7 @@ func (c *organizationHTTP) setupRoutes(r chi.Router) {
 }
 
 func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
-	r.Get("/libraries/{libraryId}/franchise", c.getLibraryFranchiseGraph)
+	c.mountRelations(r)
 	r.Get("/metadata/reviews", c.listMetadataReviewInbox)
 	r.Post("/metadata/reviews/bulk-apply", c.bulkApplyMetadataReviews)
 	r.Post("/metadata/reviews/bulk-reject", c.bulkRejectMetadataReviews)
@@ -183,7 +183,6 @@ func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 		r.Post("/{collectionId}/series", c.addSeriesToCollection)
 		r.Delete("/{collectionId}/series/{seriesId}", c.removeSeriesFromCollection)
 	})
-	r.Get("/franchise-state", c.getFranchiseState)
 	r.Get("/collection-views", c.listCollectionViews)
 	r.Get("/collection-views/smart/{filterId}/series", c.getSmartCollectionSeries)
 	r.Get("/collection-views/smart/{filterId}/snapshot-preview", c.previewSmartCollectionSnapshot)
@@ -196,21 +195,7 @@ func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 	r.Put("/smart-filters/{filterId}", c.updateSmartFilter)
 	r.Delete("/smart-filters/{filterId}", c.deleteSmartFilter)
 
-	// 有序阅读清单
-	r.Route("/reading-lists", func(r chi.Router) {
-		r.Get("/", c.listReadingLists)
-		r.Post("/", c.createReadingList)
-		r.Put("/{listId}", c.updateReadingList)
-		r.Delete("/{listId}", c.deleteReadingList)
-		r.Get("/{listId}/items", c.listReadingListItems)
-		r.Post("/{listId}/items", c.addReadingListItem)
-		r.Post("/{listId}/items/reorder", c.reorderReadingListItems)
-		r.Delete("/{listId}/items/{itemId}", c.removeReadingListItem)
-	})
-
-	// 系列关联
-	r.Delete("/relations/{relationId}", c.deleteSeriesRelation)
-	r.Put("/relations/{relationId}", c.updateSeriesRelation)
+	c.mountReadingLists(r)
 }
 
 // setupSeriesRoutes shares the host series subtree with reader and legacy routes.
@@ -218,7 +203,5 @@ func (c *organizationHTTP) setupSeriesRoutes(r chi.Router) {
 	r.Get("/{seriesId}/metadata-review", c.listSeriesMetadataReview)
 	r.Post("/bulk-edit", c.bulkEditSeries)
 	r.Put("/info/{seriesId}", c.updateSeriesInfo)
-	r.Get("/{seriesId}/relations", c.getSeriesRelations)
-	r.Get("/{seriesId}/franchise", c.getSeriesFranchise)
-	r.Post("/{seriesId}/relations", c.createSeriesRelation)
+	c.mountSeriesRelations(r)
 }

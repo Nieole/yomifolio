@@ -10,26 +10,38 @@ import (
 
 // FranchiseState describes the durable global projection, independently of notification delivery.
 type FranchiseState struct {
-	DesiredVersion int64  `json:"desired_version"`
-	AppliedVersion int64  `json:"applied_version"`
-	Available      bool   `json:"available"`
-	Stale          bool   `json:"stale"`
-	Status         string `json:"status"`
-	LastError      string `json:"last_error,omitempty"`
-	NextRetryAtMS  int64  `json:"next_retry_at_ms,omitempty"`
+	DesiredVersion int64           `json:"desired_version"`
+	AppliedVersion int64           `json:"applied_version"`
+	Available      bool            `json:"available"`
+	Stale          bool            `json:"stale"`
+	Status         FranchiseStatus `json:"status"`
+	LastError      string          `json:"last_error,omitempty"`
+	NextRetryAtMS  int64           `json:"next_retry_at_ms,omitempty"`
 }
+
+// FranchiseStatus is where the projection stands against the relations.
+type FranchiseStatus string
+
+const (
+	// FranchiseCurrent is a projection that reflects every relation change.
+	FranchiseCurrent FranchiseStatus = "current"
+	// FranchisePending is a projection behind the relations, its rebuild still to come.
+	FranchisePending FranchiseStatus = "pending"
+	// FranchiseFailed is a projection behind the relations whose last rebuild failed; it is retried.
+	FranchiseFailed FranchiseStatus = "failed"
+)
 
 func (s *Relations) FranchiseState(ctx context.Context) (FranchiseState, error) {
 	state, err := s.store.GetFranchiseRebuildState(ctx)
 	if err != nil {
 		return FranchiseState{}, err
 	}
-	result := FranchiseState{DesiredVersion: state.DesiredVersion, AppliedVersion: state.AppliedVersion, Available: state.HasSuccess != 0, Stale: state.DesiredVersion > state.AppliedVersion, LastError: state.LastError, NextRetryAtMS: state.NextRetryAtMs, Status: "current"}
+	result := FranchiseState{DesiredVersion: state.DesiredVersion, AppliedVersion: state.AppliedVersion, Available: state.HasSuccess != 0, Stale: state.DesiredVersion > state.AppliedVersion, LastError: state.LastError, NextRetryAtMS: state.NextRetryAtMs, Status: FranchiseCurrent}
 	if result.Stale {
-		result.Status = "pending"
+		result.Status = FranchisePending
 	}
 	if result.Stale && state.LastError != "" {
-		result.Status = "failed"
+		result.Status = FranchiseFailed
 	}
 	return result, nil
 }

@@ -2,13 +2,13 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"yomifolio/internal/seriescontext"
 
+	"yomifolio/internal/database"
 	"yomifolio/internal/organize"
+	"yomifolio/internal/seriescontext"
 )
 
 func TestFranchiseStateHTTPSeparatesUnavailableStaleFailedAndRepaired(t *testing.T) {
@@ -16,17 +16,12 @@ func TestFranchiseStateHTTPSeparatesUnavailableStaleFailedAndRepaired(t *testing
 	controller.relations = organize.NewRelations(store, func(func()) {})
 	controller.organizationHTTP.relations = controller.relations
 	controller.reader.context = seriescontext.New(store, controller.relations, controller.proposals, controller.taskEngine.engine)
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	reader := newRouteServer(t, controller).signIn("reader")
 	read := func() organize.FranchiseState {
 		t.Helper()
-		rec := httptest.NewRecorder()
-		controller.organizationHTTP.getFranchiseState(rec, httptest.NewRequest(http.MethodGet, "/api/franchise-state", nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("state HTTP%d: %s", rec.Code, rec.Body.String())
-		}
 		var state organize.FranchiseState
-		if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil {
-			t.Fatal(err)
-		}
+		reader.call(http.MethodGet, "/api/franchise-state", nil, http.StatusOK, &state)
 		return state
 	}
 	if initial := read(); initial.Available || !initial.Stale {

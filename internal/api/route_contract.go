@@ -91,6 +91,7 @@ func mountTypedFamilies(r chi.Router) {
 		// prefix once.
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)
+			(*organizationHTTP)(nil).mountSeriesRelations(r)
 		})
 		r.Route("/books", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountBookViews(r)
@@ -100,6 +101,8 @@ func mountTypedFamilies(r chi.Router) {
 		(*maintenanceHTTP)(nil).mountRebuilds(r)
 		(*contentHTTP)(nil).mountPageCache(r)
 		(*storageHTTP)(nil).mountStorageIO(r)
+		(*organizationHTTP)(nil).mountRelations(r)
+		(*organizationHTTP)(nil).mountReadingLists(r)
 	})
 }
 

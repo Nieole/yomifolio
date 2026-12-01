@@ -11,13 +11,10 @@ import (
 )
 
 func TestRelationWritesKeepFranchiseProtocolAndGraphIdentity(t *testing.T) {
-	c, store, _, _ := newTestController(t)
+	c, admin := relationRoutes(t)
+	store := c.store
 	libraryID, ids := seedFranchiseSeries(t, store, 3)
-	create := httptest.NewRecorder()
-	c.organizationHTTP.createSeriesRelation(create, requestWithRouteParam(http.MethodPost, "/api/series/1/relations", []byte(`{"target_series_id":`+strconv.FormatInt(ids[1], 10)+`}`), "seriesId", strconv.FormatInt(ids[0], 10)))
-	if create.Code != http.StatusCreated {
-		t.Fatalf("create %d: %s", create.Code, create.Body.String())
-	}
+	admin.call(http.MethodPost, seriesPath(ids[0], "/relations"), map[string]any{"target_series_id": ids[1]}, http.StatusCreated, nil)
 	c.runtime.WaitBackground()
 	snapshots := readFranchises(t, store)
 	if len(snapshots) != 1 {
@@ -28,11 +25,7 @@ func TestRelationWritesKeepFranchiseProtocolAndGraphIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	update := httptest.NewRecorder()
-	c.organizationHTTP.updateSeriesRelation(update, requestWithRouteParam(http.MethodPut, "/api/series/relations/1", []byte(`{"relation_type":"spinoff"}`), "relationId", strconv.FormatInt(list[0].ID, 10)))
-	if update.Code != http.StatusOK {
-		t.Fatalf("update %d: %s", update.Code, update.Body.String())
-	}
+	admin.call(http.MethodPut, "/api/relations/"+strconv.FormatInt(list[0].ID, 10), map[string]any{"relation_type": "spinoff"}, http.StatusOK, nil)
 	c.runtime.WaitBackground()
 	after := readFranchises(t, store)
 	if len(after) != 1 || after[0].ID != collectionID {
@@ -56,16 +49,9 @@ func TestRelationWritesKeepFranchiseProtocolAndGraphIdentity(t *testing.T) {
 	if mihon.Code != http.StatusOK || page.Total != 2 {
 		t.Fatalf("Mihon %d: %+v", mihon.Code, page)
 	}
-	graph := httptest.NewRecorder()
-	c.organizationHTTP.getLibraryFranchiseGraph(graph, requestWithRouteParam(http.MethodGet, "/api/libraries/1/franchise-graph", nil, "libraryId", strconv.FormatInt(libraryID, 10)))
-	var edges []struct {
-		ID   int64  `json:"id"`
-		Type string `json:"relation_type"`
-	}
-	if err := json.NewDecoder(graph.Body).Decode(&edges); err != nil {
-		t.Fatal(err)
-	}
-	if graph.Code != http.StatusOK || len(edges) != 1 || edges[0].Type != "spinoff" {
-		t.Fatalf("graph %d: %+v", graph.Code, edges)
+	var edges []FranchiseRelation
+	admin.call(http.MethodGet, "/api/libraries/"+strconv.FormatInt(libraryID, 10)+"/franchise", nil, http.StatusOK, &edges)
+	if len(edges) != 1 || edges[0].RelationType != "spinoff" {
+		t.Fatalf("graph %+v", edges)
 	}
 }

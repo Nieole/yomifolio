@@ -151,72 +151,6 @@ func TestCollectionRemoveSeriesAndDeleteHandlers(t *testing.T) {
 	}
 }
 
-func TestSeriesRelationHandlers(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	_, seriesA, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-	_, seriesB, _ := seedBookFixture(t, store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
-
-	body := []byte(`{"target_series_id":` + strconv.FormatInt(seriesB.ID, 10) + `,"relation_type":"spinoff"}`)
-	createReq := requestWithRouteParam(http.MethodPost, "/api/series/1/relations", body, "seriesId", strconv.FormatInt(seriesA.ID, 10))
-	createRec := httptest.NewRecorder()
-	controller.organizationHTTP.createSeriesRelation(createRec, createReq)
-
-	if createRec.Code != http.StatusCreated {
-		t.Fatalf("expected create relation 201, got %d", createRec.Code)
-	}
-
-	listRec := httptest.NewRecorder()
-	controller.organizationHTTP.getSeriesRelations(listRec, requestWithRouteParam(http.MethodGet, "/api/series/1/relations", nil, "seriesId", strconv.FormatInt(seriesA.ID, 10)))
-
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected list relations 200, got %d", listRec.Code)
-	}
-
-	var relations []SeriesRelation
-	if err := json.NewDecoder(listRec.Body).Decode(&relations); err != nil {
-		t.Fatalf("decode relations failed: %v", err)
-	}
-	if len(relations) != 1 {
-		t.Fatalf("expected 1 relation, got %d", len(relations))
-	}
-	if relations[0].TargetSeriesID != seriesB.ID || relations[0].RelationType != "spinoff" || relations[0].TargetSeriesName != seriesB.Name {
-		t.Fatalf("unexpected relation payload: %+v", relations[0])
-	}
-
-	reverseBody := []byte(`{"target_series_id":` + strconv.FormatInt(seriesA.ID, 10) + `,"relation_type":"sequel"}`)
-	reverseReq := requestWithRouteParam(http.MethodPost, "/api/series/2/relations", reverseBody, "seriesId", strconv.FormatInt(seriesB.ID, 10))
-	reverseRec := httptest.NewRecorder()
-	controller.organizationHTTP.createSeriesRelation(reverseRec, reverseReq)
-	if reverseRec.Code != http.StatusOK {
-		t.Fatalf("expected reverse duplicate relation 200, got %d body=%s", reverseRec.Code, reverseRec.Body.String())
-	}
-
-	var duplicateCount int
-	duplicateRow := controller.store.(*database.SqlStore).DB().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM series_relations WHERE (source_series_id = ? AND target_series_id = ?) OR (source_series_id = ? AND target_series_id = ?)`, seriesA.ID, seriesB.ID, seriesB.ID, seriesA.ID)
-	if err := duplicateRow.Scan(&duplicateCount); err != nil {
-		t.Fatalf("count duplicate relations failed: %v", err)
-	}
-	if duplicateCount != 1 {
-		t.Fatalf("expected reverse relation to reuse existing row, got %d rows", duplicateCount)
-	}
-
-	deleteRec := httptest.NewRecorder()
-	controller.organizationHTTP.deleteSeriesRelation(deleteRec, requestWithRouteParam(http.MethodDelete, "/api/series/relations/1", nil, "relationId", strconv.FormatInt(relations[0].ID, 10)))
-
-	if deleteRec.Code != http.StatusOK {
-		t.Fatalf("expected delete relation 200, got %d", deleteRec.Code)
-	}
-
-	var count int
-	row := controller.store.(*database.SqlStore).DB().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM series_relations WHERE source_series_id = ? AND target_series_id = ?`, seriesA.ID, seriesB.ID)
-	if err := row.Scan(&count); err != nil {
-		t.Fatalf("count relations failed: %v", err)
-	}
-	if count != 0 {
-		t.Fatalf("expected relation deleted, got %d rows", count)
-	}
-}
-
 func TestCollectionValidationHandlers(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
@@ -301,38 +235,6 @@ func TestCollectionValidationHandlers(t *testing.T) {
 			t.Fatalf("expected invalid series id 400, got %d", rec.Code)
 		}
 	})
-
-	t.Run("relation handlers validate route and payload", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		controller.organizationHTTP.getSeriesRelations(rec, requestWithRouteParam(http.MethodGet, "/api/series/bad/relations", nil, "seriesId", "bad"))
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("expected invalid series id 400, got %d", rec.Code)
-		}
-
-		rec = httptest.NewRecorder()
-		controller.organizationHTTP.createSeriesRelation(rec, requestWithRouteParam(http.MethodPost, "/api/series/bad/relations", []byte(`{"target_series_id":1}`), "seriesId", "bad"))
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("expected invalid source series id 400, got %d", rec.Code)
-		}
-
-		rec = httptest.NewRecorder()
-		controller.organizationHTTP.createSeriesRelation(rec, requestWithRouteParam(http.MethodPost, "/api/series/1/relations", []byte(`{}`), "seriesId", strconv.FormatInt(series.ID, 10)))
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("expected missing target_series_id 400, got %d", rec.Code)
-		}
-
-		rec = httptest.NewRecorder()
-		controller.organizationHTTP.createSeriesRelation(rec, requestWithRouteParam(http.MethodPost, "/api/series/1/relations", []byte(`{"target_series_id":`+strconv.FormatInt(series.ID, 10)+`}`), "seriesId", strconv.FormatInt(series.ID, 10)))
-		if rec.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("expected self relation 422, got %d", rec.Code)
-		}
-
-		rec = httptest.NewRecorder()
-		controller.organizationHTTP.deleteSeriesRelation(rec, requestWithRouteParam(http.MethodDelete, "/api/series/relations/bad", nil, "relationId", "bad"))
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("expected invalid relation id 400, got %d", rec.Code)
-		}
-	})
 }
 
 func withRouteParam(req *http.Request, key, value string) *http.Request {
@@ -359,16 +261,6 @@ func TestDeleteEndpointsReport404ForMissingResources(t *testing.T) {
 			"delete collection",
 			controller.organizationHTTP.deleteCollection,
 			requestWithRouteParam(http.MethodDelete, "/x", nil, "collectionId", "999999"),
-		},
-		{
-			"delete reading list",
-			controller.organizationHTTP.deleteReadingList,
-			requestWithRouteParam(http.MethodDelete, "/x", nil, "listId", "999999"),
-		},
-		{
-			"delete series relation",
-			controller.organizationHTTP.deleteSeriesRelation,
-			requestWithRouteParam(http.MethodDelete, "/x", nil, "relationId", "999999"),
 		},
 		{
 			"remove series from collection",

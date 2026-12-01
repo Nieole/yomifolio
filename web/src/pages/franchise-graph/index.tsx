@@ -20,7 +20,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { CustomNode } from './CustomNode';
-import type { FranchiseRelation } from '../series-detail/types';
+import type { FranchiseRelation } from '../../api/generated';
 
 // 图谱节点承载的业务数据形状（与 CustomNode 的 data 契约一致）。
 type FranchiseNodeData = {
@@ -252,7 +252,7 @@ export const FranchiseGraphPage: React.FC = () => {
         : `/api/series/${seriesId}/franchise`;
       const res = await fetch(endpoint, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       await throwIfNotOk(res);
-      const relations = ((await res.json()) as FranchiseRelation[] | null) || [];
+      const relations = (await res.json()) as FranchiseRelation[];
 
       // 节点级上限：>N 个节点的力导向图既不可读，其 O(N^2)×320 tick 布局又会冻结主线程。
       // 超限时按度数（连接数）保留最相关的 top-N 系列（单系列入口的当前系列始终保留），并提示已省略数量。

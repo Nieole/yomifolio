@@ -2,12 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
-
-interface FranchiseState {
-  available: boolean;
-  stale: boolean;
-  status: 'current' | 'pending' | 'failed';
-}
+import type { FranchiseState } from '../../api/generated';
 
 export function FranchiseRepairStatus({ isAdmin, onRepaired }: { isAdmin: boolean; onRepaired?: () => void }) {
   const { t } = useI18n();
