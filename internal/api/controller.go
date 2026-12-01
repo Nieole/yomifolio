@@ -9,15 +9,12 @@ import (
 	"net/url"
 	"os/exec"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/config"
 	"yomifolio/internal/taskcontrol"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type TaskRuntime struct {
@@ -155,10 +152,6 @@ func jsonResponse(w http.ResponseWriter, status int, data interface{}) {
 
 func jsonError(w http.ResponseWriter, status int, message string) {
 	jsonResponse(w, status, map[string]string{"error": message})
-}
-
-func parseID(r *http.Request, param string) (int64, error) {
-	return strconv.ParseInt(chi.URLParam(r, param), 10, 64)
 }
 
 type BulkUpdateSeriesRequest struct {

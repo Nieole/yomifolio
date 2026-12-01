@@ -193,7 +193,7 @@ func TestClaimRefreshesPacketsOlderThanThirtyDaysBeforeHandingThemOut(t *testing
 	if _, run := web.prefetch("{}"); run.Status != task.StatusCompleted {
 		t.Fatalf("first prefetch %+v", run)
 	}
-	if result := web.research(old, `{"query":"Custom One"}`, http.StatusOK); result.Status != "completed" {
+	if result := web.research(old, `{"query":"Custom One"}`, http.StatusAccepted); result.Status != "completed" {
 		t.Fatalf("research %+v", result)
 	}
 	clock.advance(20 * 24 * time.Hour)

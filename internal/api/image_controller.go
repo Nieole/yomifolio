@@ -36,7 +36,7 @@ type pageCacheStatsResponse struct {
 const pageImageCacheControl = "private, max-age=0, must-revalidate"
 
 func (c *contentHTTP) servePageImage(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return
@@ -370,7 +370,7 @@ func removeDirectoryContents(dir string) error {
 
 func (c *contentHTTP) serveCoverImage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return
@@ -429,7 +429,7 @@ func bookDownloadContentType(path string) string {
 // serveBookFile 将内容句柄映射为支持 Range 的原始归档附件。
 // 各路由分别执行会话或协议鉴权，路径由内容能力按书身份解析。
 func (c *contentHTTP) serveBookFile(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return
