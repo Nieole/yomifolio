@@ -1,0 +1,16 @@
+# 11: 统计、推荐、书签与阅读时长
+
+**What to build:** 仪表盘、统计、推荐、书签和阅读时长经 adapter 下发视图，前端换成生成类型；中文界面下这些页面的错误提示是中文。
+
+上下文见本目录 `spec.md`「读视图与字段约定」「拒绝目录与错误文案」。
+
+**Blocked by:** 04
+
+**Status:** ready-for-agent
+
+- [ ] 统计（仪表盘、时段、连续天数、热力图、阅读时长、最近阅读）、推荐、书签（读、加、删）、单书阅读时长与 `/reading-time` beacon 经 adapter 登记，移出未迁移名单。
+- [ ] beacon 的 CSRF 豁免保持不变，有测试证明。
+- [ ] 这些路由的错误改为拒绝行加中英文案键。
+- [ ] 前端仪表盘、洞察、书签等消费处改用生成类型，对应的手写类型删除。
+- [ ] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
+- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
