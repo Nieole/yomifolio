@@ -37,34 +37,29 @@ type CredentialRevoked struct {
 	Revoked bool `json:"revoked"`
 }
 
-func (c *administrationHTTP) administrator(r *http.Request) int64 {
-	user, _ := userFromContext(r.Context())
-	return user.ID
-}
-
 func (c *administrationHTTP) listMCPCredentials(r *http.Request) ([]delegated.Credential, error) {
-	return c.delegated.List(r.Context(), c.administrator(r))
+	return c.delegated.List(r.Context(), c.currentUserID(r))
 }
 
 // issueMCPCredential creates a credential and answers its secret, the only time it is shown.
 func (c *administrationHTTP) issueMCPCredential(r *http.Request, in delegated.Restrictions) (delegated.IssuedCredential, error) {
-	return c.delegated.Issue(r.Context(), c.administrator(r), in)
+	return c.delegated.Issue(r.Context(), c.currentUserID(r), in)
 }
 
 func (c *administrationHTTP) narrowMCPCredential(r *http.Request, in delegated.Restrictions) (delegated.Credential, error) {
-	return c.delegated.Narrow(r.Context(), c.administrator(r), chi.URLParam(r, "credentialId"), in)
+	return c.delegated.Narrow(r.Context(), c.currentUserID(r), chi.URLParam(r, "credentialId"), in)
 }
 
 func (c *administrationHTTP) revokeMCPCredential(r *http.Request) (CredentialRevoked, error) {
-	if err := c.delegated.Revoke(r.Context(), c.administrator(r), chi.URLParam(r, "credentialId")); err != nil {
+	if err := c.delegated.Revoke(r.Context(), c.currentUserID(r), chi.URLParam(r, "credentialId")); err != nil {
 		return CredentialRevoked{}, err
 	}
 	return CredentialRevoked{Revoked: true}, nil
 }
 
-// owner is the web administrator acting on the operation history, as the history attributes it.
-func (c *administrationHTTP) owner(r *http.Request) delegated.Subject {
-	return delegated.Subject{UserID: c.administrator(r)}
+// operationActor is the web administrator acting on the operation history, as the history attributes it.
+func (c *administrationHTTP) operationActor(r *http.Request) delegated.Subject {
+	return delegated.Subject{UserID: c.currentUserID(r)}
 }
 
 // listMetadataOperations pages the operation history newest first; series_id narrows it to one
@@ -82,29 +77,29 @@ func (c *administrationHTTP) listMetadataOperations(r *http.Request) (enrichment
 	if err != nil {
 		return enrichment.Page{}, err
 	}
-	return c.enrichment.List(r.Context(), c.owner(r), int64(series), int64(before), limit)
+	return c.enrichment.List(r.Context(), c.operationActor(r), int64(series), int64(before), limit)
 }
 
 func (c *administrationHTTP) getMetadataOperation(r *http.Request) (enrichment.Operation, error) {
-	return c.enrichment.Get(r.Context(), c.owner(r), chi.URLParam(r, "operationId"))
+	return c.enrichment.Get(r.Context(), c.operationActor(r), chi.URLParam(r, "operationId"))
 }
 
 // undoMetadataOperation reverses the operation the path names; the body's request_key makes a retry
 // replay the first answer.
 func (c *administrationHTTP) undoMetadataOperation(r *http.Request, in enrichment.UndoInput) (enrichment.Operation, error) {
 	in.OperationID = chi.URLParam(r, "operationId")
-	return c.enrichment.Undo(r.Context(), c.owner(r), in)
+	return c.enrichment.Undo(r.Context(), c.operationActor(r), in)
 }
 
 // cleanupMetadataOperation discards the undo material of the operation the path names; the body's
 // request_key makes a retry resume or replay it.
 func (c *administrationHTTP) cleanupMetadataOperation(r *http.Request, in enrichment.CleanupInput) (enrichment.CleanupResult, error) {
 	in.OperationID = chi.URLParam(r, "operationId")
-	return c.enrichment.Cleanup(r.Context(), c.owner(r), in)
+	return c.enrichment.Cleanup(r.Context(), c.operationActor(r), in)
 }
 
 func (c *administrationHTTP) inspectMetadataCleanup(r *http.Request) (enrichment.CleanupResult, error) {
-	return c.enrichment.InspectCleanup(r.Context(), c.owner(r), chi.URLParam(r, "cleanupId"))
+	return c.enrichment.InspectCleanup(r.Context(), c.operationActor(r), chi.URLParam(r, "cleanupId"))
 }
 
 // credentialRefusals answers credential management. A credential the administrator cannot reach
