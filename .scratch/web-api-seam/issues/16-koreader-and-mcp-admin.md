@@ -14,7 +14,7 @@
 - [x] KOReader 设备端点（`/koreader/*`）与 MCP 协议端点保持原样，有测试证明。
 - [x] 前端 KOReader 设置、MCP 设置页消费处改用生成类型，`features/koreader-settings` 里手写的类型删除。
 - [x] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
