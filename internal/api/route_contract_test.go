@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 189
+const unmigratedCeiling = 183
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -77,12 +77,7 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/collection-views/smart/{filterId}/snapshot-preview":                     true,
 	"GET /api/franchise-state":                                                        true,
 	"GET /api/health/report":                                                          true,
-	"GET /api/libraries":                                                              true,
-	"POST /api/libraries":                                                             true,
-	"DELETE /api/libraries/{libraryId}":                                               true,
-	"PUT /api/libraries/{libraryId}":                                                  true,
 	"POST /api/libraries/{libraryId}/ai-grouping":                                     true,
-	"POST /api/libraries/{libraryId}/cleanup":                                         true,
 	"POST /api/libraries/{libraryId}/external-libraries/session":                      true,
 	"GET /api/libraries/{libraryId}/external-libraries/session/{sessionId}":           true,
 	"GET /api/libraries/{libraryId}/external-libraries/session/{sessionId}/series":    true,
@@ -94,7 +89,6 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/libraries/{libraryId}/relocation-restoration/checks":                   true,
 	"POST /api/libraries/{libraryId}/relocation-restoration/release":                  true,
 	"GET /api/libraries/{libraryId}/relocation-source-roots":                          true,
-	"POST /api/libraries/{libraryId}/scan":                                            true,
 	"GET /api/libraries/{libraryId}/smart-filters/":                                   true,
 	"POST /api/libraries/{libraryId}/smart-filters/":                                  true,
 	"GET /api/mcp/cleanups/{cleanupId}":                                               true,

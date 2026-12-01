@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -206,8 +207,7 @@ func TestLibraryRootEditingRequiresRelocationOnlyWhenPopulated(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(map[string]any{"name": "unconfirmed rename", "path": target, "scan_mode": "none", "scan_interval": 60})
-		rec := httptest.NewRecorder()
-		c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/api/libraries/1", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+		rec := signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 		got, _ := store.GetLibrary(context.Background(), lib.ID)
 		if populated {
 			if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte("relocation_required")) || got.Path != lib.Path || got.Name != lib.Name {
@@ -448,17 +448,18 @@ func TestRelocationBlocksNewConflictingLibraryRootsUntilEffectsFinish(t *testing
 	case <-time.After(10 * time.Second):
 		t.Fatal("effects did not start")
 	}
+	admin := signedInRouter(t, c)
 	for _, create := range []bool{false, true} {
 		path := filepath.Join(target, "series", "new-child")
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(map[string]any{"name": "new root", "path": path, "scan_mode": "none", "scan_interval": 60})
-		rec := httptest.NewRecorder()
+		var rec *httptest.ResponseRecorder
 		if create {
-			c.families.library.createLibrary(rec, httptest.NewRequest(http.MethodPost, "/api/libraries", bytes.NewReader(body)))
+			rec = admin.send(http.MethodPost, "/api/libraries", body)
 		} else {
-			c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/api/libraries/2", body, "libraryId", strconv.FormatInt(other.ID, 10)))
+			rec = admin.send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", other.ID), body)
 		}
 		if rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("conflicting root allowed create=%v: %d %s", create, rec.Code, rec.Body.String())

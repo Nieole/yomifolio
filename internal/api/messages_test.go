@@ -1,10 +1,6 @@
 package api
 
-import (
-	"strings"
-	"testing"
-	"yomifolio/internal/application/libraries"
-)
+import "testing"
 
 // TestAPITextLocalization 验证后端 HTTP 响应文案表 apiText 的 locale 选择与回退语义，
 // 并强制 zh-CN 与 en-US 两张表 key 完全一致（防止新增文案时漏配一侧）。
@@ -31,33 +27,6 @@ func TestAPITextLocalization(t *testing.T) {
 	for k := range apiMessages["en-US"] {
 		if _, ok := apiMessages["zh-CN"][k]; !ok {
 			t.Errorf("zh-CN table missing key %q present in en-US", k)
-		}
-	}
-}
-
-// TestValidateLibraryRequestLocalized 验证资料库校验消息随 locale 本地化：
-// 默认中文、en-US 输出英文且不残留中文标点。
-func TestValidateLibraryRequestLocalized(t *testing.T) {
-	req := &libraries.ValidationError{Issues: []libraries.ValidationIssue{{Field: "name", Code: "library.validation.name_required"}, {Field: "path", Code: "library.validation.path_required"}}}
-
-	zh := localizeLibraryIssues("zh-CN", req)
-	if len(zh) == 0 {
-		t.Fatal("expected validation issues for empty request")
-	}
-	if zh[0].Message != "名称不能为空。" {
-		t.Fatalf("zh-CN first issue = %q, want 名称不能为空。", zh[0].Message)
-	}
-
-	en := localizeLibraryIssues("en-US", req)
-	if len(en) != len(zh) {
-		t.Fatalf("en-US issue count %d != zh-CN %d", len(en), len(zh))
-	}
-	if en[0].Message != "Name cannot be empty." {
-		t.Fatalf("en-US first issue = %q, want Name cannot be empty.", en[0].Message)
-	}
-	for _, iss := range en {
-		if strings.ContainsAny(iss.Message, "，。、：") {
-			t.Errorf("en-US issue still contains Chinese punctuation: %q", iss.Message)
 		}
 	}
 }

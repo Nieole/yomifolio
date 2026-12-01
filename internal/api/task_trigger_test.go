@@ -7,19 +7,16 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
-	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
 	"yomifolio/internal/scanner"
@@ -303,13 +300,12 @@ func TestInitialLibraryScanIsVisible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("序列化建库请求失败: %v", err)
 	}
-	rec := httptest.NewRecorder()
-	controller.families.library.createLibrary(rec, httptest.NewRequest(http.MethodPost, "/api/libraries", bytes.NewReader(payload)))
+	rec := signedInRouter(t, controller).send(http.MethodPost, "/api/libraries", payload)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("建库返回 %d: %s", rec.Code, rec.Body.String())
 	}
 
-	var created libraries.SaveResult
+	var created LibrarySaveResult
 	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
 		t.Fatalf("解析建库响应失败: %v", err)
 	}

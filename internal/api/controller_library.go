@@ -2,121 +2,133 @@ package api
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
+	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/application/libraries"
-	"yomifolio/internal/config"
 	"yomifolio/internal/database"
 	"yomifolio/internal/task"
 )
 
-type deleteLibraryResponse struct {
-	libraries.DeleteResult
-	Error  string `json:"error,omitempty"`
-	Code   string `json:"code,omitempty"`
-	Status string `json:"status,omitempty"`
+// mountLibraries serves library administration: the list every signed-in reader sees, and the
+// administrator's saves, deletions, scans and cleanups.
+func (c *libraryHTTP) mountLibraries(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/libraries", http.StatusOK, libraryRefusals, c.listLibraries)
+	jsonBodyRoute(r, http.MethodPost, "/libraries", http.StatusCreated, libraryRefusals, c.createLibrary)
+	jsonBodyRoute(r, http.MethodPut, "/libraries/{libraryId}", http.StatusOK, libraryRefusals, c.updateLibrary)
+	jsonRoute(r, http.MethodDelete, "/libraries/{libraryId}", http.StatusOK, libraryDeleteRefusals, c.deleteLibrary)
+	jsonRoute(r, http.MethodPost, "/libraries/{libraryId}/scan", http.StatusAccepted, libraryRefusals, c.scanLibrary)
+	jsonRoute(r, http.MethodPost, "/libraries/{libraryId}/cleanup", http.StatusAccepted, libraryRefusals, c.cleanupLibrary)
 }
 
-func (c *libraryHTTP) deleteLibrary(w http.ResponseWriter, r *http.Request) {
+// LibrarySettings are a library's own settings, as the administrator saves them.
+type LibrarySettings struct {
+	ID                  int64      `json:"id"`
+	Name                string     `json:"name"`
+	Path                string     `json:"path"`
+	ScanMode            string     `json:"scan_mode"`
+	KOReaderSyncEnabled bool       `json:"koreader_sync_enabled"`
+	ScanInterval        int64      `json:"scan_interval"`
+	ScanFormats         string     `json:"scan_formats"`
+	CreatedAt           *time.Time `json:"created_at"`
+}
+
+func librarySettings(lib database.Library) LibrarySettings {
+	settings := LibrarySettings{ID: lib.ID, Name: lib.Name, Path: lib.Path, ScanMode: lib.ScanMode, KOReaderSyncEnabled: lib.KoreaderSyncEnabled, ScanInterval: lib.ScanInterval, ScanFormats: lib.ScanFormats}
+	if lib.CreatedAt.Valid {
+		settings.CreatedAt = &lib.CreatedAt.Time
+	}
+	return settings
+}
+
+// LibraryView is a listed library: its settings, and whether relocation protection holds it.
+type LibraryView struct {
+	LibrarySettings
+	RelocationProtected bool `json:"relocation_protected"`
+}
+
+func (c *libraryHTTP) listLibraries(r *http.Request) ([]LibraryView, error) {
 	ctx := r.Context()
-	libraryID, err := parseID(r, "libraryId")
+	libs, err := c.store.ListLibraries(ctx)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return nil, err
 	}
-
-	result, err := c.libraryManagement.Delete(ctx, libraryID)
-	if err != nil {
-		status, code, message := http.StatusInternalServerError, "library_delete_failed", "Failed to delete library"
-		switch {
-		case errors.Is(err, task.ErrLibraryUnavailable):
-			status, code, message = http.StatusConflict, "library_busy", "Library is in use"
-		case errors.Is(err, sql.ErrNoRows):
-			status, code, message = http.StatusNotFound, "library_not_found", "Library not found"
-		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-			status, code, message = http.StatusRequestTimeout, "library_delete_cancelled", "Library deletion was cancelled"
+	views := make([]LibraryView, 0, len(libs))
+	for _, lib := range libs {
+		protection, err := c.store.LibraryRelocationProtection(ctx, lib.ID)
+		if err != nil {
+			return nil, err
 		}
-		jsonResponse(w, status, deleteLibraryResponse{DeleteResult: result, Error: message, Code: code})
-		return
+		views = append(views, LibraryView{LibrarySettings: librarySettings(lib), RelocationProtected: protection != nil})
 	}
-	jsonResponse(w, http.StatusOK, deleteLibraryResponse{DeleteResult: result, Status: "deleted"})
+	return views, nil
 }
 
-type CreateLibraryRequest = libraries.CreateInput
-type UpdateLibraryRequest = libraries.UpdateInput
-
-func localizeLibraryIssues(locale string, validation *libraries.ValidationError) []config.ValidationIssue {
-	issues := make([]config.ValidationIssue, 0, len(validation.Issues))
-	for _, issue := range validation.Issues {
-		issues = append(issues, config.ValidationIssue{Field: issue.Field, Message: apiText(locale, issue.Code), Severity: "error"})
-	}
-	return issues
-}
-
-func writeLibrarySaveError(w http.ResponseWriter, r *http.Request, err error) {
-	var validation *libraries.ValidationError
-	var busy *task.LibraryBusyError
-	switch {
-	case errors.As(err, &validation):
-		jsonResponse(w, http.StatusUnprocessableEntity, map[string]any{"error": "Library validation failed", "validation": config.ValidationResult{Valid: false, Issues: localizeLibraryIssues(requestLocale(r), validation)}})
-	case errors.Is(err, libraries.ErrRelocationRequired):
-		jsonResponse(w, http.StatusConflict, map[string]string{"code": "relocation_required", "error": "Use library path relocation to preserve existing records"})
-	case errors.Is(err, libraries.ErrRelocationProtected):
-		writeRelocationProtected(w)
-	case errors.As(err, &busy):
-		w.Header().Set("Retry-After", "1")
-		jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "Library is temporarily unavailable", "code": "library_unavailable", "conflicts": busy.Conflicts})
-	case errors.Is(err, task.ErrLibraryUnavailable):
-		writeLibraryUnavailable(w)
-	case errors.Is(err, sql.ErrNoRows):
-		jsonError(w, http.StatusNotFound, "Library not found")
-	default:
-		jsonError(w, http.StatusInternalServerError, "Failed to save library")
-	}
-}
-
-func (c *libraryHTTP) createLibrary(w http.ResponseWriter, r *http.Request) {
-	var req CreateLibraryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
-	if req.Name == "" || req.Path == "" {
-		jsonError(w, http.StatusBadRequest, "Name and Path are required")
-		return
-	}
-	result, err := c.libraryManagement.Create(r.Context(), req)
-	if err != nil {
-		writeLibrarySaveError(w, r, err)
-		return
-	}
-	jsonResponse(w, http.StatusCreated, result)
-}
-
-func (c *libraryHTTP) updateLibrary(w http.ResponseWriter, r *http.Request) {
+// deleteLibrary deletes a library as mm-adr-0013 lays out. Whether it is deleted or kept, the answer
+// carries the deletion's facts: runs whose cancellation was requested, runs that exited, and what still
+// holds the library.
+func (c *libraryHTTP) deleteLibrary(r *http.Request) (LibraryDeletion, error) {
 	id, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return LibraryDeletion{}, err
 	}
-	var req UpdateLibraryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
-	if req.Name == "" || req.Path == "" {
-		jsonError(w, http.StatusBadRequest, "Name and Path are required")
-		return
-	}
-	result, err := c.libraryManagement.Update(r.Context(), id, req)
+	result, err := c.libraryManagement.Delete(r.Context(), id)
 	if err != nil {
-		writeLibrarySaveError(w, r, err)
-		return
+		slog.WarnContext(r.Context(), "library not deleted", "library_id", id, "err", err)
+		return LibraryDeletion(result), &libraryNotDeleted{result: LibraryDeletion(result), err: err}
 	}
-	jsonResponse(w, http.StatusOK, result)
+	return LibraryDeletion(result), nil
+}
+
+// LibraryDeletion is what a library deletion did, whether it deleted the library or kept it.
+type LibraryDeletion libraries.DeleteResult
+
+// LibrarySaveResult is a saved library's settings and what saving set going: file watching, the
+// first scan of a new library, and the browsers' refresh.
+type LibrarySaveResult struct {
+	LibrarySettings
+	Saved            bool                         `json:"saved"`
+	Watching         string                       `json:"watching"`
+	InitialScan      *libraries.InitialScanResult `json:"initial_scan,omitempty"`
+	RefreshRequested bool                         `json:"refresh_requested"`
+	Warnings         []string                     `json:"warnings"`
+}
+
+func librarySaveResult(result libraries.SaveResult) LibrarySaveResult {
+	return LibrarySaveResult{LibrarySettings: librarySettings(result.Library), Saved: result.Saved, Watching: result.Watching, InitialScan: result.InitialScan, RefreshRequested: result.RefreshRequested, Warnings: result.Warnings}
+}
+
+// LibraryInput is the settings the administrator saves a library with. An omitted KOReader sync is on
+// for a new library and unchanged for an existing one.
+type LibraryInput struct {
+	Name                string `json:"name"`
+	Path                string `json:"path"`
+	ScanMode            string `json:"scan_mode"`
+	KOReaderSyncEnabled *bool  `json:"koreader_sync_enabled,omitempty"`
+	ScanInterval        int64  `json:"scan_interval"`
+	ScanFormats         string `json:"scan_formats"`
+}
+
+func (c *libraryHTTP) createLibrary(r *http.Request, in LibraryInput) (LibrarySaveResult, error) {
+	result, err := c.libraryManagement.Create(r.Context(), libraries.CreateInput(in))
+	if err != nil {
+		return LibrarySaveResult{}, err
+	}
+	return librarySaveResult(result), nil
+}
+
+func (c *libraryHTTP) updateLibrary(r *http.Request, in LibraryInput) (LibrarySaveResult, error) {
+	id, err := parseID(r, "libraryId")
+	if err != nil {
+		return LibrarySaveResult{}, err
+	}
+	result, err := c.libraryManagement.Update(r.Context(), id, libraries.UpdateInput(in))
+	if err != nil {
+		return LibrarySaveResult{}, err
+	}
+	return librarySaveResult(result), nil
 }
 
 // launchLibraryScanTask adapts legacy callers to the application scan use case.
@@ -145,44 +157,60 @@ func scanCoalescedNoticeCode(launched task.Launched, force bool, trigger task.Tr
 	return "library.scan.force_coalesced"
 }
 
+// LibraryRunOutcome says whether starting a library run queued a new run or merged into the one
+// already queued for the same work.
+type LibraryRunOutcome string
+
+const (
+	LibraryRunStarted   LibraryRunOutcome = "started"
+	LibraryRunCoalesced LibraryRunOutcome = "coalesced"
+)
+
+// LibraryRunStart answers a library scan or cleanup the administrator started: the run that does the
+// work, which is the queued one when this start merged into it.
+type LibraryRunStart struct {
+	RunID   int64             `json:"run_id"`
+	Outcome LibraryRunOutcome `json:"outcome"`
+	// Message, in the interface language, says why the run is not what was asked for; see
+	// scanCoalescedNoticeCode for the one start that has one.
+	Message string `json:"message,omitempty"`
+}
+
+func libraryRunStart(launched task.Launched) LibraryRunStart {
+	start := LibraryRunStart{RunID: launched.Run.ID, Outcome: LibraryRunStarted}
+	if launched.Coalesced {
+		start.Outcome = LibraryRunCoalesced
+	}
+	return start
+}
+
 // scanLibrary 是手动扫描端点。它走 startLibraryScanRun 而不是那层薄壳，因为这里有人在等答案。
 //
 // 这个库已经排着一条扫描时，本次发起被**合并**进那一条：本次的声明与任务体一起作废，跑的是
 // 先排上那份。带着**强制**来的用户因此什么都没得到——他要的重扫并没有发生，而排在前面那条
-// 不是强制的。这一种回一句说明，其余照常回「已发起」。
+// 不是强制的。这一种回一句说明，其余只回运行与结果。
 //
 // 合并的语义在这里一个字不改：不顶替排队那条的声明、不新建第二条运行、不把**强制**立成**变体**。
 // 变了的只有这次发起交回给用户的那句话。
-func (c *libraryHTTP) scanLibrary(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+func (c *libraryHTTP) scanLibrary(r *http.Request) (LibraryRunStart, error) {
 	libID, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return LibraryRunStart{}, err
 	}
-
-	lib, err := c.store.GetLibrary(ctx, libID)
+	lib, err := c.store.GetLibrary(r.Context(), libID)
 	if err != nil {
-		jsonError(w, http.StatusNotFound, "Library not found")
-		return
+		return LibraryRunStart{}, err
 	}
-
-	forceParam := r.URL.Query().Get("force")
-	isForce := forceParam == "true"
+	isForce := r.URL.Query().Get("force") == "true"
 	launched, err := c.startLibraryScanRun(lib, isForce, task.TriggerManual)
 	if err != nil {
-		writeTaskLaunchError(w, err, "A library scan is already running", "Failed to start library scan")
-		return
+		return LibraryRunStart{}, err
 	}
+	start := libraryRunStart(launched)
 	if code := scanCoalescedNoticeCode(launched, isForce, task.TriggerManual); code != "" {
-		jsonResponse(w, http.StatusOK, map[string]string{
-			"status":  "Scan coalesced",
-			"message": apiText(requestLocale(r), code),
-		})
-		return
+		start.Message = apiText(requestLocale(r), code)
 	}
-
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "Scan initiated"})
+	return start, nil
 }
 
 // launchSeriesScanTask adapts legacy series inputs to the application use case.
@@ -207,12 +235,6 @@ func (c *libraryHTTP) scanSeries(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]string{"status": "Scan initiated"})
 }
 
-// launchCleanupLibraryTask adapts legacy inputs to protected application cleanup.
-func (c *libraryHTTP) launchCleanupLibraryTask(libraryID int64, trigger task.Trigger) error {
-	_, err := c.startCleanupLibraryRun(libraryID, trigger)
-	return err
-}
-
 // startCleanupLibraryRun exposes the shared cleanup launch result.
 func (c *libraryHTTP) startCleanupLibraryRun(libraryID int64, trigger task.Trigger) (task.Launched, error) {
 	launched, err := c.scans.CleanupLibrary(libraryID, trigger)
@@ -228,16 +250,14 @@ func (c *libraryHTTP) runWatchedLibraryCleanup(ctx context.Context, libraryID in
 	return c.scans.WatchCleanup(ctx, libraryID)
 }
 
-func (c *libraryHTTP) cleanupLibrary(w http.ResponseWriter, r *http.Request) {
+func (c *libraryHTTP) cleanupLibrary(r *http.Request) (LibraryRunStart, error) {
 	libraryID, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return LibraryRunStart{}, err
 	}
-	if err := c.launchCleanupLibraryTask(libraryID, task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A library cleanup is already running", "Failed to start library cleanup")
-		return
+	launched, err := c.startCleanupLibraryRun(libraryID, task.TriggerManual)
+	if err != nil {
+		return LibraryRunStart{}, err
 	}
-
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "Cleanup initiated"})
+	return libraryRunStart(launched), nil
 }

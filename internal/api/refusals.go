@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/database"
+	"yomifolio/internal/task"
 )
 
 // refusal is one row of a refusal table: the domain error it answers and the answer.
@@ -38,18 +39,25 @@ type refusalTable []refusal
 // answer's JSON object.
 type refusalDetail struct {
 	view reflect.Type
-	// of reads the detail off the refused error; ok is false when the error does not carry it.
-	of func(err error) (detail any, ok bool)
+	// of reads the detail off the refused error, with its texts in the interface language locale; ok
+	// is false when the error does not carry it.
+	of func(err error, locale string) (detail any, ok bool)
 }
 
 // detailOf declares a refusal's detail as a D read with view off the E in the refused error's chain
 // (errors.As). A refused error without an E answers the zero D. D must be a struct whose fields do
 // not use the names code and error.
 func detailOf[E error, D any](view func(E) D) *refusalDetail {
-	return &refusalDetail{view: reflect.TypeFor[D](), of: func(err error) (any, bool) {
+	return localizedDetailOf(func(carried E, _ string) D { return view(carried) })
+}
+
+// localizedDetailOf is detailOf for a detail that carries texts: view also gets the request's
+// interface language.
+func localizedDetailOf[E error, D any](view func(E, string) D) *refusalDetail {
+	return &refusalDetail{view: reflect.TypeFor[D](), of: func(err error, locale string) (any, bool) {
 		var carried E
 		if errors.As(err, &carried) {
-			return view(carried), true
+			return view(carried, locale), true
 		}
 		var zero D
 		return zero, false
@@ -62,7 +70,7 @@ func (row refusal) matches(err error) bool {
 		return errors.Is(err, row.err)
 	}
 	if row.detail != nil {
-		_, ok := row.detail.of(err)
+		_, ok := row.detail.of(err, "")
 		return ok
 	}
 	return false
@@ -85,8 +93,19 @@ var sharedRefusals = refusalTable{
 	{err: errInvalidBody, status: http.StatusBadRequest, code: "invalid_body", message: "request.invalid_body"},
 	{err: errInvalidQuery, status: http.StatusBadRequest, code: "invalid_query", message: "request.invalid_query"},
 	{err: database.ErrLibraryProtected, status: http.StatusConflict, code: "relocation_protected", message: "relocation.protected"},
-	{err: errLibraryUnavailable, status: http.StatusServiceUnavailable, code: "library_unavailable", message: "library.unavailable", retryAfter: 1},
+	{err: errLibraryUnavailable, status: http.StatusServiceUnavailable, code: "library_unavailable", message: "library.unavailable", retryAfter: 1, detail: detailOf(libraryOccupancy)},
 	{err: errTaskAlreadyRunning, status: http.StatusConflict, code: "task_already_running", message: "task.already_running"},
+}
+
+// LibraryOccupancy is what holds a temporarily unavailable library: the reads and runs that must end
+// first. It is empty when the library is closed for another reason, such as a deletion or relocation
+// in progress.
+type LibraryOccupancy struct {
+	Conflicts []task.LibraryConflict `json:"conflicts"`
+}
+
+func libraryOccupancy(busy *task.LibraryBusyError) LibraryOccupancy {
+	return LibraryOccupancy{Conflicts: busy.Conflicts}
 }
 
 // internalRefusal answers an error no table names. It carries no message: what failed stays in the
@@ -113,12 +132,13 @@ func (t *typedRoute) refuse(w http.ResponseWriter, r *http.Request, err error) {
 		slog.ErrorContext(r.Context(), "json route failed", "method", r.Method, "route", chi.RouteContext(r.Context()).RoutePattern(), "err", err)
 		row = internalRefusal
 	}
+	locale := requestLocale(r)
 	body := refusalBody{Code: row.code}
 	if row.message != "" {
-		body.Error = apiText(requestLocale(r), row.message)
+		body.Error = apiText(locale, row.message)
 	}
 	if row.detail != nil {
-		body.Detail, _ = row.detail.of(err)
+		body.Detail, _ = row.detail.of(err, locale)
 	}
 	if row.retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(row.retryAfter))
