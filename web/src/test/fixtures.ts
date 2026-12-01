@@ -9,6 +9,7 @@ import type {
   FranchiseState,
   ReadingListItemView,
   ReadingListSummary,
+  ReadMarkResult,
   RunSnapshot,
   SeriesContextResponse,
   SeriesRelation,
@@ -68,6 +69,11 @@ export function volumeSummary(name: string, books: BookView[]): SeriesVolumeSumm
     cover_book_id: books.find((book) => book.has_cover)?.id ?? null,
     book_ids: books.map((book) => book.id),
   };
+}
+
+/** readMarkResult 是一次标记阅读状态写进了 committed 这几本书、没有活动记录失败的答复。 */
+export function readMarkResult(committed: number[] = [], fields: Partial<ReadMarkResult> = {}): ReadMarkResult {
+  return { updated: committed.length, committed_book_ids: committed, warnings: 0, ...fields };
 }
 
 /** runSnapshot 是系列 1 上一次失败了的扫描运行。 */

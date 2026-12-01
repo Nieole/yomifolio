@@ -22,7 +22,7 @@ func TestSyncPositionsKeepsOrderAndIndependentResults(t *testing.T) {
 		{UserID: uid, BookID: bid, Page: 15, OccurredAt: &at},
 		{UserID: uid, BookID: bid, Page: 10, OccurredAt: &later, FactID: "same-page"},
 	})
-	want := []string{"updated", "invalid", "not_found", "updated", "skipped_stale", "skipped_unchanged"}
+	want := []reading.SyncStatus{"updated", "invalid", "not_found", "updated", "skipped_stale", "skipped_unchanged"}
 	if len(results) != len(want) {
 		t.Fatalf("results=%+v", results)
 	}
