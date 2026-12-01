@@ -13,6 +13,7 @@
 - 系列识别相关的错误提示（待人工页的各项决定、系列详情页的识别页签、手动搜索挑中条目、证据包预取）随界面语言显示，参数不合法、请求格式不对时提示一致；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文。预取被拒绝时提示原因（如资料库暂时不可用）。
 - 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页会自己刷新，新书直接出现，不用手动刷新页面。
 - 网络断开又恢复后，书架和系列页会自己刷新一次，补上断线期间别人或后台做的改动。
+- 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
 
 **`/api` 脚本**
 
@@ -20,6 +21,10 @@
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。
+- 资料库删除结果改用 `code` 判别：`DELETE /api/libraries/{id}` 成功回 `200` 与删除结果（`deleted: true`），不再带 `status: "deleted"`；没删成时回 `library_busy`（409）、`library_delete_cancelled`（408）、`library_delete_failed`（500）或 `library_not_found`（404），前三种照旧带取消、退出与占用的事实（`cancellation_requested`、`exited_runs`、`conflicts`、`drain_timed_out` 等）。
+- 资料库保存（`POST /api/libraries`、`PUT /api/libraries/{id}`）被拒：设置有误回 `422` `library_invalid`，字段问题在 `issues: [{field, message}]`，不再在 `validation` 里；缺名称或路径也回它，不再是 `400`。资料库暂时被占用回 `503` `library_unavailable` 与 `Retry-After: 1`，`conflicts` 列出占着它的阅读与运行，没有可列的时为空数组；别的接口回 `library_unavailable` 时同样带 `conflicts`。
+- 资料库列表与保存结果里的 `created_at` 由 `{Time, Valid}` 改为时间字符串或 `null`，保存结果的 `warnings` 总是数组。
+- `POST /api/libraries/{id}/scan` 与 `/cleanup` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体由 `{"status":"Scan initiated"}` 这类英文句子改为 `{run_id, outcome}`：`outcome` 为 `started`，或在并进已排队的同一运行时为 `coalesced`；强制扫描并进不带强制的排队扫描时照旧带 `message`。同类任务已在运行时回 `409` `task_already_running`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

@@ -2,7 +2,8 @@ import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
-import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import type { LibraryRunStart } from '../api/generated';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { Library, SearchHit } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
@@ -44,7 +45,7 @@ export default function Layout() {
     const { t } = useI18n();
     const [deleteLibraryTarget, setDeleteLibraryTarget] = useState<Library | null>(null);
     const [relocationTarget, setRelocationTarget] = useState<string | undefined>();
-    const [relocationLibraryID, setRelocationLibraryID] = useState<string | null>(null);
+    const [relocationLibraryID, setRelocationLibraryID] = useState<number | null>(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(() => {
         try {
@@ -166,7 +167,7 @@ export default function Layout() {
     useEffect(() => {
         const openAddLibrary = () => setShowAddModal(true);
         const openEditLibrary = (event: Event) => {
-            const customEvent = event as CustomEvent<{ libraryId?: string | number }>;
+            const customEvent = event as CustomEvent<{ libraryId?: number }>;
             if (customEvent.detail?.libraryId != null) {
                 openEditLibraryModal(customEvent.detail.libraryId);
             }
@@ -188,7 +189,7 @@ export default function Layout() {
         onNavigate: navigate,
     });
 
-    const handleScanLibrary = async (id: string, force: boolean = false) => {
+    const handleScanLibrary = async (id: number, force: boolean = false) => {
         try {
             const res = await fetch(`/api/libraries/${id}/scan${query({ force })}`, {
                 method: 'POST',
@@ -196,18 +197,18 @@ export default function Layout() {
                 signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             });
             await throwIfNotOk(res);
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json()) as LibraryRunStart;
             // 不必手动刷新界面，后端的 SSE 会通过 onmessage 广播数据到达
             // 后端带回一句话时以它为准：这个库已经排着一次扫描的话，本次强制重扫会被并进那一次，
             // 而那一次不是强制的——此时说「已提交」就是骗人。其余情况后端不带话，用本地这两句。
-            showToast(libraries.find((item) => String(item.id) === id)?.relocation_protected ? t('relocation.protection.manualScan') : data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success');
+            showToast(libraries.find((item) => item.id === id)?.relocation_protected ? t('relocation.protection.manualScan') : data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success');
         } catch (error) {
             console.error("Trigger scan failed", error);
-            showToast(t('layout.toast.scanFailed'), 'error');
+            showToast(getApiErrorMessage(error, t('layout.toast.scanFailed')), 'error');
         }
     };
 
-    const handleCleanupLibrary = async (id: string) => {
+    const handleCleanupLibrary = async (id: number) => {
         try {
             const res = await fetch(`/api/libraries/${id}/cleanup`, {
                 method: 'POST',
@@ -218,12 +219,11 @@ export default function Layout() {
             showToast(t('layout.toast.cleanupQueued'), 'success');
         } catch (error) {
             console.error("Trigger cleanup failed", error);
-            const protectedLibrary = errorCode(error) === 'relocation_protected';
-            showToast(t(protectedLibrary ? 'relocation.protection.explanation' : 'layout.toast.cleanupFailed'), 'error');
+            showToast(getApiErrorMessage(error, t('layout.toast.cleanupFailed')), 'error');
         }
     };
 
-    const handleAIGrouping = async (id: string) => {
+    const handleAIGrouping = async (id: number) => {
         try {
             const res = await fetch(`/api/libraries/${id}/ai-grouping`, {
                 method: 'POST',
@@ -541,7 +541,7 @@ export default function Layout() {
                                     to={`/library/${lib.id}`}
                                     onClick={() => setIsSidebarOpen(false)}
                                     title={isDesktopSidebarCollapsed ? lib.name : undefined}
-                                    className={`w-full flex justify-between items-center group px-3 py-2.5 rounded-lg transition-colors duration-200 ${libId === String(lib.id)
+                                    className={`w-full flex justify-between items-center group px-3 py-2.5 rounded-lg transition-colors duration-200 ${Number(libId) === lib.id
                                         ? 'bg-komgaPrimary/10 text-komgaPrimary font-medium'
                                         : 'text-gray-300 hover:bg-gray-800 hover:text-white'
                                         } ${isDesktopSidebarCollapsed ? 'md:justify-center md:px-0' : ''}`}
@@ -607,7 +607,7 @@ export default function Layout() {
                                                         e.stopPropagation();
                                                         setOpenLibraryMenu(null);
                                                         setRelocationTarget(undefined);
-                                                        setRelocationLibraryID(String(lib.id));
+                                                        setRelocationLibraryID(lib.id);
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-komgaPrimary hover:text-white transition-colors"
                                                 >
@@ -619,7 +619,7 @@ export default function Layout() {
                                                         e.preventDefault();
                                                         e.stopPropagation();
                                                         setOpenLibraryMenu(null);
-                                                        handleScanLibrary(String(lib.id), false);
+                                                        handleScanLibrary(lib.id, false);
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-komgaPrimary hover:text-white transition-colors"
                                                 >
@@ -636,7 +636,7 @@ export default function Layout() {
                                                             description: t('layout.libraryActions.confirmFullScanDescription'),
                                                             confirmLabel: t('layout.libraryActions.confirmRun'),
                                                             tone: 'warning',
-                                                            onConfirm: () => handleScanLibrary(String(lib.id), true),
+                                                            onConfirm: () => handleScanLibrary(lib.id, true),
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-orange-500 hover:text-white transition-colors"
@@ -654,7 +654,7 @@ export default function Layout() {
                                                             description: t('layout.libraryActions.confirmPrefetchDescription'),
                                                             confirmLabel: t('layout.libraryActions.startPrefetch'),
                                                             tone: 'primary',
-                                                            onConfirm: () => { void startPrefetch(Number(lib.id)); },
+                                                            onConfirm: () => { void startPrefetch(lib.id); },
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-green-500 hover:text-white transition-colors"
@@ -672,7 +672,7 @@ export default function Layout() {
                                                             description: t('layout.libraryActions.confirmCleanupDescription'),
                                                             confirmLabel: t('layout.libraryActions.confirmCleanup'),
                                                             tone: 'warning',
-                                                            onConfirm: () => handleCleanupLibrary(String(lib.id)),
+                                                            onConfirm: () => handleCleanupLibrary(lib.id),
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-yellow-500 hover:text-white transition-colors"
@@ -690,7 +690,7 @@ export default function Layout() {
                                                             description: t('layout.libraryActions.confirmAiGroupingDescription'),
                                                             confirmLabel: t('layout.libraryActions.startCompute'),
                                                             tone: 'warning',
-                                                            onConfirm: () => handleAIGrouping(String(lib.id)),
+                                                            onConfirm: () => handleAIGrouping(lib.id),
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-komgaPrimary hover:bg-komgaPrimary hover:text-white transition-colors"

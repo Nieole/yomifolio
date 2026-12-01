@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import type { LibraryConflict, LibraryIssue } from '../../api/generated';
 
 export interface LibraryFormValues {
   name: string;
@@ -7,6 +8,13 @@ export interface LibraryFormValues {
   koreaderSyncEnabled: boolean;
   scanInterval: number;
   scanFormats: string;
+}
+
+// LibrarySaveFailure 是一次被拒的保存：按界面语言的说明，加上拒绝详情里的字段问题或占着资料库的阅读与运行。
+export interface LibrarySaveFailure {
+  message: string;
+  issues: LibraryIssue[];
+  conflicts: LibraryConflict[];
 }
 
 // LibraryFormBindings 的形状与 LibraryFormModal 的受控 props 一一对应，
@@ -19,6 +27,7 @@ export interface LibraryFormBindings {
   scanInterval: number;
   scanFormats: string;
   submitting: boolean;
+  failure: LibrarySaveFailure | null;
   onNameChange: (value: string) => void;
   onPathChange: (value: string) => void;
   onScanModeChange: (value: string) => void;
@@ -31,6 +40,8 @@ export interface LibraryFormState {
   values: LibraryFormValues;
   submitting: boolean;
   setSubmitting: (value: boolean) => void;
+  // setFailure 记下这份草稿上一次保存被拒的说明；再提交或 reset 时清掉。
+  setFailure: (value: LibrarySaveFailure | null) => void;
   // reset 用于「打开编辑弹窗时载入这一行的值」与「新增成功后清空」。
   reset: (next: LibraryFormValues) => void;
   setPath: (value: string) => void;
@@ -43,8 +54,9 @@ export interface LibraryFormState {
 export function useLibraryForm(initial: LibraryFormValues): LibraryFormState {
   const [values, setValues] = useState<LibraryFormValues>(initial);
   const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState<LibrarySaveFailure | null>(null);
 
-  const reset = useCallback((next: LibraryFormValues) => setValues(next), []);
+  const reset = useCallback((next: LibraryFormValues) => { setValues(next); setFailure(null); }, []);
   // setPath 单独暴露：目录选择器选中当前目录时只改路径，不碰其他字段。
   const setPath = useCallback((value: string) => setValues((prev) => ({ ...prev, path: value })), []);
   const setScanFormats = useCallback(
@@ -56,6 +68,7 @@ export function useLibraryForm(initial: LibraryFormValues): LibraryFormState {
     () => ({
       ...values,
       submitting,
+      failure,
       onNameChange: (value) => setValues((prev) => ({ ...prev, name: value })),
       onPathChange: (value) => setValues((prev) => ({ ...prev, path: value })),
       onScanModeChange: (value) => setValues((prev) => ({ ...prev, scanMode: value })),
@@ -63,10 +76,10 @@ export function useLibraryForm(initial: LibraryFormValues): LibraryFormState {
       onScanIntervalChange: (value) => setValues((prev) => ({ ...prev, scanInterval: value })),
       onScanFormatsChange: (value) => setValues((prev) => ({ ...prev, scanFormats: value })),
     }),
-    [values, submitting],
+    [values, submitting, failure],
   );
 
-  return { values, submitting, setSubmitting, reset, setPath, setScanFormats, bindings };
+  return { values, submitting, setSubmitting, setFailure, reset, setPath, setScanFormats, bindings };
 }
 
 // libraryFormPayload 把表单值转成后端契约的字段名。
