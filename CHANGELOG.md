@@ -20,6 +20,8 @@
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。
+- 读不到书的字节时（页清单、页图、整卷下载，含 Mihon 与 OPDS 的页图和下载），拒绝改用 `code` 判别，取代原来的 `reason`：`storage_offline`（503，带 `Retry-After: 30`）、`file_missing`（404）、`archive_unreadable`（422）、`path_unreadable`（500），状态码不变。`library_id`、`library_name`、`library_path`、`path` 照旧与 `code` 并列；`error` 改为按界面语言给出的一句说明，不再拼路径。
+- 任务中心、维护重建、页缓存与存储 IO 接口（`/api/system/tasks…`、`/api/system/runs/…`、`/api/system/rebuild-*`、`/api/system/cleanup-thumbnails`、`/api/system/page-cache`、`/api/system/storage-io`）的错误一律带 `code`，如 `task_not_found`、`run_not_found`、`no_retryable_run`、`task_not_retryable`、`run_not_paused`、`run_not_pausable`、`run_not_cancelable`，意外错误只回 500 `{"code":"internal"}`。状态码变化：运行的暂停、恢复、取消，任务的禁用、启用，以及全部暂停、全部恢复由 `202` 改为 `200`；`rebuild-index`、`rebuild-thumbnails`、`cleanup-thumbnails` 启动的是后台运行，由 `200` 改为 `202`。响应体不再是英文句子：暂停、恢复、取消回 `{run_id}`，禁用、启用回 `{task_id, disabled}`，重试回 `{task_id}`；`rebuild-initials` 由 `{"status":"success"}` 改为与其它重建相同的 `{message}`；清空页缓存的结果去掉 `message`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

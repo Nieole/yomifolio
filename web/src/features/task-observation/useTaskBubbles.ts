@@ -5,22 +5,6 @@ import { REQUEST_TIMEOUT_MS, localeHeaders, query, throwIfNotOk } from '../../ap
 import type { RunSnapshot } from '../../api/generated';
 import { isTerminalRunStatus } from '../../utils/runStatus';
 
-interface RunSnapshotPayload {
-  // task_id 是气泡的身份：同一个**任务**的历次推送更新同一个气泡。
-  // 契约上不再有任务键（ADR 0007）——它认得出「哪件事」，认不出「哪一次」，而队列一开，
-  // 同一件事此刻可以有两条仍会变化的运行。
-  task_id?: number;
-  type?: string;
-  status?: string;
-  message?: string;
-  message_code?: string;
-  message_params?: Record<string, string>;
-  error?: string;
-  current?: number;
-  total?: number;
-  scope_name?: string;
-}
-
 export function useTaskBubbles() {
   const [entries, setEntries] = useState<Record<number, TaskBubbleEntry>>({});
   const entriesRef = useRef(entries);
@@ -31,7 +15,8 @@ export function useTaskBubbles() {
 
   // 新增或更新任务气泡，为终态安排延时移除
   //（完成 8s、其余终态 20s）；再次收到同一个任务会先取消旧的延时定时器。
-  const ingestRunSnapshot = useCallback((progress: RunSnapshotPayload) => {
+  // 推送帧与恢复时取回的运行都按可能缺字段来读：缺了任务 id 的帧认不出是哪个气泡，直接丢掉。
+  const ingestRunSnapshot = useCallback((progress: Partial<RunSnapshot>) => {
     if (progress.task_id === undefined) return;
     const key = progress.task_id;
     revisions.current.set(key, (revisions.current.get(key) ?? 0) + 1);
