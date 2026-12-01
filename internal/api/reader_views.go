@@ -13,9 +13,9 @@ import (
 	"yomifolio/internal/seriescontext"
 )
 
-// BookView is a book as every browser route that reads books answers it: what the reader shows
-// about the book and this reader's progress in it. Paths, sizes, hashes and fingerprints stay on
-// the server; has_cover says whether the cover endpoint has an image for it.
+// BookView is a book as typed routes answer it: what the reader shows about the book and this
+// reader's progress in it. Paths, sizes, hashes and fingerprints stay on the server; has_cover says
+// whether the cover endpoint has an image for it.
 type BookView struct {
 	ID           int64   `json:"id"`
 	SeriesID     int64   `json:"series_id"`

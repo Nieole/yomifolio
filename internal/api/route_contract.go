@@ -84,7 +84,10 @@ func Contract() BrowserContract {
 func mountTypedFamilies(r chi.Router) {
 	r.Route("/api", func(r chi.Router) {
 		(*administrationHTTP)(nil).mountIdentification(r)
-		r.Route("/series", (*ReaderHTTP)(nil).mountSeriesViews)
+		// Families share the /series subrouter as Host.SetupRoutes shares it: chi mounts a prefix once.
+		r.Route("/series", func(r chi.Router) {
+			(*ReaderHTTP)(nil).mountSeriesViews(r)
+		})
 	})
 }
 
