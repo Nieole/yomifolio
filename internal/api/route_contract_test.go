@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 140
+const unmigratedCeiling = 127
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -154,19 +154,6 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/stats/recent-read":                                                      true,
 	"GET /api/stats/recommendations":                                                  true,
 	"GET /api/stats/streak":                                                           true,
-	"GET /api/system/koreader":                                                        true,
-	"POST /api/system/koreader":                                                       true,
-	"GET /api/system/koreader/accounts":                                               true,
-	"POST /api/system/koreader/accounts":                                              true,
-	"DELETE /api/system/koreader/accounts/{accountId}":                                true,
-	"POST /api/system/koreader/accounts/{accountId}/rotate-key":                       true,
-	"POST /api/system/koreader/accounts/{accountId}/toggle":                           true,
-	"POST /api/system/koreader/apply-matching":                                        true,
-	"GET /api/system/koreader/devices":                                                true,
-	"DELETE /api/system/koreader/progress/{progressId}":                               true,
-	"POST /api/system/koreader/rebuild-hashes":                                        true,
-	"POST /api/system/koreader/reconcile":                                             true,
-	"GET /api/system/koreader/unmatched":                                              true,
 	"POST /api/system/rebuild-franchises":                                             true,
 	"GET /api/tags/all":                                                               true,
 	"GET /api/tags/search":                                                            true,
