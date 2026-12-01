@@ -13,3 +13,8 @@
 - [ ] 前端审核中心、提案审核、AI 分组审核消费处改用生成类型；新夹具用共享构造器。
 - [ ] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试（含现有的审核消费者测试）照旧通过。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
+- 2026-12-01 归属补充：`POST /api/series/bulk-update`（书架收藏批量）、`POST /api/libraries/{libraryId}/ai-grouping`、`POST /api/system/rebuild-franchises` 归本票。
