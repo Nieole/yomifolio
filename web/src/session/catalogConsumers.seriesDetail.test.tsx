@@ -41,7 +41,7 @@ function serve(answer: Answer): FetchStub {
     .on('POST', '/api/books/bulk-progress', viaFetch);
 }
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
-function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh' })); }
+function refresh() { act(() => Source.current.onmessage?.({ data: 'refresh:{}' })); }
 it('session refresh preserves the series draft and its original save version', async () => {
   vi.stubGlobal('EventSource', Source);
   let summary = 'Server before';

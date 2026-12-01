@@ -154,7 +154,7 @@ func TestWatcherEventLoopSchedulesScanOnNewFile(t *testing.T) {
 	if err := fw.WatchLibrary(libID, root, "cbz"); err != nil {
 		t.Fatalf("WatchLibrary: %v", err)
 	}
-	fw.Start(nil)
+	fw.Start()
 
 	// 先写一个被 scan_formats 排除的格式：不该排期。
 	if err := os.WriteFile(filepath.Join(root, "ignored.cbr"), []byte("x"), 0o644); err != nil {
@@ -192,7 +192,7 @@ func TestWatcherEventLoopIgnoresFilteredFormat(t *testing.T) {
 	if err := fw.WatchLibrary(libID, root, "cbz"); err != nil {
 		t.Fatalf("WatchLibrary: %v", err)
 	}
-	fw.Start(nil)
+	fw.Start()
 
 	if err := os.WriteFile(filepath.Join(root, "ignored.cbr"), []byte("x"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)

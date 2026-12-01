@@ -17,3 +17,5 @@
 ## Comments
 
 - 2026-12-01 归属补充：21–23 没点名的取数生命周期写法由本票迁：`SeriesReviewPanel`、`SeriesIdentificationPanel`、`useReaderSiblings`、`useReaderBookData`、`useReaderBookmarks`、`SettingsMetadataOperationsPage`、`useTaskBubbles`。页面图片缓存、离线阅读、SSE 连接自己的生命周期除外。
+- 2026-12-01 范围补充（22 交接）：原语有一处缺口，组件卸载后再调 `run`/`follow`，拿到的是作废之后的新世代号，请求仍被当成有效。这违反了「本次挂载」的有效期，由本票修复并补测试。
+- 2026-12-01 范围补充：按 AGENTS.md「用户可见改动写 CHANGELOG」，本票写一条，汇总 03、21–23 用户看得见的效果：快速切换不再串数据；换账号后迟到的响应不弹 toast、不写离线数据；被新输入打断的搜索静默放弃，真正超时才提示。

@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { fetchStub, jsonResponse } from '../../../test/fetchStub';
+import { fetchStub, hang, jsonResponse } from '../../../test/fetchStub';
 import type { SeriesRelation } from '../types';
 import { useSeriesRelations } from './useSeriesRelations';
 
@@ -38,6 +38,33 @@ describe('useSeriesRelations', () => {
     await waitFor(() => expect(result.current.relationCandidates.map((c) => c.id)).toEqual([7]));
     const [req] = stub.requests('GET', '/api/series/search');
     expect(Object.fromEntries(req.query)).toEqual({ libraryId: '3', q: '外传', limit: '20', page: '1', sortBy: 'name_asc' });
+    expect(result.current.isLoadingCandidates).toBe(false);
+  });
+
+  it('abandons the previous candidate search once the query changes', async () => {
+    const stub = fetchStub().on('GET', '/api/series/search', (req) =>
+      req.query.get('q') === '外' ? hang()() : { items: [{ id: 7, name: '外传' }] });
+    const { result } = setup();
+
+    act(() => result.current.onSearchChange('外'));
+    await waitFor(() => expect(stub.requests('GET', '/api/series/search')).toHaveLength(1));
+    const [stale] = stub.requests('GET', '/api/series/search');
+    act(() => result.current.onSearchChange('外传'));
+
+    expect(stale.signal?.aborted).toBe(true);
+    await waitFor(() => expect(result.current.relationCandidates.map((c) => c.id)).toEqual([7]));
+    expect(result.current.isLoadingCandidates).toBe(false);
+  });
+
+  it('stops loading when the query is cleared mid-search', async () => {
+    const stub = fetchStub().on('GET', '/api/series/search', hang());
+    const { result } = setup();
+
+    act(() => result.current.onSearchChange('外'));
+    await waitFor(() => expect(result.current.isLoadingCandidates).toBe(true));
+    act(() => result.current.onSearchChange(''));
+
+    expect(stub.requests('GET', '/api/series/search')[0].signal?.aborted).toBe(true);
     expect(result.current.isLoadingCandidates).toBe(false);
   });
 

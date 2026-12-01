@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/seriesediting"
 	"yomifolio/internal/database"
 	"yomifolio/internal/organize"
@@ -114,7 +115,7 @@ type OrganizationDependencies struct {
 	StaticCollections StaticCollectionQueries
 	UnmatchedCount    func(context.Context) (int64, error)
 	KOReaderEnabled   func() bool
-	Publish           func(string)
+	Publish           func(application.Refresh)
 }
 
 type organizationHTTP struct {
@@ -131,7 +132,7 @@ type organizationHTTP struct {
 	staticCollections StaticCollectionQueries
 	unmatchedCount    func(context.Context) (int64, error)
 	koreaderEnabled   func() bool
-	publish           func(string)
+	publish           func(application.Refresh)
 }
 
 func newOrganizationHTTP(d OrganizationDependencies) *organizationHTTP {

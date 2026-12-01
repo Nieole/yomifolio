@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"yomifolio/internal/api"
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
@@ -30,6 +31,7 @@ var targets = []reflect.Type{
 	reflect.TypeOf(api.SearchResult{}),
 	reflect.TypeOf(api.RunLive{}),
 	reflect.TypeOf(api.RunPush{}),
+	reflect.TypeOf(application.Refresh{}),
 	reflect.TypeOf(api.TaskSummary{}),
 	reflect.TypeOf(api.RunEventsResponse{}),
 	reflect.TypeOf(api.RunSamplesResponse{}),
@@ -52,7 +54,10 @@ var targets = []reflect.Type{
 
 // unions 是登记为字符串字面量联合的具名字符串类型。联合的取值就是该类型在自己包里声明的全部常量，
 // 不另列清单；结构体字段用到登记过的类型时，生成的字段类型是这个联合而不是 string。
-var unions []reflect.Type
+var unions = []reflect.Type{
+	reflect.TypeOf(api.ServerEventName("")),
+	reflect.TypeOf(application.RefreshArea("")),
+}
 
 // nullTypeNames 记录 sql.Null* 到 contracts.ts 导出名的映射；用到哪些就 import 哪些。
 var nullTypeNames = map[string]string{

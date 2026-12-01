@@ -27,7 +27,7 @@ type Store interface {
 
 // Effects supplies semantic publication at the application completion boundary.
 type Effects struct {
-	Publish           func(string)
+	Publish           func(application.Refresh)
 	PurgeReadingPaths func()
 }
 
@@ -127,7 +127,7 @@ func (c *Service) ScanExternal(ctx context.Context, libraryID int64, sessionID s
 
 func (c *Service) publish() {
 	if c.effects.Publish != nil {
-		c.effects.Publish("refresh")
+		c.effects.Publish(application.Refresh{})
 	}
 }
 
