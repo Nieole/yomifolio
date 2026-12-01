@@ -42,7 +42,7 @@ func TestHostLibraryRoutesUseSharedAdmission(t *testing.T) {
 		return rec
 	}
 	request(http.MethodPost, "/api/system/tasks/pause-all", "", http.StatusOK)
-	request(http.MethodPost, fmt.Sprintf("/api/libraries/%d/scan", lib.ID), "", http.StatusOK)
+	request(http.MethodPost, fmt.Sprintf("/api/libraries/%d/scan", lib.ID), "", http.StatusAccepted)
 	listed := request(http.MethodGet, "/api/system/tasks?type=scan_library", "", http.StatusOK)
 	var runs []RunSnapshot
 	if err := json.Unmarshal(listed.Body.Bytes(), &runs); err != nil {

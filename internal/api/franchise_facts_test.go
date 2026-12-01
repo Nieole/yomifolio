@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -87,8 +88,7 @@ func TestLibraryDeletionHTTPCascadesToDurableFranchiseRepair(t *testing.T) {
 	if len(before) != 1 {
 		t.Fatalf("before=%+v", before)
 	}
-	rec := httptest.NewRecorder()
-	c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(other.ID, 10)))
+	rec := signedInRouter(t, c).send(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", other.ID), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete HTTP%d %s", rec.Code, rec.Body.String())
 	}

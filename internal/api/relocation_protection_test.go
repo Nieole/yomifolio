@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -179,14 +180,10 @@ func TestRelocationAcceptsMissingBookAndProtectsEveryRecord(t *testing.T) {
 		t.Fatalf("operation: %+v", op)
 	}
 	awaitRunTerminal(t, c, op.RunID)
-	libraries := httptest.NewRecorder()
-	c.families.library.getLibraries(libraries, httptest.NewRequest(http.MethodGet, "/api/libraries", nil))
-	var libraryStatus []struct {
-		ID        int64 `json:"id"`
-		Protected bool  `json:"relocation_protected"`
-	}
-	if err := json.Unmarshal(libraries.Body.Bytes(), &libraryStatus); err != nil || len(libraryStatus) != 1 || !libraryStatus[0].Protected {
-		t.Fatalf("library protection visibility: %s %v", libraries.Body.String(), err)
+	var libraryStatus []LibraryView
+	libraryAdmin(t, c).call(http.MethodGet, "/api/libraries", nil, http.StatusOK, &libraryStatus)
+	if len(libraryStatus) != 1 || !libraryStatus[0].RelocationProtected {
+		t.Fatalf("library protection visibility: %+v", libraryStatus)
 	}
 	gotLib, _ := store.GetLibrary(context.Background(), lib.ID)
 	gotBook, err := store.GetBook(context.Background(), book.ID)
@@ -212,9 +209,8 @@ func TestRelocationAcceptsMissingBookAndProtectsEveryRecord(t *testing.T) {
 	if err = c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed); err == nil {
 		t.Fatal("protected series resume admitted")
 	}
-	edit := httptest.NewRecorder()
 	body, _ := json.Marshal(map[string]any{"name": "renamed", "path": target, "scan_mode": "watch", "scan_formats": "cbz"})
-	c.families.library.updateLibrary(edit, requestWithRouteParam(http.MethodPut, "/api/libraries/1", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	edit := signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 	if edit.Code != http.StatusConflict {
 		t.Fatalf("ordinary edit bypass: %d %s", edit.Code, edit.Body.String())
 	}
@@ -290,9 +286,8 @@ func TestRelocationProtectionSurvivesFreshStartupAndAllCleanupEntrypoints(t *tes
 	if p, e := store.LibraryRelocationProtection(ctx, lib.ID); e != nil || p == nil {
 		t.Fatalf("global scan cleared protection: %+v %v", p, e)
 	}
-	rename := httptest.NewRecorder()
 	body, _ := json.Marshal(map[string]any{"name": "Protected renamed", "path": target, "scan_mode": "none", "scan_formats": "cbz", "scan_interval": 17})
-	c.families.library.updateLibrary(rename, requestWithRouteParam(http.MethodPut, "/api/libraries/1", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rename := signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 	if rename.Code != http.StatusOK {
 		t.Fatalf("harmless edit rejected: %d %s", rename.Code, rename.Body.String())
 	}

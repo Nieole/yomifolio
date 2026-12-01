@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -393,8 +394,7 @@ func TestRestorationCleanCheckStillNeedsConfirmationAndDuplicateCannotOverwriteL
 		t.Fatalf("clean release: %+v", op)
 	}
 	body, _ = json.Marshal(map[string]any{"name": "later edit", "path": target, "scan_mode": "interval", "scan_interval": 61, "scan_formats": "cbz"})
-	rec = httptest.NewRecorder()
-	c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/edit", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec = signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("later edit: %d %s", rec.Code, rec.Body.String())
 	}

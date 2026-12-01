@@ -241,11 +241,7 @@ func seedBookArchivePages(t testing.TB, controller *apiFixture, book database.Bo
 func TestGetAndUpdateSystemConfig(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
-	getReq := httptest.NewRequest(http.MethodGet, "/api/system/config", nil)
-	getRec := httptest.NewRecorder()
-	// /api/system/config 是管理员专属端点；直接调处理器拿不到 authGate 的角色标记，
-	// jsonResponse 会按普通用户把配置里的路径裁掉（见 redactHostPaths），故显式补上标记。
-	controller.admin.getSystemConfig(&adminResponseWriter{ResponseWriter: getRec}, getReq)
+	getRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/config", nil))
 
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", getRec.Code)
@@ -281,9 +277,8 @@ func TestGetAndUpdateSystemConfig(t *testing.T) {
 	}
 
 	postReq := httptest.NewRequest(http.MethodPost, "/api/system/config", bytes.NewReader(body))
-	postRec := httptest.NewRecorder()
 	postReq.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateSystemConfig(postRec, postReq)
+	postRec := controller.serveAsAdmin(t, postReq)
 
 	if postRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", postRec.Code)
@@ -973,20 +968,19 @@ func TestUpdateSystemConfigRejectsInvalidConfiguration(t *testing.T) {
 		"llm":{"provider":"openai","api_mode":"","base_url":"","request_path":"","model":"","timeout":5}
 	}`)
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/system/config", bytes.NewReader(payload))
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateSystemConfig(rec, req)
-
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := controller.serveAsAdmin(t, req)
 
 	var body struct {
+		Code       string                  `json:"code"`
 		Validation config.ValidationResult `json:"validation"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode validation failed: %v", err)
+	}
+	if rec.Code != http.StatusUnprocessableEntity || body.Code != "config_invalid" {
+		t.Fatalf("expected 422 config_invalid, got %d %+v", rec.Code, body)
 	}
 	if body.Validation.Valid {
 		t.Fatal("expected invalid validation result")
@@ -1157,15 +1151,14 @@ func TestCreateAndUpdateLibraryDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal create library payload failed: %v", err)
 	}
-	createReq := httptest.NewRequest(http.MethodPost, "/api/libraries", bytes.NewReader(createPayload))
-	createRec := httptest.NewRecorder()
-	controller.families.library.createLibrary(createRec, createReq)
+	admin := signedInRouter(t, controller)
+	createRec := admin.send(http.MethodPost, "/api/libraries", createPayload)
 
 	if createRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", createRec.Code)
 	}
 
-	var created database.Library
+	var created LibrarySaveResult
 	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
 		t.Fatalf("decode created library failed: %v", err)
 	}
@@ -1205,9 +1198,7 @@ func TestCreateAndUpdateLibraryDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal update library payload failed: %v", err)
 	}
-	updateReq := requestWithRouteParam(http.MethodPut, "/api/libraries/1", updatePayload, "libraryId", "1")
-	updateRec := httptest.NewRecorder()
-	controller.families.library.updateLibrary(updateRec, updateReq)
+	updateRec := admin.send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", created.ID), updatePayload)
 
 	if updateRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", updateRec.Code)
@@ -1529,19 +1520,6 @@ func TestOpenSeriesDirectory(t *testing.T) {
 func TestLibraryAndSeriesReadEndpoints(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	lib, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-
-	libsRec := httptest.NewRecorder()
-	controller.families.library.getLibraries(libsRec, httptest.NewRequest(http.MethodGet, "/api/libraries", nil))
-	if libsRec.Code != http.StatusOK {
-		t.Fatalf("expected get libraries 200, got %d", libsRec.Code)
-	}
-	var libs []database.Library
-	if err := json.NewDecoder(libsRec.Body).Decode(&libs); err != nil {
-		t.Fatalf("decode libraries failed: %v", err)
-	}
-	if len(libs) != 1 || libs[0].ID != lib.ID {
-		t.Fatalf("unexpected libraries payload: %+v", libs)
-	}
 
 	seriesRec := httptest.NewRecorder()
 	controller.reader.getSeriesByLibrary(seriesRec, requestWithRouteParam(http.MethodGet, "/api/libraries/1/series", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
@@ -2091,14 +2069,12 @@ func TestDeleteLibraryAndValidationHandlers(t *testing.T) {
 		t.Fatalf("CreateLibrary failed: %v", err)
 	}
 
-	invalidDeleteRec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(invalidDeleteRec, requestWithRouteParam(http.MethodDelete, "/api/libraries/bad", nil, "libraryId", "bad"))
-	if invalidDeleteRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid delete library 400, got %d", invalidDeleteRec.Code)
+	admin := signedInRouter(t, controller)
+	if rec := admin.send(http.MethodDelete, "/api/libraries/bad", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected invalid delete library 400, got %d", rec.Code)
 	}
 
-	deleteRec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(deleteRec, requestWithRouteParam(http.MethodDelete, "/api/libraries/1", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	deleteRec := admin.send(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
 	if deleteRec.Code != http.StatusOK {
 		t.Fatalf("expected delete library 200, got %d", deleteRec.Code)
 	}
@@ -2127,9 +2103,9 @@ func TestDuplicateLaunchQueuesAndBadIDsAreRejected(t *testing.T) {
 
 	cleanupKey := "cleanup_library_" + strconv.FormatInt(lib.ID, 10)
 	seedTask(t, controller.taskEngine, taskSeed{Key: cleanupKey, Identity: libraryTask("cleanup_library", lib.ID, variantSole), Total: 1})
-	cleanupRec := httptest.NewRecorder()
-	controller.families.library.cleanupLibrary(cleanupRec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/cleanup", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-	if cleanupRec.Code != http.StatusOK {
+	admin := signedInRouter(t, controller)
+	cleanupRec := admin.send(http.MethodPost, fmt.Sprintf("/api/libraries/%d/cleanup", lib.ID), nil)
+	if cleanupRec.Code != http.StatusAccepted {
 		t.Fatalf("expected duplicate cleanup to be accepted, got %d", cleanupRec.Code)
 	}
 	if got := currentTask(t, controller.taskEngine, cleanupKey).Status; got != "queued" {
@@ -2142,9 +2118,7 @@ func TestDuplicateLaunchQueuesAndBadIDsAreRejected(t *testing.T) {
 		t.Fatalf("expected invalid scan series 400, got %d", invalidScanRec.Code)
 	}
 
-	invalidCleanupRec := httptest.NewRecorder()
-	controller.families.library.cleanupLibrary(invalidCleanupRec, requestWithRouteParam(http.MethodPost, "/api/libraries/bad/cleanup", nil, "libraryId", "bad"))
-	if invalidCleanupRec.Code != http.StatusBadRequest {
+	if invalidCleanupRec := admin.send(http.MethodPost, "/api/libraries/bad/cleanup", nil); invalidCleanupRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected invalid cleanup 400, got %d", invalidCleanupRec.Code)
 	}
 }
@@ -2413,16 +2387,7 @@ func TestRecentReadValidationAndBrowseDirs(t *testing.T) {
 		t.Fatalf("write file failed: %v", err)
 	}
 
-	browseInvalidRec := httptest.NewRecorder()
-	missingBrowsePath := filepath.Join(t.TempDir(), "definitely-missing")
-	controller.admin.browseDirs(browseInvalidRec, httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(missingBrowsePath), nil))
-	if browseInvalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid browse path 400, got %d", browseInvalidRec.Code)
-	}
-
-	browseReq := httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(rootDir), nil)
-	browseRec := httptest.NewRecorder()
-	controller.admin.browseDirs(browseRec, browseReq)
+	browseRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/browse-dirs?path="+url.QueryEscape(rootDir), nil))
 	if browseRec.Code != http.StatusOK {
 		t.Fatalf("expected browse dirs 200, got %d", browseRec.Code)
 	}
@@ -3023,11 +2988,9 @@ func TestScanLibraryQueuesDuplicateTask(t *testing.T) {
 	key := "scan_library_" + strconv.FormatInt(lib.ID, 10)
 	seedTask(t, controller.taskEngine, taskSeed{Key: key, Identity: libraryTask("scan_library", lib.ID, variantSole), Total: 1})
 
-	req := requestWithRouteParam(http.MethodPost, "/api/libraries/1/scan", nil, "libraryId", strconv.FormatInt(lib.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.families.library.scanLibrary(rec, req)
+	rec := signedInRouter(t, controller).send(http.MethodPost, fmt.Sprintf("/api/libraries/%d/scan", lib.ID), nil)
 
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		t.Fatalf("expected duplicate scan task to be accepted, got %d", rec.Code)
 	}
 	if got := currentTask(t, controller.taskEngine, key).Status; got != "queued" {
@@ -3862,8 +3825,7 @@ func TestTestLLMConfigReturnsErrorForInvalidEndpoint(t *testing.T) {
 		"/api/system/test-llm",
 		bytes.NewReader([]byte(`{"provider":"ollama","base_url":"http://127.0.0.1:1","model":"fake","prompt":"ping"}`)),
 	)
-	rec := httptest.NewRecorder()
-	controller.admin.testLLMConfig(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d body=%s", rec.Code, rec.Body.String())

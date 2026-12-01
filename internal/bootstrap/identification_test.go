@@ -53,7 +53,7 @@ func openIdentificationWeb(t *testing.T, store database.Store, cfg *config.Manag
 func (w *identificationWeb) setupAdmin() {
 	w.t.Helper()
 	rec := w.raw("POST", "/api/auth/setup", `{"username":"admin","password":"password123"}`)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusCreated {
 		w.t.Fatalf("setup %d %s", rec.Code, rec.Body)
 	}
 	w.login(rec)
@@ -351,7 +351,7 @@ func TestOwnerSetsAndWithdrawsOwnerReviewed(t *testing.T) {
 	web.call("PUT", path(999999), http.StatusNotFound, nil)
 
 	// The owner's decision and the conclusions behind it stay out of regular accounts' reach.
-	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusOK {
+	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create reader %d %s", rec.Code, rec.Body)
 	}
 	web.loginAs("reader", "initialpass")

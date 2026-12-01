@@ -310,6 +310,32 @@ describe('useLatestRequest 刷新订阅', () => {
     await waitFor(() => expect(result.current.name).toBe('/api/items/7 #3'));
   });
 
+  it('声明多个作用域时任一命中就重跑，一次推进命中几个也只重跑一次', async () => {
+    vi.stubGlobal('EventSource', Source);
+    const stub = fetchStub().on('GET', ITEM, (req) => ({ name: `#${stub.requests('GET', req.path).length}` }));
+    const { result } = renderHook(() => {
+      const [name, setName] = useState<string | null>(null);
+      const request = useLatestRequest({ refresh: [{ area: 'stats' }, { area: 'reviews' }], onRefresh: () => { void load(); } });
+      const load = useCallback(() => request.run((signal) => getItem(1, signal), { onSuccess: setName }), [request]);
+      useEffect(() => { void load(); }, [load]);
+      return { name, invalidate: useLibraryInvalidation() };
+    }, { wrapper: SessionWrapper });
+    await waitFor(() => expect(result.current.name).toBe('#1'));
+
+    act(() => result.current.invalidate({ areas: ['collections'] }));
+    await settle();
+    expect(stub.requests('GET', ITEM)).toHaveLength(1);
+
+    act(() => result.current.invalidate({ areas: ['reviews'] }));
+    await waitFor(() => expect(result.current.name).toBe('#2'));
+    act(() => result.current.invalidate({ areas: ['stats'] }));
+    await waitFor(() => expect(result.current.name).toBe('#3'));
+    act(() => result.current.invalidate({ areas: ['stats', 'reviews'] }));
+    await waitFor(() => expect(result.current.name).toBe('#4'));
+    await settle();
+    expect(stub.requests('GET', ITEM)).toHaveLength(4);
+  });
+
   it('换了作用域本身不算刷新：换系列只取一次', async () => {
     const stub = fetchStub().on('GET', ITEM, (req) => ({ name: req.path }));
     const { result, rerender } = renderSeriesItem('7');

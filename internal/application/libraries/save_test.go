@@ -18,7 +18,7 @@ func TestCreateLibraryKeepsCommittedResultWhenInitialScanAdmissionFails(t *testi
 	refreshed := false
 	service := libraries.New(store, engine, libraries.Effects{Watcher: watcher, StartInitialScan: func(database.Library) (task.Launched, error) {
 		return task.Launched{}, errors.New("admission rejected")
-	}, AfterSave: func() { refreshed = true }})
+	}, AfterSave: func(database.Library) { refreshed = true }})
 	result, err := service.Create(context.Background(), libraries.CreateInput{Name: "New", Path: t.TempDir(), ScanMode: "watch", ScanFormats: "cbz"})
 	if err != nil || !result.Saved || result.InitialScan == nil || result.InitialScan.Admitted || result.Watching != "failed" || !refreshed {
 		t.Fatalf("outcome=%+v %v", result, err)
@@ -78,7 +78,7 @@ func TestLibraryValidationReportsMissingAndFilePathsWithoutSaving(t *testing.T) 
 func TestLibrarySaveRejectsDatabaseFailureBeforeEffectsAndReservedUpdate(t *testing.T) {
 	store, engine, lib, watcher := deletionFixture(t)
 	refreshed, scanned := false, false
-	service := libraries.New(store, engine, libraries.Effects{Watcher: watcher, AfterSave: func() { refreshed = true }, StartInitialScan: func(database.Library) (task.Launched, error) { scanned = true; return task.Launched{}, nil }})
+	service := libraries.New(store, engine, libraries.Effects{Watcher: watcher, AfterSave: func(database.Library) { refreshed = true }, StartInitialScan: func(database.Library) (task.Launched, error) { scanned = true; return task.Launched{}, nil }})
 	if _, err := store.DB().Exec(`CREATE TRIGGER reject_new_library BEFORE INSERT ON libraries BEGIN SELECT RAISE(ABORT,'failed'); END`); err != nil {
 		t.Fatal(err)
 	}

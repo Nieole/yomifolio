@@ -36,13 +36,15 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 - 成功状态码按路由固定：创建资源的回 201，启动运行（入队）的回 202，其余回 200。一条路由有两种成功结果时用视图里的枚举字段区分，不换状态码。
 - JSON 体解不出（含空体、超过路由上限）回 400 `invalid_body`，handle 不运行。`optionalBody` 让空体代表零值输入；`bodyLimit(n)` 把这条路由的体积上限压到全局上限之下。
 - 视图经 `jsonResponse` 这一个出口写出：非管理员照常经 `redactHostPaths` 脱敏，视图里的 nil 切片一律编码成 `[]`（字节切片除外）。整个家庭不缓存时用 `noStore` 中间件包住它的路由组，拒绝也带 `no-store`。
+- 版本前提：视图实现 `versioned`（`version()`）时，adapter 把它的版本写成 `ETag`；保存这类资源的请求在 `If-Match` 里带回读到的版本，由保存它的用例在同一次保存里比对（系统配置与 KOReader 设置都经 `configuration.Service`）。缺 `If-Match` 答 428 `version_required`，不是当前版本答 409 `version_changed`，两行都在 `sharedRefusals`。
+- 视图或被拒的错误实现 `headerSetter` 时，adapter 让它写自己的响应头：开始、改名或结束浏览器会话的答复带的 Cookie（`sessionCookies`），登录被限流时的 `Retry-After`。
 - 路径 ID 用 `parseID`：不是正整数就返回 `errInvalidID`，答 400 `invalid_id`；查询参数整数用 `parseQueryInt`，读不出返回 `errInvalidQuery`，答 400 `invalid_query`。handle 照旧逐个调用解析辅助函数，不做通用绑定。Mihon、OPDS 与二进制路由用 `rawPathID`，对 ID 的答复保持原样。
 
 读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。
 
-拒绝：handle 返回领域错误，adapter 先查路由登记的拒绝表，再查 `sharedRefusals`。一行（`refusal`）写明：用 `errors.Is` 匹配的错误、状态码、`code`、文案键，可选 `retryAfter`（秒，写成 `Retry-After`）与 `detailOf` 声明的有类型详情。没有 `err` 的行按详情的错误类型（`errors.As`）匹配。答复是 `{code, error}` 加详情结构体的各字段并列；详情先经同一出口脱敏。
+拒绝：handle 返回领域错误，adapter 先查路由登记的拒绝表，再查 `sharedRefusals`。一行（`refusal`）写明：用 `errors.Is` 匹配的错误、状态码、`code`、文案键，可选 `retryAfter`（秒，写成 `Retry-After`）与 `detailOf` 声明的有类型详情；详情里带文案时用 `localizedDetailOf`，按界面语言取。没有 `err` 的行按详情的错误类型（`errors.As`）匹配。答复是 `{code, error}` 加详情结构体的各字段并列；详情先经同一出口脱敏。
 
-- `sharedRefusals` 是请求层的 `invalid_id`、`invalid_body`、`invalid_query`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。
+- `sharedRefusals` 是请求层的 `invalid_id`、`invalid_body`、`invalid_query`，版本前提的 428 `version_required` 与 409 `version_changed`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`，详情 `conflicts` 列出占着资料库的阅读与运行，资料库因删除、迁移等别的操作关闭时为空数组），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。
 - 哪张表都没有命名的错误答 500 `{code: "internal"}`，不带 `error`，原错误经带 ctx 的 slog 记进服务端日志；前端落到调用处自带的本地化兜底。经 adapter 的路由不把 `err.Error()` 发给用户。
 - `code` 在整个包里只对应一种状态码、一个文案键和一种详情类型（含「没有详情」）。详情是结构体，不用 `code`、`error` 作字段名。
 - 文案键在后端消息表里，按 `X-App-Locale`／`Accept-Language` 取中英文案（`apiText`）。家庭自己的拒绝文案放在自己的消息表里、紧挨它的拒绝表，并登记进 `messageTables`；一个键只在一张表里，中英两版都要有。

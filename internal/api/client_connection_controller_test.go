@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"yomifolio/internal/database"
 )
 
 func TestGetClientConnections(t *testing.T) {
@@ -52,9 +50,7 @@ func TestGetClientConnections(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/system/client-connections", nil)
 	req.Host = "manga.local:8080"
 	req.Header.Set("X-Forwarded-Proto", "https")
-	rec := httptest.NewRecorder()
-
-	controller.admin.getClientConnections(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
@@ -121,8 +117,7 @@ func TestGetClientConnections(t *testing.T) {
 func TestGetClientConnectionsHidesDisabledProtocolEndpoints(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
-	rec := httptest.NewRecorder()
-	controller.admin.getClientConnections(rec, httptest.NewRequest(http.MethodGet, "/api/system/client-connections", nil))
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/client-connections", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -174,40 +169,33 @@ func TestRequestBaseURL(t *testing.T) {
 	}
 }
 
+// The administrator reading the page is a site account, so the notes always ask for one.
 func TestGetClientConnectionsProtocolAuthNotes(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
+	controller, _, _, _ := newTestController(t)
 	cfg := controller.currentConfig()
 	cfg.Protocols.OPDS.Enabled = true
 	cfg.Protocols.Mihon.Enabled = true
 	controller.config.Replace(&cfg)
-	for _, accountsExist := range []bool{false, true} {
-		if accountsExist {
-			if _, err := store.CreateUser(context.Background(), database.CreateUserParams{Username: "reader", PasswordHash: "unused", Role: database.RoleRegular}); err != nil {
-				t.Fatal(err)
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/client-connections", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d: %s", rec.Code, rec.Body.String())
+	}
+	var resp ClientConnectionsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Endpoints) != 10 {
+		t.Fatalf("unexpected endpoints: %+v", resp.Endpoints)
+	}
+	for _, endpoint := range resp.Endpoints {
+		note := endpoint.AuthNote
+		for _, required := range []string{"HTTP Basic", "site account", "password change", "web UI"} {
+			if !strings.Contains(note, required) {
+				t.Fatalf("%s note missing %q: %s", endpoint.Key, required, note)
 			}
 		}
-		rec := httptest.NewRecorder()
-		controller.admin.getClientConnections(rec, httptest.NewRequest(http.MethodGet, "/api/system/client-connections", nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%d: %s", rec.Code, rec.Body.String())
-		}
-		var resp ClientConnectionsResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatal(err)
-		}
-		if len(resp.Endpoints) != 10 {
-			t.Fatalf("unexpected endpoints: %+v", resp.Endpoints)
-		}
-		for _, endpoint := range resp.Endpoints {
-			note := endpoint.AuthNote
-			for _, required := range []string{"HTTP Basic", "site account", "password change", "web UI"} {
-				if !strings.Contains(note, required) {
-					t.Fatalf("%s note missing %q: %s", endpoint.Key, required, note)
-				}
-			}
-			if strings.Contains(note, "anonymous bootstrap access is allowed") == accountsExist {
-				t.Fatalf("incorrect bootstrap note: %s", note)
-			}
+		if strings.Contains(note, "anonymous bootstrap access is allowed") {
+			t.Fatalf("incorrect bootstrap note: %s", note)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
@@ -118,11 +119,18 @@ func (s *Service) EnrichIdentified(ctx context.Context, tx *sql.Tx, actor delega
 	return out, nil
 }
 
-// Publish announces committed metadata changes, for callers that committed EnrichIdentified.
-func (s *Service) Publish() {
+// Publish announces a committed change, for callers that committed EnrichIdentified,
+// RetractIdentified or CorrectField inside their own transaction and know its scope.
+func (s *Service) Publish(change application.Refresh) {
 	if s.publish != nil {
-		s.publish()
+		s.publish(change)
 	}
+}
+
+// seriesChanged is the refresh of a receipt this service committed itself: the series' metadata
+// changed and no review queue did.
+func seriesChanged(out Operation) application.Refresh {
+	return application.Refresh{SeriesID: out.SeriesID, LibraryID: out.LibraryID}
 }
 
 func identifiedDigest(in IdentifiedInput) string {

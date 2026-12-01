@@ -9,7 +9,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   csrfHeaders,
-  errorBody,
+  errorCode,
   getApiErrorMessage,
   localeHeaders,
   onUnauthorized,
@@ -20,29 +20,10 @@ import { reconcileOfflineOwner } from '../features/offline/offlineReader';
 import { endOfflineSession } from '../features/offline/offlineSession';
 import { isBackendUnreachable } from './offlineAccess';
 import { setCsrfToken } from '../utils/apiAuth';
+import type { Account, AccountRole, AuthStatus, BrowserSession, PasswordChanged, SetupSession } from '../api/generated';
 
-export type UserRole = 'admin' | 'regular';
-
-export interface AuthUser {
-  id: number;
-  username: string;
-  role: UserRole;
-  display_name: string;
-  must_change_password: boolean;
-}
-
-interface AuthStatusResponse {
-  setup_required: boolean;
-  authenticated: boolean;
-  user?: AuthUser;
-  csrf_token?: string;
-}
-
-interface SessionResponse {
-  warnings?: string[];
-  user: AuthUser;
-  csrf_token: string;
-}
+export type UserRole = AccountRole;
+export type AuthUser = Account;
 
 interface AuthContextValue {
   passwordLoginRequired?: boolean;
@@ -71,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [passwordLoginRequired, setPasswordLoginRequired] = useState(false);
   const [backendUnreachable, setBackendUnreachable] = useState(false);
 
-  const applySession = useCallback((data: SessionResponse) => {
+  const applySession = useCallback((data: BrowserSession) => {
     // 换人对账放在最前：此刻旧会话的 CSRF 还没被覆盖，清理动作用的仍是一致的上下文。
     reconcileOfflineOwner(data.user.id);
     setCsrfToken(data.csrf_token);
@@ -87,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as AuthStatusResponse;
+      const data = (await res.json()) as AuthStatus;
       setBackendUnreachable(false);
       setSetupRequired(data.setup_required);
       if (data.authenticated && data.user) {
@@ -140,11 +121,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as SessionResponse;
+      const data = (await res.json()) as SetupSession;
       applySession(data);
-      setSetupNotice(data.warnings?.length ? 'claims' : null);
+      setSetupNotice(data.warnings.length ? 'claims' : null);
     } catch (error) {
-      if (errorBody(error)?.account_committed === true) {
+      // 管理员已建好、只是没能登录：回登录页，不再给出第二次建站。
+      if (errorCode(error) === 'admin_created_without_session') {
         setSetupRequired(false);
         setUser(null);
         setCsrfToken('');
@@ -165,7 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as SessionResponse;
+      const data = (await res.json()) as BrowserSession;
       applySession(data);
       setSetupNotice(null);
       setPasswordLoginRequired(false);
@@ -198,11 +180,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as SessionResponse;
+      const data = (await res.json()) as PasswordChanged;
       applySession(data);
     } catch (error) {
-      const body = errorBody(error);
-      if (body?.password_committed === true && body.login_required === true) {
+      // 新密码已生效、旧会话已撤，只是没能重新登录：回登录页用新密码登录。
+      if (errorCode(error) === 'password_changed_without_session') {
         setCsrfToken('');
         setUser(null);
         setBackendUnreachable(false);

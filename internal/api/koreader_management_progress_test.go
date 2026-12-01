@@ -88,8 +88,7 @@ func TestKOReaderManagementEndpointsWithStoredProgress(t *testing.T) {
 	})
 
 	t.Run("连接中心返回 KOReader 账号计数", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		controller.admin.getClientConnections(rec, httptest.NewRequest(http.MethodGet, "/api/system/client-connections", nil))
+		rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/client-connections", nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected client connections 200, got %d body=%s", rec.Code, rec.Body.String())
 		}

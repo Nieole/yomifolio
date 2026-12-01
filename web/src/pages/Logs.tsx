@@ -5,21 +5,7 @@ import { getApiErrorMessage, localeHeaders, query as queryString, throwIfNotOk }
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { isImeComposing } from '../utils/keyboard';
 import { copyFailureKey } from '../utils/clipboard';
-
-interface LogEntry {
-  time: string;
-  level: string;
-  msg: string;
-  raw: string;
-}
-
-interface LogsResponse {
-  items: LogEntry[];
-  summary: {
-    total: number;
-    by_level: Record<string, number>;
-  };
-}
+import type { LogEntry, LogsResponse, SystemPerformanceResponse } from '../api/generated';
 
 function logLevelBadgeClass(level: string) {
   switch (level) {
@@ -32,16 +18,6 @@ function logLevelBadgeClass(level: string) {
     default:
       return 'border-blue-500/30 bg-blue-500/10 text-blue-500';
   }
-}
-
-interface LogsPerformanceSummary {
-  average_ms: number;
-  p95_ms: number;
-  page_image_requests: number;
-  page_image_cache_hits: number;
-  page_image_io_wait_ms: number;
-  page_image_archive_opens: number;
-  total_bytes: number;
 }
 
 interface LogsProps {
@@ -68,7 +44,7 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   // 复制原文的结果只挂在被点的那一行按钮上，过一会儿撤掉。
   const [copyFeedback, setCopyFeedback] = useState<{ index: number; copied: boolean } | null>(null);
   const copyFeedbackTimerRef = useRef<number | undefined>(undefined);
-  const [performance, setPerformance] = useState<LogsPerformanceSummary | null>(null);
+  const [performance, setPerformance] = useState<SystemPerformanceResponse | null>(null);
   // 慢网下先发的响应后到，不能盖掉按新条件取回的那一份。
   const request = useLatestRequest();
 
@@ -87,14 +63,14 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
         fetch('/api/system/performance', init)
           .then(async (res) => {
             await throwIfNotOk(res);
-            return (await res.json()) as LogsPerformanceSummary;
+            return (await res.json()) as SystemPerformanceResponse;
           })
           .catch(() => null),
       ]);
     }, {
       onSuccess: ([logsData, perfData]) => {
-        setLogs(logsData.items || []);
-        setSummary(logsData.summary || { total: 0, by_level: { DEBUG: 0, ERROR: 0, WARN: 0, INFO: 0 } });
+        setLogs(logsData.items);
+        setSummary(logsData.summary);
         if (perfData) setPerformance(perfData);
       },
       onError: (err) => setError(getApiErrorMessage(err, t('logs.error.unknown'))),

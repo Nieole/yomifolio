@@ -15,10 +15,8 @@ import (
 
 	"yomifolio/internal/api"
 	"yomifolio/internal/application"
-	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
-	"yomifolio/internal/config"
 	"yomifolio/internal/organize"
 )
 
@@ -39,10 +37,6 @@ var unmigratedTargets = []reflect.Type{
 	reflect.TypeOf(delegated.Credential{}),
 	reflect.TypeOf(delegated.IssuedCredential{}),
 	reflect.TypeOf(api.SearchResult{}),
-	reflect.TypeOf(config.ValidationResult{}),
-	reflect.TypeOf(config.FieldEffect{}),
-	reflect.TypeOf(configuration.Publication{}),
-	reflect.TypeOf(api.SystemCapabilitiesResponse{}),
 	reflect.TypeOf(api.RelocationSourceRoots{}),
 	reflect.TypeOf(api.RelocationDetails{}),
 	reflect.TypeOf(api.RelocationOperation{}),
@@ -54,6 +48,8 @@ var unmigratedTargets = []reflect.Type{
 var unions = []reflect.Type{
 	reflect.TypeOf(api.ServerEventName("")),
 	reflect.TypeOf(application.RefreshArea("")),
+	reflect.TypeOf(api.LibraryRunOutcome("")),
+	reflect.TypeOf(api.AccountRole("")),
 	reflect.TypeOf(api.SeriesRelationOutcome("")),
 	reflect.TypeOf(organize.FranchiseStatus("")),
 }
@@ -231,7 +227,7 @@ func (g *generator) emitRefusals(refusals []api.RefusalContract) {
 		quoted, _ := json.Marshal(r.Code)
 		codes = append(codes, string(quoted))
 		if r.Detail != nil {
-			fmt.Fprintf(&details, "  %s: %s;\n", r.Code, g.tsType(r.Detail, &refs))
+			fmt.Fprintf(&details, "  %s: %s;\n", r.Code, g.tsType(r.Detail, &refs, "  "))
 		}
 	}
 	sort.Strings(codes)
@@ -253,7 +249,7 @@ func (g *generator) emitInterface(t reflect.Type) {
 	var refs []reflect.Type
 	var b strings.Builder
 	fmt.Fprintf(&b, "export interface %s {\n", t.Name())
-	g.emitFields(t, &refs, &b)
+	g.emitFields(t, &refs, &b, "  ")
 	b.WriteString("}\n\n")
 	g.decls[t.Name()] = b.String()
 	for _, r := range refs {
@@ -261,12 +257,12 @@ func (g *generator) emitInterface(t reflect.Type) {
 	}
 }
 
-// emitFields 逐字段写出，**内嵌的匿名结构体按 encoding/json 的规则摊平**；字段里引用到的具名结构体
-// 追加进 refs，由调用方接着生成。
+// emitFields 以 indent 缩进逐字段写出，**内嵌的匿名结构体按 encoding/json 的规则摊平**；字段里引用到的
+// 具名结构体追加进 refs，由调用方接着生成。
 //
 // 摊平是必需的：Go 那边写成内嵌是为了让同一组字段只有一处定义，而它在 JSON 里与外层字段平级。
 // 照着字段名生成一层嵌套的话，前端按生成类型写出来的代码在运行期一个值都读不到。
-func (g *generator) emitFields(t reflect.Type, refs *[]reflect.Type, b *strings.Builder) {
+func (g *generator) emitFields(t reflect.Type, refs *[]reflect.Type, b *strings.Builder, indent string) {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		if !f.IsExported() {
@@ -277,7 +273,7 @@ func (g *generator) emitFields(t reflect.Type, refs *[]reflect.Type, b *strings.
 			continue
 		}
 		if f.Anonymous && tag == "" && f.Type.Kind() == reflect.Struct {
-			g.emitFields(f.Type, refs, b)
+			g.emitFields(f.Type, refs, b, indent)
 			continue
 		}
 		parts := strings.Split(tag, ",")
@@ -292,7 +288,7 @@ func (g *generator) emitFields(t reflect.Type, refs *[]reflect.Type, b *strings.
 			}
 		}
 		// 带 omitempty 的字段可能缺席（指针为 nil 时同样缺席）；不带的总会出现，指针为 nil 时编码成 null。
-		tsT := g.tsType(f.Type, refs)
+		tsT := g.tsType(f.Type, refs, indent)
 		opt := ""
 		switch {
 		case omitempty:
@@ -300,14 +296,16 @@ func (g *generator) emitFields(t reflect.Type, refs *[]reflect.Type, b *strings.
 		case f.Type.Kind() == reflect.Pointer:
 			tsT += " | null"
 		}
-		fmt.Fprintf(b, "  %s%s: %s;\n", name, opt, tsT)
+		fmt.Fprintf(b, "%s%s%s: %s;\n", indent, name, opt, tsT)
 	}
 }
 
-func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type) string {
+// tsType 是 t 在 TS 里的类型写法；indent 是引用它的那个字段的缩进，匿名结构体就地写成对象类型时
+// 按它排版。
+func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type, indent string) string {
 	switch t.Kind() {
 	case reflect.Pointer:
-		return g.tsType(t.Elem(), refs)
+		return g.tsType(t.Elem(), refs, indent)
 	case reflect.String:
 		if g.unions[t] {
 			return t.Name()
@@ -320,13 +318,13 @@ func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type) string {
 		reflect.Float32, reflect.Float64:
 		return "number"
 	case reflect.Slice, reflect.Array:
-		elem := g.tsType(t.Elem(), refs)
-		if strings.ContainsAny(elem, " |") {
+		elem := g.tsType(t.Elem(), refs, indent)
+		if strings.ContainsAny(elem, " |") && !strings.HasPrefix(elem, "{") {
 			return "(" + elem + ")[]"
 		}
 		return elem + "[]"
 	case reflect.Map:
-		return fmt.Sprintf("Record<%s, %s>", g.tsType(t.Key(), refs), g.tsType(t.Elem(), refs))
+		return fmt.Sprintf("Record<%s, %s>", g.tsType(t.Key(), refs, indent), g.tsType(t.Elem(), refs, indent))
 	case reflect.Struct:
 		full := t.PkgPath() + "." + t.Name()
 		if full == "time.Time" {
@@ -337,9 +335,12 @@ func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type) string {
 			return nn
 		}
 		if t.Name() == "" {
-			// 匿名结构体在 TS 里没有名字可引用：显式失败，避免静默产出 unknown。
-			g.fail("unhandled anonymous struct type %s", t)
-			return ""
+			// 匿名结构体没有名字可引用，就地写成对象类型，字段规则与具名结构体相同。
+			var b strings.Builder
+			b.WriteString("{\n")
+			g.emitFields(t, refs, &b, indent+"  ")
+			b.WriteString(indent + "}")
+			return b.String()
 		}
 		*refs = append(*refs, t)
 		return t.Name()

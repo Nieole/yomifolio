@@ -6,11 +6,9 @@ import { InsightNotice } from './insights/InsightNotice';
 import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon, ClipboardCheck, ArrowRight } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
+import type { LibraryView } from '../api/generated';
+import { REVIEW_BANNER_REFRESH, STATS_REFRESH } from '../session/refreshScopes';
 
-interface LibraryOverview {
-    id: number;
-    name: string;
-}
 
 interface LibrarySize {
     library_id: number;
@@ -54,8 +52,6 @@ interface RecommendedItem {
     reason: string;
 }
 
-const STATS_REFRESH = { area: 'stats' } as const;
-
 export default function Dashboard() {
     const { user } = useAuth();
     return <DashboardContent key={user?.id ?? 'anonymous'} />;
@@ -72,9 +68,9 @@ function DashboardContent() {
     const navigate = useNavigate();
 
     const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', { refresh: STATS_REFRESH });
-    const librariesPanel = useInsightPanel<LibraryOverview[]>('/api/libraries', { refresh: STATS_REFRESH });
+    const librariesPanel = useInsightPanel<LibraryView[]>('/api/libraries', { refresh: STATS_REFRESH });
     const recentPanel = useInsightPanel<RecentReadItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
-    const reviewPanel = useInsightPanel<{ counts: { total: number } }>('/api/reviews/inbox/summary', { refresh: STATS_REFRESH, enabled: isAdmin });
+    const reviewPanel = useInsightPanel<{ counts: { total: number } }>('/api/reviews/inbox/summary', { refresh: REVIEW_BANNER_REFRESH, enabled: isAdmin });
     const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, { refresh: STATS_REFRESH });
     // 推荐只在用户要时取，也只随「换一批」重取，不跟随统计刷新。
     const recommendationsPanel = useInsightPanel<RecommendedItem[]>(recommendationsForced ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', { enabled: recommendationsRequested });

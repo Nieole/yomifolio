@@ -40,9 +40,8 @@ type BrowserContract struct {
 var unmigratedRefusalCodes = []string{
 	"external_root_overlap", "external_root_unresolvable",
 	"invalid_search_cursor",
-	"library_busy", "library_delete_cancelled", "library_delete_failed",
 	"relocation_anomalies_require_confirmation", "relocation_check_queued", "relocation_conflict",
-	"relocation_persistence_failed", "relocation_plan_not_ready", "relocation_required", "relocation_stale_plan",
+	"relocation_persistence_failed", "relocation_plan_not_ready", "relocation_stale_plan",
 }
 
 // Contract reads the browser contract off the typed routes, without any dependency.
@@ -84,6 +83,10 @@ func Contract() BrowserContract {
 func mountTypedFamilies(r chi.Router) {
 	r.Route("/api", func(r chi.Router) {
 		(*administrationHTTP)(nil).mountIdentification(r)
+		(*libraryHTTP)(nil).mountLibraries(r)
+		(*administrationHTTP)(nil).mountSession(r)
+		(*administrationHTTP)(nil).mountAccounts(r)
+		(*administrationHTTP)(nil).mountSettings(r)
 		// Families share the /series subrouter as Host.SetupRoutes shares it: chi mounts a prefix once.
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)

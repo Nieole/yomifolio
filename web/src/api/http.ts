@@ -4,7 +4,7 @@
  */
 
 import { getCsrfToken } from '../utils/apiAuth';
-import type { RefusalCode } from './generated';
+import type { RefusalCode, RefusalDetails } from './generated';
 
 /** REQUEST_TIMEOUT_MS 是每个请求的超时：`signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)`。 */
 export const REQUEST_TIMEOUT_MS = 30_000;
@@ -79,6 +79,14 @@ export function errorBody<T extends object = Record<string, unknown>>(err: unkno
 export function errorCode(err: unknown): RefusalCode | undefined {
   const code = errorBody(err)?.code;
   return typeof code === 'string' ? (code as RefusalCode) : undefined;
+}
+
+/**
+ * refusalDetail 在 err 是 code 这条拒绝时返回它的详情（生成的 RefusalDetails[code]），否则为 undefined：
+ * `refusalDetail(err, 'library_unavailable')?.conflicts`。详情的字段和 code、error 并列在响应体里。
+ */
+export function refusalDetail<C extends keyof RefusalDetails>(err: unknown, code: C): RefusalDetails[C] | undefined {
+  return errorCode(err) === code ? errorBody<RefusalDetails[C]>(err) : undefined;
 }
 
 const unauthorizedListeners = new Set<() => void>();

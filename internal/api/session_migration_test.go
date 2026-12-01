@@ -36,11 +36,9 @@ func TestLegacySessionMigration(t *testing.T) {
 			c, store, login := newSlidingSessionFixture(t, "always")
 			before := sessionExpiresAt(t, store, login.Value)
 			legacy := &http.Cookie{Name: legacySessionCookieName, Value: login.Value}
-			req := authedRequest(http.MethodGet, "/api/auth/me", legacy)
 			var resp *http.Response
 			if status {
-				rec := httptest.NewRecorder()
-				c.admin.authStatus(rec, req)
+				rec := c.serve(authedRequest(http.MethodGet, "/api/auth/status", legacy))
 				var body struct {
 					Authenticated bool `json:"authenticated"`
 				}
@@ -49,7 +47,7 @@ func TestLegacySessionMigration(t *testing.T) {
 				}
 				resp = rec.Result()
 			} else {
-				resp = serveThroughGate(c, http.HandlerFunc(c.admin.authMe), req)
+				resp = c.serve(authedRequest(http.MethodGet, "/api/auth/me", legacy)).Result()
 			}
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d", resp.StatusCode)
@@ -94,10 +92,12 @@ func TestSessionCookiePriorityFailsClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+			probe := httptest.NewRequest(http.MethodGet, "/api/auth/status", nil)
 			for _, cookie := range tc.cookies {
 				req.AddCookie(cookie)
+				probe.AddCookie(cookie)
 			}
-			resp := serveThroughGate(c, http.HandlerFunc(c.admin.authMe), req)
+			resp := c.serve(req).Result()
 			if resp.StatusCode != tc.want {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.want)
 			}
@@ -111,8 +111,7 @@ func TestSessionCookiePriorityFailsClosed(t *testing.T) {
 					t.Fatalf("wrong identity: %+v, %v", body, err)
 				}
 			}
-			rec := httptest.NewRecorder()
-			c.admin.authStatus(rec, req)
+			rec := c.serve(probe)
 			var body struct {
 				Authenticated bool `json:"authenticated"`
 			}
@@ -190,7 +189,7 @@ func TestSessionMigrationLogoutClearsAndRevokesBoth(t *testing.T) {
 	req := authedRequest(http.MethodPost, "/api/auth/logout", login)
 	req.AddCookie(&http.Cookie{Name: legacySessionCookieName, Value: legacyToken})
 	req.Header.Set("X-CSRF-Token", sess.CSRFToken)
-	resp := serveThroughGate(c, http.HandlerFunc(c.admin.logout), req)
+	resp := c.serve(req).Result()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("logout = %d", resp.StatusCode)
 	}

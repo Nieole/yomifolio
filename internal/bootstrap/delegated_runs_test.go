@@ -36,7 +36,7 @@ func testDelegatedRunRechecksAtExecution(t *testing.T, change string) {
 	p.HTTP.SetupRoutes(router)
 	setup := httptest.NewRecorder()
 	router.ServeHTTP(setup, httptest.NewRequest("POST", "/api/auth/setup", strings.NewReader(`{"username":"admin","password":"password123"}`)))
-	if setup.Code != 200 {
+	if setup.Code != 201 {
 		t.Fatalf("setup %d %s", setup.Code, setup.Body)
 	}
 	var auth struct {
