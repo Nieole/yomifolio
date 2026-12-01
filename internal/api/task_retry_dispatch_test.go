@@ -33,14 +33,13 @@ func newHashRebuildRetryRig(t *testing.T) (*apiFixture, func() []RunSnapshot) {
 	return c, snapshots
 }
 
-// retryTaskByKey 向重试端点发一次请求，寻址用这个**任务键**最近那次运行所属的**任务 id**——
-// 端点按任务 id 寻址（见 Controller.families.runs.retryTask），而用例手里往往只有键。
+// retryTaskByKey 经任务中心的路由向重试端点发一次请求，寻址用这个**任务键**最近那次运行所属的
+// **任务 id**——端点按任务 id 寻址（见 runsHTTP.mountRuns），而用例手里往往只有键。这些装配不带
+// 宿主的其余部分，因此只挂任务中心这一家。
 func retryTaskByKey(t *testing.T, c *apiFixture, key string) *httptest.ResponseRecorder {
 	t.Helper()
 	taskID := strconv.FormatInt(taskIDForKey(t, c.taskEngine, key), 10)
-	rec := httptest.NewRecorder()
-	c.families.runs.retryTask(rec, requestWithRouteParam(http.MethodPost, "/api/system/tasks/"+taskID+"/retry", nil, "taskID", taskID))
-	return rec
+	return serveRunsFamily(c.families.runs, http.MethodPost, "/api/system/tasks/"+taskID+"/retry")
 }
 
 // TestRetryRestartsTheSameVariant 钉住同一个任务类型下的每个**变体**各自重启回自己。

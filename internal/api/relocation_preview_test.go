@@ -309,9 +309,8 @@ func TestRelocationPreviewQueuedCancellationSurvivesRunHistoryPruning(t *testing
 	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("queued preview: %d %s (%v)", rec.Code, rec.Body.String(), err)
 	}
-	cancel := httptest.NewRecorder()
-	c.families.runs.cancelRun(cancel, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(plan.RunID, 10)))
-	if cancel.Code != http.StatusAccepted {
+	cancel := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(plan.RunID, 10)+"/cancel")
+	if cancel.Code != http.StatusOK {
 		t.Fatalf("cancel queued preview: %d %s", cancel.Code, cancel.Body.String())
 	}
 	// Prune before any plan read: a GET must not be required to preserve the
@@ -330,16 +329,14 @@ func TestRelocationPreviewCancellationAndPruningBeforePlanBinding(t *testing.T) 
 	// This background boundary runs before start returns to the HTTP adapter.
 	// Cancel and prune there, before SetRun can bind the returned run identifier.
 	c.taskEngine.runBackground = func(body func()) {
-		liveRec := httptest.NewRecorder()
-		c.families.runs.getTaskCenterLive(liveRec, httptest.NewRequest(http.MethodGet, "/api/system/tasks/live", nil))
+		liveRec := adminRoutesOf(t, c).serve(http.MethodGet, "/api/system/tasks/live")
 		var live RunLive
 		if err := json.Unmarshal(liveRec.Body.Bytes(), &live); err != nil || len(live.Runs) != 1 {
 			t.Fatalf("live before binding: %s (%v)", liveRec.Body.String(), err)
 		}
 		runID := live.Runs[0].RunID
-		cancelRec := httptest.NewRecorder()
-		c.families.runs.cancelRun(cancelRec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(runID, 10)))
-		if cancelRec.Code != http.StatusAccepted {
+		cancelRec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(runID, 10)+"/cancel")
+		if cancelRec.Code != http.StatusOK {
 			t.Fatalf("cancel before binding: %d %s", cancelRec.Code, cancelRec.Body.String())
 		}
 		body()
@@ -360,8 +357,7 @@ func TestRelocationPreviewCancellationAndPruningBeforePlanBinding(t *testing.T) 
 
 func clearCancelledPreviewRuns(t *testing.T, c *apiFixture) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	c.families.runs.clearTasks(rec, httptest.NewRequest(http.MethodDelete, "/api/system/tasks?status=cancelled", nil))
+	rec := adminRoutesOf(t, c).serve(http.MethodDelete, "/api/system/tasks?status=cancelled")
 	var result struct {
 		Removed int `json:"removed"`
 	}
@@ -592,9 +588,8 @@ func TestRelocationPreviewCancellationWaitsForFileCheckAndPreservesOriginalState
 	case <-time.After(10 * time.Second):
 		t.Fatal("file check did not start")
 	}
-	cancel := httptest.NewRecorder()
-	c.families.runs.cancelRun(cancel, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(plan.RunID, 10)))
-	if cancel.Code != http.StatusAccepted {
+	cancel := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(plan.RunID, 10)+"/cancel")
+	if cancel.Code != http.StatusOK {
 		close(files.resume)
 		t.Fatalf("cancel: %d %s", cancel.Code, cancel.Body.String())
 	}

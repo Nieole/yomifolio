@@ -16,15 +16,14 @@ import (
 )
 
 // 任务控制（暂停/恢复/取消）与重试查找的哨兵错误。引擎只表达「为什么不行」，
-// 具体的 HTTP 状态码与英文文案由 taskControlResponses 决定，避免引擎依赖传输层语义。
+// 状态码、code 与文案由 runRefusals 决定，避免引擎依赖传输层语义。
 var (
-	errTaskNotFound          = errors.New("task not found")
-	errTaskNotRunning        = errors.New("task is not running")
-	errTaskNotPaused         = errors.New("task is not paused")
-	errTaskNotPausable       = errors.New("task cannot be paused")
-	errTaskNotCancelable     = errors.New("task cannot be cancelled")
-	errTaskGateUnavailable   = errors.New("task pause gate is not available")
-	errTaskCancelUnavailable = errors.New("task cancellation is not available")
+	errTaskNotFound        = errors.New("task not found")
+	errTaskNotRunning      = errors.New("task is not running")
+	errTaskNotPaused       = errors.New("task is not paused")
+	errTaskNotPausable     = errors.New("task cannot be paused")
+	errTaskNotCancelable   = errors.New("task cannot be cancelled")
+	errTaskGateUnavailable = errors.New("task pause gate is not available")
 	// errNoRetryableRun 是「这个任务一条跑完的运行都没有」，与「任务不存在」分开：
 	// 一个正在跑、还没跑完过的任务照样答不出「再跑一次哪一次」，而它就列在任务中心里。
 	// 合成一条的话，用户对着屏幕上明明白白的那一行被告知任务不存在。
@@ -521,15 +520,14 @@ func (e *taskEngine) releaseQueued() {
 	e.engine.ReleaseQueued()
 }
 
-// taskControlError 把领域的控制哨兵翻成本层的哨兵。
+// taskControlError 把领域的控制哨兵翻成本层的哨兵；运行不存在（task.ErrRunNotFound）原样交出。
 //
-// 领域只有一条「进程里没有这条运行的句柄」，而本层历来分成闸门与取消两条：两条对外的英文提示
-// 不同，且删库那条路径按它们分别放过。翻成闸门那条即可——取消不了与暂停不了在这里是同一个原因。
+// 领域的「进程里没有这条运行的句柄」翻成闸门那条：取消不了与暂停不了在这里是同一个原因。
 func taskControlError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, task.ErrRunNotFound), errors.Is(err, task.ErrTaskNotFound):
+	case errors.Is(err, task.ErrTaskNotFound):
 		return errTaskNotFound
 	case errors.Is(err, task.ErrRunNotRunning):
 		return errTaskNotRunning

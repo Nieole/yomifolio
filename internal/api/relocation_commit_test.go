@@ -173,10 +173,9 @@ func TestRelocationCommitCanCancelBeforeWriting(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("revalidation not started")
 	}
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
 	close(resume)
-	if rec.Code != http.StatusAccepted {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("cancel before commit: %d %s", rec.Code, rec.Body.String())
 	}
 	op = awaitRelocationOperation(t, c, op.ID)
@@ -284,9 +283,8 @@ func TestRelocationQueuedCancellationSurvivesPrunedHistoryAndRestart(t *testing.
 		t.Fatal(err)
 	}
 	op := submitRelocation(t, c, plan.ID)
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
-	if rec.Code != http.StatusAccepted {
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
+	if rec.Code != http.StatusOK {
 		t.Fatalf("queued cancel: %d %s", rec.Code, rec.Body.String())
 	}
 	clearCancelledPreviewRuns(t, c)
@@ -464,8 +462,7 @@ func TestRelocationBlocksNewConflictingLibraryRootsUntilEffectsFinish(t *testing
 			t.Fatalf("conflicting root allowed create=%v: %d %s", create, rec.Code, rec.Body.String())
 		}
 	}
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("commit advertised cancellation after write: %d", rec.Code)
 	}

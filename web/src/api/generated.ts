@@ -257,6 +257,10 @@ export interface Link {
   url: string;
 }
 
+export interface MaintenanceNotice {
+  message: string;
+}
+
 export interface MatchEvidence {
   summary: string;
   query: string;
@@ -343,6 +347,18 @@ export interface Page {
   next_before?: number;
 }
 
+export interface PageCacheCleared {
+  path: string;
+  cleared_files: number;
+  cleared_bytes: number;
+}
+
+export interface PageCacheStats {
+  path: string;
+  file_size: number;
+  file_count: number;
+}
+
 export interface PrefetchLaunch {
   run_id?: number;
   series: number;
@@ -365,7 +381,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_required" | "archive_unreadable" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "series_not_found" | "storage_offline" | "task_already_running";
+export type RefusalCode = "admin_required" | "archive_unreadable" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "no_retryable_run" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable";
 
 export interface RefusalDetails {
   archive_unreadable: StorageFailure;
@@ -488,6 +504,10 @@ export interface Restrictions {
   capabilities: string[];
 }
 
+export interface RunControl {
+  run_id: number;
+}
+
 export interface RunEvent {
   at: string;
   kind: string;
@@ -605,6 +625,18 @@ export interface RunSnapshot {
   finished_at?: string;
 }
 
+export interface RunsCleared {
+  removed: number;
+}
+
+export interface RunsPaused {
+  paused: number;
+}
+
+export interface RunsResumed {
+  resumed: number;
+}
+
 export interface SearchHit {
   id: string;
   score: number;
@@ -713,6 +745,29 @@ export interface StorageFailure {
   path: string;
 }
 
+export interface StorageIODiagnosticsResponse {
+  cache_dir: string;
+  cache_volume: string;
+  libraries: StorageIOLibraryResponse[];
+  same_disk_caches: number;
+  scheduler: StorageIOSchedulerState[];
+  recent_scan_archive_open_rate: number;
+  recent_cover_archive_open_rate: number;
+  recent_thumbnail_write_ms: number;
+}
+
+export interface StorageIOLibraryResponse {
+  id: number;
+  name: string;
+  path: string;
+  volume_key: string;
+  storage_profile: string;
+  io_policy: StorageIOPolicy;
+  cache_on_same_volume: boolean;
+  disable_same_disk_page_cache: boolean;
+  heavy_background_concurrency: number;
+}
+
 export interface StorageIOPolicy {
   scan_concurrency: number;
   archive_open_concurrency: number;
@@ -721,6 +776,17 @@ export interface StorageIOPolicy {
   pause_background_when_reading: boolean;
   idle_only_heavy_tasks: boolean;
   disable_same_disk_page_cache: boolean;
+}
+
+export interface StorageIOSchedulerState {
+  volume_key: string;
+  active: number;
+  limit: number;
+  reader_active: number;
+  reader_waiting: number;
+  background_waiting: number;
+  background_paused: boolean;
+  pause_reason?: string;
 }
 
 export interface Subject {
@@ -742,6 +808,15 @@ export interface SystemCapabilitiesResponse {
 export interface TagVote {
   name: string;
   votes: number;
+}
+
+export interface TaskAutoLaunch {
+  task_id: number;
+  disabled: boolean;
+}
+
+export interface TaskRetry {
+  task_id: number;
 }
 
 export interface TaskSummary {

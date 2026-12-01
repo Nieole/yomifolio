@@ -41,7 +41,7 @@ func TestHostLibraryRoutesUseSharedAdmission(t *testing.T) {
 		}
 		return rec
 	}
-	request(http.MethodPost, "/api/system/tasks/pause-all", "", http.StatusAccepted)
+	request(http.MethodPost, "/api/system/tasks/pause-all", "", http.StatusOK)
 	request(http.MethodPost, fmt.Sprintf("/api/libraries/%d/scan", lib.ID), "", http.StatusOK)
 	listed := request(http.MethodGet, "/api/system/tasks?type=scan_library", "", http.StatusOK)
 	var runs []RunSnapshot
@@ -53,7 +53,7 @@ func TestHostLibraryRoutesUseSharedAdmission(t *testing.T) {
 	}
 	request(http.MethodGet, fmt.Sprintf("/api/system/runs/%d/events", runs[0].RunID), "", http.StatusOK)
 	request(http.MethodGet, fmt.Sprintf("/api/system/runs/%d/samples", runs[0].RunID), "", http.StatusOK)
-	request(http.MethodPost, fmt.Sprintf("/api/system/runs/%d/cancel", runs[0].RunID), "", http.StatusAccepted)
+	request(http.MethodPost, fmt.Sprintf("/api/system/runs/%d/cancel", runs[0].RunID), "", http.StatusOK)
 	// A later read must project the cancellation from the one shared Engine.
 	listed = request(http.MethodGet, "/api/system/tasks?type=scan_library", "", http.StatusOK)
 	if err := json.Unmarshal(listed.Body.Bytes(), &runs); err != nil {
@@ -66,7 +66,7 @@ func TestHostLibraryRoutesUseSharedAdmission(t *testing.T) {
 	request(http.MethodGet, fmt.Sprintf("/api/books/%d/comicinfo.xml", book.ID), "", http.StatusOK)
 	request(http.MethodPost, fmt.Sprintf("/api/series/%d/comicinfo", series.ID), "", http.StatusAccepted)
 	request(http.MethodGet, "/api/system/storage-io", "", http.StatusOK)
-	request(http.MethodPost, "/api/system/rebuild-index", "", http.StatusOK)
+	request(http.MethodPost, "/api/system/rebuild-index", "", http.StatusAccepted)
 	request(http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/checks", lib.ID), "", http.StatusConflict)
 	request(http.MethodGet, fmt.Sprintf("/api/libraries/%d/relocation-restoration", lib.ID), "", http.StatusOK)
 	externalBody, _ := json.Marshal(map[string]string{"external_path": t.TempDir()})

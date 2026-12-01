@@ -21,11 +21,22 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-type pageCacheStatsResponse struct {
+// PageCacheStats is the processed page cache on disk: where it is and how much it holds.
+type PageCacheStats struct {
 	Path      string `json:"path"`
 	FileSize  int64  `json:"file_size"`
 	FileCount int64  `json:"file_count"`
 }
+
+// PageCacheCleared is what clearing the processed page cache removed.
+type PageCacheCleared struct {
+	Path         string `json:"path"`
+	ClearedFiles int64  `json:"cleared_files"`
+	ClearedBytes int64  `json:"cleared_bytes"`
+}
+
+// errPageCacheDirUnsafe refuses to clear a page cache directory that resolves to nothing or a root.
+var errPageCacheDirUnsafe = errors.New("page cache directory is empty or a root")
 
 // pageImageCacheControl 是所有需要鉴权的图片端点（页图/封面/缩略图）的缓存策略。
 //
@@ -152,45 +163,36 @@ func parsePositiveDimension(raw string) (int, error) {
 	return v, nil
 }
 
-func (c *contentHTTP) getPageCacheStats(w http.ResponseWriter, r *http.Request) {
-	stats, err := c.collectPageCacheStats()
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to inspect page cache")
-		return
-	}
-	jsonResponse(w, http.StatusOK, stats)
+// mountPageCache serves the maintenance page's view of the processed page cache and its clear.
+func (c *contentHTTP) mountPageCache(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/system/page-cache", http.StatusOK, nil, c.getPageCacheStats)
+	jsonRoute(r, http.MethodDelete, "/system/page-cache", http.StatusOK, nil, c.clearPageCache)
 }
 
-func (c *contentHTTP) clearPageCache(w http.ResponseWriter, r *http.Request) {
+func (c *contentHTTP) getPageCacheStats(*http.Request) (PageCacheStats, error) {
+	return c.collectPageCacheStats()
+}
+
+// clearPageCache empties the processed page cache on disk and in memory, answering what it held.
+func (c *contentHTTP) clearPageCache(*http.Request) (PageCacheCleared, error) {
 	dir := filepath.Clean(c.processedImageCacheDir())
 	if dir == "." || dir == string(filepath.Separator) || strings.TrimSpace(dir) == "" {
-		jsonError(w, http.StatusInternalServerError, "Invalid page cache directory")
-		return
+		return PageCacheCleared{}, fmt.Errorf("%w: %q", errPageCacheDirUnsafe, dir)
 	}
-
 	before, err := c.collectPageCacheStats()
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to inspect page cache")
-		return
+		return PageCacheCleared{}, err
 	}
 	if err := removeDirectoryContents(dir); err != nil {
-		slog.Warn("Failed to clear processed page cache", "path", dir, "error", err)
-		jsonError(w, http.StatusInternalServerError, "Failed to clear page cache")
-		return
+		return PageCacheCleared{}, fmt.Errorf("clear page cache %s: %w", dir, err)
 	}
 	c.imageCache.Purge()
-
-	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"message":       "Page cache cleared",
-		"path":          before.Path,
-		"cleared_files": before.FileCount,
-		"cleared_bytes": before.FileSize,
-	})
+	return PageCacheCleared{Path: before.Path, ClearedFiles: before.FileCount, ClearedBytes: before.FileSize}, nil
 }
 
-func (c *contentHTTP) collectPageCacheStats() (pageCacheStatsResponse, error) {
+func (c *contentHTTP) collectPageCacheStats() (PageCacheStats, error) {
 	dir := filepath.Clean(c.processedImageCacheDir())
-	stats := pageCacheStatsResponse{Path: dir}
+	stats := PageCacheStats{Path: dir}
 	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if errors.Is(walkErr, os.ErrNotExist) {

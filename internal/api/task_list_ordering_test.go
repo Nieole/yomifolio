@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -38,9 +37,7 @@ func restartController(t *testing.T, prev *apiFixture, store database.Store, tem
 // taskCenterFirstPage 按前端的真实请求取任务中心第一页。
 func taskCenterFirstPage(t *testing.T, c *apiFixture) []RunSnapshot {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/system/tasks?limit=%d", taskCenterPageSize), nil)
-	rec := httptest.NewRecorder()
-	c.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, c).serve(http.MethodGet, fmt.Sprintf("/api/system/tasks?limit=%d", taskCenterPageSize))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("任务列表返回 %d, want 200: %s", rec.Code, rec.Body.String())
 	}

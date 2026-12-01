@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 189
+const unmigratedCeiling = 167
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -170,7 +170,6 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/stats/recommendations":                                                  true,
 	"GET /api/stats/streak":                                                           true,
 	"GET /api/system/capabilities":                                                    true,
-	"POST /api/system/cleanup-thumbnails":                                             true,
 	"GET /api/system/client-connections":                                              true,
 	"GET /api/system/config":                                                          true,
 	"POST /api/system/config":                                                         true,
@@ -188,29 +187,8 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/system/koreader/reconcile":                                             true,
 	"GET /api/system/koreader/unmatched":                                              true,
 	"GET /api/system/logs":                                                            true,
-	"DELETE /api/system/page-cache":                                                   true,
-	"GET /api/system/page-cache":                                                      true,
 	"GET /api/system/performance":                                                     true,
-	"POST /api/system/rebuild-file-identities":                                        true,
 	"POST /api/system/rebuild-franchises":                                             true,
-	"POST /api/system/rebuild-index":                                                  true,
-	"POST /api/system/rebuild-initials":                                               true,
-	"POST /api/system/rebuild-thumbnails":                                             true,
-	"POST /api/system/runs/{runID}/cancel":                                            true,
-	"GET /api/system/runs/{runID}/events":                                             true,
-	"POST /api/system/runs/{runID}/pause":                                             true,
-	"POST /api/system/runs/{runID}/resume":                                            true,
-	"GET /api/system/runs/{runID}/samples":                                            true,
-	"GET /api/system/storage-io":                                                      true,
-	"DELETE /api/system/tasks":                                                        true,
-	"GET /api/system/tasks":                                                           true,
-	"GET /api/system/tasks/live":                                                      true,
-	"POST /api/system/tasks/pause-all":                                                true,
-	"POST /api/system/tasks/resume-all":                                               true,
-	"GET /api/system/tasks/summary":                                                   true,
-	"POST /api/system/tasks/{taskID}/disable":                                         true,
-	"POST /api/system/tasks/{taskID}/enable":                                          true,
-	"POST /api/system/tasks/{taskID}/retry":                                           true,
 	"POST /api/system/test-llm":                                                       true,
 	"GET /api/tags/all":                                                               true,
 	"GET /api/tags/search":                                                            true,
