@@ -11,11 +11,12 @@
 - 打开网页时首屏要下载的脚本少了约三分之一（压缩后少约 46 KiB）：只有阅读器用到的 Comimi 主题库不再随首屏一起加载，改为打开阅读器时才加载。
 - 卷名用日文「巻」或带年份的系列，阅读器里的上一本、下一本和卷内列表按卷号排序：「第二巻 / 第十巻 / 第十二巻」不再排成第二巻、第十二巻、第十巻，「2021年 第一巻」排在「2020年 第二巻」之前，不再按年份排。无需重新扫描。
 - 系列识别相关的错误提示（待人工页的各项决定、系列详情页的识别页签、手动搜索挑中条目、证据包预取）随界面语言显示，参数不合法、请求格式不对时提示一致；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文。预取被拒绝时提示原因（如资料库暂时不可用）。
+- 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页会自己刷新，新书直接出现，不用手动刷新页面。
+- 网络断开又恢复后，书架和系列页会自己刷新一次，补上断线期间别人或后台做的改动。
 
-**不兼容**
+**`/api` 脚本**
 
-以下改动影响直接调用 `/api` 的脚本：
-
+- `/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新；扫描完成改发带 `library_id` 和 `["catalog","stats"]` 的刷新帧。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。

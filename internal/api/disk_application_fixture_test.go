@@ -4,7 +4,7 @@ import "yomifolio/internal/application/diskjobs"
 
 // assembleDiskUseCases binds the shared run entry and external session manager.
 func (c *apiFixture) assembleDiskUseCases() {
-	c.diskJobs = diskjobs.New(c.taskEngine.runs, c.store, c.external, diskjobs.Effects{Publish: c.PublishEvent, PurgeReadingPaths: func() {
+	c.diskJobs = diskjobs.New(c.taskEngine.runs, c.store, c.external, diskjobs.Effects{Publish: c.sse.publishRefresh, PurgeReadingPaths: func() {
 		if c.content != nil {
 			c.media.purgeReadingPathCaches()
 		}

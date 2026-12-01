@@ -271,14 +271,14 @@ func (fw *FileWatcher) handleRemoval(name string) {
 }
 
 // Start 启动文件监控事件循环
-func (fw *FileWatcher) Start(publishEvent func(string)) {
+func (fw *FileWatcher) Start() {
 	fw.startOnce.Do(func() {
 		fw.mu.Lock()
 		if fw.stopping {
 			fw.mu.Unlock()
 			return
 		}
-		fw.start(publishEvent)
+		fw.start()
 		fw.eventLoop.Add(1)
 		fw.mu.Unlock()
 		go func() {

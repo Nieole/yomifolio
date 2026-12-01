@@ -140,7 +140,8 @@ it('recovers a missed transfer terminal after reconnect without a snapshot DOM b
   const before = stub.calls.length;
   await act(async () => Source.current.onopen?.());
   expect(view.result.current.external.externalTransferTaskKey).toBeNull();
-  expect(view.result.current.refresh).toBe(1);
+  // 重连本身全量失效一次，补拉到的传输终态再失效这个库一次。
+  expect(view.result.current.refresh).toBe(2);
   expect(stub.calls.slice(before).filter(req => req.path.endsWith('/s1'))).toHaveLength(1);
   const [tasks] = stub.requests('GET', '/api/system/tasks');
   expect(Object.fromEntries(tasks.query)).toEqual({ type: 'transfer_external_library', scope: 'library', scope_id: '1', limit: '20' });

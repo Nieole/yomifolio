@@ -35,7 +35,7 @@ import (
 
 // Effects supplies transport and derived-state leaf operations; lifecycle recipes stay here.
 type Effects struct {
-	Publish                   func(string)
+	Publish                   func(application.Refresh)
 	PurgeReadingPaths         func()
 	InvalidateStats           func(string)
 	WarmStats                 func(string)
@@ -109,7 +109,7 @@ func (d proposalStore) ExecTx(ctx context.Context, fn func(proposal.Queries) err
 func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, error) {
 	e := options.Effects
 	if e.Publish == nil {
-		e.Publish = func(string) {}
+		e.Publish = func(application.Refresh) {}
 	}
 	if e.PurgeReadingPaths == nil {
 		e.PurgeReadingPaths = func() {}
@@ -160,12 +160,12 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 	r.Relocation.ApplyConfig = r.Resources.Apply
 	r.KOReader = koreader.NewService(store, cfg, koreader.WithReadingPositions(reading.New(store, e.InvalidateReading)))
 	r.Relations = organize.NewRelations(store, func(work func()) {
-		r.Go(func() { work(); e.Publish("refresh") })
+		r.Go(func() { work(); e.Publish(application.Refresh{}) })
 	})
 	r.Scans = scanning.New(r.Runs, store, r.Scanner, cfg.Snapshot, scanning.Effects{PurgeReadingPaths: e.PurgeReadingPaths, InvalidateStats: e.InvalidateStats, WarmStats: e.WarmStats, Publish: e.Publish, Backfill: func(ctx context.Context, reason string) { r.Maintenance.ChainBookHashBackfill(ctx, reason) },
 		Prefetch: func(ctx context.Context, libraryID int64) { r.Prefetch.ChainIncremental(ctx, libraryID) }})
-	r.Maintenance = maintenance.New(r.Runs, store, r.Scans, r.KOReader, cfg.Snapshot, maintenance.Effects{Publish: e.Publish, WarmStats: e.WarmStats})
-	r.Scanner.SetBatchCallback(func(action string) { r.Scans.BatchEvent(action) })
+	r.Maintenance = maintenance.New(r.Runs, store, r.Scans, r.KOReader, cfg.Snapshot, maintenance.Effects{WarmStats: e.WarmStats})
+	r.Scanner.SetBatchCallback(func(libraryID int64, action string) { r.Scans.BatchEvent(libraryID, action) })
 	r.Scanner.SetCoverRunLauncher(func(ctx context.Context, batch *scanner.CoverBatch) { r.Scans.DispatchCoverBatch(ctx, batch) })
 	r.Disk = diskjobs.New(r.Runs, store, r.External, diskjobs.Effects{Publish: e.Publish, PurgeReadingPaths: e.PurgeReadingPaths})
 	sources := e.Sources
@@ -188,7 +188,7 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 	}
 	r.LibraryManagement = libraries.New(store, r.Engine, libraries.Effects{Watcher: libraryWatcher, GuardRoot: func(path string) (func(), error) { return r.Moves.GuardRoot(path) }, StartInitialScan: func(lib database.Library) (task.Launched, error) {
 		return r.Scans.ScanLibrary(lib, false, task.TriggerManual)
-	}, AfterSave: func() { e.InvalidateStats("library_saved"); e.Publish("refresh") }, AfterDelete: func(id int64) {
+	}, AfterSave: func() { e.InvalidateStats("library_saved"); e.Publish(application.Refresh{}) }, AfterDelete: func(id int64) {
 		r.Scans.DiscardCoverBatches(id)
 		e.InvalidateStats("library_deleted")
 		e.PurgeReadingPaths()
@@ -196,7 +196,7 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 		if e.InvalidateRecommendations != nil {
 			e.InvalidateRecommendations()
 		}
-		e.Publish("refresh")
+		e.Publish(application.Refresh{})
 	}})
 	r.Moves = relocating.New(r.Relocation, r.Runs, r.Engine, r.Tasks, store, relocating.Effects{PurgeReadingPaths: e.PurgeReadingPaths, InvalidateStats: e.InvalidateStats, InvalidateExternal: r.External.InvalidateLibrary, Watcher: func() (relocating.Watcher, error) {
 		if r.Watcher == nil {

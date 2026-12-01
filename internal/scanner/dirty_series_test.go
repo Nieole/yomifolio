@@ -122,7 +122,7 @@ func TestScanDrainsDirtySeriesAfterCancel(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// 用 batch 回调在第一批入库后立刻取消，模拟「扫描中途被用户取消」。
-	s.SetBatchCallback(func(string) { cancel() })
+	s.SetBatchCallback(func(int64, string) { cancel() })
 	_ = s.ScanLibrary(ctx, lib.ID, lib.Path, false, nil)
 
 	seriesList, err := store.ListSeriesByLibraryLite(context.Background(), lib.ID)

@@ -47,7 +47,7 @@ func TestCleanupWaitsForSameLibraryScan(t *testing.T) {
 	fw.pendingCleanup[libID] = cleanupSchedule{firstEvent: past, lastEvent: past} // Rename(旧名) 排期的清理
 	fw.mu.Unlock()
 
-	fw.Start(nil)
+	fw.Start()
 	t.Cleanup(fw.Stop)
 
 	select {
@@ -103,7 +103,7 @@ func TestCleanupSkippedWhenSameLibraryScanFails(t *testing.T) {
 	fw.pendingCleanup[libID] = cleanupSchedule{firstEvent: past, lastEvent: past}
 	fw.mu.Unlock()
 
-	fw.Start(nil)
+	fw.Start()
 	t.Cleanup(fw.Stop)
 
 	select {
@@ -201,7 +201,7 @@ func TestCleanupHoldsForUnsettledRehome(t *testing.T) {
 			now = now.Add(fw.timings.tick)
 			fw.mu.Lock()
 			fw.pending[libID] = now
-			fw.dispatchDueLocked(now, nil)
+			fw.dispatchDueLocked(now)
 			fw.mu.Unlock()
 		}
 
@@ -239,7 +239,7 @@ func TestCleanupHoldsForUnsettledRehome(t *testing.T) {
 		fw.pending[libID] = time.Now()
 		fw.mu.Unlock()
 
-		fw.Start(nil)
+		fw.Start()
 		t.Cleanup(fw.Stop)
 		stopWriting := keepWriting(fw, libID)
 		time.Sleep(300 * time.Millisecond) // 拷贝还在进行
@@ -291,7 +291,7 @@ func TestCleanupHoldsForUnsettledRehome(t *testing.T) {
 		fw.pending[libID] = time.Now().Add(-time.Second) // 本轮就派发
 		fw.mu.Unlock()
 
-		fw.Start(nil)
+		fw.Start()
 		t.Cleanup(func() { openGate(); fw.Stop() })
 
 		select {
@@ -347,7 +347,7 @@ func TestCleanupHoldsForUnsettledRehome(t *testing.T) {
 		fw.pendingCleanup[libID] = cleanupSchedule{firstEvent: past, lastEvent: past}
 		fw.mu.Unlock()
 
-		fw.Start(nil)
+		fw.Start()
 		t.Cleanup(fw.Stop)
 
 		// 那次扫描的 RehomeBookPath 同样写在末尾，它没结束就等于重连没落地。
@@ -390,7 +390,7 @@ func TestCleanupHoldsForUnsettledRehome(t *testing.T) {
 		fw.pendingCleanup[libID] = cleanupSchedule{firstEvent: past, lastEvent: past}
 		fw.mu.Unlock()
 
-		fw.Start(nil)
+		fw.Start()
 		t.Cleanup(fw.Stop)
 
 		// 扫描一直失败，清理就一直不许跑：重连没落地，删行就是丢数据。
@@ -429,7 +429,7 @@ func TestCleanupHoldsForUnsettledRehome(t *testing.T) {
 		fw.pending[libID] = time.Now()
 		fw.mu.Unlock()
 
-		fw.Start(nil)
+		fw.Start()
 		t.Cleanup(fw.Stop)
 		stopWriting := keepWriting(fw, libID) // 全程不停：扫描的去抖窗口永远不到期
 		defer stopWriting()

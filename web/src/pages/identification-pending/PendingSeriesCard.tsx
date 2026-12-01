@@ -11,7 +11,7 @@ import type { Escalation, EvidenceCandidate, OwnerIdentified, AwaitingSeries, Re
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { useRequestLifetime } from '../../session/useRequestLifetime';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { sourceLabel } from '../../features/identification/sources';
 import { categoryLabel, waitingEscalations } from './labels';
 
@@ -30,7 +30,8 @@ interface PendingSeriesCardProps {
 export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
   const { t, formatDateTime } = useI18n();
   const { showToast } = useToast();
-  const beginRequest = useRequestLifetime();
+  // 卡片上的决定与重读各报各的，互不取代；卡片换走或会话结束之后回来的结果一律不画、不提示。
+  const request = useLatestRequest();
   const [identification, setIdentification] = useState<SeriesIdentification>(item.identification);
   const [busy, setBusy] = useState<string | null>(null);
   // 每个来源至多选一个候选：键是来源，值是候选 ID。
@@ -49,37 +50,38 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
   const selectedIds = candidates.filter((c) => selected[c.source] === c.id).map((c) => c.id);
   const searched = (evidence?.sources ?? []).filter((s) => s.status === 'available').map((s) => sourceLabel(s.source));
 
-  const reread = async (alive: () => boolean) => {
-    try {
-      const res = await fetch(seriesPath, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  // reread 重读该系列，读完再做 then；重读失败就留着原样，提示已经说明了冲突。
+  const reread = (then: () => void) =>
+    request.follow(async (signal) => {
+      const res = await fetch(seriesPath, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      const next = (await res.json()) as SeriesIdentification;
-      if (alive()) setIdentification(next);
-    } catch {
-      // 重读失败就留着原样；提示已经说明了冲突。
-    }
-  };
+      return (await res.json()) as SeriesIdentification;
+    }, { onSuccess: setIdentification, onSettled: then });
 
-  const decide = async (key: string, request: () => Promise<SeriesIdentification>, success: string) => {
-    const alive = beginRequest();
+  const decide = (key: string, write: () => Promise<SeriesIdentification>, success: string) => {
     setBusy(key);
-    try {
-      const next = await request();
-      if (!alive()) return;
-      setIdentification(next);
-      setSelected({});
-      showToast(success, 'success');
-      onChange?.();
-    } catch (error) {
-      if (!alive()) return;
-      showToast(getApiErrorMessage(error, t('identification.pending.actionFailed')), 'error');
-      if (seriesChangedUnder(error)) {
-        await reread(alive);
+    let rereading = false;
+    return request.follow(write, {
+      onSuccess: (next) => {
+        setIdentification(next);
+        setSelected({});
+        showToast(success, 'success');
         onChange?.();
-      }
-    } finally {
-      if (alive()) setBusy(null);
-    }
+      },
+      onError: (error) => {
+        showToast(getApiErrorMessage(error, t('identification.pending.actionFailed')), 'error');
+        if (seriesChangedUnder(error)) {
+          rereading = true;
+          void reread(() => {
+            onChange?.();
+            setBusy(null);
+          });
+        }
+      },
+      onSettled: () => {
+        if (!rereading) setBusy(null);
+      },
+    });
   };
 
   const pick = (ids: string[]) =>
@@ -150,9 +152,9 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
   const research = async () => {
     const term = query.trim();
     if (!term) return;
-    const alive = beginRequest();
     setBusy('research');
-    try {
+    let rereading = false;
+    await request.follow(async () => {
       const res = await fetch(`${seriesPath}/research`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -160,30 +162,34 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as ResearchResult;
-      if (!alive()) return;
-      switch (data.status) {
-        case 'completed':
-        case 'already_searched':
-          await reread(alive);
-          if (!alive()) return;
-          setQuery('');
-          showToast(t(data.status === 'completed' ? 'identification.pending.researchDone' : 'identification.pending.researchAlready'), 'success');
-          break;
-        case 'running':
-          showToast(t('identification.pending.researchRunning'), 'success');
-          break;
-        case 'cancelled':
-          showToast(t('identification.pending.researchCancelled'), 'error');
-          break;
-        default:
-          showToast(t('identification.pending.researchFailed'), 'error');
-      }
-    } catch (error) {
-      if (alive()) showToast(getApiErrorMessage(error, t('identification.pending.actionFailed')), 'error');
-    } finally {
-      if (alive()) setBusy(null);
-    }
+      return (await res.json()) as ResearchResult;
+    }, {
+      onSuccess: (data) => {
+        switch (data.status) {
+          case 'completed':
+          case 'already_searched':
+            rereading = true;
+            void reread(() => {
+              setQuery('');
+              showToast(t(data.status === 'completed' ? 'identification.pending.researchDone' : 'identification.pending.researchAlready'), 'success');
+              setBusy(null);
+            });
+            break;
+          case 'running':
+            showToast(t('identification.pending.researchRunning'), 'success');
+            break;
+          case 'cancelled':
+            showToast(t('identification.pending.researchCancelled'), 'error');
+            break;
+          default:
+            showToast(t('identification.pending.researchFailed'), 'error');
+        }
+      },
+      onError: (error) => showToast(getApiErrorMessage(error, t('identification.pending.actionFailed')), 'error'),
+      onSettled: () => {
+        if (!rereading) setBusy(null);
+      },
+    });
   };
 
   const toggle = (c: EvidenceCandidate) =>

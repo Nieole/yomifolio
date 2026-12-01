@@ -1,4 +1,3 @@
-import { useLibraryRefresh } from '../session/ApplicationSessionProvider';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
@@ -55,28 +54,30 @@ interface RecommendedItem {
     reason: string;
 }
 
+const STATS_REFRESH = { area: 'stats' } as const;
+
 export default function Dashboard() {
     const { user } = useAuth();
     return <DashboardContent key={user?.id ?? 'anonymous'} />;
 }
 
 function DashboardContent() {
-  const catalogRefresh = useLibraryRefresh({ area: 'stats' });
     const { isAdmin } = useAuth();
     const { t, formatNumber } = useI18n();
     const [recommendationsRequested, setRecommendationsRequested] = useState(false);
-    const [recommendationGeneration, setRecommendationGeneration] = useState(0);
+    const [recommendationsForced, setRecommendationsForced] = useState(false);
     const [heatmapWeeks, setHeatmapWeeks] = useState(52);
     const scrollRef = useRef<HTMLDivElement>(null);
     const recommendationsRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
 
-    const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', catalogRefresh);
-    const librariesPanel = useInsightPanel<LibraryOverview[]>('/api/libraries', catalogRefresh);
-    const recentPanel = useInsightPanel<RecentReadItem[]>('/api/stats/recent-read?limit=20', catalogRefresh);
-    const reviewPanel = useInsightPanel<{ counts: { total: number } }>('/api/reviews/inbox/summary', catalogRefresh, isAdmin);
-    const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, catalogRefresh);
-    const recommendationsPanel = useInsightPanel<RecommendedItem[]>(recommendationGeneration > 0 ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', recommendationGeneration, recommendationsRequested);
+    const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', { refresh: STATS_REFRESH });
+    const librariesPanel = useInsightPanel<LibraryOverview[]>('/api/libraries', { refresh: STATS_REFRESH });
+    const recentPanel = useInsightPanel<RecentReadItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
+    const reviewPanel = useInsightPanel<{ counts: { total: number } }>('/api/reviews/inbox/summary', { refresh: STATS_REFRESH, enabled: isAdmin });
+    const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, { refresh: STATS_REFRESH });
+    // 推荐只在用户要时取，也只随「换一批」重取，不跟随统计刷新。
+    const recommendationsPanel = useInsightPanel<RecommendedItem[]>(recommendationsForced ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', { enabled: recommendationsRequested });
     const stats = statsPanel.data;
     const libraries = librariesPanel.data;
     const recentReads = recentPanel.data ?? [];
@@ -85,10 +86,14 @@ function DashboardContent() {
     const reviewPending = reviewPanel.data?.counts?.total ?? 0;
     const loading = librariesPanel.pending && !libraries;
     const recsLoading = recommendationsRequested && recommendationsPanel.pending;
+    const retryRecommendations = recommendationsPanel.retry;
     const loadRecommendations = useCallback((forceRefresh = false) => {
         setRecommendationsRequested(true);
-        if (forceRefresh) setRecommendationGeneration(value => value + 1);
-    }, []);
+        if (!forceRefresh) return;
+        // 第一次「换一批」换成带 refresh 的地址，换地址本身就会重取；之后地址不变，要显式重取。
+        if (recommendationsForced) retryRecommendations();
+        else setRecommendationsForced(true);
+    }, [recommendationsForced, retryRecommendations]);
 
     useEffect(() => {
         if (loading || recommendationsRequested) return;

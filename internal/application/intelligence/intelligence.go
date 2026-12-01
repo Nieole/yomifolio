@@ -28,15 +28,15 @@ type Service struct {
 	store        Store
 	groups       *organize.AIGrouping
 	sources      Sources
-	publishEvent func(string)
+	publishEvent func(application.Refresh)
 }
 
 // New assembles capabilities before any requests or restart work can enter.
-func New(runs *application.Runs, store Store, groups *organize.AIGrouping, sources Sources, publish func(string)) *Service {
+func New(runs *application.Runs, store Store, groups *organize.AIGrouping, sources Sources, publish func(application.Refresh)) *Service {
 	return &Service{runs, store, groups, sources, publish}
 }
 func (c *Service) publish() {
 	if c.publishEvent != nil {
-		c.publishEvent("refresh")
+		c.publishEvent(application.Refresh{})
 	}
 }

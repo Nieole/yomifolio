@@ -184,6 +184,25 @@ describe('fetchStub response reads', () => {
 
     expect(steps).toEqual(['reading', 'handled']);
   });
+
+  it('responseHandled also returns once an aborted request has delivered its failure to the caller', async () => {
+    const stub = fetchStub();
+    let answer!: (value: unknown) => void;
+    stub.on('GET', '/api/x', () => new Promise((resolve) => { answer = resolve; }));
+    const controller = new AbortController();
+    const steps: string[] = [];
+
+    // 被取代的请求被中止后，用例照常放行它的应答，再等「调用处处理完」：没有响应体可读，处理的是中止失败。
+    void fetch('/api/x', withLocale({ signal: controller.signal }))
+      .then((res) => res.json())
+      .catch(() => Promise.resolve())
+      .then(() => { steps.push('dropped'); });
+    controller.abort();
+    answer({ ok: true });
+    await responseHandled(stub.requests('GET', '/api/x')[0]);
+
+    expect(steps).toEqual(['dropped']);
+  });
 });
 
 describe('fetchStub CSRF check', () => {

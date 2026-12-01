@@ -62,7 +62,7 @@ func newRig(t *testing.T, background func(func()), slots ...int) rig {
 	engine := task.New(task.Config{Store: tasks, Slots: func() int { return slotCount }, RunBackground: background, DecorateRunContext: application.DecorateRunContext, DiskWork: diskwork.NewRunner(manager.Snapshot, storageio.NewScheduler())})
 	runs := application.NewRuns(engine, nil)
 	scan := scanner.NewScanner(store, manager)
-	scans := scanning.New(runs, store, scan, manager.Snapshot, scanning.Effects{PurgeReadingPaths: func() {}, InvalidateStats: func(string) {}, WarmStats: func(string) {}, Backfill: func(context.Context, string) {}, Publish: func(string) {}})
+	scans := scanning.New(runs, store, scan, manager.Snapshot, scanning.Effects{PurgeReadingPaths: func() {}, InvalidateStats: func(string) {}, WarmStats: func(string) {}, Backfill: func(context.Context, string) {}, Publish: func(application.Refresh) {}})
 	scan.SetCoverRunLauncher(scans.DispatchCoverBatch)
 	scan.SetBatchCallback(scans.BatchEvent)
 	service := maintenance.New(runs, store, scans, koreader.NewService(store, manager), manager.Snapshot, maintenance.Effects{})

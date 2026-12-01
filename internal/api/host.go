@@ -134,7 +134,7 @@ func NewTransportWithSources(cfg *config.Manager, sources ExternalSources) *Tran
 }
 func (t *Transport) RuntimeEffects() appruntime.Effects {
 	e := &t.effects
-	return appruntime.Effects{Publish: t.events.publish, PurgeReadingPaths: func() { t.media.content.PurgeSources() },
+	return appruntime.Effects{Publish: t.events.publishRefresh, PurgeReadingPaths: func() { t.media.content.PurgeSources() },
 		InvalidateStats: func(reason string) { e.stats.InvalidateAll(reason) }, WarmStats: e.warm,
 		InvalidateRecommendations: func() { e.recommendations.Purge() },
 		InvalidateReading:         func() { e.stats.InvalidateVolatile("koreader_progress") },

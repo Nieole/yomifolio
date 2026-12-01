@@ -1,7 +1,7 @@
 // 前后端契约类型的生成器：以 Go 侧的响应结构体为单一事实源，反射生成对应的 TypeScript 声明到
 // web/src/api/generated.ts。sql.Null* 复用 web/src/api/contracts.ts 的单一定义（生成文件 import 之）。
-// 生成的根来自 api.Contract() 的路由表（视图、输入、拒绝码与详情）和下面两份手工清单；CI 会
-// `go run ./cmd/tsgen` 后用 git diff 校验不漂移。
+// 生成的根来自 api.Contract() 的路由表（视图、输入、拒绝码与详情）、下面两份手工清单和登记的字面量
+// 联合；CI 会 `go run ./cmd/tsgen` 后用 git diff 校验不漂移。
 
 package main
 
@@ -14,15 +14,18 @@ import (
 	"strings"
 
 	"yomifolio/internal/api"
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/config"
 )
 
-// pushContracts are the contracts that reach the browser without a route: the run push payload.
+// pushContracts are the contracts that reach the browser without a route: the run push payload
+// and the refresh frame's scope.
 var pushContracts = []reflect.Type{
 	reflect.TypeOf(api.RunPush{}),
+	reflect.TypeOf(application.Refresh{}),
 }
 
 // unmigratedTargets are the views of routes that still answer through jsonResponse by hand. A family
@@ -52,7 +55,10 @@ var unmigratedTargets = []reflect.Type{
 
 // unions 是登记为字符串字面量联合的具名字符串类型。联合的取值就是该类型在自己包里声明的全部常量，
 // 不另列清单；结构体字段用到登记过的类型时，生成的字段类型是这个联合而不是 string。
-var unions []reflect.Type
+var unions = []reflect.Type{
+	reflect.TypeOf(api.ServerEventName("")),
+	reflect.TypeOf(application.RefreshArea("")),
+}
 
 // nullTypeNames 记录 sql.Null* 到 contracts.ts 导出名的映射；用到哪些就 import 哪些。
 var nullTypeNames = map[string]string{

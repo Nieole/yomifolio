@@ -43,7 +43,7 @@ type Effects struct {
 	// Prefetch follows every library scan that was not cancelled, delegated ones included, with
 	// the incremental evidence prefetch of that library. Nil chains nothing.
 	Prefetch func(ctx context.Context, libraryID int64)
-	Publish  func(string)
+	Publish  func(application.Refresh)
 }
 
 // Service shares the application run entry and shares complete scan results with ingestion coordination.
@@ -72,13 +72,15 @@ func (c *Service) requireAutomaticProcessing(ctx context.Context, libraryID int6
 	return nil
 }
 
-// BatchEvent preserves statistics invalidation, completed-scan warming and semantic publication.
-func (c *Service) BatchEvent(action string) {
+// BatchEvent invalidates statistics on every ingestion write; a completed scan also warms them
+// and refreshes the written library's catalogue and statistics. Per-batch and per-cover writes
+// publish nothing: browsers would refetch once per batch.
+func (c *Service) BatchEvent(libraryID int64, action string) {
 	c.effects.InvalidateStats("scanner_" + action)
 	if action == "scan_completed" {
 		c.effects.WarmStats("scanner_" + action)
+		c.effects.Publish(application.Refresh{LibraryID: libraryID, Areas: []application.RefreshArea{application.RefreshCatalog, application.RefreshStats}})
 	}
-	c.effects.Publish(action)
 }
 
 // ScanLibrary starts a library scan with one identity across manual, scheduled and watcher inputs.
