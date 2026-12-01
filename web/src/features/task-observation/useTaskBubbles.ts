@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { TaskBubbleEntry } from './types';
 import { useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
-import { REQUEST_TIMEOUT_MS, localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { RunSnapshot } from '../../api/generated';
 import { isTerminalRunStatus } from '../../utils/runStatus';
 
@@ -26,7 +27,7 @@ export function useTaskBubbles() {
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const revisions = useRef(new Map<number, number>());
-  const generation = useRef(0);
+  const recovery = useLatestRequest();
   const cleanupTimers = useRef<Map<number, number>>(new Map());
 
   // 新增或更新任务气泡，为终态安排延时移除
@@ -107,23 +108,28 @@ export function useTaskBubbles() {
   });
 
   useSessionRecovery(() => {
-    const recovery = ++generation.current;
+    // 新一次恢复取代上一次；同一次里各个气泡各自成败。期间推送已改过的气泡以推送为准。
+    recovery.invalidate();
     for (const taskId of Object.keys(entriesRef.current).map(Number)) {
       const revision = revisions.current.get(taskId);
-      void fetch(`/api/system/tasks${query({ task_id: taskId, limit: 1 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).then(async (res) => {
+      void recovery.follow(async (signal) => {
+        const res = await fetch(`/api/system/tasks${query({ task_id: taskId, limit: 1 })}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        const data = (await res.json()) as RunSnapshot[] | null;
-        if (recovery !== generation.current || revision !== revisions.current.get(taskId) || !entriesRef.current[taskId]) return;
-        const run = Array.isArray(data) ? data.find(item => item.task_id === taskId) : undefined;
-        if (run) ingestRunSnapshot(run);
-      }).catch(error => console.warn('Failed to recover task bubble', error));
+        return (await res.json()) as RunSnapshot[] | null;
+      }, {
+        onSuccess: (data) => {
+          if (revision !== revisions.current.get(taskId) || !entriesRef.current[taskId]) return;
+          const run = Array.isArray(data) ? data.find(item => item.task_id === taskId) : undefined;
+          if (run) ingestRunSnapshot(run);
+        },
+        onError: (error) => console.warn('Failed to recover task bubble', error),
+      });
     }
   });
 
   useEffect(() => {
     const timers = cleanupTimers.current;
     return () => {
-      generation.current += 1;
       timers.forEach(timer => clearTimeout(timer));
       timers.clear();
     };
