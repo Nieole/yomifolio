@@ -21,7 +21,7 @@
 
   `enrichment.State` 的特例删除。
 - [x] 具名字符串类型连同它的取值清单登记后，生成字符串字面量联合。取值清单在 Go 侧只写一处，常量与清单不能各写一份。
-- [ ] 重新生成 `generated.ts`；前端引用处凡因 `?:` 改为 `| null` 而报错的，按新类型修正，行为不变。
+- [x] 重新生成 `generated.ts`；前端引用处凡因 `?:` 改为 `| null` 而报错的，按新类型修正，行为不变。
 - [x] 为上面四种行为加测试：对给定的 Go 类型断言生成的 TS 文本。
-- [ ] CI 与 `scripts/check.sh` 的 tsgen 漂移检查照旧通过。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。
+- [x] CI 与 `scripts/check.sh` 的 tsgen 漂移检查照旧通过。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh`。
