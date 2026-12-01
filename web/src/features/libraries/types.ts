@@ -1,13 +1,4 @@
-export interface Library {
-  id: string;
-  name: string;
-  path: string;
-  scan_mode?: string;
-  koreader_sync_enabled?: boolean;
-  scan_interval?: number;
-  scan_formats?: string;
-  relocation_protected?: boolean;
-}
+export type { LibraryView as Library } from '../../api/generated';
 
 export interface BrowseDirEntry {
   name: string;

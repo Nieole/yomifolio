@@ -16,6 +16,7 @@
 - 系列页的书序与分卷改用服务端的结果，与阅读器一致：从系列页点开一本、读完翻到下一本不再跳顺序，阅读器顶栏的卷内列表与系列页的分卷相同。部分系列在系列页上的顺序与分卷会因此变化：卷名用「巻」的系列按卷号排（「第二巻 / 第十巻 / 第十二巻」）；书名开头方括号里的年份（如「[2019] Title 10」）不参与排序；文件名里取不到序号的书按标题里的序号排（标题为「第3话」的书排在第 2 话与第 4 话之间，不再排到最后）；卷名只差首尾空格的书归为同一卷。
 - 快速切换时不再串数据：连着切换系列、资料库、阅读清单、书、筛选条件或目录时，只显示最后选中那一项的内容，前面还没回来的请求直接取消，晚到的结果不会盖上来。切换账号或退出登录后，上一个账号迟到的请求不再弹出提示，也不写进离线阅读数据。全局搜索等被接着输入打断的旧请求不提示失败，真正超时才提示。
 - 新建或编辑资料库后，如果保存成功而资料库列表没刷新出来，会提示「资料库已保存，但导航刷新失败」；之前这条提示总被随后的自动刷新吞掉，从来不出现。
+- 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
 
 **`/api` 脚本**
 
@@ -26,6 +27,10 @@
 - `GET /api/series/{id}/context` 的书只剩 `id`、`series_id`、`name`、`title`、`volume`、`page_count`、`last_read_page`、`is_read` 与取代 `cover_path` 的 `has_cover`，不再带资料库 ID、路径、大小、修改时间、哈希与指纹、`summary`、`number`、`sort_number`、`cover_locked`、`last_read_at`、`created_at`、`updated_at`。空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`（书的 `title`、`last_read_page`，系列的 `title`、`summary`、`publisher`、`status`、`rating`、`language`、`locked_fields`）。每卷新增按书序排列的 `book_ids`，没有封面时 `cover_book_id` 为 `null`，去掉 `cover_path` 与 `updated_at`；标签只剩 `id`、`name`，作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`。系列不存在时回 404 `{"code":"series_not_found"}`，`error` 随界面语言。
 - 读不到书的字节时（页清单、页图、整卷下载，含 Mihon 与 OPDS 的页图和下载），拒绝改用 `code` 判别，取代原来的 `reason`：`storage_offline`（503，带 `Retry-After: 30`）、`file_missing`（404）、`archive_unreadable`（422）、`path_unreadable`（500），状态码不变。`library_id`、`library_name`、`library_path`、`path` 照旧与 `code` 并列；`error` 改为按界面语言给出的一句说明，不再拼路径。
 - 任务中心、维护重建、页缓存与存储 IO 接口（`/api/system/tasks…`、`/api/system/runs/…`、`/api/system/rebuild-*`、`/api/system/cleanup-thumbnails`、`/api/system/page-cache`、`/api/system/storage-io`）的错误一律带 `code`，如 `task_not_found`、`run_not_found`、`no_retryable_run`、`task_not_retryable`、`run_not_paused`、`run_not_pausable`、`run_not_cancelable`，意外错误只回 500 `{"code":"internal"}`。状态码变化：运行的暂停、恢复、取消，任务的禁用、启用，以及全部暂停、全部恢复由 `202` 改为 `200`；`rebuild-index`、`rebuild-thumbnails`、`cleanup-thumbnails` 启动的是后台运行，由 `200` 改为 `202`。响应体不再是英文句子：暂停、恢复、取消回 `{run_id}`，禁用、启用回 `{task_id, disabled}`，重试回 `{task_id}`；`rebuild-initials` 由 `{"status":"success"}` 改为与其它重建相同的 `{message}`；清空页缓存的结果去掉 `message`。
+- 资料库删除结果改用 `code` 判别：`DELETE /api/libraries/{id}` 成功回 `200` 与删除结果（`deleted: true`），不再带 `status: "deleted"`；没删成时回 `library_busy`（409）、`library_delete_cancelled`（408）、`library_delete_failed`（500）或 `library_not_found`（404），前三种照旧带取消、退出与占用的事实（`cancellation_requested`、`exited_runs`、`conflicts`、`drain_timed_out` 等）。
+- 资料库保存（`POST /api/libraries`、`PUT /api/libraries/{id}`）被拒：设置有误回 `422` `library_invalid`，字段问题在 `issues: [{field, message}]`，不再在 `validation` 里；缺名称或路径也回它，不再是 `400`。资料库暂时被占用回 `503` `library_unavailable` 与 `Retry-After: 1`，`conflicts` 列出占着它的阅读与运行，没有可列的时为空数组；别的接口回 `library_unavailable` 时同样带 `conflicts`。
+- 资料库列表与保存结果里的 `created_at` 由 `{Time, Valid}` 改为时间字符串或 `null`，保存结果的 `warnings` 总是数组。
+- `POST /api/libraries/{id}/scan` 与 `/cleanup` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体由 `{"status":"Scan initiated"}` 这类英文句子改为 `{run_id, outcome}`：`outcome` 为 `started`，或在并进已排队的同一运行时为 `coalesced`；强制扫描并进不带强制的排队扫描时照旧带 `message`。同类任务已在运行时回 `409` `task_already_running`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

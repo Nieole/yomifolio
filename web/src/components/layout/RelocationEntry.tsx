@@ -9,7 +9,7 @@ const RestorationModal = lazy(() => import('./RestorationModal').then((module) =
 interface Props {
   libraries: Library[];
   isAdmin: boolean;
-  selectedID: string | null;
+  selectedID: number | null;
   initialTarget?: string;
   onCompleted?: () => void;
   onClose: () => void;
@@ -26,8 +26,8 @@ export function RelocationEntry({ libraries, isAdmin, selectedID, initialTarget,
   const restoration = Boolean(requestedRestore || params.get('restoration') === '1');
   const requested = restoration ? requestedRestore : requestedPlan;
   const planID = requested && /^[1-9]\d*$/.test(requested) && Number.isSafeInteger(Number(requested)) ? Number(requested) : undefined;
-  const libraryID = planID || restoration ? match?.params.libId : selectedID;
-  const library = libraries.find((item) => String(item.id) === libraryID);
+  const libraryID = planID || restoration ? Number(match?.params.libId) : selectedID;
+  const library = libraries.find((item) => item.id === libraryID);
   if (!isAdmin || !library) return null;
 
   const close = () => {
@@ -41,7 +41,7 @@ export function RelocationEntry({ libraries, isAdmin, selectedID, initialTarget,
     }
   };
   return <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-    {restoration ? <RestorationModal key={`restore:${library.id}:${planID || 'latest'}`} library={{ ...library, id: Number(library.id) }} planID={planID} onCompleted={onCompleted} onClose={close} />
-      : <RelocationModal key={`${library.id}:${planID || 'latest'}`} library={{ ...library, id: Number(library.id) }} planID={planID} initialTarget={planID ? undefined : initialTarget} onCompleted={onCompleted} onClose={close} />}
+    {restoration ? <RestorationModal key={`restore:${library.id}:${planID || 'latest'}`} library={library} planID={planID} onCompleted={onCompleted} onClose={close} />
+      : <RelocationModal key={`${library.id}:${planID || 'latest'}`} library={library} planID={planID} initialTarget={planID ? undefined : initialTarget} onCompleted={onCompleted} onClose={close} />}
   </Suspense>;
 }

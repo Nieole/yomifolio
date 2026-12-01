@@ -6,11 +6,8 @@ import { InsightNotice } from './insights/InsightNotice';
 import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon, ClipboardCheck, ArrowRight } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
+import type { LibraryView } from '../api/generated';
 
-interface LibraryOverview {
-    id: number;
-    name: string;
-}
 
 interface LibrarySize {
     library_id: number;
@@ -72,7 +69,7 @@ function DashboardContent() {
     const navigate = useNavigate();
 
     const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', { refresh: STATS_REFRESH });
-    const librariesPanel = useInsightPanel<LibraryOverview[]>('/api/libraries', { refresh: STATS_REFRESH });
+    const librariesPanel = useInsightPanel<LibraryView[]>('/api/libraries', { refresh: STATS_REFRESH });
     const recentPanel = useInsightPanel<RecentReadItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
     const reviewPanel = useInsightPanel<{ counts: { total: number } }>('/api/reviews/inbox/summary', { refresh: STATS_REFRESH, enabled: isAdmin });
     const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, { refresh: STATS_REFRESH });

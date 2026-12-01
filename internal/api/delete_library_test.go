@@ -5,8 +5,8 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"testing"
 	"yomifolio/internal/recommendation"
@@ -34,9 +34,7 @@ func TestDeleteLibraryInvalidatesCaches(t *testing.T) {
 		t.Fatalf("推荐缓存预热失败，got %+v", got)
 	}
 
-	req := requestWithRouteParam(http.MethodDelete, "/api/libraries/1", nil, "libraryId", strconv.FormatInt(lib.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(rec, req)
+	rec := signedInRouter(t, controller).send(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("deleteLibrary = %d, body=%s", rec.Code, rec.Body.String())
@@ -61,9 +59,7 @@ func TestDeleteLibraryWaitsForScopedTask(t *testing.T) {
 	taskKey := "scan_library_" + strconv.FormatInt(lib.ID, 10)
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: libraryTask("scan_library", lib.ID, variantSole), Total: 100, CanCancel: true, CanPause: true})
 
-	req := requestWithRouteParam(http.MethodDelete, "/api/libraries/1", nil, "libraryId", strconv.FormatInt(lib.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(rec, req)
+	rec := signedInRouter(t, controller).send(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
 
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("deleteLibrary = %d, body=%s", rec.Code, rec.Body.String())
@@ -87,9 +83,7 @@ func TestDeleteLibraryWithoutActiveTaskStillSucceeds(t *testing.T) {
 		t.Fatalf("CreateLibrary: %v", err)
 	}
 
-	req := requestWithRouteParam(http.MethodDelete, "/api/libraries/1", nil, "libraryId", strconv.FormatInt(lib.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(rec, req)
+	rec := signedInRouter(t, controller).send(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("deleteLibrary = %d, body=%s", rec.Code, rec.Body.String())

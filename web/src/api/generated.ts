@@ -249,6 +249,12 @@ export interface IdentifiedEntry {
   entry_url: string;
 }
 
+export interface InitialScanResult {
+  admitted: boolean;
+  run_id?: number;
+  status?: string;
+}
+
 export interface IssuedCredential {
   id: string;
   user_id: number;
@@ -257,6 +263,52 @@ export interface IssuedCredential {
   capabilities: string[];
   revoked: boolean;
   token: string;
+}
+
+export interface LibraryConflict {
+  task_id?: number;
+  scope?: string;
+  scope_id?: number;
+  library_ids?: number[];
+  can_cancel_for_library: boolean;
+  run_id?: number;
+  library_id: number;
+  status?: string;
+  can_cancel: boolean;
+  reason: string;
+}
+
+export interface LibraryDeletion {
+  cancellation_requested?: number[];
+  cancellation_failed?: number[];
+  exited_runs?: number[];
+  conflicts?: LibraryConflict[];
+  deleted: boolean;
+  library_id: number;
+  warnings?: string[];
+  drain_timed_out?: boolean;
+}
+
+export interface LibraryInput {
+  name: string;
+  path: string;
+  scan_mode: string;
+  koreader_sync_enabled?: boolean;
+  scan_interval: number;
+  scan_formats: string;
+}
+
+export interface LibraryIssue {
+  field: string;
+  message: string;
+}
+
+export interface LibraryIssues {
+  issues: LibraryIssue[];
+}
+
+export interface LibraryOccupancy {
+  conflicts: LibraryConflict[];
 }
 
 export interface LibraryRelocationProtection {
@@ -268,6 +320,42 @@ export interface LibraryRelocationProtection {
   scan_mode: string;
   scan_interval: number;
   scan_formats: string;
+}
+
+export type LibraryRunOutcome = "started" | "coalesced";
+
+export interface LibraryRunStart {
+  run_id: number;
+  outcome: LibraryRunOutcome;
+  message?: string;
+}
+
+export interface LibrarySaveResult {
+  id: number;
+  name: string;
+  path: string;
+  scan_mode: string;
+  koreader_sync_enabled: boolean;
+  scan_interval: number;
+  scan_formats: string;
+  created_at: string | null;
+  saved: boolean;
+  watching: string;
+  initial_scan?: InitialScanResult;
+  refresh_requested: boolean;
+  warnings: string[];
+}
+
+export interface LibraryView {
+  id: number;
+  name: string;
+  path: string;
+  scan_mode: string;
+  koreader_sync_enabled: boolean;
+  scan_interval: number;
+  scan_formats: string;
+  created_at: string | null;
+  relocation_protected: boolean;
 }
 
 export interface Link {
@@ -443,11 +531,16 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_required" | "archive_unreadable" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_not_found" | "library_unavailable" | "no_conclusion" | "no_retryable_run" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable";
+export type RefusalCode = "admin_required" | "archive_unreadable" | "candidate_unavailable" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "no_conclusion" | "no_retryable_run" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable";
 
 export interface RefusalDetails {
   archive_unreadable: StorageFailure;
   file_missing: StorageFailure;
+  library_busy: LibraryDeletion;
+  library_delete_cancelled: LibraryDeletion;
+  library_delete_failed: LibraryDeletion;
+  library_invalid: LibraryIssues;
+  library_unavailable: LibraryOccupancy;
   path_unreadable: StorageFailure;
   storage_offline: StorageFailure;
 }

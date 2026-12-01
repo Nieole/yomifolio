@@ -124,7 +124,7 @@ func (w *identificationWeb) scan(library int64, force bool) task.Run {
 	if force {
 		path += "?force=true"
 	}
-	if rec := w.raw("POST", path, ""); rec.Code != http.StatusOK {
+	if rec := w.raw("POST", path, ""); rec.Code != http.StatusAccepted {
 		w.t.Fatalf("scan %d %s", rec.Code, rec.Body)
 	}
 	started := w.latestScan(ctx)

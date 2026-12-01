@@ -6,11 +6,8 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, Filter, Layers3, Loader2, Pencil, Save, Sparkles, X, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
+import type { LibraryView } from '../api/generated';
 
-interface LibraryOption {
-  id: number | string;
-  name: string;
-}
 
 interface AIGroupingReviewSeries {
   id: number;
@@ -88,11 +85,11 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
 
   // When embedded, we don't have an outlet context, so we use defaults
   const invalidateLibrary = useLibraryInvalidation();
-  let libraries: LibraryOption[] = [];
+  let libraries: LibraryView[] = [];
   try {
     if (!embedded) {
       // eslint-disable-next-line react-hooks/rules-of-hooks
-      const ctx = useOutletContext<{ libraries?: LibraryOption[] }>();
+      const ctx = useOutletContext<{ libraries?: LibraryView[] }>();
       libraries = ctx?.libraries ?? [];
     }
   } catch {

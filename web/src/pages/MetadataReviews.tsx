@@ -4,6 +4,7 @@ import { csrfHeaders, getApiErrorMessage, localeHeaders, query as queryString, R
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Filter, GitCompareArrows, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
+import type { LibraryView } from '../api/generated';
 import type { MetadataReviewInboxItem, MetadataReviewInboxResponse } from './series-detail/types';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
@@ -15,10 +16,6 @@ import {
   type MetadataBulkResponse,
 } from './metadataReviewBulk';
 
-interface LibraryOption {
-  id: number | string;
-  name: string;
-}
 
 type BulkMode = 'fill_empty' | 'all';
 type ReviewMark = 'apply' | 'reject';
@@ -44,11 +41,11 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
 
   // When embedded, we don't have an outlet context, so we use defaults
   const invalidateLibrary = useLibraryInvalidation();
-  let libraries: LibraryOption[] = [];
+  let libraries: LibraryView[] = [];
   try {
     if (!embedded) {
       // eslint-disable-next-line react-hooks/rules-of-hooks
-      const ctx = useOutletContext<{ libraries?: LibraryOption[] }>();
+      const ctx = useOutletContext<{ libraries?: LibraryView[] }>();
       libraries = ctx?.libraries ?? [];
     }
   } catch {
