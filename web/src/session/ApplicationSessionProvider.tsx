@@ -93,8 +93,15 @@ export function useSessionQueryScope() { return useContext(SessionContext)?.quer
 const ignoreInvalidation = () => {};
 export function useLibraryInvalidation() { return useContext(SessionContext)?.invalidateLibrary ?? ignoreInvalidation; }
 
+/** LibraryRefreshScope 是一个消费者关心的刷新作用域：区域（缺省 catalog）、资料库或系列。 */
+export interface LibraryRefreshScope {
+  libraryId?: string;
+  seriesId?: string;
+  area?: LibraryArea;
+}
+
 /** 只发布失效水位，查询结果和视图草稿始终由功能消费者持有。 */
-export function useLibraryRefresh(scope: { libraryId?: string; seriesId?: string; area?: LibraryArea } = {}) {
+export function useLibraryRefresh(scope: LibraryRefreshScope = {}) {
   const versions = useContext(SessionContext)?.refresh ?? {};
   const area = scope.area ?? 'catalog';
   const keys = new Set(['*']);

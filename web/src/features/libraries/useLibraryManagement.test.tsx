@@ -7,7 +7,7 @@ import { useLibraryManagement } from './useLibraryManagement';
 const { toast, invalidate } = vi.hoisted(() => ({toast:vi.fn(),invalidate:vi.fn()}));
 vi.mock('../../components/ToastProvider',()=>({useToast:()=>({showToast:toast})}));
 vi.mock('../../i18n/LocaleProvider',()=>({useI18n:()=>({t:(key:string)=>key})}));
-vi.mock('../../session/ApplicationSessionProvider',()=>({useLibraryInvalidation:()=>invalidate,useLibraryRefresh:()=>0}));
+vi.mock('../../session/ApplicationSessionProvider',async(importOriginal)=>({...await importOriginal<typeof import('../../session/ApplicationSessionProvider')>(),useLibraryInvalidation:()=>invalidate,useLibraryRefresh:()=>0}));
 
 const EXISTING = {id:1,name:'Existing',path:'/original',scan_mode:'none',scan_formats:'cbz'};
 const submit = {preventDefault(){}} as React.FormEvent;

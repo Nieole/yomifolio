@@ -79,7 +79,7 @@ async function deliver(seriesId: number) {
 }
 
 function renderContext(seriesId: string) {
-  return renderHook(({ id }: { id: string }) => useSeriesContext({ seriesId: id, refreshTrigger: 0 }), {
+  return renderHook(({ id }: { id: string }) => useSeriesContext({ seriesId: id }), {
     initialProps: { id: seriesId },
   });
 }
@@ -133,12 +133,27 @@ describe('useSeriesContext 快速切换系列', () => {
     expect(result.current.series?.id).toBe(2);
   });
 
+  it('系列 ID 被清空时，在飞的上下文被中止且不落地', async () => {
+    stubContext();
+    const { result, rerender } = renderHook(({ id }: { id: string | undefined }) => useSeriesContext({ seriesId: id }), {
+      initialProps: { id: '1' as string | undefined },
+    });
+
+    rerender({ id: undefined });
+    const [req] = pending.map((p) => p.req);
+    expect(req.signal?.aborted).toBe(true);
+    await deliver(1);
+
+    expect(result.current.series).toBeNull();
+    expect(result.current.books).toEqual([]);
+  });
+
   it('切系列后新上下文未到达时，保存不会把上一个系列的内容打到新系列 id 上', async () => {
     const stub = stubContext().on('PUT', /^\/api\/series\/info\/\d+$/, {});
     const showToast = vi.fn();
     const { result, rerender } = renderHook(
       ({ id }: { id: string }) => {
-        const ctx = useSeriesContext({ seriesId: id, refreshTrigger: 0 });
+        const ctx = useSeriesContext({ seriesId: id });
         const edit = useSeriesEdit({
           seriesId: id,
           series: ctx.series,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import { useLibraryRefresh } from '../../../session/ApplicationSessionProvider';
+import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../../api/http';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import type {
   Author,
   Book,
@@ -17,7 +17,6 @@ import type {
 
 interface UseSeriesContextParams {
   seriesId: string | undefined;
-  refreshTrigger?: number;
 }
 
 export interface SeriesContextState {
@@ -46,7 +45,7 @@ export interface SeriesContextState {
   setFailedTasks: React.Dispatch<React.SetStateAction<SeriesFailedTask[]>>;
 }
 
-export function useSeriesContext({ seriesId, refreshTrigger }: UseSeriesContextParams): SeriesContextState {
+export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesContextState {
   const activeScope = useRef({ seriesId });
   if (activeScope.current.seriesId !== seriesId) activeScope.current = { seriesId };
   const scope = activeScope.current;
@@ -54,7 +53,6 @@ export function useSeriesContext({ seriesId, refreshTrigger }: UseSeriesContextP
     activeScope.current = scope;
     return () => { if (activeScope.current === scope) activeScope.current = { seriesId: undefined }; };
   }, [scope]);
-  const sharedRefresh = useLibraryRefresh({ seriesId });
   const [loading, setLoading] = useState(true);
   const [series, setSeries] = useState<Series | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
@@ -69,10 +67,10 @@ export function useSeriesContext({ seriesId, refreshTrigger }: UseSeriesContextP
   const [continueInfo, setContinueInfo] = useState<SeriesContinue | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // 取上下文的世代号：在关系图/合集/作品群里连点系列时，A 的 /context 还在飞就已经跳到了 B，
-  // A 的响应必须被丢弃。写内容、写错误、清 loading 三条路径都只认最新一次请求——否则地址栏是 B
-  // 而页面挂着 A 的书列表，用户在这页上做批量已读就把进度写到了 A 的书 id 上。
-  const latestRequestIDRef = useRef(0);
+  // 在关系图/合集/作品群里连点系列时，A 的 /context 还在飞就已经跳到了 B：写内容、写错误、清 loading 都只能
+  // 认最新一次请求，否则地址栏是 B 而页面挂着 A 的书列表，用户在这页上做批量已读就把进度写到了 A 的书 id 上。
+  // 本系列或全局的目录刷新静默重取，不闪加载态。
+  const request = useLatestRequest({ refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(true); } });
   // 当前状态属于哪个系列。只能记在 ref 里：effect 里读 series 状态拿到的是上一轮渲染的闭包值，
   // 切系列时它还是上一个系列的非空值。
   const shownSeriesIdRef = useRef<string | undefined>(undefined);
@@ -80,39 +78,40 @@ export function useSeriesContext({ seriesId, refreshTrigger }: UseSeriesContextP
   const load = useCallback(
     async (silent: boolean, requireFresh = false) => {
       if (!seriesId || activeScope.current !== scope) return;
-      const requestID = latestRequestIDRef.current + 1;
-      latestRequestIDRef.current = requestID;
       if (!silent) setLoading(true);
       setError(null);
-      try {
-        const res = await fetch(`/api/series/${seriesId}/context`, {
-          headers: localeHeaders(),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        const data = (await res.json()) as SeriesContextResponse;
-        if (requestID !== latestRequestIDRef.current || activeScope.current !== scope) return;
-        setSeries(data.series);
-        setBooks(Array.isArray(data.books) ? data.books : []);
-        setTags(Array.isArray(data.tags) ? data.tags : []);
-        setAuthors(Array.isArray(data.authors) ? data.authors : []);
-        setLinks(Array.isArray(data.links) ? data.links : []);
-        setMetadataVersion(data.metadata_version ?? null);
-        setRelations(Array.isArray(data.relations) ? data.relations : []);
-        setMetadataReviews(Array.isArray(data.metadata_review?.reviews) ? data.metadata_review!.reviews : []);
-        setMetadataProvenance(Array.isArray(data.metadata_review?.provenance) ? data.metadata_review!.provenance : []);
-        setFailedTasks(Array.isArray(data.failed_tasks) ? data.failed_tasks : []);
-        setContinueInfo(data.continue ?? null);
-      } catch (err) {
-        if (requestID !== latestRequestIDRef.current || activeScope.current !== scope) return;
-        console.error('Failed to load series context', err);
-        setError(getApiErrorMessage(err, ''));
-        if (requireFresh) throw err;
-      } finally {
-        if (requestID === latestRequestIDRef.current && activeScope.current === scope) setLoading(false);
-      }
+      let failure: { error: unknown } | undefined;
+      await request.run(
+        async (signal) => {
+          const res = await fetch(`/api/series/${seriesId}/context`, { headers: localeHeaders(), signal });
+          await throwIfNotOk(res);
+          return (await res.json()) as SeriesContextResponse;
+        },
+        {
+          onSuccess: (data) => {
+            setSeries(data.series);
+            setBooks(Array.isArray(data.books) ? data.books : []);
+            setTags(Array.isArray(data.tags) ? data.tags : []);
+            setAuthors(Array.isArray(data.authors) ? data.authors : []);
+            setLinks(Array.isArray(data.links) ? data.links : []);
+            setMetadataVersion(data.metadata_version ?? null);
+            setRelations(Array.isArray(data.relations) ? data.relations : []);
+            setMetadataReviews(Array.isArray(data.metadata_review?.reviews) ? data.metadata_review!.reviews : []);
+            setMetadataProvenance(Array.isArray(data.metadata_review?.provenance) ? data.metadata_review!.provenance : []);
+            setFailedTasks(Array.isArray(data.failed_tasks) ? data.failed_tasks : []);
+            setContinueInfo(data.continue ?? null);
+          },
+          onError: (err) => {
+            console.error('Failed to load series context', err);
+            setError(getApiErrorMessage(err, ''));
+            failure = { error: err };
+          },
+          onSettled: () => setLoading(false),
+        },
+      );
+      if (requireFresh && failure) throw failure.error;
     },
-    [seriesId, scope],
+    [request, seriesId, scope],
   );
 
   // A reload only refreshes this projection; committed actions own shared effects.
@@ -121,7 +120,10 @@ export function useSeriesContext({ seriesId, refreshTrigger }: UseSeriesContextP
   }, [load]);
 
   useEffect(() => {
-    if (!seriesId) return;
+    if (!seriesId) {
+      request.invalidate();
+      return;
+    }
     const switching = shownSeriesIdRef.current !== seriesId;
     shownSeriesIdRef.current = seriesId;
     if (switching) {
@@ -141,10 +143,8 @@ export function useSeriesContext({ seriesId, refreshTrigger }: UseSeriesContextP
       setFailedTasks([]);
       setContinueInfo(null);
     }
-    // 同一系列的刷新（refreshTrigger 变化）保持静默，不闪加载态。
     void load(!switching);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seriesId, refreshTrigger, sharedRefresh]);
+  }, [seriesId, load, request]);
 
   // retry：主数据加载失败后的重试入口，非静默重取（显示 loading、清除错误）。
   const retry = useCallback(() => {
