@@ -3,7 +3,18 @@
  * 新的视图夹具加在这里，不在各测试文件里手写一份。
  */
 
-import type { BookView, RunSnapshot, SeriesContextResponse, SeriesView, SeriesVolumeSummary } from '../api/generated';
+import type {
+  BookView,
+  FranchiseRelation,
+  FranchiseState,
+  ReadingListItemView,
+  ReadingListSummary,
+  RunSnapshot,
+  SeriesContextResponse,
+  SeriesRelation,
+  SeriesView,
+  SeriesVolumeSummary,
+} from '../api/generated';
 
 /** bookView 是系列 1 里一本 10 页、没读过、没有封面的书。 */
 export function bookView(id: number, fields: Partial<BookView> = {}): BookView {
@@ -114,4 +125,65 @@ function volumesOf(books: BookView[]): SeriesVolumeSummary[] {
     byName.set(name, [...(byName.get(name) ?? []), book]);
   }
   return Array.from(byName, ([name, volumeBooks]) => volumeSummary(name, volumeBooks));
+}
+
+/** readingList 是一份没有说明、装着一个系列的阅读清单。 */
+export function readingList(id: number, fields: Partial<ReadingListSummary> = {}): ReadingListSummary {
+  return {
+    id,
+    name: `清单${id}`,
+    description: '',
+    sort_order: id * 10,
+    item_count: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...fields,
+  };
+}
+
+/** readingListItem 是清单 1 里的系列 seriesId：一本书、没读过、没有封面，接着读不了。 */
+export function readingListItem(id: number, seriesId: number, fields: Partial<ReadingListItemView> = {}): ReadingListItemView {
+  return {
+    id,
+    reading_list_id: 1,
+    series_id: seriesId,
+    sort_order: id * 10,
+    note: '',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    series_name: `系列${seriesId}`,
+    series_title: '',
+    book_count: 1,
+    cover_path: '',
+    next_book_id: 0,
+    read_books: 0,
+    completed_books: 0,
+    total_books: 1,
+    ...fields,
+  };
+}
+
+/** seriesRelation 是从当前系列看过去、指向 targetSeriesId 的一条续作关联。 */
+export function seriesRelation(id: number, targetSeriesId: number, fields: Partial<SeriesRelation> = {}): SeriesRelation {
+  return { id, target_series_id: targetSeriesId, target_series_name: `系列${targetSeriesId}`, relation_type: 'sequel', ...fields };
+}
+
+/** franchiseRelation 是作品群图里 source → target 的一条续作边，两端都没有封面。 */
+export function franchiseRelation(id: number, sourceSeriesId: number, targetSeriesId: number, fields: Partial<FranchiseRelation> = {}): FranchiseRelation {
+  return {
+    id,
+    source_series_id: sourceSeriesId,
+    target_series_id: targetSeriesId,
+    relation_type: 'sequel',
+    source_series_name: `系列${sourceSeriesId}`,
+    target_series_name: `系列${targetSeriesId}`,
+    source_cover_path: '',
+    target_cover_path: '',
+    ...fields,
+  };
+}
+
+/** franchiseState 是一份与关联同步、已经建好过的作品群投影。 */
+export function franchiseState(fields: Partial<FranchiseState> = {}): FranchiseState {
+  return { desired_version: 1, applied_version: 1, available: true, stale: false, status: 'current', ...fields };
 }

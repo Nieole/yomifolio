@@ -16,6 +16,7 @@
 - 系列页的书序与分卷改用服务端的结果，与阅读器一致：从系列页点开一本、读完翻到下一本不再跳顺序，阅读器顶栏的卷内列表与系列页的分卷相同。部分系列在系列页上的顺序与分卷会因此变化：卷名用「巻」的系列按卷号排（「第二巻 / 第十巻 / 第十二巻」）；书名开头方括号里的年份（如「[2019] Title 10」）不参与排序；文件名里取不到序号的书按标题里的序号排（标题为「第3话」的书排在第 2 话与第 4 话之间，不再排到最后）；卷名只差首尾空格的书归为同一卷。
 - 快速切换时不再串数据：连着切换系列、资料库、阅读清单、书、筛选条件或目录时，只显示最后选中那一项的内容，前面还没回来的请求直接取消，晚到的结果不会盖上来。切换账号或退出登录后，上一个账号迟到的请求不再弹出提示，也不写进离线阅读数据。全局搜索等被接着输入打断的旧请求不提示失败，真正超时才提示。
 - 新建或编辑资料库后，如果保存成功而资料库列表没刷新出来，会提示「资料库已保存，但导航刷新失败」；之前这条提示总被随后的自动刷新吞掉，从来不出现。
+- 阅读清单新建、改名、删除失败或清单列表取不到时会提示原因，不再点了没反应；新建与改名的弹窗留着，输入不丢。系列关联与阅读清单的错误提示随界面语言显示，服务端出了意料之外的错时说的是哪项操作失败，不再显示服务端的内部错误原文。
 
 **`/api` 脚本**
 
@@ -26,6 +27,7 @@
 - `GET /api/series/{id}/context` 的书只剩 `id`、`series_id`、`name`、`title`、`volume`、`page_count`、`last_read_page`、`is_read` 与取代 `cover_path` 的 `has_cover`，不再带资料库 ID、路径、大小、修改时间、哈希与指纹、`summary`、`number`、`sort_number`、`cover_locked`、`last_read_at`、`created_at`、`updated_at`。空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`（书的 `title`、`last_read_page`，系列的 `title`、`summary`、`publisher`、`status`、`rating`、`language`、`locked_fields`）。每卷新增按书序排列的 `book_ids`，没有封面时 `cover_book_id` 为 `null`，去掉 `cover_path` 与 `updated_at`；标签只剩 `id`、`name`，作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`。系列不存在时回 404 `{"code":"series_not_found"}`，`error` 随界面语言。
 - 读不到书的字节时（页清单、页图、整卷下载，含 Mihon 与 OPDS 的页图和下载），拒绝改用 `code` 判别，取代原来的 `reason`：`storage_offline`（503，带 `Retry-After: 30`）、`file_missing`（404）、`archive_unreadable`（422）、`path_unreadable`（500），状态码不变。`library_id`、`library_name`、`library_path`、`path` 照旧与 `code` 并列；`error` 改为按界面语言给出的一句说明，不再拼路径。
 - 任务中心、维护重建、页缓存与存储 IO 接口（`/api/system/tasks…`、`/api/system/runs/…`、`/api/system/rebuild-*`、`/api/system/cleanup-thumbnails`、`/api/system/page-cache`、`/api/system/storage-io`）的错误一律带 `code`，如 `task_not_found`、`run_not_found`、`no_retryable_run`、`task_not_retryable`、`run_not_paused`、`run_not_pausable`、`run_not_cancelable`，意外错误只回 500 `{"code":"internal"}`。状态码变化：运行的暂停、恢复、取消，任务的禁用、启用，以及全部暂停、全部恢复由 `202` 改为 `200`；`rebuild-index`、`rebuild-thumbnails`、`cleanup-thumbnails` 启动的是后台运行，由 `200` 改为 `202`。响应体不再是英文句子：暂停、恢复、取消回 `{run_id}`，禁用、启用回 `{task_id, disabled}`，重试回 `{task_id}`；`rebuild-initials` 由 `{"status":"success"}` 改为与其它重建相同的 `{message}`；清空页缓存的结果去掉 `message`。
+- 系列关联、作品群与阅读清单接口（`/api/series/{id}/relations`、`/api/series/{id}/franchise`、`/api/relations/{id}`、`/api/libraries/{id}/franchise`、`/api/franchise-state`、`/api/reading-lists…`）的错误一律带 `code`：`relation_self`（422）、`relation_not_found`、`reading_list_not_found`、`reading_list_item_not_found`、`series_not_found`（404）、`relation_type_required`、`reading_list_name_required`、`invalid_reading_list_order`、`invalid_body`、`invalid_id`（400），意外错误只回 500 `{"code":"internal"}`；缺 `target_series_id` 或 `series_id` 改答 `invalid_body`。状态码变化：建关联不论新建还是两部系列早已关联，一律回 `201`，响应体由 `{"status":"created"}` / `{"status":"exists","id"}` 改为 `{outcome, id}`（`outcome` 为 `created` 或 `exists`，两种情况都带 `id`）；往阅读清单加系列由 `200` 改为 `201`。响应体不再是 `{"status": …}`：改关联、删关联回 `{id}`，删清单、重排条目回清单的 `{id}`，移除条目回条目的 `{id}`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 
