@@ -25,11 +25,12 @@ func (c *ReaderHTTP) setupRootRoutes(r chi.Router) {
 	r.Get("/stats/streak", c.getReadingStreak)
 	r.Get("/stats/reading-time", c.getReadingTimeStats)
 	r.Get("/stats/period", c.getPeriodStats)
-	c.mountBookViews(r)
+	c.mountBookInfoViews(r)
 }
 
-// mountBookViews serves the reader family's typed book routes under /api.
-func (c *ReaderHTTP) mountBookViews(r chi.Router) {
+// mountBookInfoViews serves the reader family's typed routes for the book the reader opens and the
+// books beside it, under /api.
+func (c *ReaderHTTP) mountBookInfoViews(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/book-info/{bookId}", http.StatusOK, readerRefusals, c.getBookInfo)
 	jsonRoute(r, http.MethodGet, "/book-next/{bookId}", http.StatusOK, readerRefusals, c.getNextBook)
 	jsonRoute(r, http.MethodGet, "/book-prev/{bookId}", http.StatusOK, readerRefusals, c.getPrevBook)
@@ -38,7 +39,6 @@ func (c *ReaderHTTP) mountBookViews(r chi.Router) {
 func (c *ReaderHTTP) setupSeriesRoutes(r chi.Router) {
 	c.mountSeriesViews(r)
 	r.Get("/{libraryId}", c.getSeriesByLibrary)
-	r.Post("/bulk-progress", c.bulkUpdateSeriesProgress)
 	r.Get("/search", c.searchSeriesPaged)
 	r.Get("/recent-read", c.getRecentReadSeries)
 	r.Get("/info/{seriesId}", c.getSeriesInfo)
@@ -55,12 +55,18 @@ func (c *ReaderHTTP) setupSeriesRoutes(r chi.Router) {
 // mountSeriesViews serves the reader family's typed routes under /api/series.
 func (c *ReaderHTTP) mountSeriesViews(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/{seriesId}/context", http.StatusOK, readerRefusals, c.getSeriesContext)
+	jsonBodyRoute(r, http.MethodPost, "/bulk-progress", http.StatusOK, readerRefusals, c.bulkUpdateSeriesProgress)
+}
+
+// mountBookViews serves the reader family's typed routes under /api/books.
+func (c *ReaderHTTP) mountBookViews(r chi.Router) {
+	jsonBodyRoute(r, http.MethodPost, "/{bookId}/progress", http.StatusOK, readerRefusals, c.updateBookProgress)
+	jsonBodyRoute(r, http.MethodPost, "/bulk-progress", http.StatusOK, readerRefusals, c.bulkUpdateBookProgress)
+	jsonBodyRoute(r, http.MethodPost, "/bulk-progress/sync", http.StatusOK, readerRefusals, c.bulkSyncBookProgress)
 }
 
 func (c *ReaderHTTP) setupBooksRoutes(r chi.Router) {
-	r.Post("/bulk-progress", c.bulkUpdateBookProgress)
-	r.Post("/bulk-progress/sync", c.bulkSyncBookProgress)
-	r.Post("/{bookId}/progress", c.updateBookProgress)
+	c.mountBookViews(r)
 	r.Post("/{bookId}/reading-time", c.addBookReadingTime)
 	r.Get("/{bookId}/bookmarks", c.listReadingBookmarks)
 	r.Post("/{bookId}/bookmarks", c.upsertReadingBookmark)

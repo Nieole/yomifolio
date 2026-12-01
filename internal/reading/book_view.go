@@ -14,8 +14,8 @@ import (
 
 var ErrInvalidSubject = errors.New("invalid reading subject")
 
-// ErrBookNotFound, ErrNoNextBook and ErrNoPreviousBook are why a book view could not be read: the
-// book is not in the catalogue, or it has no book after or before it in its series. Each also matches
+// ErrBookNotFound is a book the catalogue does not hold; ErrNoNextBook and ErrNoPreviousBook say a
+// book has no book after or before it in its series. The book views answer them wrapping
 // sql.ErrNoRows.
 var (
 	ErrBookNotFound   = errors.New("book not found")

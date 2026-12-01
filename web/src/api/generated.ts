@@ -98,6 +98,42 @@ export interface BrowserSession {
   csrf_token: string;
 }
 
+export interface BulkSyncProgressItem {
+  book_id: number;
+  page: number;
+  updated_at?: string;
+  fact_id?: string;
+}
+
+export interface BulkSyncProgressRequest {
+  items: BulkSyncProgressItem[];
+}
+
+export interface BulkSyncProgressResult {
+  updated: number;
+  results: BulkSyncProgressResultItem[];
+}
+
+export interface BulkSyncProgressResultItem {
+  book_id: number;
+  status: SyncStatus;
+  page?: number;
+}
+
+export interface BulkUpdateBookProgressRequest {
+  book_ids: number[];
+  is_read: boolean;
+  occurred_at?: string;
+  operation_id?: string;
+}
+
+export interface BulkUpdateSeriesProgressRequest {
+  series_ids: number[];
+  is_read: boolean;
+  occurred_at?: string;
+  operation_id?: string;
+}
+
 export interface CandidateExclusionRequest {
   candidate_id: string;
 }
@@ -814,6 +850,12 @@ export interface PrefetchLaunch {
   series: number;
 }
 
+export type ProgressOutcome = "updated" | "unchanged";
+
+export interface ProgressReportResult {
+  outcome: ProgressOutcome;
+}
+
 export interface Publication {
   saved: boolean;
   published: boolean;
@@ -821,6 +863,16 @@ export interface Publication {
   immediate: string[];
   next_operation: string[];
   restart_required: string[];
+}
+
+export interface ReadMarkResult {
+  updated: number;
+  committed_book_ids: number[];
+  warnings: number;
+}
+
+export interface ReadMarksIncomplete {
+  committed_book_ids: number[];
 }
 
 export interface Refresh {
@@ -831,7 +883,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;
@@ -845,6 +897,7 @@ export interface RefusalDetails {
   library_unavailable: LibraryOccupancy;
   password_changed_without_session: PasswordCommitted;
   path_unreadable: StorageFailure;
+  read_marks_incomplete: ReadMarksIncomplete;
   storage_offline: StorageFailure;
 }
 
@@ -1385,6 +1438,8 @@ export interface Subject {
   credential_id: string;
 }
 
+export type SyncStatus = "updated" | "skipped_stale" | "skipped_unchanged" | "not_found" | "invalid";
+
 export interface SystemCapabilitiesResponse {
   supported_scan_formats: string[];
   supported_scan_profiles: string[];
@@ -1507,6 +1562,12 @@ export interface TaskSummary {
   backoff_until?: string;
   stall_reason?: string;
   last_run?: RunSnapshot;
+}
+
+export interface UpdateProgressRequest {
+  page: number;
+  updated_at?: string;
+  fact_id?: string;
 }
 
 export interface ValidationIssue {
