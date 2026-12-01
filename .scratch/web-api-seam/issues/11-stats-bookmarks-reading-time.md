@@ -8,11 +8,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] 统计（仪表盘、时段、连续天数、热力图、阅读时长、最近阅读）、推荐、书签（读、加、删）、单书阅读时长与 `/reading-time` beacon 经 adapter 登记，移出未迁移名单。
-- [ ] beacon 的 CSRF 豁免保持不变，有测试证明。
-- [ ] 这些路由的错误改为拒绝行加中英文案键。
-- [ ] 前端仪表盘、洞察、书签等消费处改用生成类型，对应的手写类型删除。
-- [ ] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
+- [x] 统计（仪表盘、时段、连续天数、热力图、阅读时长、最近阅读）、推荐、书签（读、加、删）、单书阅读时长与 `/reading-time` beacon 经 adapter 登记，移出未迁移名单。
+- [x] beacon 的 CSRF 豁免保持不变，有测试证明。
+- [x] 这些路由的错误改为拒绝行加中英文案键。
+- [x] 前端仪表盘、洞察、书签等消费处改用生成类型，对应的手写类型删除。
+- [x] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
 - [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
