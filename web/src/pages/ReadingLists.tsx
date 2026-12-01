@@ -9,7 +9,7 @@ import { modalGhostButtonClass, modalInputClass, modalPrimaryButtonClass, modalT
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
-import type { SearchHit } from '../components/layout/types';
+import type { SearchHit, SearchResult } from '../api/generated';
 
 interface ReadingList {
   id: number;
@@ -129,10 +129,10 @@ export default function ReadingLists() {
       async (signal) => {
         const res = await fetch(`/api/search${query({ q: term, target: 'series' })}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as { hits?: SearchHit[] };
+        return (await res.json()) as SearchResult;
       },
       {
-        onSuccess: (data) => setSeriesResults(data.hits || []),
+        onSuccess: (data) => setSeriesResults(data.hits),
         onError: () => {
           setSeriesResults([]);
           showToast(t('readingLists.toast.searchFailed'), 'error');

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import type { SeriesListItem, SeriesPage } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
-import type { SeriesRelation, SeriesRelationCandidate } from '../types';
+import type { SeriesRelation } from '../types';
 
 interface UseSeriesRelationsParams {
   seriesId: string | undefined;
@@ -15,7 +16,7 @@ interface UseSeriesRelationsParams {
 export function useSeriesRelations({ seriesId, libraryId, relations, setRelations, showToast, t }: UseSeriesRelationsParams) {
   const [relationType, setRelationType] = useState('sequel');
   const [relationSearch, setRelationSearch] = useState('');
-  const [relationCandidates, setRelationCandidates] = useState<SeriesRelationCandidate[]>([]);
+  const [relationCandidates, setRelationCandidates] = useState<SeriesListItem[]>([]);
   const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
@@ -35,11 +36,11 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
       void candidateSearch.run(async (signal) => {
         const res = await fetch(`/api/series/search${search}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as { items?: SeriesRelationCandidate[] | null };
+        return (await res.json()) as SeriesPage;
       }, {
         onSuccess: (data) => {
           const existingIds = new Set(relations.map((r) => r.target_series_id));
-          const items = (data.items || [])
+          const items = data.items
             .filter((item) => item.id !== Number(seriesId))
             .filter((item) => !existingIds.has(item.id))
             .slice(0, 12);
@@ -66,7 +67,7 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
       }
       const target = relationCandidates.find((item) => item.id === id);
       setSelectedTargetId(id);
-      setRelationSearch(target?.title?.Valid ? target.title.String : target?.name || '');
+      setRelationSearch(target ? target.title ?? target.name : '');
     },
     [relationCandidates],
   );

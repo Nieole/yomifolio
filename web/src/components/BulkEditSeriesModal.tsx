@@ -6,6 +6,7 @@
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../api/http';
+import type { TagUsageView } from '../api/generated';
 import { useBulkSeriesEdit, type SelectionOutcome } from '../features/series-metadata/useBulkSeriesEdit';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Tags, Loader2, X } from 'lucide-react';
@@ -41,9 +42,9 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
     void tagOptions.run(async (signal) => {
       const res = await fetch('/api/tags/all', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return (await res.json()) as { name: string }[] | null;
+      return (await res.json()) as TagUsageView[];
     }, {
-      onSuccess: (tags) => setAllTags((tags || []).map((tag) => tag.name)),
+      onSuccess: (tags) => setAllTags(tags.map((tag) => tag.name)),
       onError: () => setAllTags([]),
     });
   }, [tagOptions]);

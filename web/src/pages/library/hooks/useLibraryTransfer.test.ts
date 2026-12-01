@@ -9,7 +9,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ExternalSeriesStatus, ExternalSession, Series } from '../types';
+import type { SeriesListItem } from '../../../api/generated';
+import { seriesListItem } from '../../../test/fixtures';
+import type { ExternalSeriesStatus, ExternalSession } from '../types';
 import { useLibraryTransfer } from '../../../features/external-library/useLibraryTransfer';
 
 // 库内该系列有几本书 / 其中几本已经在外部库里，两者共同决定覆盖状态与「需复制」的数量。
@@ -45,16 +47,8 @@ function statusOf(seriesId: number): ExternalSeriesStatus {
   };
 }
 
-function cardOf(seriesId: number): Series {
-  return {
-    id: seriesId,
-    name: `系列${seriesId}`,
-    volume_count: BOOK_COUNT[seriesId],
-    actual_book_count: BOOK_COUNT[seriesId],
-    read_count: 0,
-    total_pages: { Float64: 0, Valid: false },
-    is_favorite: false,
-  };
+function cardOf(seriesId: number): SeriesListItem {
+  return seriesListItem(seriesId, { volume_count: BOOK_COUNT[seriesId], book_count: BOOK_COUNT[seriesId] });
 }
 
 function setup(selectedSeries: number[], options: { queryFails?: boolean; queryReturnsNothing?: boolean } = {}) {

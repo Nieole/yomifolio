@@ -3,7 +3,7 @@
  * 新的视图夹具加在这里，不在各测试文件里手写一份。
  */
 
-import type { BookView, RunSnapshot, SeriesContextResponse, SeriesView, SeriesVolumeSummary } from '../api/generated';
+import type { BookView, RunSnapshot, SearchHit, SearchHitFields, SearchResult, SeriesContextResponse, SeriesListItem, SeriesPage, SeriesView, SeriesVolumeSummary } from '../api/generated';
 
 /** bookView 是系列 1 里一本 10 页、没读过、没有封面的书。 */
 export function bookView(id: number, fields: Partial<BookView> = {}): BookView {
@@ -44,6 +44,34 @@ export function seriesView(id: number, fields: Partial<SeriesView> = {}): Series
     total_pages: 0,
     ...fields,
   };
+}
+
+/** seriesListItem 是书架上的系列 id：资料库 1 里一个没有元数据、没有封面、这位读者没读过的系列。 */
+export function seriesListItem(id: number, fields: Partial<SeriesListItem> = {}): SeriesListItem {
+  return {
+    ...seriesView(id),
+    cover_path: null,
+    read_pages: 0,
+    last_read_at: null,
+    last_read_book_id: null,
+    last_read_page: null,
+    ...fields,
+  };
+}
+
+/** seriesPage 是装着 items 的第 1 页：没有更多，总数就是 items 的条数。 */
+export function seriesPage(items: SeriesListItem[], fields: Partial<SeriesPage> = {}): SeriesPage {
+  return { items, total: items.length, page: 1, limit: 30, next_cursor: '', has_more: false, ...fields };
+}
+
+/** searchHit 是全局搜索的一条命中；id 以 s_ 开头是系列，否则是书。 */
+export function searchHit(id: string, title: string, fields: Partial<SearchHitFields> = {}): SearchHit {
+  return { id, score: 0.5, fields: { id, title, series_name: '', type: id.startsWith('s_') ? 'series' : 'book', cover_path: '', ...fields } };
+}
+
+/** searchResult 是装着 hits 的一批搜索结果。 */
+export function searchResult(hits: SearchHit[], fields: Partial<SearchResult> = {}): SearchResult {
+  return { hits, total_hits: hits.length, max_score: hits.length ? 0.5 : 0, has_more: false, next_cursor: '', ...fields };
 }
 
 /** volumeSummary 是由 books 按给定顺序组成的一卷，页数与封面从这几本书算出。 */

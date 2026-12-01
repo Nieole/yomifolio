@@ -17,7 +17,8 @@ import { LibrarySelectionBar } from './LibrarySelectionBar';
 import { ExternalLibraryDrawer } from './ExternalLibraryDrawer';
 import { LibraryScrapeModal } from './LibraryScrapeModal';
 import { TransferConfirmModal } from './TransferConfirmModal';
-import { type PaginationMode, type Series, type ViewMode } from './types';
+import type { SeriesListItem } from '../../api/generated';
+import { type PaginationMode, type ViewMode } from './types';
 import { useLibraryFilters, supportsCursorPagination, hasAdvancedFilters } from './hooks/useLibraryFilters';
 import { useResetPageOnFilterChange } from './hooks/useResetPageOnFilterChange';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
@@ -212,9 +213,9 @@ export default function LibraryPage() {
   // 重渲染时大量卡片跟着重算。先解构出稳定的函数（useState setter / useCallback）作为局部依赖，
   // 既满足 exhaustive-deps，又不会因依赖整个每渲染新建的 scraping 对象而失去 memoization。
   const { setScrapeMenuOpenId, startScrape } = scraping;
-  const handleOpenScrapeMenu = useCallback((s: Series) => setScrapeMenuOpenId(s.id), [setScrapeMenuOpenId]);
+  const handleOpenScrapeMenu = useCallback((s: SeriesListItem) => setScrapeMenuOpenId(s.id), [setScrapeMenuOpenId]);
   const handleCloseScrapeMenu = useCallback(() => setScrapeMenuOpenId(null), [setScrapeMenuOpenId]);
-  const handleChooseScrapeProvider = useCallback((s: Series, provider: string) => startScrape(s, provider), [startScrape]);
+  const handleChooseScrapeProvider = useCallback((s: SeriesListItem, provider: string) => startScrape(s, provider), [startScrape]);
 
   // ===== 转移 =====
   const transfer = useLibraryTransfer({

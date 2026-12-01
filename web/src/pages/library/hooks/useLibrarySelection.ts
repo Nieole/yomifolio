@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { Series } from '../types';
+import type { SeriesListItem } from '../../../api/generated';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 import { SERIES_LISTING_AREAS } from '../../../session/refreshScopes';
 
 interface UseLibrarySelectionParams {
   libId?: string;
-  allSeries: Series[];
+  allSeries: SeriesListItem[];
   /** 操作完成后请求重取列表：无限滚动下选中项可能在前几屏，刷新范围由 useLibrarySeries 决定。 */
   onChanged: () => void;
   /** 错误时提示 */

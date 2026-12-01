@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { LibraryCard } from './LibraryCard';
-import type { ExternalSeriesStatus, Series, ViewMode } from './types';
+import type { SeriesListItem } from '../../api/generated';
+import type { ExternalSeriesStatus, ViewMode } from './types';
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 
 interface LibraryGridProps {
-  series: Series[];
+  series: SeriesListItem[];
   loading: boolean;
   isSelectionMode: boolean;
   selectedSeriesIds: Set<number>;
@@ -19,12 +20,12 @@ interface LibraryGridProps {
   hasMore: boolean;
   paginationMode: 'paged' | 'infinite';
   viewMode: ViewMode;
-  onCardClick: (series: Series) => void;
-  onToggleFavorite: (event: React.MouseEvent, series: Series) => void;
-  onRescan: (event: React.MouseEvent, series: Series) => void;
-  onOpenScrapeMenu: (series: Series) => void;
+  onCardClick: (series: SeriesListItem) => void;
+  onToggleFavorite: (event: React.MouseEvent, series: SeriesListItem) => void;
+  onRescan: (event: React.MouseEvent, series: SeriesListItem) => void;
+  onOpenScrapeMenu: (series: SeriesListItem) => void;
   onCloseScrapeMenu: () => void;
-  onChooseScrapeProvider: (series: Series, provider: string) => void;
+  onChooseScrapeProvider: (series: SeriesListItem, provider: string) => void;
   scrapeProviders: ScrapeProvider[];
   onLoadMore: () => void;
 }

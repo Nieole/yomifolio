@@ -10,29 +10,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { fetchStub, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
-import type { TagView } from '../../../api/generated';
+import type { SeriesListItem, SeriesView, TagView } from '../../../api/generated';
+import { seriesListItem, seriesView } from '../../../test/fixtures';
 import type { SearchResult } from '../../series-detail/types';
-import type { Series } from '../types';
-import { useSeriesScraping, type ShelfSeriesDetail } from './useSeriesScraping';
+import { useSeriesScraping } from './useSeriesScraping';
 
-function makeCard(id: number): Series {
-  return {
-    id,
-    name: `系列${id}`,
-    volume_count: 0,
-    actual_book_count: 0,
-    read_count: 0,
-    total_pages: { Float64: 0, Valid: false },
-    is_favorite: false,
-  };
+function makeCard(id: number): SeriesListItem {
+  return seriesListItem(id);
 }
 
-function makeDetail(id: number): ShelfSeriesDetail {
-  return {
-    id,
-    name: `系列${id}`,
-    locked_fields: { String: '', Valid: false },
-  };
+/** 系列详情锁着的字段按 id 取，没登记的系列什么都不锁。 */
+let lockedBySeries: Record<number, string> = {};
+
+function makeDetail(id: number): SeriesView {
+  return seriesView(id, { locked_fields: lockedBySeries[id] ?? null });
 }
 
 function makeCandidate(title: string): SearchResult {
@@ -50,8 +41,8 @@ function makeCandidate(title: string): SearchResult {
   };
 }
 
-function bodyFor(url: string): ShelfSeriesDetail | TagView[] | { results: SearchResult[]; total: number } {
-  const id = Number(/^\/api\/series\/(\d+)/.exec(url)?.[1]);
+function bodyFor(url: string): SeriesView | TagView[] | { results: SearchResult[]; total: number } {
+  const id = Number(/^\/api\/series\/(?:info\/)?(\d+)/.exec(url)?.[1]);
   if (url.includes('/scrape-search')) return { results: [makeCandidate(`系列${id}候选`)], total: 1 };
   if (url.includes('/tags')) return [{ id, name: `标签${id}` }];
   return makeDetail(id);
@@ -66,7 +57,7 @@ interface PendingRequest {
 let pending: PendingRequest[] = [];
 let stub: FetchStub;
 
-const SERIES_READS = [/^\/api\/series\/\d+$/, /^\/api\/series\/\d+\/tags$/, /^\/api\/series\/\d+\/scrape-search$/];
+const SERIES_READS = [/^\/api\/series\/info\/\d+$/, /^\/api\/series\/\d+\/tags$/, /^\/api\/series\/\d+\/scrape-search$/];
 const SCRAPE_APPLY = /^\/api\/series\/\d+\/scrape-apply$/;
 const IDENTIFICATION = /^\/api\/identification\//;
 
@@ -82,7 +73,7 @@ function mockGet() {
 
 /** 放行某个系列此刻在飞的全部请求，模拟它的响应到达。 */
 async function deliver(seriesId: number) {
-  const matcher = new RegExp(`^/api/series/${seriesId}(?![0-9])`);
+  const matcher = new RegExp(`^/api/series/(info/)?${seriesId}(?![0-9])`);
   const hits = pending.filter((p) => matcher.test(p.url));
   pending = pending.filter((p) => !matcher.test(p.url));
   await act(async () => {
@@ -104,6 +95,7 @@ beforeEach(() => {
 
 afterEach(() => {
   pending = [];
+  lockedBySeries = {};
 });
 
 /** 发出的刮削应用请求：路径带查询串，连同请求体。 */
@@ -247,6 +239,22 @@ describe('useSeriesScraping 挑中即识别', () => {
 
     expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=llm', { Title: '模型推断' }]]);
     expect(identificationPuts()).toEqual([]);
+  });
+});
+
+describe('useSeriesScraping 系列详情', () => {
+  it('从书架刮削时读这个系列的详情，弹窗按它锁着的字段', async () => {
+    lockedBySeries = { 4: 'title,summary' };
+    onSeriesReads((req) => bodyFor(req.path));
+    const { result } = renderScraping();
+
+    await act(async () => {
+      await result.current.startScrape(makeCard(4), 'legacy');
+    });
+
+    expect(stub.requests('GET', /^\/api\/series\/info\//).map((req) => req.path)).toEqual(['/api/series/info/4']);
+    expect([...result.current.scrapeLockedFields].sort()).toEqual(['summary', 'title']);
+    expect(result.current.scrapeSubject?.name).toBe('系列4');
   });
 });
 

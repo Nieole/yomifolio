@@ -46,10 +46,10 @@ export function useGlobalSearch() {
         onSuccess: (data) => {
           const hits = append ? [...state.hits] : [];
           const seen = new Set(hits.map(hit => hit.id));
-          for (const hit of data?.hits ?? []) {
+          for (const hit of data.hits) {
             if (!seen.has(hit.id)) { seen.add(hit.id); hits.push(hit); }
           }
-          state = { ...state, hits, status: 'success', appendStatus: 'idle', hasMore: data?.has_more ?? false, cursor: data?.next_cursor ?? '' };
+          state = { ...state, hits, status: 'success', appendStatus: 'idle', hasMore: data.has_more, cursor: data.next_cursor };
           publish();
           if (!append) setSelectedIndex(0);
         },

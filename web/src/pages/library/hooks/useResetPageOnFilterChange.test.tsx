@@ -12,6 +12,7 @@ import { MemoryRouter, Route, Routes, useNavigate, useParams } from 'react-route
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchStub } from '../../../test/fetchStub';
+import { seriesPage } from '../../../test/fixtures';
 import { useLibraryFilters } from './useLibraryFilters';
 import { useLibrarySeries } from './useLibrarySeries';
 import { useResetPageOnFilterChange } from './useResetPageOnFilterChange';
@@ -38,7 +39,7 @@ function mockSeriesSearch() {
   fetchStub().on('GET', '/api/series/search', (req) => {
     requests.push(req.url.search.slice(1));
     const page = Number(req.query.get('page') || '1');
-    return { items: [], total: 100, next_cursor: `${req.query.get('sortBy')}.cur-${page + 1}` };
+    return seriesPage([], { total: 100, page, next_cursor: `${req.query.get('sortBy')}.cur-${page + 1}`, has_more: true });
   });
 }
 

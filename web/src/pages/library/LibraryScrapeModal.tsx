@@ -1,7 +1,6 @@
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 import { SeriesSearchModal } from '../series-detail/SeriesSearchModal';
 
-import type { Series } from './types';
 import type { useSeriesScraping } from './hooks/useSeriesScraping';
 
 type ScrapingState = ReturnType<typeof useSeriesScraping>;
@@ -37,5 +36,3 @@ export function LibraryScrapeModal({ scraping, providers }: LibraryScrapeModalPr
     />
   );
 }
-
-export type { Series };
