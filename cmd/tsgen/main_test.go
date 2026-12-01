@@ -8,9 +8,17 @@ import (
 	"yomifolio/cmd/tsgen/internal/fixture"
 )
 
-func mustGenerate(t *testing.T, roots ...reflect.Type) string {
+func typesOf(values ...any) []reflect.Type {
+	types := make([]reflect.Type, len(values))
+	for i, v := range values {
+		types[i] = reflect.TypeOf(v)
+	}
+	return types
+}
+
+func mustGenerate(t *testing.T, roots, unions []reflect.Type) string {
 	t.Helper()
-	out, err := generate(roots)
+	out, err := generate(roots, unions)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
@@ -39,7 +47,7 @@ func TestReferencedStructsAreGeneratedWithoutBeingListed(t *testing.T) {
 		ByRole       map[string]Author `json:"by_role"`
 	}
 
-	out := mustGenerate(t, reflect.TypeOf(Book{}))
+	out := mustGenerate(t, typesOf(Book{}), nil)
 
 	assertContains(t, out, "export interface Book {\n  title: string;\n  lead: Author;\n  illustrators: Author[];\n  by_role: Record<string, Author>;\n}\n")
 	assertContains(t, out, "export interface Author {\n  name: string;\n  links: Link[];\n}\n")
@@ -58,7 +66,7 @@ func TestSameTypeNameFromTwoPackagesIsRefused(t *testing.T) {
 		Shared fixture.Swatch `json:"shared"`
 	}
 
-	_, err := generate([]reflect.Type{reflect.TypeOf(Palette{})})
+	_, err := generate(typesOf(Palette{}), nil)
 
 	if err == nil {
 		t.Fatal("generate succeeded, want a name collision error")
@@ -82,7 +90,20 @@ func TestPointerFieldsAreNullUnlessOmittedWhenEmpty(t *testing.T) {
 		Name    string   `json:"name"`
 	}
 
-	out := mustGenerate(t, reflect.TypeOf(Series{}))
+	out := mustGenerate(t, typesOf(Series{}), nil)
 
 	assertContains(t, out, "export interface Series {\n  rating: number | null;\n  cover: Cover | null;\n  note?: string;\n  summary?: string;\n  name: string;\n}\n")
+}
+
+func TestRegisteredStringTypeBecomesUnionOfItsConstants(t *testing.T) {
+	type Paint struct {
+		Tone  fixture.Tone   `json:"tone"`
+		Tones []fixture.Tone `json:"tones"`
+		Label string         `json:"label"`
+	}
+
+	out := mustGenerate(t, typesOf(Paint{}), typesOf(fixture.Tone("")))
+
+	assertContains(t, out, "export type Tone = \"warm\" | \"cool\" | \"neutral\";\n")
+	assertContains(t, out, "export interface Paint {\n  tone: Tone;\n  tones: Tone[];\n  label: string;\n}\n")
 }

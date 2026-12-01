@@ -5,6 +5,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
@@ -49,6 +50,10 @@ var targets = []reflect.Type{
 	reflect.TypeOf(identification.OwnerWithdrawal{}),
 }
 
+// unions 是登记为字符串字面量联合的具名字符串类型。联合的取值就是该类型在自己包里声明的全部常量，
+// 不另列清单；结构体字段用到登记过的类型时，生成的字段类型是这个联合而不是 string。
+var unions []reflect.Type
+
 // nullTypeNames 记录 sql.Null* 到 contracts.ts 导出名的映射；用到哪些就 import 哪些。
 var nullTypeNames = map[string]string{
 	"database/sql.NullString":  "NullString",
@@ -58,7 +63,7 @@ var nullTypeNames = map[string]string{
 }
 
 func main() {
-	out, err := generate(targets)
+	out, err := generate(targets, unions)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -71,10 +76,20 @@ func main() {
 	fmt.Printf("generated %s\n", path)
 }
 
-// generate 渲染以 roots 为根的整份 TypeScript 模块。roots 引用到的具名结构体（逐层）一并生成，
-// 不必列进 roots。声明按名字排序输出，输出与 roots 的顺序无关。
-func generate(roots []reflect.Type) (string, error) {
-	g := &generator{owners: map[string]reflect.Type{}, decls: map[string]string{}, usedNulls: map[string]bool{}}
+// generate 渲染整份 TypeScript 模块：roots 各生成一个接口，它们引用到的具名结构体（逐层）一并生成，
+// 不必列进 roots；unions 各生成一个字符串字面量联合。声明按名字排序输出，与传入顺序无关。
+func generate(roots, unions []reflect.Type) (string, error) {
+	g := &generator{
+		owners:    map[string]reflect.Type{},
+		decls:     map[string]string{},
+		unions:    map[reflect.Type]bool{},
+		usedNulls: map[string]bool{},
+		consts:    newConstReader(),
+	}
+	// 联合先登记：之后渲染字段时才认得出哪些字符串类型要写成联合名。
+	for _, t := range unions {
+		g.emitUnion(t)
+	}
 	for _, t := range roots {
 		g.emitInterface(t)
 	}
@@ -108,11 +123,13 @@ func generate(roots []reflect.Type) (string, error) {
 }
 
 // generator 是一次生成的状态：owners 记着每个 TS 名归哪个 Go 类型，decls 是各名字渲染好的声明，
-// err 只留第一个错误。
+// unions 是已登记为联合的类型，err 只留第一个错误。
 type generator struct {
 	owners    map[string]reflect.Type
 	decls     map[string]string
+	unions    map[reflect.Type]bool
 	usedNulls map[string]bool
+	consts    *constReader
 	err       error
 }
 
@@ -135,6 +152,32 @@ func (g *generator) claim(t reflect.Type) bool {
 			t.Name(), owner.PkgPath(), owner.Name(), t.PkgPath(), t.Name())
 	}
 	return false
+}
+
+func (g *generator) emitUnion(t reflect.Type) {
+	if t.Kind() != reflect.String || t.Name() == "" {
+		g.fail("%s is not a named string type and cannot be a literal union", t)
+		return
+	}
+	if !g.claim(t) {
+		return
+	}
+	g.unions[t] = true
+	values, err := g.consts.values(t)
+	if err != nil {
+		g.fail("read constants of %s.%s: %v", t.PkgPath(), t.Name(), err)
+		return
+	}
+	if len(values) == 0 {
+		g.fail("%s.%s declares no constants of its own type, so its literal union would be empty", t.PkgPath(), t.Name())
+		return
+	}
+	literals := make([]string, len(values))
+	for i, v := range values {
+		quoted, _ := json.Marshal(v)
+		literals[i] = string(quoted)
+	}
+	g.decls[t.Name()] = fmt.Sprintf("export type %s = %s;\n\n", t.Name(), strings.Join(literals, " | "))
 }
 
 func (g *generator) emitInterface(t reflect.Type) {
@@ -200,6 +243,9 @@ func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type) string {
 	case reflect.Pointer:
 		return g.tsType(t.Elem(), refs)
 	case reflect.String:
+		if g.unions[t] {
+			return t.Name()
+		}
 		return "string"
 	case reflect.Bool:
 		return "boolean"
