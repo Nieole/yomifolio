@@ -188,7 +188,7 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 	}
 	r.LibraryManagement = libraries.New(store, r.Engine, libraries.Effects{Watcher: libraryWatcher, GuardRoot: func(path string) (func(), error) { return r.Moves.GuardRoot(path) }, StartInitialScan: func(lib database.Library) (task.Launched, error) {
 		return r.Scans.ScanLibrary(lib, false, task.TriggerManual)
-	}, AfterSave: func() { e.InvalidateStats("library_saved"); e.Publish(application.Refresh{}) }, AfterDelete: func(id int64) {
+	}, AfterSave: func(lib database.Library) { e.InvalidateStats("library_saved"); e.Publish(libraryChanged(lib.ID)) }, AfterDelete: func(id int64) {
 		r.Scans.DiscardCoverBatches(id)
 		e.InvalidateStats("library_deleted")
 		e.PurgeReadingPaths()
@@ -196,7 +196,7 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 		if e.InvalidateRecommendations != nil {
 			e.InvalidateRecommendations()
 		}
-		e.Publish(application.Refresh{})
+		e.Publish(libraryChanged(id))
 	}})
 	r.Moves = relocating.New(r.Relocation, r.Runs, r.Engine, r.Tasks, store, relocating.Effects{PurgeReadingPaths: e.PurgeReadingPaths, InvalidateStats: e.InvalidateStats, InvalidateExternal: r.External.InvalidateLibrary, Watcher: func() (relocating.Watcher, error) {
 		if r.Watcher == nil {
@@ -314,3 +314,8 @@ func (r *Runtime) Close() {
 
 // Config returns a snapshot of the same Manager used by every assembled capability.
 func (r *Runtime) Config() config.Config { return r.cfg.Snapshot() }
+
+// libraryChanged is the refresh a saved or deleted library announces: its shelves and the statistics.
+func libraryChanged(id int64) application.Refresh {
+	return application.Refresh{LibraryID: id, Areas: []application.RefreshArea{application.RefreshCatalog, application.RefreshStats}}
+}

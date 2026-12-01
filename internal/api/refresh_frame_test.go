@@ -95,8 +95,28 @@ func (r *sseAudienceRig) seedScannableLibrary(t *testing.T) database.Library {
 
 func (r *sseAudienceRig) post(t *testing.T, cl *http.Client, csrf, path string) {
 	t.Helper()
-	if resp, body := authDo(t, cl, http.MethodPost, r.server.URL+path, csrf, nil); resp.StatusCode/100 != 2 {
-		t.Fatalf("POST %s 应成功，实得 %d (%s)", path, resp.StatusCode, body)
+	r.send(t, cl, csrf, http.MethodPost, path, nil)
+}
+
+// send performs one write that must succeed and returns its response body.
+func (r *sseAudienceRig) send(t *testing.T, cl *http.Client, csrf, method, path string, body any) []byte {
+	t.Helper()
+	resp, data := authDo(t, cl, method, r.server.URL+path, csrf, body)
+	if resp.StatusCode/100 != 2 {
+		t.Fatalf("%s %s 应成功，实得 %d (%s)", method, path, resp.StatusCode, data)
+	}
+	return data
+}
+
+// expectOnlyRefresh asserts that the frames a reader collected are exactly one refresh with the given scope.
+func expectOnlyRefresh(t *testing.T, frames []string, want map[string]any) {
+	t.Helper()
+	if len(frames) != 1 {
+		t.Fatalf("读者收到 %q, want 恰好一帧作用域为 %v 的刷新", frames, want)
+	}
+	got, ok := refreshScope(t, frames[0])
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("刷新帧 %q 的作用域 = %v, want %v", frames[0], got, want)
 	}
 }
 
@@ -264,4 +284,49 @@ func TestFranchiseRebuildRefreshesEverything(t *testing.T) {
 	if len(frames) != 1 || frames[0] != "refresh:{}" {
 		t.Fatalf("作品群重建后读者收到 %q, want 一帧 refresh:{}", frames)
 	}
+}
+
+// TestSavingALibraryRefreshesItsCatalogueAndStatistics: renaming a library refreshes the shelves of that
+// library and the statistics, not the pages of every other library.
+func TestSavingALibraryRefreshesItsCatalogueAndStatistics(t *testing.T) {
+	rig := newSSEAudienceRig(t)
+	lib := rig.seedScannableLibrary(t)
+	reader := openEventStream(t, rig.loginClient(t, "member"), rig.server.URL)
+	reader.waitReady(t, rig.controller)
+
+	admin, csrf := rig.loginAdmin(t)
+	rig.send(t, admin, csrf, http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), map[string]any{
+		"name": "Renamed", "path": lib.Path, "scan_mode": "manual", "scan_interval": lib.ScanInterval, "scan_formats": lib.ScanFormats,
+	})
+
+	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), map[string]any{"library_id": float64(lib.ID), "areas": []any{"catalog", "stats"}})
+}
+
+// TestDeletingALibraryRefreshesItsCatalogueAndStatistics: the deleted library's shelves and the statistics
+// learn it is gone.
+func TestDeletingALibraryRefreshesItsCatalogueAndStatistics(t *testing.T) {
+	rig := newSSEAudienceRig(t)
+	lib := rig.seedScannableLibrary(t)
+	reader := openEventStream(t, rig.loginClient(t, "member"), rig.server.URL)
+	reader.waitReady(t, rig.controller)
+
+	admin, csrf := rig.loginAdmin(t)
+	rig.send(t, admin, csrf, http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
+
+	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), map[string]any{"library_id": float64(lib.ID), "areas": []any{"catalog", "stats"}})
+}
+
+// TestExternalLibraryScanRefreshesItsLibrary: when the scan of an external library finishes, the pages of
+// the library it belongs to learn their transfer coverage changed; other libraries are left alone.
+func TestExternalLibraryScanRefreshesItsLibrary(t *testing.T) {
+	rig := newSSEAudienceRig(t)
+	lib := rig.seedScannableLibrary(t)
+	reader := openEventStream(t, rig.loginClient(t, "member"), rig.server.URL)
+	reader.waitReady(t, rig.controller)
+
+	admin, csrf := rig.loginAdmin(t)
+	rig.send(t, admin, csrf, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session", lib.ID), map[string]string{"external_path": t.TempDir()})
+
+	frames := reader.awaitFrame(t, func(frame string) bool { _, ok := refreshScope(t, frame); return ok })
+	expectOnlyRefresh(t, frames, map[string]any{"library_id": float64(lib.ID)})
 }

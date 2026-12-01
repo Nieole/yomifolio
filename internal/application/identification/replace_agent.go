@@ -68,7 +68,8 @@ func (s *Service) Replace(ctx context.Context, subject delegated.Subject, in Rep
 		return AgentReplacement{}, err
 	}
 	defer tx.Rollback()
-	if err := authorizeSeries(ctx, tx, subject, in.SeriesID, delegated.MetadataWrite); err != nil {
+	library, err := authorizeSeries(ctx, tx, subject, in.SeriesID, delegated.MetadataWrite)
+	if err != nil {
 		return AgentReplacement{}, err
 	}
 	digest := decisionDigest("replace", in)
@@ -86,7 +87,7 @@ func (s *Service) Replace(ctx context.Context, subject delegated.Subject, in Rep
 		return AgentReplacement{}, err
 	}
 	if result.Accepted {
-		s.enricher.Publish()
+		s.enricher.Publish(in.SeriesID, library)
 	}
 	return result, nil
 }
@@ -168,21 +169,21 @@ func citeEvidence(ctx context.Context, tx *sql.Tx, seriesID int64, ids []string)
 	return cited, problem, nil
 }
 
-// authorizeSeries rechecks the subject's capability on the series' library inside tx; a series that
-// does not exist reads as one outside it.
-func authorizeSeries(ctx context.Context, tx *sql.Tx, subject delegated.Subject, seriesID int64, capability string) error {
+// authorizeSeries rechecks the subject's capability on the series' library inside tx and returns
+// that library; a series that does not exist reads as one outside it.
+func authorizeSeries(ctx context.Context, tx *sql.Tx, subject delegated.Subject, seriesID int64, capability string) (int64, error) {
 	var library int64
 	err := tx.QueryRowContext(ctx, `SELECT library_id FROM series WHERE id = ?`, seriesID).Scan(&library)
 	if errors.Is(err, sql.ErrNoRows) {
-		return delegated.ErrDenied
+		return 0, delegated.ErrDenied
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if delegated.AuthorizeTx(ctx, tx, subject, library, capability) != nil {
-		return delegated.ErrDenied
+		return 0, delegated.ErrDenied
 	}
-	return nil
+	return library, nil
 }
 
 // ownerHolds reports whether a status is the owner's turn or the owner's decision.

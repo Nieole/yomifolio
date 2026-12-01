@@ -276,8 +276,8 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 	if err = tx.Commit(); err != nil {
 		return Operation{}, err
 	}
-	if out.Applied && s.publish != nil {
-		s.publish()
+	if out.Applied {
+		s.Publish(out.SeriesID, out.LibraryID)
 	}
 	return out, nil
 }

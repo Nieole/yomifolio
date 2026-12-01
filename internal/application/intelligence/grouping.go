@@ -68,7 +68,7 @@ func (c *Service) GroupLibrary(ctx context.Context, libID int64, locale string, 
 			return task.Result{Code: "task.msg.ai_grouping.no_review_collections"}, nil
 		}
 
-		c.publish()
+		c.publish(libID)
 		return task.Result{Params: map[string]string{
 			"reviewId": strconv.FormatInt(result.Review.ID, 10),
 			"count":    strconv.Itoa(result.Collections),

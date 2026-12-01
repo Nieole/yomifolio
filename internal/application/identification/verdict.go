@@ -256,7 +256,7 @@ func (s *Service) decide(ctx context.Context, subject delegated.Subject, key, le
 		return VerdictResult{}, err
 	}
 	if result.OperationID != "" {
-		s.enricher.Publish()
+		s.enricher.Publish(v.SeriesID, library)
 	}
 	return result, nil
 }

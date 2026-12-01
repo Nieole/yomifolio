@@ -85,7 +85,7 @@ func (s *Service) IdentifyAsOwner(ctx context.Context, actor int64, in OwnerIden
 		return OwnerIdentification{}, err
 	}
 	if out.OperationID != "" {
-		s.enricher.Publish()
+		s.enricher.Publish(in.SeriesID, out.Identification.LibraryID)
 	}
 	return out, nil
 }

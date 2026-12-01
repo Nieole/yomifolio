@@ -22,7 +22,7 @@ type Enricher interface {
 	EnrichIdentified(context.Context, *sql.Tx, delegated.Subject, enrichment.IdentifiedInput) (enrichment.Operation, error)
 	RetractIdentified(context.Context, *sql.Tx, delegated.Subject, enrichment.RetractInput) (enrichment.Operation, error)
 	CorrectField(context.Context, *sql.Tx, delegated.Subject, enrichment.CorrectionInput) (enrichment.Operation, error)
-	Publish()
+	Publish(seriesID, libraryID int64)
 }
 
 // citedCandidate is a candidate a confirmer identifies the series with, and the source snapshot

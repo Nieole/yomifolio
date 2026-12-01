@@ -12,10 +12,11 @@
 - 卷名用日文「巻」或带年份的系列，阅读器里的上一本、下一本和卷内列表按卷号排序：「第二巻 / 第十巻 / 第十二巻」不再排成第二巻、第十二巻、第十巻，「2021年 第一巻」排在「2020年 第二巻」之前，不再按年份排。无需重新扫描。
 - 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页会自己刷新，新书直接出现，不用手动刷新页面。
 - 网络断开又恢复后，书架和系列页会自己刷新一次，补上断线期间别人或后台做的改动。
+- 有改动时只刷新受影响的页面：系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新，其他页面不受打扰。
 
 **`/api` 脚本**
 
-- `/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新；扫描完成改发带 `library_id` 和 `["catalog","stats"]` 的刷新帧。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
+- `/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新；扫描完成改发带 `library_id` 和 `["catalog","stats"]` 的刷新帧；资料库保存与删除同样带 `library_id` 和 `["catalog","stats"]`；外部库扫描与转移结束带 `library_id`；元数据补全、撤销、关联变更与系列识别（确认、挑选、撤回、纠正、替换、裁决）带 `series_id` 和 `library_id`；AI 分组生成带 `library_id` 和 `["reviews"]`，应用带 `["collections","reviews"]`；作品群重建仍是全量刷新。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

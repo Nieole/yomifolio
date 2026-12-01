@@ -102,6 +102,22 @@ it('does not let an old save reload or close the new series editor', async () =>
   expect(view.result.current.edit.editForm.summary).toBe('Draft for nine');
 });
 
+it('a refresh scoped to one series reloads that series page and leaves another series page alone', async () => {
+  vi.stubGlobal('EventSource', Source);
+  let edition = 'before';
+  const stub = serve((_method, path) => {
+    const id = Number(/series\/(\d+)\/context/.exec(path)?.[1]);
+    return { data: { series: { id, library_id: 1, name: `Series ${id}`, book_count: 1 }, books: [], tags: [], authors: [], links: [], metadata_version: `${id}-${edition}` } };
+  });
+  const view = renderHook(() => ({ identified: useSeriesContext({ seriesId: '8' }), other: useSeriesContext({ seriesId: '9' }) }), { wrapper });
+  await waitFor(() => expect([view.result.current.identified.metadataVersion, view.result.current.other.metadataVersion]).toEqual(['8-before', '9-before']));
+  edition = 'after';
+  act(() => Source.current.onmessage?.({ data: 'refresh:{"library_id":1,"series_id":8}' }));
+  await waitFor(() => expect(view.result.current.identified.metadataVersion).toBe('8-after'));
+  expect(stub.requests('GET', '/api/series/9/context')).toHaveLength(1);
+  expect(view.result.current.other.metadataVersion).toBe('9-before');
+});
+
 it('ordinary series reload and retry do not declare catalog writes', async () => {
   vi.stubGlobal('EventSource', Source);
   serve(() => ({ data: { series: { id: 8 }, books: [] } }));

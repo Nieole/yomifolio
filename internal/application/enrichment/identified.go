@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
@@ -118,10 +119,11 @@ func (s *Service) EnrichIdentified(ctx context.Context, tx *sql.Tx, actor delega
 	return out, nil
 }
 
-// Publish announces committed metadata changes, for callers that committed EnrichIdentified.
-func (s *Service) Publish() {
+// Publish announces committed metadata changes of one series of a library, for callers that
+// committed EnrichIdentified.
+func (s *Service) Publish(seriesID, libraryID int64) {
 	if s.publish != nil {
-		s.publish()
+		s.publish(application.Refresh{SeriesID: seriesID, LibraryID: libraryID})
 	}
 }
 
