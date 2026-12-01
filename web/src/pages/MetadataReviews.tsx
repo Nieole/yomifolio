@@ -14,6 +14,7 @@ import {
   mergeBulkOutcomes,
   type MetadataBulkResponse,
 } from './metadataReviewBulk';
+import { SERIES_LISTING_AREAS } from '../session/refreshScopes';
 
 interface LibraryOption {
   id: number | string;
@@ -218,7 +219,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
       const completed = [...(outcome.applied ?? []), ...(outcome.rejected ?? [])];
       completed.forEach(id => completedReviews.current.add(id));
       if (completed.length > 0 || (outcome.partial?.length ?? 0) > 0) changedReviewBatch.current = true;
-      if ((outcome.applied?.length ?? 0) + (outcome.partial?.length ?? 0) > 0) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
+      if ((outcome.applied?.length ?? 0) + (outcome.partial?.length ?? 0) > 0) invalidateLibrary({ areas: SERIES_LISTING_AREAS });
     }
     return totals;
   };

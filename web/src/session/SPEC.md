@@ -14,8 +14,8 @@ parent: mm-web
 
 ## 边界
 
-这里只提供连接和水位，不缓存目录查询、不持有页面筛选草稿、不决定任务列表展示。`useLibraryRefresh` 根据区域、库或系列选择水位；失效发出不等于查询已成功恢复，恢复请求的竞态与错误归消费者处理。
+这里只提供连接和水位，不缓存目录查询、不持有页面筛选草稿、不决定任务列表展示。`useLibraryRefresh` 根据区域、库或系列选择水位。功能写入成功后经 `useLibraryInvalidation` 在本标签页立即失效，反复用到的区域组取 `refreshScopes` 的具名常量；服务端推送另外通知其他标签页、其他用户与后台改动，重复的重取由取数原语的最新者胜兜住。失效发出不等于查询已成功恢复，恢复请求的竞态与错误归消费者处理。
 
 兄弟功能间不通过会话对象共享任意可变结果。作用域外的全屏路由不为获取一个无关水位而强行接入全站连接。
 
-核对入口：`ApplicationSessionProvider`、`parseRefresh`、`useEventStream`、`ApplicationSession.test.tsx`、`catalogConsumers.*.test.tsx`。
+核对入口：`ApplicationSessionProvider`、`parseRefresh`、`refreshScopes`、`useEventStream`、`ApplicationSession.test.tsx`、`catalogConsumers.*.test.tsx`。

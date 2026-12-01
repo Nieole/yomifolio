@@ -6,6 +6,7 @@ import { InsightNotice } from './insights/InsightNotice';
 import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon, ClipboardCheck, ArrowRight } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
+import { STATS_REFRESH } from '../session/refreshScopes';
 
 interface LibraryOverview {
     id: number;
@@ -53,8 +54,6 @@ interface RecommendedItem {
     cover_path: string;
     reason: string;
 }
-
-const STATS_REFRESH = { area: 'stats' } as const;
 
 export default function Dashboard() {
     const { user } = useAuth();

@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 export interface LibraryChange {
   libraryId?: string;
   seriesId?: string;
-  areas?: RefreshArea[];
+  areas?: readonly RefreshArea[];
 }
 interface Session {
   queryScope: object;
