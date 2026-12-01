@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 import { csrfHeaders, errorBody, errorCode, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
@@ -19,8 +19,8 @@ async function fetchLibraryList(signal: AbortSignal): Promise<Library[]> {
   await throwIfNotOk(res);
   return (await res.json()) as Library[];
 }
-async function fetchCapabilities(): Promise<{ default_scan_formats?: string } | null> {
-  const res = await fetch('/api/system/capabilities', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+async function fetchCapabilities(signal: AbortSignal): Promise<{ default_scan_formats?: string } | null> {
+  const res = await fetch('/api/system/capabilities', { headers: localeHeaders(), signal });
   await throwIfNotOk(res);
   return (await res.json()) as { default_scan_formats?: string } | null;
 }
@@ -41,6 +41,7 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   const invalidate = useLibraryInvalidation();
   // 目录刷新只重取资料库列表，不重置表单与目录浏览器。
   const navigation = useLatestRequest({ refresh: { area: 'catalog' }, onRefresh: () => { void fetchLibraries(); } });
+  const capabilities = useLatestRequest();
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loading, setLoading] = useState(true);
   const [librariesError, setLibrariesError] = useState(false);
@@ -55,27 +56,36 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   const editForm = useLibraryForm(EMPTY);
   const directory = useDirectoryBrowser();
 
-  const fetchLibraries = useCallback(async () => {
+  // 列表读取只认最新一次。被取代的那次（保存后刷新订阅或服务端刷新帧又取了一遍）把结果交给取代它的那次：
+  // 保存要知道的是列表最终刷没刷出来，而不是自己发的那次有没有被别人抢先。
+  const latestList = useRef<Promise<boolean | undefined>>(Promise.resolve(undefined));
+  /** fetchLibraries 重取资料库列表：落地成功为 true，失败为 false，卸载或会话结束而放弃时为 undefined。 */
+  const fetchLibraries = useCallback((): Promise<boolean | undefined> => {
     setLoading(true); setLibrariesError(false);
-    let failed = false;
-    await navigation.run(fetchLibraryList, {
-      onSuccess: setLibraries,
-      onError: () => { failed = true; setLibrariesError(true); },
+    let landed: boolean | undefined;
+    const read: Promise<boolean | undefined> = navigation.run(fetchLibraryList, {
+      onSuccess: (list) => { landed = true; setLibraries(list); },
+      onError: () => { landed = false; setLibrariesError(true); },
       onSettled: () => setLoading(false),
-    });
-    return !failed;
+    }).then(() => landed ?? (latestList.current === read ? undefined : latestList.current));
+    latestList.current = read;
+    return read;
   }, [navigation]);
   useEffect(() => {
     void fetchLibraries();
   }, [fetchLibraries]);
+  // 默认扫描格式按登录角色取一次，之后不覆盖用户改过的草稿。
+  const { setScanFormats: setAddScanFormats } = addForm;
+  const { setScanFormats: setEditScanFormats } = editForm;
   useEffect(() => {
-    if (isAdmin) void fetchCapabilities().then(capabilities => {
-      const formats = capabilities?.default_scan_formats;
-      if (formats) { setSupportedScanFormats(formats); addForm.setScanFormats(formats); editForm.setScanFormats(formats); }
-    }).catch(() => {});
-  // Defaults are loaded once per authenticated role; user drafts are preserved afterwards.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
+    if (!isAdmin) return;
+    void capabilities.run(fetchCapabilities, {
+      onSuccess: (result) => {
+        const formats = result?.default_scan_formats;
+        if (formats) { setSupportedScanFormats(formats); setAddScanFormats(formats); setEditScanFormats(formats); }
+      },
+    });
+  }, [isAdmin, capabilities, setAddScanFormats, setEditScanFormats]);
 
   const openEditLibraryModal = (id: string | number) => {
     const target = libraries.find(lib => String(lib.id) === String(id));
@@ -100,6 +110,7 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: string
   const afterSave = async (result: SaveResult, path: string) => {
     rememberPath(path); invalidate();
     const refreshed = await fetchLibraries();
+    if (refreshed === undefined) return;
     if (!refreshed) showToast(t('librarySave.refreshFailed'), 'error');
     else if (result.warnings?.length) showToast(t('librarySave.savedWarning'), 'error');
   };
