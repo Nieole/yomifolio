@@ -93,7 +93,7 @@ func (s *Service) WithdrawAsOwner(ctx context.Context, actor, seriesID int64, so
 		return OwnerWithdrawal{}, err
 	}
 	if out.RetractionID != "" || out.OperationID != "" {
-		s.enricher.Publish()
+		s.enricher.Publish(decided(seriesID, out.Identification.LibraryID))
 	}
 	return out, nil
 }

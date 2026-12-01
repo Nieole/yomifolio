@@ -46,32 +46,38 @@ type UpdateProgressRequest struct {
 	FactID    string     `json:"fact_id,omitempty"`
 }
 
-func (c *ReaderHTTP) updateBookProgress(w http.ResponseWriter, r *http.Request) {
+// ProgressOutcome says whether a browser progress report moved the reader's position.
+type ProgressOutcome string
+
+const (
+	// ProgressUpdated is a report that became the reader's position.
+	ProgressUpdated ProgressOutcome = "updated"
+	// ProgressUnchanged is a report the position kept out: a replay, a stale report or the same page again.
+	ProgressUnchanged ProgressOutcome = "unchanged"
+)
+
+// ProgressReportResult is what a browser progress report answers. Mihon's progress route answers its
+// own protocol's shape and is not built from this view.
+type ProgressReportResult struct {
+	Outcome ProgressOutcome `json:"outcome"`
+}
+
+func (c *ReaderHTTP) updateBookProgress(r *http.Request, req UpdateProgressRequest) (ProgressReportResult, error) {
 	bookID, err := parseID(r, "bookId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid book ID")
-		return
+		return ProgressReportResult{}, err
 	}
-	var req UpdateProgressRequest
-	if err = json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
+	result, err := c.positions.RecordPosition(r.Context(), reading.Position{UserID: c.currentUserID(r), BookID: bookID, Page: req.Page, OccurredAt: req.UpdatedAt, FactID: req.FactID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProgressReportResult{}, errBookNotFound
 	}
-	service := c.positions
-	result, err := service.RecordPosition(r.Context(), reading.Position{UserID: c.currentUserID(r), BookID: bookID, Page: req.Page, OccurredAt: req.UpdatedAt, FactID: req.FactID})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			jsonError(w, http.StatusNotFound, "Book not found")
-		} else {
-			jsonError(w, http.StatusInternalServerError, "Failed to update progress")
-		}
-		return
+		return ProgressReportResult{}, err
 	}
-	status := "Progress unchanged"
 	if result.Applied {
-		status = "Progress updated"
+		return ProgressReportResult{Outcome: ProgressUpdated}, nil
 	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": status})
+	return ProgressReportResult{Outcome: ProgressUnchanged}, nil
 }
 
 // ReadingTimeRequest 是阅读时长增量上报体（活跃阅读秒数）。
@@ -115,35 +121,35 @@ type BulkSyncProgressRequest struct {
 	Items []BulkSyncProgressItem `json:"items"`
 }
 
+// BulkSyncProgressResultItem is how one report of an offline sync ended.
 type BulkSyncProgressResultItem struct {
-	BookID  int64  `json:"book_id"`
-	Status  string `json:"status"` // updated | skipped_stale | skipped_unchanged | not_found | invalid
-	Page    int64  `json:"page,omitempty"`
-	Message string `json:"message,omitempty"`
+	BookID int64              `json:"book_id"`
+	Status reading.SyncStatus `json:"status"`
+	Page   int64              `json:"page,omitempty"`
+}
+
+// BulkSyncProgressResult answers an offline sync: how many reports moved a position, and how each
+// report ended, in the order they were sent.
+type BulkSyncProgressResult struct {
+	Updated int                          `json:"updated"`
+	Results []BulkSyncProgressResultItem `json:"results"`
 }
 
 // bulkSyncBookProgress translates the ordered offline reports into the reading use case.
-func (c *ReaderHTTP) bulkSyncBookProgress(w http.ResponseWriter, r *http.Request) {
-	var req BulkSyncProgressRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
+func (c *ReaderHTTP) bulkSyncBookProgress(r *http.Request, req BulkSyncProgressRequest) (BulkSyncProgressResult, error) {
 	positions := make([]reading.Position, 0, len(req.Items))
 	for _, item := range req.Items {
 		positions = append(positions, reading.Position{UserID: c.currentUserID(r), BookID: item.BookID, Page: item.Page, OccurredAt: item.UpdatedAt, FactID: item.FactID})
 	}
-	service := c.positions
-	synced := service.SyncPositions(r.Context(), positions)
-	results := make([]BulkSyncProgressResultItem, 0, len(synced))
-	updated := 0
+	synced := c.positions.SyncPositions(r.Context(), positions)
+	result := BulkSyncProgressResult{Results: make([]BulkSyncProgressResultItem, 0, len(synced))}
 	for _, item := range synced {
-		if item.Status == "updated" {
-			updated++
+		if item.Status == reading.SyncUpdated {
+			result.Updated++
 		}
-		results = append(results, BulkSyncProgressResultItem{BookID: item.BookID, Status: item.Status, Page: item.Page, Message: item.Message})
+		result.Results = append(result.Results, BulkSyncProgressResultItem{BookID: item.BookID, Status: item.Status, Page: item.Page})
 	}
-	jsonResponse(w, http.StatusOK, map[string]interface{}{"updated": updated, "results": results})
+	return result, nil
 }
 
 type UpsertReadingBookmarkRequest struct {

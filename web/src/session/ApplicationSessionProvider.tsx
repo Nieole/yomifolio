@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 export interface LibraryChange {
   libraryId?: string;
   seriesId?: string;
-  areas?: RefreshArea[];
+  areas?: readonly RefreshArea[];
 }
 interface Session {
   queryScope: object;
@@ -103,11 +103,16 @@ export interface LibraryRefreshScope {
   area?: RefreshArea;
 }
 
-/** 只发布失效水位，查询结果和视图草稿始终由功能消费者持有。 */
-export function useLibraryRefresh(scope: LibraryRefreshScope = {}) {
-  const versions = useContext(SessionContext)?.refresh ?? {};
+/** LibraryRefreshScopes 是一个或几个作用域；声明几个时，任一个命中就算命中。 */
+export type LibraryRefreshScopes = LibraryRefreshScope | readonly LibraryRefreshScope[];
+
+/** refreshScopeList 把一个或几个作用域统一成列表。 */
+export function refreshScopeList(scopes: LibraryRefreshScopes): readonly LibraryRefreshScope[] {
+  return Array.isArray(scopes) ? scopes : [scopes as LibraryRefreshScope];
+}
+
+function addWatermarkKeys(scope: LibraryRefreshScope, keys: Set<string>) {
   const area = scope.area ?? 'catalog';
-  const keys = new Set(['*']);
   if (area !== 'catalog') {
     keys.add(area);
     if (area !== 'reviews') keys.add('catalog-any');
@@ -117,6 +122,16 @@ export function useLibraryRefresh(scope: LibraryRefreshScope = {}) {
     if (scope.seriesId) keys.add(`series:${scope.seriesId}`);
     if (!scope.libraryId && !scope.seriesId) keys.add('catalog-any');
   }
+}
+
+/**
+ * 只发布失效水位，查询结果和视图草稿始终由功能消费者持有。几个作用域合成一个水位：它们命中的键取并集，
+ * 所以一次失效无论命中其中几个，水位都只变一次。
+ */
+export function useLibraryRefresh(scopes: LibraryRefreshScopes = {}) {
+  const versions = useContext(SessionContext)?.refresh ?? {};
+  const keys = new Set(['*']);
+  for (const scope of refreshScopeList(scopes)) addWatermarkKeys(scope, keys);
   return [...keys].reduce((total, key) => total + (versions[key] ?? 0), 0);
 }
 

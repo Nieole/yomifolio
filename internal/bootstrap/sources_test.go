@@ -58,7 +58,7 @@ func sourceHTTP(t *testing.T, process *bootstrap.Process) func(string, string, s
 		}
 		return rec
 	}
-	setup := request("POST", "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 200)
+	setup := request("POST", "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 201)
 	cookie = setup.Result().Cookies()[0]
 	var session struct {
 		CSRF string `json:"csrf_token"`
@@ -198,7 +198,7 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	if len(runs) != 1 || runs[0].Status != "running" {
 		t.Fatal(listed.Body.String())
 	}
-	request("POST", fmt.Sprintf("/system/runs/%d/cancel", runs[0].RunID), "{}", 202)
+	request("POST", fmt.Sprintf("/system/runs/%d/cancel", runs[0].RunID), "{}", 200)
 	select {
 	case <-cancelled:
 	case <-time.After(3 * time.Second):

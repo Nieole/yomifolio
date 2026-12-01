@@ -2,21 +2,40 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
-	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/config"
 	"yomifolio/internal/metadata"
 )
 
-func (c *administrationHTTP) browseDirs(w http.ResponseWriter, r *http.Request) {
+// DirectoryEntry is one directory on the server's filesystem.
+type DirectoryEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// DirectoryListing is a server directory's visible subdirectories, sorted by name; on Windows also
+// the drives that exist.
+type DirectoryListing struct {
+	Current string           `json:"current"`
+	Parent  string           `json:"parent"`
+	Dirs    []DirectoryEntry `json:"dirs"`
+	Drives  []DirectoryEntry `json:"drives,omitempty"`
+}
+
+// errNotADirectory is a browsed path that does not exist or is not a directory.
+var errNotADirectory = errors.New("not a directory")
+
+// browseDirs lists a directory of the server for the library and external-library pickers; without
+// a path it lists the filesystem root.
+func (c *administrationHTTP) browseDirs(r *http.Request) (DirectoryListing, error) {
 	reqPath := r.URL.Query().Get("path")
 
 	// 如果没有传路径，返回系统根目录
@@ -31,22 +50,15 @@ func (c *administrationHTTP) browseDirs(w http.ResponseWriter, r *http.Request) 
 	// 确保路径存在且是目录
 	info, err := os.Stat(reqPath)
 	if err != nil || !info.IsDir() {
-		jsonError(w, http.StatusBadRequest, "Path is not a valid directory")
-		return
+		return DirectoryListing{}, fmt.Errorf("%w: %q", errNotADirectory, reqPath)
 	}
 
 	entries, err := os.ReadDir(reqPath)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Cannot read directory")
-		return
+		return DirectoryListing{}, err
 	}
 
-	type DirEntry struct {
-		Name string `json:"name"`
-		Path string `json:"path"`
-	}
-
-	var dirs []DirEntry
+	var dirs []DirectoryEntry
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -55,7 +67,7 @@ func (c *administrationHTTP) browseDirs(w http.ResponseWriter, r *http.Request) 
 		if strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		dirs = append(dirs, DirEntry{
+		dirs = append(dirs, DirectoryEntry{
 			Name: entry.Name(),
 			Path: filepath.Join(reqPath, entry.Name()),
 		})
@@ -66,12 +78,12 @@ func (c *administrationHTTP) browseDirs(w http.ResponseWriter, r *http.Request) 
 	})
 
 	// Windows 盘符探测
-	var drives []DirEntry
+	var drives []DirectoryEntry
 	if runtime.GOOS == "windows" {
 		for letter := 'A'; letter <= 'Z'; letter++ {
 			drivePath := string(letter) + ":\\"
 			if fi, err := os.Stat(drivePath); err == nil && fi.IsDir() {
-				drives = append(drives, DirEntry{
+				drives = append(drives, DirectoryEntry{
 					Name: string(letter) + ":",
 					Path: drivePath,
 				})
@@ -79,23 +91,12 @@ func (c *administrationHTTP) browseDirs(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	result := struct {
-		Current string     `json:"current"`
-		Parent  string     `json:"parent"`
-		Dirs    []DirEntry `json:"dirs"`
-		Drives  []DirEntry `json:"drives,omitempty"`
-	}{
+	return DirectoryListing{
 		Current: reqPath,
 		Parent:  filepath.Dir(reqPath),
 		Dirs:    dirs,
 		Drives:  drives,
-	}
-
-	if result.Dirs == nil {
-		result.Dirs = []DirEntry{}
-	}
-
-	jsonResponse(w, http.StatusOK, result)
+	}, nil
 }
 
 func (c *administrationHTTP) enrichConfigWithDatabase(ctx context.Context, cfg *config.Config) {
@@ -108,72 +109,73 @@ func (c *administrationHTTP) enrichConfigWithDatabase(ctx context.Context, cfg *
 	}
 }
 
-func (c *administrationHTTP) getSystemConfig(w http.ResponseWriter, r *http.Request) {
+// getSystemConfig reads the published configuration, secrets masked, with the version a save of it
+// names in If-Match.
+func (c *administrationHTTP) getSystemConfig(r *http.Request) (SystemConfigResponse, error) {
 	view := c.configuration.Read()
 	cfg := view.Config
-	w.Header().Set("ETag", view.Publication.Version)
 	c.enrichConfigWithDatabase(r.Context(), &cfg)
 	// 回显前脱敏：LLM api_key、server.auth.token 等敏感字段以占位符返回，不向客户端泄露明文。
-	jsonResponse(w, http.StatusOK, c.buildSystemConfigResponse(config.MaskSecrets(cfg), view.Publication))
+	return c.buildSystemConfigResponse(config.MaskSecrets(cfg), view.Publication), nil
 }
 
-func (c *administrationHTTP) getSystemCapabilities(w http.ResponseWriter, r *http.Request) {
-	jsonResponse(w, http.StatusOK, c.systemCapabilities())
+func (c *administrationHTTP) getSystemCapabilities(*http.Request) (SystemCapabilitiesResponse, error) {
+	return c.systemCapabilities(), nil
 }
 
-func (c *administrationHTTP) updateSystemConfig(w http.ResponseWriter, r *http.Request) {
-	var newCfg config.Config
-	if err := json.NewDecoder(r.Body).Decode(&newCfg); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid configuration format")
-		return
-	}
-	result, err := c.configuration.SaveSettings(r.Header.Get("If-Match"), newCfg)
+// updateSystemConfig saves the settings document over the version the request's If-Match names.
+func (c *administrationHTTP) updateSystemConfig(r *http.Request, proposed config.Config) (SystemConfigSaved, error) {
+	result, err := c.configuration.SaveSettings(r.Header.Get("If-Match"), proposed)
 	if err != nil {
-		var invalid *configuration.Invalid
-		if errors.As(err, &invalid) {
-			jsonResponse(w, http.StatusUnprocessableEntity, map[string]any{"error": "Configuration validation failed", "validation": invalid.Validation})
-			return
-		}
-		if errors.Is(err, configuration.ErrVersionRequired) {
-			jsonError(w, http.StatusPreconditionRequired, "Read the configuration and send its ETag in If-Match before saving")
-			return
-		}
-		if errors.Is(err, config.ErrConflict) {
-			jsonError(w, http.StatusConflict, err.Error())
-			return
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to persist configuration")
-		return
+		return SystemConfigSaved{}, err
 	}
-	newCfg = result.Config
-	c.enrichConfigWithDatabase(r.Context(), &newCfg)
-	w.Header().Set("ETag", result.Publication.Version)
-
-	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"message":     apiText(requestLocale(r), "config.saved"),
-		"config":      config.MaskSecrets(newCfg),
-		"validation":  result.Validation,
-		"publication": result.Publication,
-	})
+	saved := result.Config
+	c.enrichConfigWithDatabase(r.Context(), &saved)
+	return SystemConfigSaved{
+		Message:     apiText(requestLocale(r), "config.saved"),
+		Config:      config.MaskSecrets(saved),
+		Validation:  result.Validation,
+		Publication: result.Publication,
+	}, nil
 }
 
-func (c *administrationHTTP) testLLMConfig(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Provider    string `json:"provider"`
-		APIMode     string `json:"api_mode"`
-		BaseURL     string `json:"base_url"`
-		RequestPath string `json:"request_path"`
-		Endpoint    string `json:"endpoint"`
-		Model       string `json:"model"`
-		APIKey      string `json:"api_key"`
-		Prompt      string `json:"prompt"`
-	}
+// LLMTestRequest is the LLM connection the settings page holds, unsaved, and the prompt to send it.
+// An api_key still masked stands for the stored key.
+type LLMTestRequest struct {
+	Provider    string `json:"provider"`
+	APIMode     string `json:"api_mode"`
+	BaseURL     string `json:"base_url"`
+	RequestPath string `json:"request_path"`
+	Endpoint    string `json:"endpoint"`
+	Model       string `json:"model"`
+	APIKey      string `json:"api_key"`
+	Prompt      string `json:"prompt"`
+}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
+// LLMTestResult is what the LLM answered the test prompt.
+type LLMTestResult struct {
+	Response string `json:"response"`
+}
 
+// The LLM connection test's failures, one per metadata.LLMFailure. The upstream's own text stays in
+// the server log; the page reads only which of them it was.
+var (
+	errLLMAuthFailed    = errors.New("llm refused the credentials")
+	errLLMModelNotFound = errors.New("llm has no such model")
+	errLLMUnreachable   = errors.New("llm unreachable")
+	errLLMUpstreamError = errors.New("llm answered an error")
+	errLLMTestFailed    = errors.New("llm test failed")
+)
+
+var llmTestFailures = map[metadata.LLMFailure]error{
+	metadata.LLMFailureAuth:          errLLMAuthFailed,
+	metadata.LLMFailureModelNotFound: errLLMModelNotFound,
+	metadata.LLMFailureUnreachable:   errLLMUnreachable,
+	metadata.LLMFailureUpstream:      errLLMUpstreamError,
+}
+
+// testLLMConfig sends the test prompt over the connection the settings page holds.
+func (c *administrationHTTP) testLLMConfig(r *http.Request, req LLMTestRequest) (LLMTestResult, error) {
 	if req.Prompt == "" {
 		req.Prompt = "Hello, this is a test from Yomifolio."
 	}
@@ -191,17 +193,17 @@ func (c *administrationHTTP) testLLMConfig(w http.ResponseWriter, r *http.Reques
 	}
 	// SSRF 加固：拒绝非 http(s) 的出站目标协议。
 	if err := validateOutboundLLMTarget(req.BaseURL, req.Endpoint); err != nil {
-		jsonError(w, http.StatusBadRequest, err.Error())
-		return
+		return LLMTestResult{}, err
 	}
 	var provider metadata.ConnectionTester = c.sources.ai(req.Provider, req.APIMode, req.BaseURL, req.RequestPath, req.Model, req.APIKey, cfg.LLM.Timeout)
 	response, err := provider.TestLLM(r.Context(), req.Prompt)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, fmt.Sprintf("LLM Test failed: %v", err))
-		return
+		failure := metadata.LLMFailureOf(err)
+		slog.WarnContext(r.Context(), "LLM connection test failed", "provider", req.Provider, "base_url", req.BaseURL, "model", req.Model, "failure", failure, "error", err)
+		if refused, ok := llmTestFailures[failure]; ok {
+			return LLMTestResult{}, refused
+		}
+		return LLMTestResult{}, errLLMTestFailed
 	}
-
-	jsonResponse(w, http.StatusOK, map[string]string{
-		"response": response,
-	})
+	return LLMTestResult{Response: response}, nil
 }

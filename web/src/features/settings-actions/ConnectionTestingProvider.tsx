@@ -4,6 +4,7 @@ import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { getClientLocale, translateInLocale, useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useSettings } from '../settings-editor/SettingsEditorProvider';
+import type { LLMTestResult } from '../../api/generated';
 
 interface ConnectionTest { testingLLM: boolean; llmTestPrompt: string; setLlmTestPrompt: (value: string) => void; llmTestResult: string | null; handleTestLLM: () => Promise<void> }
 const ConnectionContext = createContext<ConnectionTest | null>(null);
@@ -42,7 +43,7 @@ export function ConnectionTestingProvider({ children }: { children: ReactNode })
         signal,
       });
       await throwIfNotOk(res);
-      return (await res.json()) as { response: string };
+      return (await res.json()) as LLMTestResult;
     }, {
       onSuccess: (data) => {
         setLlmTestResult(data.response);

@@ -85,7 +85,7 @@ func newRelationHarness(t *testing.T) *relationHarness {
 	var login struct {
 		CSRF string `json:"csrf_token"`
 	}
-	_ = json.Unmarshal(h.web("POST", "/auth/setup", map[string]string{"username": "owner", "password": "correct horse battery staple"}, 200), &login)
+	_ = json.Unmarshal(h.web("POST", "/auth/setup", map[string]string{"username": "owner", "password": "correct horse battery staple"}, 201), &login)
 	csrf = login.CSRF
 	h.connect = func(user int64, capabilities []string, libraries ...int64) *mcp.ClientSession {
 		t.Helper()

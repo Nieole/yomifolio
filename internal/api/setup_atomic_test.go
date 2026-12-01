@@ -31,14 +31,11 @@ func TestSetupAtomicallyCreatesOnlyOneAdministrator(t *testing.T) {
 	c.admin.initialization = accounts.NewInitialization(barrier, hashPassword)
 	codes := make(chan int, 2)
 	for _, name := range []string{"admin-a", "admin-b"} {
-		go func(name string) {
-			rec := httptest.NewRecorder()
-			c.admin.setupAdmin(rec, httptest.NewRequest(http.MethodPost, "/", jsonBody(`{"username":"`+name+`","password":"password1"}`)))
-			codes <- rec.Code
-		}(name)
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/setup", jsonBody(`{"username":"`+name+`","password":"password1"}`))
+		go func() { codes <- c.serve(req).Code }()
 	}
 	a, b := <-codes, <-codes
-	if (a != 200 || b != 409) && (a != 409 || b != 200) {
+	if (a != 201 || b != 409) && (a != 409 || b != 201) {
 		t.Fatalf("statuses=%d,%d", a, b)
 	}
 	n, err := store.CountUsers(context.Background())
@@ -55,23 +52,22 @@ func (failedSetupSession) CreateSession(context.Context, database.Session) error
 func TestSetupSessionFailurePreservesCommittedAccountAndExactUsername(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	c.admin.store = failedSetupSession{store}
-	rec := httptest.NewRecorder()
-	c.admin.setupAdmin(rec, httptest.NewRequest(http.MethodPost, "/", jsonBody(`{"username":" admin ","password":"password1"}`)))
+	rec := c.serve(httptest.NewRequest(http.MethodPost, "/api/auth/setup", jsonBody(`{"username":" admin ","password":"password1"}`)))
 	var body struct {
-		Committed bool `json:"account_committed"`
+		Code      string `json:"code"`
+		Committed bool   `json:"account_committed"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != 500 || !body.Committed || len(rec.Result().Cookies()) != 0 {
+	if rec.Code != 500 || body.Code != "admin_created_without_session" || !body.Committed || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if _, err := store.GetUserByUsername(context.Background(), " admin "); err != nil {
 		t.Fatal(err)
 	}
 	c.admin.store = store
-	login := httptest.NewRecorder()
-	c.admin.login(login, httptest.NewRequest(http.MethodPost, "/", jsonBody(`{"username":" admin ","password":"password1"}`)))
+	login := c.serve(httptest.NewRequest(http.MethodPost, "/api/auth/login", jsonBody(`{"username":" admin ","password":"password1"}`)))
 	if login.Code != 200 {
 		t.Fatalf("login=%d %s", login.Code, login.Body.String())
 	}

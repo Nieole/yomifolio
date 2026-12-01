@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/config"
 	"yomifolio/internal/storageio"
 )
@@ -46,20 +47,22 @@ type StorageIOLibraryResponse struct {
 	HeavyBackgroundConcurrency int                    `json:"heavy_background_concurrency"`
 }
 
-func (c *storageHTTP) getStorageIODiagnostics(w http.ResponseWriter, r *http.Request) {
+// mountStorageIO serves the maintenance page's storage IO diagnostics.
+func (c *storageHTTP) mountStorageIO(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/system/storage-io", http.StatusOK, nil, c.getStorageIODiagnostics)
+}
+
+func (c *storageHTTP) getStorageIODiagnostics(r *http.Request) (StorageIODiagnosticsResponse, error) {
 	cfg := c.currentConfig()
 	response := StorageIODiagnosticsResponse{
 		CacheDir:    cfg.Cache.Dir,
 		CacheVolume: config.VolumeKey(cfg.Cache.Dir),
-		Libraries:   []StorageIOLibraryResponse{},
-		Scheduler:   []StorageIOSchedulerState{},
 	}
 	response.RecentScanArchiveOpenRate, response.RecentCoverArchiveOpenRate, response.RecentThumbnailWriteMillis = c.recentStorageIOTaskRates()
 
 	libraries, err := c.store.ListLibraries(r.Context())
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to inspect storage IO policies")
-		return
+		return StorageIODiagnosticsResponse{}, err
 	}
 
 	for _, lib := range libraries {
@@ -93,7 +96,7 @@ func (c *storageHTTP) getStorageIODiagnostics(w http.ResponseWriter, r *http.Req
 		})
 	}
 
-	jsonResponse(w, http.StatusOK, response)
+	return response, nil
 }
 
 func (c *storageHTTP) recentStorageIOTaskRates() (float64, float64, int64) {

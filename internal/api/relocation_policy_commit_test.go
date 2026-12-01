@@ -420,9 +420,9 @@ func TestRelocationPolicySerializesBrowserSaveAndReloadThroughPublication(t *tes
 		t.Fatal(err)
 	}
 	req := versionedConfigRequest(c, body, "/api/system/config")
-	rec := httptest.NewRecorder()
+	var rec *httptest.ResponseRecorder
 	saveStarted, saveDone := make(chan struct{}), make(chan struct{})
-	go func() { close(saveStarted); c.admin.updateSystemConfig(rec, req); close(saveDone) }()
+	go func() { close(saveStarted); rec = c.serveAsAdmin(t, req); close(saveDone) }()
 	reloadDone := make(chan error, 1)
 	go func() { reloadDone <- c.config.Reload(c.configPath, runtimecfg.Apply, nil) }()
 	<-saveStarted

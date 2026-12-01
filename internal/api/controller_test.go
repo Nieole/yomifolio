@@ -241,11 +241,7 @@ func seedBookArchivePages(t testing.TB, controller *apiFixture, book database.Bo
 func TestGetAndUpdateSystemConfig(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
-	getReq := httptest.NewRequest(http.MethodGet, "/api/system/config", nil)
-	getRec := httptest.NewRecorder()
-	// /api/system/config 是管理员专属端点；直接调处理器拿不到 authGate 的角色标记，
-	// jsonResponse 会按普通用户把配置里的路径裁掉（见 redactHostPaths），故显式补上标记。
-	controller.admin.getSystemConfig(&adminResponseWriter{ResponseWriter: getRec}, getReq)
+	getRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/config", nil))
 
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", getRec.Code)
@@ -281,9 +277,8 @@ func TestGetAndUpdateSystemConfig(t *testing.T) {
 	}
 
 	postReq := httptest.NewRequest(http.MethodPost, "/api/system/config", bytes.NewReader(body))
-	postRec := httptest.NewRecorder()
 	postReq.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateSystemConfig(postRec, postReq)
+	postRec := controller.serveAsAdmin(t, postReq)
 
 	if postRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", postRec.Code)
@@ -831,10 +826,7 @@ func TestGetStorageIODiagnostics(t *testing.T) {
 	config.NormalizeConfig(&cfg)
 	controller.config.Replace(&cfg)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/system/storage-io", nil)
-	controller.families.storage.getStorageIODiagnostics(rec, req)
-
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/storage-io")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -976,20 +968,19 @@ func TestUpdateSystemConfigRejectsInvalidConfiguration(t *testing.T) {
 		"llm":{"provider":"openai","api_mode":"","base_url":"","request_path":"","model":"","timeout":5}
 	}`)
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/system/config", bytes.NewReader(payload))
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateSystemConfig(rec, req)
-
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := controller.serveAsAdmin(t, req)
 
 	var body struct {
+		Code       string                  `json:"code"`
 		Validation config.ValidationResult `json:"validation"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode validation failed: %v", err)
+	}
+	if rec.Code != http.StatusUnprocessableEntity || body.Code != "config_invalid" {
+		t.Fatalf("expected 422 config_invalid, got %d %+v", rec.Code, body)
 	}
 	if body.Validation.Valid {
 		t.Fatal("expected invalid validation result")
@@ -1160,15 +1151,14 @@ func TestCreateAndUpdateLibraryDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal create library payload failed: %v", err)
 	}
-	createReq := httptest.NewRequest(http.MethodPost, "/api/libraries", bytes.NewReader(createPayload))
-	createRec := httptest.NewRecorder()
-	controller.families.library.createLibrary(createRec, createReq)
+	admin := signedInRouter(t, controller)
+	createRec := admin.send(http.MethodPost, "/api/libraries", createPayload)
 
 	if createRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", createRec.Code)
 	}
 
-	var created database.Library
+	var created LibrarySaveResult
 	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
 		t.Fatalf("decode created library failed: %v", err)
 	}
@@ -1208,9 +1198,7 @@ func TestCreateAndUpdateLibraryDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal update library payload failed: %v", err)
 	}
-	updateReq := requestWithRouteParam(http.MethodPut, "/api/libraries/1", updatePayload, "libraryId", "1")
-	updateRec := httptest.NewRecorder()
-	controller.families.library.updateLibrary(updateRec, updateReq)
+	updateRec := admin.send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", created.ID), updatePayload)
 
 	if updateRec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", updateRec.Code)
@@ -1232,12 +1220,9 @@ func TestRebuildIndexKeepsSearchUsable(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	seedBookFixture(t, store, rootDir, "Library A", "Series After Rebuild", "Reindexed Book.cbz", 10)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/system/rebuild-index", nil)
-	rec := httptest.NewRecorder()
-	controller.families.maintenance.rebuildIndex(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
+	rec := adminRoutesOf(t, controller).serve(http.MethodPost, "/api/system/rebuild-index")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", rec.Code)
 	}
 
 	searchReq := httptest.NewRequest(http.MethodGet, "/api/search?q=Reindexed&target=book", nil)
@@ -1535,19 +1520,6 @@ func TestOpenSeriesDirectory(t *testing.T) {
 func TestLibraryAndSeriesReadEndpoints(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	lib, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-
-	libsRec := httptest.NewRecorder()
-	controller.families.library.getLibraries(libsRec, httptest.NewRequest(http.MethodGet, "/api/libraries", nil))
-	if libsRec.Code != http.StatusOK {
-		t.Fatalf("expected get libraries 200, got %d", libsRec.Code)
-	}
-	var libs []database.Library
-	if err := json.NewDecoder(libsRec.Body).Decode(&libs); err != nil {
-		t.Fatalf("decode libraries failed: %v", err)
-	}
-	if len(libs) != 1 || libs[0].ID != lib.ID {
-		t.Fatalf("unexpected libraries payload: %+v", libs)
-	}
 
 	seriesRec := httptest.NewRecorder()
 	controller.reader.getSeriesByLibrary(seriesRec, requestWithRouteParam(http.MethodGet, "/api/libraries/1/series", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
@@ -2097,14 +2069,12 @@ func TestDeleteLibraryAndValidationHandlers(t *testing.T) {
 		t.Fatalf("CreateLibrary failed: %v", err)
 	}
 
-	invalidDeleteRec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(invalidDeleteRec, requestWithRouteParam(http.MethodDelete, "/api/libraries/bad", nil, "libraryId", "bad"))
-	if invalidDeleteRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid delete library 400, got %d", invalidDeleteRec.Code)
+	admin := signedInRouter(t, controller)
+	if rec := admin.send(http.MethodDelete, "/api/libraries/bad", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected invalid delete library 400, got %d", rec.Code)
 	}
 
-	deleteRec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(deleteRec, requestWithRouteParam(http.MethodDelete, "/api/libraries/1", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	deleteRec := admin.send(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
 	if deleteRec.Code != http.StatusOK {
 		t.Fatalf("expected delete library 200, got %d", deleteRec.Code)
 	}
@@ -2133,9 +2103,9 @@ func TestDuplicateLaunchQueuesAndBadIDsAreRejected(t *testing.T) {
 
 	cleanupKey := "cleanup_library_" + strconv.FormatInt(lib.ID, 10)
 	seedTask(t, controller.taskEngine, taskSeed{Key: cleanupKey, Identity: libraryTask("cleanup_library", lib.ID, variantSole), Total: 1})
-	cleanupRec := httptest.NewRecorder()
-	controller.families.library.cleanupLibrary(cleanupRec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/cleanup", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-	if cleanupRec.Code != http.StatusOK {
+	admin := signedInRouter(t, controller)
+	cleanupRec := admin.send(http.MethodPost, fmt.Sprintf("/api/libraries/%d/cleanup", lib.ID), nil)
+	if cleanupRec.Code != http.StatusAccepted {
 		t.Fatalf("expected duplicate cleanup to be accepted, got %d", cleanupRec.Code)
 	}
 	if got := currentTask(t, controller.taskEngine, cleanupKey).Status; got != "queued" {
@@ -2148,9 +2118,7 @@ func TestDuplicateLaunchQueuesAndBadIDsAreRejected(t *testing.T) {
 		t.Fatalf("expected invalid scan series 400, got %d", invalidScanRec.Code)
 	}
 
-	invalidCleanupRec := httptest.NewRecorder()
-	controller.families.library.cleanupLibrary(invalidCleanupRec, requestWithRouteParam(http.MethodPost, "/api/libraries/bad/cleanup", nil, "libraryId", "bad"))
-	if invalidCleanupRec.Code != http.StatusBadRequest {
+	if invalidCleanupRec := admin.send(http.MethodPost, "/api/libraries/bad/cleanup", nil); invalidCleanupRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected invalid cleanup 400, got %d", invalidCleanupRec.Code)
 	}
 }
@@ -2419,16 +2387,7 @@ func TestRecentReadValidationAndBrowseDirs(t *testing.T) {
 		t.Fatalf("write file failed: %v", err)
 	}
 
-	browseInvalidRec := httptest.NewRecorder()
-	missingBrowsePath := filepath.Join(t.TempDir(), "definitely-missing")
-	controller.admin.browseDirs(browseInvalidRec, httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(missingBrowsePath), nil))
-	if browseInvalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid browse path 400, got %d", browseInvalidRec.Code)
-	}
-
-	browseReq := httptest.NewRequest(http.MethodGet, "/api/browse?path="+url.QueryEscape(rootDir), nil)
-	browseRec := httptest.NewRecorder()
-	controller.admin.browseDirs(browseRec, browseReq)
+	browseRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/browse-dirs?path="+url.QueryEscape(rootDir), nil))
 	if browseRec.Code != http.StatusOK {
 		t.Fatalf("expected browse dirs 200, got %d", browseRec.Code)
 	}
@@ -2461,9 +2420,7 @@ func TestListTasksReturnsMostRecentFirst(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "older", Identity: libraryTask("scan_library", 1, variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "newer", Identity: systemTask("rebuild_index", variantSole), Total: 1})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2487,9 +2444,7 @@ func TestListTasksSupportsStatusFilter(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "failed_one", Identity: libraryTask("scan_library", 1, variantSole), Total: 1, Terminal: "failed", FailError: "boom"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "completed_one", Identity: systemTask("rebuild_index", variantSole), Total: 1, Terminal: "completed"})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks?status=failed", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks?status=failed")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2510,9 +2465,7 @@ func TestListTasksSupportsScopeIDFilter(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_series_12", Identity: seriesTask("scan_series", 12, variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_series_18", Identity: seriesTask("scan_series", 18, variantSole), Total: 1, Terminal: "completed"})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks?scope=series&scope_id=18", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks?scope=series&scope_id=18")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2544,9 +2497,7 @@ func TestTasksPersistAcrossControllerInstances(t *testing.T) {
 			imageBytes: 8 << 10, page: 8, bookPageSource: 8,
 		})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/system/tasks?scope=series&scope_id=77", nil)
-	rec := httptest.NewRecorder()
-	reloaded.families.runs.listTasks(rec, req)
+	rec := adminRoutesOf(t, reloaded).serve(http.MethodGet, "/api/system/tasks?scope=series&scope_id=77")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -2576,9 +2527,7 @@ func TestClearTasksRemovesMatchingStatuses(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "completed_one", Identity: systemTask("rebuild_index", variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "failed_one", Identity: libraryTask("scan_library", 1, variantSole), Total: 1, Terminal: "failed", FailError: "boom"})
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/system/tasks?status=completed", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.clearTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodDelete, "/api/system/tasks?status=completed")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -2601,9 +2550,7 @@ func TestClearTasksSupportsTypeAndScopeIDFilters(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_series_11", Identity: seriesTask("scan_series", 11, variantSole), Total: 1, Terminal: "completed"})
 	seedTask(t, controller.taskEngine, taskSeed{Key: "scan_library_11", Identity: libraryTask("scan_library", 11, variantSole), Total: 1, Terminal: "completed"})
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/system/tasks?type=scan_series&scope_id=11", nil)
-	rec := httptest.NewRecorder()
-	controller.families.runs.clearTasks(rec, req)
+	rec := adminRoutesOf(t, controller).serve(http.MethodDelete, "/api/system/tasks?type=scan_series&scope_id=11")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -2618,9 +2565,7 @@ func TestClearTasksSupportsTypeAndScopeIDFilters(t *testing.T) {
 		t.Fatalf("expected one removed task, got %d", payload.Removed)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/system/tasks", nil)
-	rec = httptest.NewRecorder()
-	controller.families.runs.listTasks(rec, req)
+	rec = adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected list 200, got %d", rec.Code)
 	}
@@ -2651,9 +2596,9 @@ func TestCancelTaskRequestsRunningCancellation(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: libraryTask("scan_library", 42, variantSole), Total: 1, CanCancel: true})
 	ctx := seededTaskContext(t, controller.taskEngine, taskKey)
 
-	rec := runControlRequest(t, controller, controller.families.runs.cancelRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "cancel", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	select {
@@ -2683,9 +2628,9 @@ func TestPauseResumeTaskLifecycle(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: libraryTask("scan_library", 42, variantSole), Total: 10, CanCancel: true, CanPause: true})
 	ctx := seededTaskContext(t, controller.taskEngine, taskKey)
 
-	rec := runControlRequest(t, controller, controller.families.runs.pauseRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected pause 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "pause", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected pause 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	paused := currentTask(t, controller.taskEngine, taskKey)
@@ -2703,9 +2648,9 @@ func TestPauseResumeTaskLifecycle(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	rec = runControlRequest(t, controller, controller.families.runs.resumeRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected resume 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec = runControlRequest(t, controller, "resume", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected resume 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 	select {
 	case err := <-waitDone:
@@ -2910,9 +2855,9 @@ func TestPauseTaskRejectsNonPausableTask(t *testing.T) {
 	taskKey := "rebuild_index"
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: systemTask("rebuild_index", variantSole), Total: 1})
 
-	rec := runControlRequest(t, controller, controller.families.runs.pauseRun, taskKey)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "pause", taskKey)
+	if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte(`"code":"run_not_pausable"`)) {
+		t.Fatalf("expected 409 run_not_pausable, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -2923,9 +2868,9 @@ func TestCancelPausedTaskUnblocksCheckpoint(t *testing.T) {
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: libraryTask("scan_library", 42, variantSole), Total: 10, CanCancel: true, CanPause: true})
 	ctx := seededTaskContext(t, controller.taskEngine, taskKey)
 
-	rec := runControlRequest(t, controller, controller.families.runs.pauseRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected pause 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "pause", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected pause 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	waitDone := make(chan error, 1)
@@ -2938,9 +2883,9 @@ func TestCancelPausedTaskUnblocksCheckpoint(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	rec = runControlRequest(t, controller, controller.families.runs.cancelRun, taskKey)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("expected cancel 202, got %d body=%s", rec.Code, rec.Body.String())
+	rec = runControlRequest(t, controller, "cancel", taskKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected cancel 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	select {
@@ -2959,9 +2904,9 @@ func TestCancelTaskRejectsNonCancellableTask(t *testing.T) {
 	taskKey := "rebuild_index"
 	seedTask(t, controller.taskEngine, taskSeed{Key: taskKey, Identity: systemTask("rebuild_index", variantSole), Total: 1})
 
-	rec := runControlRequest(t, controller, controller.families.runs.cancelRun, taskKey)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d body=%s", rec.Code, rec.Body.String())
+	rec := runControlRequest(t, controller, "cancel", taskKey)
+	if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte(`"code":"run_not_cancelable"`)) {
+		t.Fatalf("expected 409 run_not_cancelable, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -3043,11 +2988,9 @@ func TestScanLibraryQueuesDuplicateTask(t *testing.T) {
 	key := "scan_library_" + strconv.FormatInt(lib.ID, 10)
 	seedTask(t, controller.taskEngine, taskSeed{Key: key, Identity: libraryTask("scan_library", lib.ID, variantSole), Total: 1})
 
-	req := requestWithRouteParam(http.MethodPost, "/api/libraries/1/scan", nil, "libraryId", strconv.FormatInt(lib.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.families.library.scanLibrary(rec, req)
+	rec := signedInRouter(t, controller).send(http.MethodPost, fmt.Sprintf("/api/libraries/%d/scan", lib.ID), nil)
 
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		t.Fatalf("expected duplicate scan task to be accepted, got %d", rec.Code)
 	}
 	if got := currentTask(t, controller.taskEngine, key).Status; got != "queued" {
@@ -3055,173 +2998,11 @@ func TestScanLibraryQueuesDuplicateTask(t *testing.T) {
 	}
 }
 
-func TestUpdateBookProgressClampsToPageCount(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 12)
-
-	reqBody := []byte(`{"page":999}`)
-	req := requestWithRouteParam(http.MethodPost, "/api/books/1/progress", reqBody, "bookId", strconv.FormatInt(book.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.reader.updateBookProgress(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-
-	updated, err := store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatalf("GetBook failed: %v", err)
-	}
-	if !updated.LastReadPage.Valid || updated.LastReadPage.Int64 != 12 {
-		t.Fatalf("expected clamped page 12, got %+v", updated.LastReadPage)
-	}
-}
-
-func TestProgressFactsRefreshSamePageAndLegacyReportsAreThrottled(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 12)
-	post := func(body []byte) string {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		controller.reader.updateBookProgress(rec, requestWithRouteParam(http.MethodPost, "/", body, "bookId", strconv.FormatInt(book.ID, 10)))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%d %s", rec.Code, rec.Body.String())
-		}
-		return statusOf(rec)
-	}
-	if got := post([]byte(`{"page":6}`)); got != "Progress updated" {
-		t.Fatal(got)
-	}
-	first, err := store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := post([]byte(`{"page":6}`)); got != "Progress unchanged" {
-		t.Fatal(got)
-	}
-	at := first.LastReadAt.Time.Add(time.Second)
-	body, err := json.Marshal(UpdateProgressRequest{Page: 6, UpdatedAt: &at, FactID: "same-page-new-reading"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := post(body); got != "Progress updated" {
-		t.Fatal(got)
-	}
-	if got := post(body); got != "Progress unchanged" {
-		t.Fatal(got)
-	}
-	updated, err := store.GetBook(context.Background(), book.ID)
-	if err != nil || !updated.LastReadAt.Time.Equal(at) || updated.LastReadPage.Int64 != 6 {
-		t.Fatalf("book=%+v err=%v", updated, err)
-	}
-}
-func TestBulkUpdateBookProgressMarksReadAndUnread(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 8)
-
-	readReq := httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress", bytes.NewReader([]byte(`{"book_ids":[`+strconv.FormatInt(book.ID, 10)+`],"is_read":true}`)))
-	readRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateBookProgress(readRec, readReq)
-
-	if readRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking read, got %d", readRec.Code)
-	}
-
-	updated, err := store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatalf("GetBook failed: %v", err)
-	}
-	if !updated.LastReadPage.Valid || updated.LastReadPage.Int64 != 8 {
-		t.Fatalf("expected last_read_page=8, got %+v", updated.LastReadPage)
-	}
-
-	unreadReq := httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress", bytes.NewReader([]byte(`{"book_ids":[`+strconv.FormatInt(book.ID, 10)+`],"is_read":false}`)))
-	unreadRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateBookProgress(unreadRec, unreadReq)
-
-	if unreadRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking unread, got %d", unreadRec.Code)
-	}
-
-	updated, err = store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatalf("GetBook failed: %v", err)
-	}
-	if updated.LastReadPage.Valid {
-		t.Fatalf("expected unread book to clear last_read_page, got %+v", updated.LastReadPage)
-	}
-}
-
-func TestBulkUpdateSeriesProgressMarksAllBooksReadAndUnread(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, bookA := seedBookFixture(t, store, rootDir, "Lib", "Series", "book-a.cbz", 8)
-	bookB, err := store.CreateBook(context.Background(), database.CreateBookParams{
-		SeriesID:       series.ID,
-		LibraryID:      lib.ID,
-		Name:           "book-b.cbz",
-		Path:           filepath.Join(series.Path, "book-b.cbz"),
-		Size:           2048,
-		FileModifiedAt: time.Now(),
-		Volume:         "",
-		Title:          sql.NullString{String: "Book B", Valid: true},
-		PageCount:      12,
-	})
-	if err != nil {
-		t.Fatalf("CreateBook B failed: %v", err)
-	}
-
-	readReq := httptest.NewRequest(http.MethodPost, "/api/series/bulk-progress", bytes.NewReader([]byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_read":true}`)))
-	readRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateSeriesProgress(readRec, readReq)
-	if readRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking series read, got %d body=%s", readRec.Code, readRec.Body.String())
-	}
-
-	updatedA, err := store.GetBook(context.Background(), bookA.ID)
-	if err != nil {
-		t.Fatalf("GetBook A failed: %v", err)
-	}
-	updatedB, err := store.GetBook(context.Background(), bookB.ID)
-	if err != nil {
-		t.Fatalf("GetBook B failed: %v", err)
-	}
-	if !updatedA.LastReadPage.Valid || updatedA.LastReadPage.Int64 != 8 {
-		t.Fatalf("expected book A read page 8, got %+v", updatedA.LastReadPage)
-	}
-	if !updatedB.LastReadPage.Valid || updatedB.LastReadPage.Int64 != 12 {
-		t.Fatalf("expected book B read page 12, got %+v", updatedB.LastReadPage)
-	}
-
-	unreadReq := httptest.NewRequest(http.MethodPost, "/api/series/bulk-progress", bytes.NewReader([]byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_read":false}`)))
-	unreadRec := httptest.NewRecorder()
-	controller.reader.bulkUpdateSeriesProgress(unreadRec, unreadReq)
-	if unreadRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 when marking series unread, got %d body=%s", unreadRec.Code, unreadRec.Body.String())
-	}
-
-	updatedA, err = store.GetBook(context.Background(), bookA.ID)
-	if err != nil {
-		t.Fatalf("GetBook A after unread failed: %v", err)
-	}
-	updatedB, err = store.GetBook(context.Background(), bookB.ID)
-	if err != nil {
-		t.Fatalf("GetBook B after unread failed: %v", err)
-	}
-	if updatedA.LastReadPage.Valid || updatedB.LastReadPage.Valid {
-		t.Fatalf("expected series unread to clear read pages, got A=%+v B=%+v", updatedA.LastReadPage, updatedB.LastReadPage)
-	}
-}
-
 func TestRecentReadHandlersReturnUpdatedBooks(t *testing.T) {
 	controller, store, _, _ := newTestController(t)
 	lib, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 15)
 
-	progressReq := requestWithRouteParam(http.MethodPost, "/api/books/1/progress", []byte(`{"page":5}`), "bookId", strconv.FormatInt(book.ID, 10))
-	progressRec := httptest.NewRecorder()
-	controller.reader.updateBookProgress(progressRec, progressReq)
-	if progressRec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", progressRec.Code)
-	}
+	reportPageAs(t, controller, nil, book.ID, 5)
 
 	recentSeriesReq := httptest.NewRequest(http.MethodGet, "/api/series/recent-read?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10", nil)
 	recentSeriesRec := httptest.NewRecorder()
@@ -3268,18 +3049,7 @@ func TestGetDashboardStatsReflectsReadingProgress(t *testing.T) {
 		{book1.ID, 5},
 		{book2.ID, 8},
 	} {
-		req := requestWithRouteParam(
-			http.MethodPost,
-			"/api/books/progress",
-			[]byte(`{"page":`+strconv.FormatInt(item.page, 10)+`}`),
-			"bookId",
-			strconv.FormatInt(item.bookID, 10),
-		)
-		rec := httptest.NewRecorder()
-		controller.reader.updateBookProgress(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("expected 200 updating progress, got %d", rec.Code)
-		}
+		reportPageAs(t, controller, nil, item.bookID, item.page)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/stats/dashboard", nil)
@@ -3353,18 +3123,7 @@ func TestDashboardStatsCacheAvoidsRepeatedStoreQueriesAndInvalidates(t *testing.
 		t.Fatalf("expected scanner batch event to invalidate structural cache, got %d structural calls", counting.structuralStatsCalls)
 	}
 
-	req := requestWithRouteParam(
-		http.MethodPost,
-		"/api/books/progress",
-		[]byte(`{"page":5}`),
-		"bookId",
-		strconv.FormatInt(book.ID, 10),
-	)
-	rec := httptest.NewRecorder()
-	controller.reader.updateBookProgress(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected progress update 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	reportPageAs(t, controller, nil, book.ID, 5)
 	structuralBefore := counting.structuralStatsCalls
 	afterProgress := fetchStats()
 	// 阅读进度更新只失效阅读类缓存：结构性统计（含 books 全表扫描）不应被重新查询。
@@ -3421,18 +3180,7 @@ func TestGetRecentReadAllHonorsLimit(t *testing.T) {
 			"book-"+strconv.Itoa(i)+".cbz",
 			10,
 		)
-		req := requestWithRouteParam(
-			http.MethodPost,
-			"/api/books/progress",
-			[]byte(`{"page":`+strconv.FormatInt(pages, 10)+`}`),
-			"bookId",
-			strconv.FormatInt(book.ID, 10),
-		)
-		rec := httptest.NewRecorder()
-		controller.reader.updateBookProgress(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("expected 200 updating progress, got %d", rec.Code)
-		}
+		reportPageAs(t, controller, nil, book.ID, pages)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/stats/recent-read?limit=1", nil)
@@ -3882,8 +3630,7 @@ func TestTestLLMConfigReturnsErrorForInvalidEndpoint(t *testing.T) {
 		"/api/system/test-llm",
 		bytes.NewReader([]byte(`{"provider":"ollama","base_url":"http://127.0.0.1:1","model":"fake","prompt":"ping"}`)),
 	)
-	rec := httptest.NewRecorder()
-	controller.admin.testLLMConfig(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d body=%s", rec.Code, rec.Body.String())
@@ -4129,130 +3876,6 @@ func TestGetSeriesContextIncludesContinue(t *testing.T) {
 	}
 }
 
-func TestBulkSyncBookProgressResolvesConflicts(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series", "01.cbz", 10)
-	secondBook := seedBookInSeries(t, store, series, lib.ID, "02.cbz", 10)
-
-	// 服务器先记录 second 已读到第 7 页（较新）
-	serverNewer := time.Now()
-	if err := testfixture.BookProgress(context.Background(), store, database.UpdateBookProgressParams{
-		LastReadPage: sql.NullInt64{Int64: 7, Valid: true},
-		LastReadAt:   sql.NullTime{Time: serverNewer, Valid: true},
-		ID:           secondBook.ID,
-	}); err != nil {
-		t.Fatalf("seed server progress: %v", err)
-	}
-
-	clientStale := serverNewer.Add(-1 * time.Hour)
-	clientNew := serverNewer.Add(10 * time.Minute)
-
-	body := struct {
-		Items []BulkSyncProgressItem `json:"items"`
-	}{
-		Items: []BulkSyncProgressItem{
-			{BookID: firstBook.ID, Page: 5, UpdatedAt: &clientNew},    // 首次写入应被接受
-			{BookID: secondBook.ID, Page: 3, UpdatedAt: &clientStale}, // 客户端时间戳更早，应跳过
-			{BookID: 9999, Page: 1, UpdatedAt: &clientNew},            // 不存在
-			{BookID: 0, Page: 1}, // 非法
-		},
-	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	controller.reader.bulkSyncBookProgress(rec, httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress/sync", bytes.NewReader(payload)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var resp struct {
-		Updated int                          `json:"updated"`
-		Results []BulkSyncProgressResultItem `json:"results"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.Updated != 1 {
-		t.Fatalf("expected 1 updated, got %d (results=%+v)", resp.Updated, resp.Results)
-	}
-	if len(resp.Results) != 4 {
-		t.Fatalf("expected 4 results, got %d", len(resp.Results))
-	}
-	wantStatuses := map[int64]string{
-		firstBook.ID:  "updated",
-		secondBook.ID: "skipped_stale",
-		9999:          "not_found",
-		0:             "invalid",
-	}
-	for _, r := range resp.Results {
-		want, ok := wantStatuses[r.BookID]
-		if !ok {
-			t.Fatalf("unexpected result book_id=%d", r.BookID)
-		}
-		if r.Status != want {
-			t.Fatalf("book %d: expected %s, got %s (msg=%s)", r.BookID, want, r.Status, r.Message)
-		}
-	}
-
-	// 验证 server 状态：first 写入到 5；second 仍是 7
-	gotFirst, err := store.GetBook(context.Background(), firstBook.ID)
-	if err != nil {
-		t.Fatalf("get first: %v", err)
-	}
-	if !gotFirst.LastReadPage.Valid || gotFirst.LastReadPage.Int64 != 5 {
-		t.Fatalf("expected first.last_read_page=5, got %+v", gotFirst.LastReadPage)
-	}
-	gotSecond, err := store.GetBook(context.Background(), secondBook.ID)
-	if err != nil {
-		t.Fatalf("get second: %v", err)
-	}
-	if !gotSecond.LastReadPage.Valid || gotSecond.LastReadPage.Int64 != 7 {
-		t.Fatalf("expected second.last_read_page=7 (untouched), got %+v", gotSecond.LastReadPage)
-	}
-
-	// 重发同一笔（updated_at 相同）应被相同页节流为 skipped_unchanged
-	bodyAgain, _ := json.Marshal(struct {
-		Items []BulkSyncProgressItem `json:"items"`
-	}{
-		Items: []BulkSyncProgressItem{
-			{BookID: firstBook.ID, Page: 5, UpdatedAt: &clientNew},
-		},
-	})
-	recAgain := httptest.NewRecorder()
-	controller.reader.bulkSyncBookProgress(recAgain, httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress/sync", bytes.NewReader(bodyAgain)))
-	var respAgain struct {
-		Updated int                          `json:"updated"`
-		Results []BulkSyncProgressResultItem `json:"results"`
-	}
-	if err := json.NewDecoder(recAgain.Body).Decode(&respAgain); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if respAgain.Updated != 0 || len(respAgain.Results) != 1 || respAgain.Results[0].Status != "skipped_unchanged" {
-		t.Fatalf("expected skipped_unchanged on resend, got %+v", respAgain)
-	}
-}
-
-func TestBulkSyncBookProgressEmptyBody(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-	rec := httptest.NewRecorder()
-	controller.reader.bulkSyncBookProgress(rec, httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress/sync", bytes.NewReader([]byte(`{"items":[]}`))))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	var resp struct {
-		Updated int `json:"updated"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.Updated != 0 {
-		t.Fatalf("expected updated=0, got %d", resp.Updated)
-	}
-}
-
 func TestKOReaderSelfRegistrationCreatesAuthenticatableAccount(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
@@ -4352,27 +3975,9 @@ func TestRunProgressIsVisibleImmediately(t *testing.T) {
 func TestRetryTaskErrorSemantics(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
-	// 不存在的任务 -> 404，且说的是「任务不存在」而不是「没有可重试的运行」：
-	// 后者那句话的意思是「任务在、只是没跑完过」，对一个根本不存在的 id 说它是假的。
-	rec := httptest.NewRecorder()
-	controller.families.runs.retryTask(rec, requestWithRouteParam(http.MethodPost, "/x", nil, "taskID", "424242"))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("nonexistent task: expected 404, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	var missing map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &missing); err != nil {
-		t.Fatalf("nonexistent task: decode body: %v (raw=%s)", err, rec.Body.String())
-	}
-	if missing["error"] != "Task not found" {
-		t.Fatalf("nonexistent task: error = %q, want %q", missing["error"], "Task not found")
-	}
-
-	// 不是数字的任务 id -> 400，不得当成「查不到」。
-	rec = httptest.NewRecorder()
-	controller.families.runs.retryTask(rec, requestWithRouteParam(http.MethodPost, "/x", nil, "taskID", "scan_series_5"))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("malformed task id: expected 400, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	// 不存在的任务、没有跑完过的运行与不是数字的 id 由 TestTaskRoutesRefuseATaskThatDoesNotExist 与
+	// TestRetryQueuesTheTaskOrSaysWhyItCannot 在真路由上守着。
+	var rec *httptest.ResponseRecorder
 
 	// 已经在跑的任务 -> 接受，那次重试进**排队中**：准入只剩一处，而那一处不再拒绝，只是让它排队。
 	// 先播一条终态运行再播那条活动运行：重试重放的是跑完的那一次，光有一条在跑的没有可重放的东西。

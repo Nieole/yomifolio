@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ admin: true }));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.admin, user: { id: 1 } }) }));
 const state = { title: null, summary: null, publisher: null, status: null, rating: null, tags: [], links: [] };
 const row = { version: 1, id: 'op1', request_key: 'request', actor: { user_id: 1, credential_id: 'agent1' }, series_id: 7, library_id: 1, kind: 'enrich', created_at: '2026-11-16T00:00:00Z', outcome: 'changed', reason: '', before: state, after: { ...state, summary: 'Space journey' }, fields: [{ field: 'summary', changed: true, reason: 'Same edition', sources: [{ source: 'bangumi', metadata: { SourceURL: 'https://bgm.tv/subject/1' } }] }], applied: false, replayed: false };
-function setup() { render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><SettingsMetadataOperationsPage /></LocaleProvider>); }
+function setup() { return render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><SettingsMetadataOperationsPage /></LocaleProvider>); }
 let stub: FetchStub;
 const operations = (reply: StubReply) => stub.on('GET', '/api/mcp/operations', reply);
 const cleanupLookup = (reply: StubReply) => stub.on('GET', /^\/api\/mcp\/cleanups\/[^/]+$/, reply);
@@ -59,6 +59,13 @@ it('shows the server explanation when the undo is refused', async () => {
  setup(); await screen.findByText('Space journey'); fireEvent.click(screen.getByRole('button', { name: 'Undo operation' })); fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
  expect((await screen.findByRole('alert')).textContent).toBe('Series is locked for editing');
  expect(screen.queryByText('Undone')).toBeNull();
+});
+it('aborts the operation history read still in flight when the page is left', async () => {
+ operations(() => new Promise(() => {}));
+ const view = setup();
+ expect(stub.requests('GET', '/api/mcp/operations')).toHaveLength(1);
+ view.unmount();
+ expect(stub.requests('GET', '/api/mcp/operations')[0].signal?.aborted).toBe(true);
 });
 it('does not query or render the management page for regular accounts', () => { mocks.admin = false; setup(); expect(stub.calls).toHaveLength(0); expect(screen.queryByText('Metadata operations')).toBeNull(); });
 it('appends a server cursor page without duplicating an existing receipt', async () => {

@@ -23,8 +23,13 @@ type CreateInput struct {
 
 type UpdateInput CreateInput
 
+// Update saves a library's settings. A missing name or path is refused before anything else, so an
+// empty path never reads as a root change that needs relocation.
 func (s *Service) Update(ctx context.Context, id int64, update UpdateInput) (SaveResult, error) {
 	input := normalize(CreateInput(update))
+	if issues := missingFields(input); len(issues) > 0 {
+		return SaveResult{}, &ValidationError{Issues: issues}
+	}
 	releaseRoot, err := s.guardRoot(input.Path)
 	if err != nil {
 		return SaveResult{}, err
@@ -133,20 +138,29 @@ func normalize(input CreateInput) CreateInput {
 	return input
 }
 
+// missingFields lists the required settings the input leaves blank.
+func missingFields(input CreateInput) []ValidationIssue {
+	var issues []ValidationIssue
+	if strings.TrimSpace(input.Name) == "" {
+		issues = append(issues, ValidationIssue{Field: "name", Code: "library.validation.name_required"})
+	}
+	if strings.TrimSpace(input.Path) == "" {
+		issues = append(issues, ValidationIssue{Field: "path", Code: "library.validation.path_required"})
+	}
+	return issues
+}
+
 func (s *Service) validate(ctx context.Context, id int64, input CreateInput) error {
-	issues := []ValidationIssue{}
+	issues := missingFields(input)
 	add := func(field, code string) {
 		issues = append(issues, ValidationIssue{Field: field, Code: "library.validation." + code})
 	}
-	if strings.TrimSpace(input.Name) == "" {
-		add("name", "name_required")
-	}
-	if strings.TrimSpace(input.Path) == "" {
-		add("path", "path_required")
-	} else if info, err := os.Stat(input.Path); err != nil {
-		add("path", "path_missing")
-	} else if !info.IsDir() {
-		add("path", "path_not_dir")
+	if strings.TrimSpace(input.Path) != "" {
+		if info, err := os.Stat(input.Path); err != nil {
+			add("path", "path_missing")
+		} else if !info.IsDir() {
+			add("path", "path_not_dir")
+		}
 	}
 	libs, err := s.store.ListLibraries(ctx)
 	if err != nil {
@@ -213,7 +227,7 @@ func (s *Service) saved(lib database.Library) SaveResult {
 		}
 	}
 	if s.effects.AfterSave != nil {
-		s.effects.AfterSave()
+		s.effects.AfterSave(lib)
 		result.RefreshRequested = true
 	}
 	return result

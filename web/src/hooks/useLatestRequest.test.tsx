@@ -163,6 +163,30 @@ describe('useLatestRequest 有效期', () => {
     expect(catalogWatermark).toBe(0);
   });
 
+  it('卸载之后才发起的 run 与 follow 一出生就作废：请求即刻中止，handler 一个也不调', async () => {
+    const stub = stubItems();
+    const called = vi.fn();
+    const { result, unmount } = renderHook(() => useLatestRequest());
+    const request = result.current;
+    unmount();
+
+    // 写完接着读：await 之后才发起的读，组件可能已经卸载了。
+    let ran: Array<Promise<string | undefined>> = [];
+    act(() => {
+      ran = [
+        request.run((signal) => getItem(1, signal), { onSuccess: called, onError: called, onSettled: called }),
+        request.follow((signal) => getItem(2, signal), { onSuccess: called, onError: called, onSettled: called }),
+      ];
+    });
+    const requests = stub.requests('GET', ITEM);
+    expect(requests.map((req) => req.signal?.aborted)).toEqual([true, true]);
+    await deliver(1);
+    await deliver(2);
+
+    await expect(Promise.all(ran)).resolves.toEqual([undefined, undefined]);
+    expect(called).not.toHaveBeenCalled();
+  });
+
   it('会话结束（切换账号）时中止请求，迟到的结果与副作用一律不执行', async () => {
     stubItems();
     const toast = vi.fn();
@@ -284,6 +308,32 @@ describe('useLatestRequest 刷新订阅', () => {
     await waitFor(() => expect(result.current.name).toBe('/api/items/7 #2'));
     act(() => result.current.invalidate());
     await waitFor(() => expect(result.current.name).toBe('/api/items/7 #3'));
+  });
+
+  it('声明多个作用域时任一命中就重跑，一次推进命中几个也只重跑一次', async () => {
+    vi.stubGlobal('EventSource', Source);
+    const stub = fetchStub().on('GET', ITEM, (req) => ({ name: `#${stub.requests('GET', req.path).length}` }));
+    const { result } = renderHook(() => {
+      const [name, setName] = useState<string | null>(null);
+      const request = useLatestRequest({ refresh: [{ area: 'stats' }, { area: 'reviews' }], onRefresh: () => { void load(); } });
+      const load = useCallback(() => request.run((signal) => getItem(1, signal), { onSuccess: setName }), [request]);
+      useEffect(() => { void load(); }, [load]);
+      return { name, invalidate: useLibraryInvalidation() };
+    }, { wrapper: SessionWrapper });
+    await waitFor(() => expect(result.current.name).toBe('#1'));
+
+    act(() => result.current.invalidate({ areas: ['collections'] }));
+    await settle();
+    expect(stub.requests('GET', ITEM)).toHaveLength(1);
+
+    act(() => result.current.invalidate({ areas: ['reviews'] }));
+    await waitFor(() => expect(result.current.name).toBe('#2'));
+    act(() => result.current.invalidate({ areas: ['stats'] }));
+    await waitFor(() => expect(result.current.name).toBe('#3'));
+    act(() => result.current.invalidate({ areas: ['stats', 'reviews'] }));
+    await waitFor(() => expect(result.current.name).toBe('#4'));
+    await settle();
+    expect(stub.requests('GET', ITEM)).toHaveLength(4);
   });
 
   it('换了作用域本身不算刷新：换系列只取一次', async () => {

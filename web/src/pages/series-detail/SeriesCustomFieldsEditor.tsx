@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { Loader2, Plus, Save, X } from 'lucide-react';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 
@@ -25,28 +26,35 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
   const [rows, setRows] = useState<FieldRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 字段只认当前系列的最新一次读取；保存只 follow，卸载之后迟到的结果不提示。写请求不接 follow 的 signal。
+  const read = useLatestRequest();
+  const writes = useLatestRequest();
 
   useEffect(() => {
-    if (!seriesId) return;
+    if (!seriesId) {
+      read.invalidate();
+      return;
+    }
     setLoading(true);
-    fetch(`/api/series/${seriesId}/custom-fields`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        return (await res.json()) as FieldRow[] | null;
-      })
-      .then((fields) => setRows(fields || []))
-      .catch(() => setRows([]))
-      .finally(() => setLoading(false));
-  }, [seriesId]);
+    void read.run(async (signal) => {
+      const res = await fetch(`/api/series/${seriesId}/custom-fields`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as FieldRow[] | null;
+    }, {
+      onSuccess: (fields) => setRows(fields || []),
+      onError: () => setRows([]),
+      onSettled: () => setLoading(false),
+    });
+  }, [seriesId, read]);
 
   const updateRow = (idx: number, patch: Partial<FieldRow>) => {
     setRows((prev) => prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
   };
 
-  const save = async () => {
+  const save = () => {
     if (!seriesId) return;
     setSaving(true);
-    try {
+    void writes.follow(async () => {
       const res = await fetch(`/api/series/${seriesId}/custom-fields`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -54,12 +62,11 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      showToast(t('customFields.saved'), 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('customFields.saveFailed')), 'error');
-    } finally {
-      setSaving(false);
-    }
+    }, {
+      onSuccess: () => showToast(t('customFields.saved'), 'success'),
+      onError: (err) => showToast(getApiErrorMessage(err, t('customFields.saveFailed')), 'error'),
+      onSettled: () => setSaving(false),
+    });
   };
 
   return (

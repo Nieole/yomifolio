@@ -240,7 +240,7 @@ func (s *Service) PickCandidates(ctx context.Context, actor, seriesID int64, can
 		return OwnerIdentified{}, err
 	}
 	if len(out.OperationIDs) > 0 {
-		s.enricher.Publish()
+		s.enricher.Publish(decided(seriesID, identification.LibraryID))
 	}
 	out.Identification = identification
 	return out, nil

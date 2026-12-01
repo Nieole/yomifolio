@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -119,6 +118,8 @@ func TestRelocationTransactionProgressRemainsLiveAndRollsBack(t *testing.T) {
 				Store: taskstore.New(store.DB()), RunBackground: func(fn func()) { fn() }, Now: clock.Now,
 			})
 			c.families.runs.taskEngine = c.taskEngine
+			// Signed in before the run starts: the body below holds the database's one writer.
+			admin := adminRoutesOf(t, c)
 			_, err := c.taskEngine.start(libraryTask("relocation_commit", lib.ID, variantSole), task.TriggerManual,
 				RunSpec{CanCancel: true}, func(ctx context.Context, handle *runhandle.Handle) (RunResult, error) {
 					if err := handle.DisableCancellation(); err != nil {
@@ -140,8 +141,7 @@ func TestRelocationTransactionProgressRemainsLiveAndRollsBack(t *testing.T) {
 					// transaction's owner is about to publish its next counters.
 					c.taskEngine.engine.SampleActiveRuns(ctx)
 					handle.AdvanceLive(100, 200)
-					rec := httptest.NewRecorder()
-					c.families.runs.getTaskCenterLive(rec, httptest.NewRequest(http.MethodGet, "/api/system/tasks/live", nil))
+					rec := admin.serve(http.MethodGet, "/api/system/tasks/live")
 					var live RunLive
 					if err := json.Unmarshal(rec.Body.Bytes(), &live); err != nil || rec.Code != http.StatusOK || len(live.Runs) != 1 {
 						t.Fatalf("live progress: %d %s %v", rec.Code, rec.Body.String(), err)
@@ -161,8 +161,7 @@ func TestRelocationTransactionProgressRemainsLiveAndRollsBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rec := httptest.NewRecorder()
-			c.families.runs.listTasks(rec, httptest.NewRequest(http.MethodGet, "/api/system/tasks", nil))
+			rec := admin.serve(http.MethodGet, "/api/system/tasks")
 			var runs []RunSnapshot
 			if err := json.Unmarshal(rec.Body.Bytes(), &runs); err != nil || len(runs) != 1 {
 				t.Fatalf("terminal runs: %s %v", rec.Body.String(), err)

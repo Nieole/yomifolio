@@ -235,10 +235,10 @@ func TestRedactHostPathsSkipsExemptTypes(t *testing.T) {
 	if got := redactHostPaths(issue).(database.HealthIssue); got.Path != issue.Path {
 		t.Fatalf("HealthIssue.Path 不该被裁：%+v", got)
 	}
-	failure := StorageFailureResponse{Error: "e", LibraryPath: "/srv/manga", Path: "/srv/manga/x.cbz"}
-	got := redactHostPaths(failure).(StorageFailureResponse)
+	failure := StorageFailure{LibraryPath: "/srv/manga", Path: "/srv/manga/x.cbz"}
+	got := redactHostPaths(failure).(StorageFailure)
 	if got.Path != failure.Path || got.LibraryPath != failure.LibraryPath {
-		t.Fatalf("StorageFailureResponse 的路径不该被裁：%+v", got)
+		t.Fatalf("StorageFailure 的路径不该被裁：%+v", got)
 	}
 }
 
@@ -253,7 +253,7 @@ var hostPathSweepSkip = map[string]string{
 // （整理页的健康问题列表、读不到字节时的错误提示），改动需要产品裁决，不在本轮范围内。
 var hostPathSweepExempt = map[string]string{
 	"/api/health/report":               "整理页在非管理员分支里就渲染 issue.path",
-	"/api/books/{bookId}/file":         "StorageFailureResponse 要说清是哪个盘掉了",
+	"/api/books/{bookId}/file":         "存储故障拒绝的详情（StorageFailure）要说清是哪个盘掉了",
 	"/api/pages/{bookId}":              "同上",
 	"/api/pages/{bookId}/{pageNumber}": "同上",
 }

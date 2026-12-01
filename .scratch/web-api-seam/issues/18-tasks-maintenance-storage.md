@@ -8,16 +8,16 @@
 
 **Status:** ready-for-agent
 
-- [ ] 任务与运行（列表、详情、事件、采样、重试、暂停、恢复、取消）、维护重建（缩略图、首字母、索引、文件身份、清理缩略图）、页缓存、存储 IO 经 adapter 登记，移出未迁移名单。入队类路由声明 202。
-- [ ] 任务启动的错误翻译改为拒绝表；`library_unavailable` 复用全包共享的那一行，与 17、19 同一行。
-- [ ] 存储故障改为全包共享的一条拒绝：
+- [x] 任务与运行（列表、详情、事件、采样、重试、暂停、恢复、取消）、维护重建（缩略图、首字母、索引、文件身份、清理缩略图）、页缓存、存储 IO 经 adapter 登记，移出未迁移名单。入队类路由声明 202。
+- [x] 任务启动的错误翻译改为拒绝表；`library_unavailable` 复用全包共享的那一行，与 17、19 同一行。
+- [x] 存储故障改为全包共享的一条拒绝：
   - 用 `code` 取代 `reason`，带 `Retry-After`；
   - 共用的写出处一次改完，所有会回存储故障的路由同时生效；
   - 前端的存储故障识别跟着改，离线访问判断照旧。
-- [ ] 前端任务中心、维护页消费处改用生成类型（多数已是生成类型），`features/task-observation` 里剩下的手写类型删除。
-- [ ] 后端测试穿过 `Host.SetupRoutes`；任务中心与存储故障的前端测试照旧通过。
-- [ ] CHANGELOG 给写 `/api` 脚本的人记一条：存储故障改用 `code` 判别。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 前端任务中心、维护页消费处改用生成类型（多数已是生成类型），`features/task-observation` 里剩下的手写类型删除。
+- [x] 后端测试穿过 `Host.SetupRoutes`；任务中心与存储故障的前端测试照旧通过。
+- [x] CHANGELOG 给写 `/api` 脚本的人记一条：存储故障改用 `code` 判别。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 

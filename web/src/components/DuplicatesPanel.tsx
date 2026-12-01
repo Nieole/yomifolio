@@ -4,9 +4,10 @@
  * 维护时应关注：默认不选中任何书（避免误删）、移除前二次确认、移除后刷新分组。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Copy, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from './ToastProvider';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -42,18 +43,24 @@ export function DuplicatesPanel() {
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
 
-  const load = () => {
+  // 分组只认最新一次读取；移除只 follow，离开面板之后迟到的结果不提示。写请求不接 follow 的 signal。
+  const list = useLatestRequest();
+  const writes = useLatestRequest();
+
+  const load = useCallback(() => {
     setLoading(true);
-    fetch('/api/books/duplicates', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        const data = (await res.json()) as { groups?: DupGroup[] } | null;
-        setGroups(data?.groups || []);
-      })
-      .catch((err) => showToast(getApiErrorMessage(err, t('dedup.loadFailed')), 'error'))
-      .finally(() => setLoading(false));
-  };
-  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
+    void list.run(async (signal) => {
+      const res = await fetch('/api/books/duplicates', { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as { groups?: DupGroup[] } | null;
+      return data?.groups || [];
+    }, {
+      onSuccess: setGroups,
+      onError: (err) => showToast(getApiErrorMessage(err, t('dedup.loadFailed')), 'error'),
+      onSettled: () => setLoading(false),
+    });
+  }, [list, showToast, t]);
+  useEffect(load, [load]);
 
   const toggle = (id: number) => {
     setSelected((prev) => {
@@ -67,10 +74,10 @@ export function DuplicatesPanel() {
   const selectedCount = selected.size;
   const totalDuplicateBooks = useMemo(() => groups.reduce((sum, g) => sum + g.books.length, 0), [groups]);
 
-  const doRemove = async () => {
+  const doRemove = () => {
     setConfirming(false);
     setRemoving(true);
-    try {
+    void writes.follow(async () => {
       const res = await fetch('/api/books/remove', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -78,15 +85,16 @@ export function DuplicatesPanel() {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const outcome = (await res.json()) as { removed?: number; failed?: number } | null;
-      showToast(t('dedup.removed', { count: outcome?.removed ?? 0 }), outcome?.failed ? 'error' : 'success');
-      setSelected(new Set());
-      load();
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('dedup.removeFailed')), 'error');
-    } finally {
-      setRemoving(false);
-    }
+      return (await res.json()) as { removed?: number; failed?: number } | null;
+    }, {
+      onSuccess: (outcome) => {
+        showToast(t('dedup.removed', { count: outcome?.removed ?? 0 }), outcome?.failed ? 'error' : 'success');
+        setSelected(new Set());
+        load();
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('dedup.removeFailed')), 'error'),
+      onSettled: () => setRemoving(false),
+    });
   };
 
   return (

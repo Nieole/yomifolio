@@ -148,27 +148,3 @@ func guardLibraryRead(w http.ResponseWriter, libraryID int64, engine *task.Engin
 func (c *diskHTTP) guardBookRead(w http.ResponseWriter, r *http.Request, bookID int64) (func(), bool) {
 	return guardContentRead(w, r, bookID, c.content, c.engine)
 }
-
-func (c *libraryHTTP) getLibraries(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	libs, err := c.store.ListLibraries(ctx)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to fetch libraries")
-		return
-	}
-
-	type libraryStatus struct {
-		database.Library
-		RelocationProtected bool `json:"relocation_protected"`
-	}
-	result := make([]libraryStatus, 0, len(libs))
-	for _, lib := range libs {
-		protection, protectionErr := c.store.LibraryRelocationProtection(ctx, lib.ID)
-		if protectionErr != nil {
-			jsonError(w, http.StatusInternalServerError, "Unable to read relocation protection")
-			return
-		}
-		result = append(result, libraryStatus{Library: lib, RelocationProtected: protection != nil})
-	}
-	jsonResponse(w, http.StatusOK, result)
-}

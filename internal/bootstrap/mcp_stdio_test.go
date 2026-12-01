@@ -44,7 +44,7 @@ func TestMCPStdioProductionProxy(t *testing.T) {
 	process.HTTP.SetupRoutes(router)
 	setup := httptest.NewRecorder()
 	router.ServeHTTP(setup, httptest.NewRequest("POST", "/api/auth/setup", strings.NewReader(`{"username":"admin","password":"password123"}`)))
-	if setup.Code != 200 {
+	if setup.Code != 201 {
 		t.Fatal(setup.Body)
 	}
 	var auth struct {

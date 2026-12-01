@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -173,10 +174,9 @@ func TestRelocationCommitCanCancelBeforeWriting(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("revalidation not started")
 	}
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
 	close(resume)
-	if rec.Code != http.StatusAccepted {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("cancel before commit: %d %s", rec.Code, rec.Body.String())
 	}
 	op = awaitRelocationOperation(t, c, op.ID)
@@ -206,8 +206,7 @@ func TestLibraryRootEditingRequiresRelocationOnlyWhenPopulated(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(map[string]any{"name": "unconfirmed rename", "path": target, "scan_mode": "none", "scan_interval": 60})
-		rec := httptest.NewRecorder()
-		c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/api/libraries/1", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+		rec := signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 		got, _ := store.GetLibrary(context.Background(), lib.ID)
 		if populated {
 			if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte("relocation_required")) || got.Path != lib.Path || got.Name != lib.Name {
@@ -284,9 +283,8 @@ func TestRelocationQueuedCancellationSurvivesPrunedHistoryAndRestart(t *testing.
 		t.Fatal(err)
 	}
 	op := submitRelocation(t, c, plan.ID)
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
-	if rec.Code != http.StatusAccepted {
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
+	if rec.Code != http.StatusOK {
 		t.Fatalf("queued cancel: %d %s", rec.Code, rec.Body.String())
 	}
 	clearCancelledPreviewRuns(t, c)
@@ -448,24 +446,24 @@ func TestRelocationBlocksNewConflictingLibraryRootsUntilEffectsFinish(t *testing
 	case <-time.After(10 * time.Second):
 		t.Fatal("effects did not start")
 	}
+	admin := signedInRouter(t, c)
 	for _, create := range []bool{false, true} {
 		path := filepath.Join(target, "series", "new-child")
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(map[string]any{"name": "new root", "path": path, "scan_mode": "none", "scan_interval": 60})
-		rec := httptest.NewRecorder()
+		var rec *httptest.ResponseRecorder
 		if create {
-			c.families.library.createLibrary(rec, httptest.NewRequest(http.MethodPost, "/api/libraries", bytes.NewReader(body)))
+			rec = admin.send(http.MethodPost, "/api/libraries", body)
 		} else {
-			c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/api/libraries/2", body, "libraryId", strconv.FormatInt(other.ID, 10)))
+			rec = admin.send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", other.ID), body)
 		}
 		if rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("conflicting root allowed create=%v: %d %s", create, rec.Code, rec.Body.String())
 		}
 	}
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("commit advertised cancellation after write: %d", rec.Code)
 	}

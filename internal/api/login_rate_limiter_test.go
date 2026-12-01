@@ -110,6 +110,12 @@ func TestLoginRateLimiting(t *testing.T) {
 	if resp.Header.Get("Retry-After") == "" {
 		t.Fatal("429 response must carry a Retry-After header")
 	}
+	var refusal struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&refusal); err != nil || refusal.Code != "too_many_attempts" {
+		t.Fatalf("429 answered code %q: %v", refusal.Code, err)
+	}
 	resp.Body.Close()
 
 	// 锁定期内即使密码正确也应 429（证明是锁定，而非放行正确凭据）。

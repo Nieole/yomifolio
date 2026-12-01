@@ -32,7 +32,7 @@ type Effects struct {
 	AfterDelete      func(int64)
 	GuardRoot        func(string) (func(), error)
 	StartInitialScan func(database.Library) (task.Launched, error)
-	AfterSave        func()
+	AfterSave        func(database.Library)
 }
 
 // DeleteResult keeps occupied, uncommitted and committed outcomes distinguishable.

@@ -94,6 +94,7 @@ describe('useLibraryForm', () => {
     const keys = Object.keys(result.current.bindings).sort();
     expect(keys).toEqual(
       [
+        'failure',
         'koreaderSyncEnabled',
         'name',
         'onKOReaderSyncEnabledChange',

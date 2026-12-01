@@ -2,11 +2,11 @@
  * @vitest-environment jsdom
  *
  * 守审核中心标签上的待办计数：元数据与分组的计数取自收件箱汇总，待人工的取自待人工列表的总数；
- * 取不到时留着上一次的计数，不清零冒充「已处理完」。
+ * 取不到时留着上一次的计数，不清零冒充「已处理完」；离开审核中心时中止还在途的计数读取。
  */
 
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -75,4 +75,25 @@ it('shows no made-up count when the counts cannot be read', async () => {
   for (const key of ['reviewCenter.tab.metadata', 'reviewCenter.tab.aiGrouping', 'reviewCenter.tab.identification']) {
     expect(tab(key).textContent).toBe(zhCN[key]);
   }
+});
+
+it('aborts the count reads still in flight when the review center is left', async () => {
+  const stub = fetchStub()
+    .on('GET', '/api/reviews/inbox/summary', () => new Promise(() => {}))
+    .on('GET', '/api/identification/pending', () => new Promise(() => {}))
+    .on('GET', '/api/metadata/reviews', { items: [], total: 0, limit: 30, offset: 0 });
+  const page = (show: boolean) => (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider>
+        <MemoryRouter>{show ? <ReviewCenter /> : null}</MemoryRouter>
+      </ToastProvider>
+    </LocaleProvider>
+  );
+  const view = render(page(true));
+  await waitFor(() => expect(stub.requests('GET', '/api/identification/pending')).toHaveLength(1));
+
+  view.rerender(page(false));
+
+  const counts = [...stub.requests('GET', '/api/reviews/inbox/summary'), ...stub.requests('GET', '/api/identification/pending')];
+  expect(counts.map((req) => req.signal?.aborted)).toEqual([true, true]);
 });

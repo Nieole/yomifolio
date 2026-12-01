@@ -7,7 +7,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -111,32 +110,5 @@ func TestRetryReplaysTheTerminalRunWhileAnotherIsQueued(t *testing.T) {
 	if snapshot.Status != "failed" || snapshot.Params["force"] != "true" {
 		t.Fatalf("取回的是一条 %q 的运行、入参 %v, want failed + force=true —— 重试重放的不是用户点的那张卡片",
 			snapshot.Status, snapshot.Params)
-	}
-}
-
-// TestRetryWithoutATerminalRunSaysThereIsNothingToReplay 钉住这个任务一次都没跑完时，
-// 重试回的是 404 加一句**真的原因**。
-//
-// 「跑完过的一次都没有」不是内部错误，因此不该是 500；也不是「这个任务不存在」——它就列在任务
-// 中心里，正跑着。答成后者的话，用户对着屏幕上明明白白的那一行被告知「任务不存在」，
-// 于是去找一个并不存在的数据丢失问题。
-func TestRetryWithoutATerminalRunSaysThereIsNothingToReplay(t *testing.T) {
-	c, _, _, _ := newTestController(t)
-	const key = "scan_series_43"
-	seedTask(t, c.taskEngine, taskSeed{
-		Key: key, Identity: seriesTask("scan_series", 43, variantSole), Total: 1, CanCancel: true,
-	})
-
-	rec := retryTaskByKey(t, c, key)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("重试一个一次都没跑完的任务返回 %d, want 404: %s", rec.Code, rec.Body.String())
-	}
-	var payload map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("解响应体失败: %v (raw=%s)", err, rec.Body.String())
-	}
-	if payload["error"] != "No finished run to retry" {
-		t.Fatalf("响应说的是 %q —— 这个任务就在任务中心里正跑着，说它不存在会把用户支去查一个不存在的问题",
-			payload["error"])
 	}
 }

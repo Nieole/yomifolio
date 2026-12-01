@@ -4,14 +4,14 @@
  * 本文件守「取页失败时阅读器必须说话」：失败要终结加载态，提示要指名是哪个资料库读不到。
  * readerLoading 除 loading 外还叠了「页清单是否属于当前这本书」，失败路径上后者永远补不上，
  * 于是加载态恒真、两套主题都先判它再判 loadError，错误界面一次也渲染不到——用户看到的就是黑屏。
- * 现场是一块外置盘被拔掉，落在那个资料库上的书取页全部 500。
+ * 现场是一块外置盘被拔掉，落在那个资料库上的书取页全部 500。另守快速切书：上一本在途的请求被中止，迟到的结果不落地。
  */
 
 import { useState } from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { StorageFailureResponse } from '../../api/generated';
+import type { RefusalCode, StorageFailure } from '../../api/generated';
 import { fetchStub, jsonResponse, networkError, type StubReply } from '../../test/fetchStub';
 import { loadLocaleMessages, translateInLocale } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -19,10 +19,12 @@ import { useReaderBookData } from './useReaderBookData';
 
 const BOOK_ID = '3108127';
 
-// 后端在盘掉了时下发的响应体（storage_diagnosis.go 的 StorageFailureResponse）。
-const OFFLINE_BODY: StorageFailureResponse = {
-  error: 'Library "dmzj" (G:\\dmzj) is unreachable; check that the storage is connected',
-  reason: 'storage_offline',
+// 后端在盘掉了时下发的拒绝：code 加上详情 StorageFailure（storage_diagnosis.go）。
+type StorageRefusal = StorageFailure & { code: RefusalCode; error: string };
+
+const OFFLINE_BODY: StorageRefusal = {
+  code: 'storage_offline',
+  error: '这本书所在的存储现在读不到。',
   library_id: 4,
   library_name: 'dmzj',
   library_path: 'G:\\dmzj',
@@ -103,9 +105,9 @@ describe('useReaderBookData 的失败路径', () => {
   });
 
   it('单本文件缺失与存储离线给出的是不同的话', async () => {
-    const missing: StorageFailureResponse = {
-      error: 'Book file is missing on disk: E:\\bilicomic\\S\\v01.zip',
-      reason: 'file_missing',
+    const missing: StorageRefusal = {
+      code: 'file_missing',
+      error: '这本书的文件已经不在磁盘上了。',
       library_id: 1,
       library_name: 'bilicomic',
       library_path: 'E:\\bilicomic',
@@ -122,9 +124,9 @@ describe('useReaderBookData 的失败路径', () => {
   });
 
   it('归档损坏是第三种说法', async () => {
-    const broken: StorageFailureResponse = {
-      error: 'Book archive cannot be read (corrupt, encrypted or empty): E:\\m\\S\\v01.cbz',
-      reason: 'archive_unreadable',
+    const broken: StorageRefusal = {
+      code: 'archive_unreadable',
+      error: '这本书的归档打不开。',
       library_id: 2,
       library_name: 'manga',
       library_path: 'E:\\m',
@@ -215,5 +217,71 @@ describe('reader consumes the flat subject-bound book response', () => {
     expect(result.current.bookVolume).toBe('02');
     expect(result.current.seriesIdRef.current).toBe(7);
     expect(stub.calls.map((req) => req.path)).toEqual([`/api/pages/${BOOK_ID}`, `/api/book-info/${BOOK_ID}`, `/api/book-next/${BOOK_ID}`]);
+  });
+});
+
+describe('快速切书', () => {
+  function renderSwitchable(first: string) {
+    const currentBookIdRef = { current: first as string | null };
+    const tRef = { current: t };
+    const cache: Record<string, Record<string, unknown>> = {};
+    const view = renderHook(({ id }: { id: string }) => useReaderBookData({
+      bookId: id,
+      currentBookIdRef,
+      tRef,
+      getBookCache: (bookId: string) => (cache[bookId] ??= {}) as never,
+      setCachedPageImageUrls: () => {},
+      cachedImageUrlsForBook: () => ({}),
+      retainBookCaches: () => {},
+      setCurrentPageIndex: () => {},
+      setSliderValue: () => {},
+    }), { initialProps: { id: first } });
+    return {
+      ...view,
+      cache,
+      switchTo: (id: string) => { currentBookIdRef.current = id; view.rerender({ id }); },
+    };
+  }
+
+  it('换书时中止上一本还在途的读取，它迟到的页清单不画到新书上', async () => {
+    const latePages = Promise.withResolvers<unknown>();
+    const stub = fetchStub()
+      .on('GET', '/api/pages/1', () => latePages.promise)
+      .on('GET', '/api/book-info/1', () => new Promise(() => {}))
+      .on('GET', '/api/pages/2', [{ number: 1, url: '/api/books/page/2/1' }, { number: 2, url: '/api/books/page/2/2' }])
+      .on('GET', '/api/book-info/2', { id: 2, name: 'vol02', series_id: 1, volume: '02' })
+      .on('GET', '/api/book-next/2', jsonResponse({ error: 'no next book' }, { status: 404 }));
+    const view = renderSwitchable('1');
+
+    view.switchTo('2');
+    await waitFor(() => expect(view.result.current.readerLoading).toBe(false));
+
+    const old = [...stub.requests('GET', '/api/pages/1'), ...stub.requests('GET', '/api/book-info/1')];
+    expect(old.map((req) => req.signal?.aborted)).toEqual([true, true]);
+    await act(async () => {
+      latePages.resolve([{ number: 1, url: '/api/books/page/1/1' }]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.result.current.activePages).toHaveLength(2);
+    expect(view.result.current.bookVolume).toBe('02');
+  });
+
+  it('换书打断的「下一本」请求不把上一本记成没有下一本', async () => {
+    const stub = fetchStub()
+      .on('GET', '/api/pages/1', [{ number: 1, url: '/api/books/page/1/1' }])
+      .on('GET', '/api/book-info/1', { id: 1, name: 'vol01', series_id: 1, volume: '01' })
+      .on('GET', '/api/book-next/1', () => new Promise(() => {}))
+      .on('GET', '/api/pages/2', [{ number: 1, url: '/api/books/page/2/1' }])
+      .on('GET', '/api/book-info/2', { id: 2, name: 'vol02', series_id: 1, volume: '02' })
+      .on('GET', '/api/book-next/2', jsonResponse({ error: 'no next book' }, { status: 404 }));
+    const view = renderSwitchable('1');
+    await waitFor(() => expect(stub.requests('GET', '/api/book-next/1')).toHaveLength(1));
+
+    view.switchTo('2');
+    await waitFor(() => expect(view.result.current.readerLoading).toBe(false));
+    await waitFor(() => expect(view.cache['2'].nextBookId).toBeNull());
+
+    expect(stub.requests('GET', '/api/book-next/1')[0].signal?.aborted).toBe(true);
+    expect(view.cache['1'].nextBookId).toBeUndefined();
   });
 });

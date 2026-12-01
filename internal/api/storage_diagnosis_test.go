@@ -1,45 +1,56 @@
 // 本文件是业务回归测试，守「书的字节读不出来时，失败必须可诊断」这条契约。
 // 现场是一块外置盘被拔掉：整个资料库的书全部取页失败，而响应与日志都说不出是哪个盘掉了。
-// 四个分类（存储离线 / 单文件缺失 / 路径不可读 / 归档不可读）各自的状态码、载荷字段与
-// 服务端日志都在这里锁死，正常取页不退化也一并守住。
+// 四个分类（存储离线 / 单文件缺失 / 路径不可读 / 归档不可读）经真实路由表答出的拒绝（code、状态码、
+// 详情与中英文案）与服务端日志都在这里锁死，正常取页不退化也一并守住。
 
 package api
 
 import (
-	"encoding/json"
+	"context"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"runtime"
 	"strconv"
+	"sync"
 	"testing"
+
+	"yomifolio/internal/database"
 )
 
-// decodeStorageFailure 把错误响应体解出来，供各子测试断言分类字段。
-func decodeStorageFailure(t testing.TB, rec *httptest.ResponseRecorder) StorageFailureResponse {
-	t.Helper()
-	var got StorageFailureResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode storage failure body failed: %v (body %q)", err, rec.Body.String())
-	}
-	return got
+// storageLogCapture records the server's log lines while the route server answers on its own
+// goroutines.
+type storageLogCapture struct {
+	mu      sync.Mutex
+	records []slog.Record
 }
 
-// captureSlog 把默认 logger 换成可断言的捕获器，测完还原。
-func captureSlog(t testing.TB) *captureLogHandler {
+func (h *storageLogCapture) Enabled(context.Context, slog.Level) bool { return true }
+func (h *storageLogCapture) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *storageLogCapture) WithGroup(string) slog.Handler            { return h }
+func (h *storageLogCapture) Handle(_ context.Context, record slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append(h.records, record.Clone())
+	return nil
+}
+
+// captureStorageLog swaps the default logger for a capture until the test ends.
+func captureStorageLog(t testing.TB) *storageLogCapture {
 	t.Helper()
-	capture := &captureLogHandler{}
+	capture := &storageLogCapture{}
 	previous := slog.Default()
 	slog.SetDefault(slog.New(capture))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	return capture
 }
 
-// findLogRecord 返回第一条 msg 匹配的日志记录及其属性表。
-func findLogRecord(capture *captureLogHandler, msg string) (map[string]string, bool) {
-	for _, record := range capture.records {
-		if record.Message != msg {
+// failureLine returns the attributes of the first storage failure line the server logged.
+func (h *storageLogCapture) failureLine() (map[string]string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, record := range h.records {
+		if record.Message != storageFailureLogMessage {
 			continue
 		}
 		attrs := map[string]string{}
@@ -52,196 +63,122 @@ func findLogRecord(capture *captureLogHandler, msg string) (map[string]string, b
 	return nil, false
 }
 
-func TestGetPagesByBookStorageFailureDiagnostics(t *testing.T) {
-	t.Run("存储离线时返回 503 并指名是哪个资料库不可达", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		lib, _, book := seedBookFixture(t, store, rootDir, "dmzj", "Series Alpha", "Alpha 01.cbz", 12)
-		capture := captureSlog(t)
-
-		// 模拟外置盘被拔掉：整个资料库根目录连同其下的系列目录一起消失。
-		if err := os.RemoveAll(lib.Path); err != nil {
-			t.Fatalf("remove library root failed: %v", err)
-		}
-
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		controller.media.getPagesByBook(rec, requestWithRouteParam(http.MethodGet, "/api/pages/"+idStr, nil, "bookId", idStr))
-
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("存储离线应回 503，实际 %d（body %q）", rec.Code, rec.Body.String())
-		}
-		if retry := rec.Header().Get("Retry-After"); retry == "" {
-			t.Fatal("存储离线是可恢复故障，应带 Retry-After")
-		}
-		got := decodeStorageFailure(t, rec)
-		if got.Reason != storageReasonOffline {
-			t.Fatalf("expected reason %q, got %q", storageReasonOffline, got.Reason)
-		}
-		if got.LibraryID != lib.ID || got.LibraryName != "dmzj" || got.LibraryPath != lib.Path {
-			t.Fatalf("载荷必须指名资料库，got %+v", got)
-		}
-		if got.Error == "" {
-			t.Fatal("error 文案不能为空——老前端只读这个字段")
-		}
-
-		attrs, ok := findLogRecord(capture, storageFailureLogMessage)
-		if !ok {
-			t.Fatalf("服务端应留下一条可诊断日志，实际只有 %d 条记录", len(capture.records))
-		}
-		if attrs["reason"] != storageReasonOffline || attrs["library_name"] != "dmzj" || attrs["library_path"] != lib.Path {
-			t.Fatalf("日志应能一眼看出是哪个资料库掉了，got %+v", attrs)
-		}
-		if attrs["path"] != book.Path || attrs["op"] != "list_pages" {
-			t.Fatalf("日志应带上出错的路径与端点，got %+v", attrs)
-		}
-	})
-
-	t.Run("单本文件缺失时返回 404 且不误报存储离线", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		_, _, book := seedBookFixture(t, store, rootDir, "bilicomic", "Series Beta", "Beta 01.cbz", 5)
-
-		// 资料库根目录还在，只有这一本书没落盘。
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		controller.media.getPagesByBook(rec, requestWithRouteParam(http.MethodGet, "/api/pages/"+idStr, nil, "bookId", idStr))
-
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("单文件缺失应回 404，实际 %d（body %q）", rec.Code, rec.Body.String())
-		}
-		got := decodeStorageFailure(t, rec)
-		if got.Reason != storageReasonFileMissing {
-			t.Fatalf("expected reason %q, got %q", storageReasonFileMissing, got.Reason)
-		}
-		if got.Path != book.Path {
-			t.Fatalf("载荷应指名缺失的那条路径，got %q", got.Path)
-		}
-	})
-
-	t.Run("归档损坏时既不是离线也不是缺失", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		_, _, book := seedBookFixture(t, store, rootDir, "manga", "Series Gamma", "Gamma 01.cbz", 3)
-
-		// 文件在、盘也在，但字节不是合法归档。
-		if err := os.WriteFile(book.Path, []byte("this is not a zip archive at all"), 0o644); err != nil {
-			t.Fatalf("write broken archive failed: %v", err)
-		}
-
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		controller.media.getPagesByBook(rec, requestWithRouteParam(http.MethodGet, "/api/pages/"+idStr, nil, "bookId", idStr))
-
-		if rec.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("归档损坏应回 422，实际 %d（body %q）", rec.Code, rec.Body.String())
-		}
-		got := decodeStorageFailure(t, rec)
-		if got.Reason != storageReasonArchiveUnreadable {
-			t.Fatalf("expected reason %q, got %q", storageReasonArchiveUnreadable, got.Reason)
-		}
-	})
-
-	t.Run("存储正常时取页清单不退化", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		_, _, book := seedBookFixture(t, store, rootDir, "ok-lib", "Series Delta", "Delta 01.cbz", 0)
-		seedBookArchivePages(t, controller, book, []byte("page-one"), []byte("page-two"))
-
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		controller.media.getPagesByBook(rec, requestWithRouteParam(http.MethodGet, "/api/pages/"+idStr, nil, "bookId", idStr))
-
-		if rec.Code != http.StatusOK {
-			t.Fatalf("正常取页应回 200，实际 %d（body %q）", rec.Code, rec.Body.String())
-		}
-		var pages []struct {
-			Number int64  `json:"number"`
-			URL    string `json:"url"`
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &pages); err != nil {
-			t.Fatalf("decode pages failed: %v", err)
-		}
-		if len(pages) != 2 || pages[0].Number != 1 || pages[1].URL != "/api/books/page/"+idStr+"/2" {
-			t.Fatalf("页清单形状变了，got %+v", pages)
-		}
-	})
+// storageReader is a regular account reading through the fixture's full route table, as the reader
+// and the offline download do.
+func storageReader(t *testing.T, c *apiFixture, store database.Store) *routeSession {
+	t.Helper()
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	return newRouteServer(t, c).signIn("reader")
 }
 
-// TestPageImageAndBookFileStorageFailureDiagnostics 守另外两条阅读关键路径：取页图与整卷下载。
-// 它们和取页清单一样会因为盘掉了而失败，必须给出同一套分类。
-func TestPageImageAndBookFileStorageFailureDiagnostics(t *testing.T) {
-	t.Run("存储离线时取页图返回 503 并指名资料库", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		lib, _, book := seedBookFixture(t, store, rootDir, "dmzj", "Series Alpha", "Alpha 01.cbz", 12)
-		if err := os.RemoveAll(lib.Path); err != nil {
-			t.Fatalf("remove library root failed: %v", err)
-		}
+// TestStorageOfflineIsOneRefusalOnEveryByteRoute: a library whose disk was unplugged answers the
+// page list, a page image and the whole-book download alike, naming the library to plug back in.
+func TestStorageOfflineIsOneRefusalOnEveryByteRoute(t *testing.T) {
+	c, store, _, rootDir := newTestController(t)
+	lib, _, book := seedBookFixture(t, store, rootDir, "dmzj", "Series Alpha", "Alpha 01.cbz", 12)
+	reader := storageReader(t, c, store)
+	if err := os.RemoveAll(lib.Path); err != nil {
+		t.Fatal(err)
+	}
+	id := strconv.FormatInt(book.ID, 10)
 
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		req := requestWithRouteParams(http.MethodGet, "/api/pages/"+idStr+"/1", nil, map[string]string{"bookId": idStr, "pageNumber": "1"})
-		controller.media.servePageImage(rec, req)
-
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("存储离线取页图应回 503，实际 %d（body %q）", rec.Code, rec.Body.String())
+	for _, path := range []string{"/api/pages/" + id, "/api/pages/" + id + "/1", "/api/books/" + id + "/file"} {
+		got := reader.refused(http.MethodGet, path, nil, http.StatusServiceUnavailable, "storage_offline")
+		if retry := got.Header.Get("Retry-After"); retry != "30" {
+			t.Errorf("%s: Retry-After %q, want 30", path, retry)
 		}
-		got := decodeStorageFailure(t, rec)
-		if got.Reason != storageReasonOffline || got.LibraryName != "dmzj" {
-			t.Fatalf("取页图也应指名资料库，got %+v", got)
+		if got.Body["library_id"] != float64(lib.ID) || got.Body["library_name"] != "dmzj" || got.Body["library_path"] != lib.Path || got.Body["path"] != book.Path {
+			t.Errorf("%s: the refusal must name the library and the book: %v", path, got.Body)
 		}
-	})
-
-	t.Run("存储离线时整卷下载返回 503 而不是 404", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		lib, _, book := seedBookFixture(t, store, rootDir, "dmzj", "Series Alpha", "Alpha 01.cbz", 12)
-		if err := os.RemoveAll(lib.Path); err != nil {
-			t.Fatalf("remove library root failed: %v", err)
+		if _, ok := got.Body["reason"]; ok {
+			t.Errorf("%s: code took the place of reason: %v", path, got.Body)
 		}
-
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		controller.media.serveBookFile(rec, requestWithRouteParam(http.MethodGet, "/api/books/"+idStr+"/file", nil, "bookId", idStr))
-
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("存储离线整卷下载应回 503，实际 %d（body %q）", rec.Code, rec.Body.String())
+		if got.ZH != "这本书所在的存储现在读不到。它可能已被拔出、盘符变了或网络路径断开，把它接回来再重试。" ||
+			got.EN != "The storage holding this book cannot be reached right now. It may be unplugged, remounted under another drive letter or disconnected from the network; reconnect it and try again." {
+			t.Errorf("%s: messages %q / %q", path, got.ZH, got.EN)
 		}
-		if got := decodeStorageFailure(t, rec); got.Reason != storageReasonOffline {
-			t.Fatalf("expected reason %q, got %q", storageReasonOffline, got.Reason)
-		}
-	})
+	}
+}
 
-	t.Run("存储在线但书不在时整卷下载仍是 404", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		_, _, book := seedBookFixture(t, store, rootDir, "bilicomic", "Series Beta", "Beta 01.cbz", 5)
+// TestStorageFailureLeavesOneDiagnosableLogLine: the operator reads which library and which path
+// failed, on which route, off one log line.
+func TestStorageFailureLeavesOneDiagnosableLogLine(t *testing.T) {
+	c, store, _, rootDir := newTestController(t)
+	lib, _, book := seedBookFixture(t, store, rootDir, "dmzj", "Series Alpha", "Alpha 01.cbz", 12)
+	reader := storageReader(t, c, store)
+	capture := captureStorageLog(t)
+	if err := os.RemoveAll(lib.Path); err != nil {
+		t.Fatal(err)
+	}
 
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		controller.media.serveBookFile(rec, requestWithRouteParam(http.MethodGet, "/api/books/"+idStr+"/file", nil, "bookId", idStr))
+	reader.call(http.MethodGet, "/api/pages/"+strconv.FormatInt(book.ID, 10), nil, http.StatusServiceUnavailable, nil)
 
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("单文件缺失整卷下载应回 404，实际 %d", rec.Code)
-		}
-		if got := decodeStorageFailure(t, rec); got.Reason != storageReasonFileMissing {
-			t.Fatalf("expected reason %q, got %q", storageReasonFileMissing, got.Reason)
-		}
-	})
+	attrs, ok := capture.failureLine()
+	if !ok {
+		t.Fatal("no storage failure line was logged")
+	}
+	if attrs["code"] != "storage_offline" || attrs["library_name"] != "dmzj" || attrs["library_path"] != lib.Path || attrs["path"] != book.Path || attrs["op"] != "list_pages" {
+		t.Fatalf("log line %v", attrs)
+	}
+}
 
-	t.Run("存储正常时整卷下载不退化", func(t *testing.T) {
-		controller, store, _, rootDir := newTestController(t)
-		_, _, book := seedBookFixture(t, store, rootDir, "ok-lib", "Series Delta", "Delta 01.cbz", 0)
-		payload := []byte("PK\x03\x04 whole book bytes")
-		if err := os.WriteFile(book.Path, payload, 0o644); err != nil {
-			t.Fatalf("write archive failed: %v", err)
-		}
+// TestStorageFailureTellsAMissingFileFromABrokenArchive: with the disk in place, a book gone from
+// it and a book whose archive cannot be read are told apart, and neither is called offline.
+func TestStorageFailureTellsAMissingFileFromABrokenArchive(t *testing.T) {
+	c, store, _, rootDir := newTestController(t)
+	_, _, missing := seedBookFixture(t, store, rootDir, "bilicomic", "Series Beta", "Beta 01.cbz", 5)
+	_, _, broken := seedBookFixture(t, store, rootDir, "manga", "Series Gamma", "Gamma 01.cbz", 3)
+	if err := os.WriteFile(broken.Path, []byte("this is not a zip archive at all"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reader := storageReader(t, c, store)
+	missingID := strconv.FormatInt(missing.ID, 10)
 
-		idStr := strconv.FormatInt(book.ID, 10)
-		rec := httptest.NewRecorder()
-		controller.media.serveBookFile(rec, requestWithRouteParam(http.MethodGet, "/api/books/"+idStr+"/file", nil, "bookId", idStr))
+	for _, path := range []string{"/api/pages/" + missingID, "/api/books/" + missingID + "/file"} {
+		got := reader.refused(http.MethodGet, path, nil, http.StatusNotFound, "file_missing")
+		if got.Body["path"] != missing.Path || got.Header.Get("Retry-After") != "" {
+			t.Errorf("%s: %v %v", path, got.Body, got.Header)
+		}
+		if got.ZH != "这本书的文件已经不在磁盘上了。它可能被移动、改名或删除，重新扫描资料库即可让记录跟上。" ||
+			got.EN != "This book is no longer on disk. It may have been moved, renamed or deleted; rescan the library to bring the records up to date." {
+			t.Errorf("%s: messages %q / %q", path, got.ZH, got.EN)
+		}
+	}
 
-		if rec.Code != http.StatusOK {
-			t.Fatalf("正常整卷下载应回 200，实际 %d", rec.Code)
-		}
-		if rec.Body.String() != string(payload) {
-			t.Fatalf("下载字节不一致")
-		}
-	})
+	got := reader.refused(http.MethodGet, "/api/pages/"+strconv.FormatInt(broken.ID, 10), nil, http.StatusUnprocessableEntity, "archive_unreadable")
+	if got.Body["path"] != broken.Path {
+		t.Errorf("archive refusal %v", got.Body)
+	}
+	if got.ZH != "这本书的归档打不开，可能已损坏、被加密或里面没有页。" ||
+		got.EN != "This archive cannot be opened; it may be corrupted, encrypted or contain no pages." {
+		t.Errorf("archive messages %q / %q", got.ZH, got.EN)
+	}
+}
+
+// TestStorageRoutesServeReadableBooksAsBefore: the classification only answers failures; a book
+// whose bytes are there still lists its pages and downloads whole.
+func TestStorageRoutesServeReadableBooksAsBefore(t *testing.T) {
+	c, store, _, rootDir := newTestController(t)
+	_, _, paged := seedBookFixture(t, store, rootDir, "ok-lib", "Series Delta", "Delta 01.cbz", 0)
+	seedBookArchivePages(t, c, paged, []byte("page-one"), []byte("page-two"))
+	_, _, whole := seedBookFixture(t, store, rootDir, "ok-lib-2", "Series Epsilon", "Epsilon 01.cbz", 0)
+	payload := []byte("PK\x03\x04 whole book bytes")
+	if err := os.WriteFile(whole.Path, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reader := storageReader(t, c, store)
+
+	var pages []struct {
+		Number int64 `json:"number"`
+	}
+	reader.call(http.MethodGet, "/api/pages/"+strconv.FormatInt(paged.ID, 10), nil, http.StatusOK, &pages)
+	if len(pages) != 2 || pages[0].Number != 1 || pages[1].Number != 2 {
+		t.Fatalf("pages %+v", pages)
+	}
+	body := reader.call(http.MethodGet, "/api/books/"+strconv.FormatInt(whole.ID, 10)+"/file", nil, http.StatusOK, nil)
+	if string(body) != string(payload) {
+		t.Fatalf("downloaded %q", body)
+	}
 }
 
 // TestDiagnoseStorageFailureKeepsAmbiguousErrorsOutOfMissing 守 rehome.go 立下的判定原则：
@@ -255,7 +192,7 @@ func TestDiagnoseStorageFailureKeepsAmbiguousErrorsOutOfMissing(t *testing.T) {
 	//     也摘不掉目录的穿越权限，因此关不掉「进得去这个目录」。
 	// Windows 上的分类逻辑本身是对的：真的访问被拒时 GetFileAttributesEx 返回 ERROR_ACCESS_DENIED，
 	// 而 syscall.Errno.Is 把它归到 ErrPermission、不在 ErrNotExist 那一组里，
-	// 于是 os.IsNotExist 为 false，仍旧落到 storageReasonPathUnreadable。
+	// 于是 os.IsNotExist 为 false，仍旧答 path_unreadable。
 	if os.Geteuid() == 0 {
 		t.Skip("root 绕过目录权限位，无法构造权限错误")
 	}
@@ -283,15 +220,12 @@ func TestDiagnoseStorageFailureKeepsAmbiguousErrorsOutOfMissing(t *testing.T) {
 		t.Fatalf("用例前提没立住：期望一个非 IsNotExist 的 Stat 错误，实际 %v", statErr)
 	}
 
-	target := storageTarget{BookID: book.ID, LibraryID: lib.ID, Path: book.Path}
-	failure := controller.media.diagnoseStorageFailure(t.Context(), target, os.ErrInvalid)
-	if failure.Reason == storageReasonFileMissing {
-		t.Fatal("权限错误被误判成文件消失了")
+	got := storageReader(t, controller, store).refused(http.MethodGet, "/api/pages/"+strconv.FormatInt(book.ID, 10), nil, http.StatusInternalServerError, "path_unreadable")
+	if got.Body["library_id"] != float64(lib.ID) || got.Body["path"] != book.Path {
+		t.Fatalf("refusal %v", got.Body)
 	}
-	if failure.Reason != storageReasonPathUnreadable {
-		t.Fatalf("expected reason %q, got %q", storageReasonPathUnreadable, failure.Reason)
-	}
-	if failure.httpStatus() != http.StatusInternalServerError {
-		t.Fatalf("路径不可读应回 500，got %d", failure.httpStatus())
+	if got.ZH != "这本书的文件读不出来（权限或磁盘错误）。请检查服务进程对该路径的访问权限。" ||
+		got.EN != "This book cannot be read (permission or disk error). Check that the server process may access that path." {
+		t.Fatalf("messages %q / %q", got.ZH, got.EN)
 	}
 }
