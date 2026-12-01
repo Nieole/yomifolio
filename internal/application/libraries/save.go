@@ -227,7 +227,7 @@ func (s *Service) saved(lib database.Library) SaveResult {
 		}
 	}
 	if s.effects.AfterSave != nil {
-		s.effects.AfterSave()
+		s.effects.AfterSave(lib)
 		result.RefreshRequested = true
 	}
 	return result

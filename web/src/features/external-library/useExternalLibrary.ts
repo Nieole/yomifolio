@@ -15,6 +15,7 @@ import { isTerminalRunStatus } from '../../utils/runStatus';
 import type { RunSnapshot } from '../../api/generated';
 
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
+import { SERIES_LISTING_AREAS } from '../../session/refreshScopes';
 
 const RECENT_PATHS_KEY = PREFERENCE_KEYS.recentExternalPaths;
 const IGNORE_EXT_KEY = PREFERENCE_KEYS.externalIgnoreExtension;
@@ -394,7 +395,7 @@ export function useExternalLibrary({
     if (!alreadyRefreshed) await refreshSession();
     if (!isCurrent()) return;
     setCoverageRevision(value => value + 1);
-    if (transfer) invalidateLibrary({ libraryId: libId, areas: ['catalog', 'collections', 'organize', 'stats'] });
+    if (transfer) invalidateLibrary({ libraryId: libId, areas: SERIES_LISTING_AREAS });
   }, [externalSession?.session_id, externalScanTaskKey, externalTransferTaskKey, refreshSession, invalidateLibrary, libId, isCurrent]);
   useSessionRunPush(frame => { if (frame.run) void receiveRun(frame.run); });
 

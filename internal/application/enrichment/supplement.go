@@ -143,8 +143,8 @@ func (s *Service) applyEvidence(ctx context.Context, actor delegated.Subject, c 
 	if err = tx.Commit(); err != nil {
 		return Operation{}, err
 	}
-	if s.publish != nil && (out.Applied || visible) {
-		s.publish()
+	if out.Applied || visible {
+		s.Publish(seriesChanged(out))
 	}
 	return out, nil
 }

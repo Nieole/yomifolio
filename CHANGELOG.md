@@ -18,10 +18,11 @@
 - 新建或编辑资料库后，如果保存成功而资料库列表没刷新出来，会提示「资料库已保存，但导航刷新失败」；之前这条提示总被随后的自动刷新吞掉，从来不出现。
 - 删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明改在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试，并列出是哪些阅读与运行占着它；设置有误时逐条列出有问题的字段。这些提示以及扫描、清理失败的提示随界面语言显示。
 - 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
+- 有改动时只刷新受影响的页面：系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新，其他页面不受打扰。改变待审队列的改动（系列被识别、资料库被删除、AI 分组生成与应用）照样让开着的审核页和仪表盘的待审核横幅自己更新。
 
 **`/api` 脚本**
 
-- `/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新；扫描完成改发带 `library_id` 和 `["catalog","stats"]` 的刷新帧。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
+- `/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新；扫描完成改发带 `library_id` 和 `["catalog","stats"]` 的刷新帧；资料库保存同样带 `library_id` 和 `["catalog","stats"]`，删除带 `library_id` 和 `["catalog","stats","reviews"]`；外部库扫描与转移结束带 `library_id`；元数据补全、撤销与关联变更带 `series_id` 和 `library_id`，系列识别（确认、挑选、撤回、纠正、替换、裁决）带 `series_id`、`library_id` 和 `["catalog","reviews"]`；AI 分组生成带 `library_id` 和 `["reviews"]`，应用带 `["collections","reviews"]`；作品群重建仍是全量刷新。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。

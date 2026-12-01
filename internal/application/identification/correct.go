@@ -57,7 +57,8 @@ func (s *Service) CorrectField(ctx context.Context, subject delegated.Subject, i
 		return Correction{}, err
 	}
 	defer tx.Rollback()
-	if err := authorizeSeries(ctx, tx, subject, in.SeriesID, delegated.MetadataWrite); err != nil {
+	library, err := authorizeSeries(ctx, tx, subject, in.SeriesID, delegated.MetadataWrite)
+	if err != nil {
 		return Correction{}, err
 	}
 	digest := decisionDigest("correct", in)
@@ -82,7 +83,7 @@ func (s *Service) CorrectField(ctx context.Context, subject delegated.Subject, i
 		return Correction{}, err
 	}
 	if result.Accepted {
-		s.enricher.Publish()
+		s.enricher.Publish(decided(in.SeriesID, library))
 	}
 	return result, nil
 }
