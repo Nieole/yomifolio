@@ -1,13 +1,14 @@
 /**
  * @vitest-environment jsdom
  *
- * 守资料库筛选下拉的候选：标签与作者各取各的，一边失败不拖垮另一边；联想按输入带上查询词与条数。
+ * 守资料库筛选下拉的候选：标签与作者各取各的，一边失败不拖垮另一边；联想按输入带上查询词与条数；
+ * 离开资料库页时还没回来的候选请求一并中止。
  */
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 
-import { fetchStub, jsonResponse } from '../../../test/fetchStub';
+import { fetchStub, hang, jsonResponse } from '../../../test/fetchStub';
 import { useLibraryFilterOptions } from './useLibraryFilterOptions';
 
 afterEach(cleanup);
@@ -42,4 +43,17 @@ it('联想带上输入的词并放宽条数；清空输入时回到默认条数�
   const [authorSearch] = stub.requests('GET', '/api/authors/search');
   expect(authorSearch.query.get('limit')).toBe('30');
   expect(authorSearch.query.has('q')).toBe(false);
+});
+
+it('离开资料库页时中止还没回来的候选请求', async () => {
+  const stub = fetchStub()
+    .on('GET', '/api/tags/search', hang())
+    .on('GET', '/api/authors/search', hang());
+  const { result, unmount } = renderHook(() => useLibraryFilterOptions({ activeTag: null, activeAuthor: null }));
+  act(() => result.current.loadFilterOptions());
+  expect(result.current.filterOptionsLoading).toBe(true);
+
+  unmount();
+
+  expect(stub.calls.map((req) => req.signal?.aborted)).toEqual([true, true]);
 });

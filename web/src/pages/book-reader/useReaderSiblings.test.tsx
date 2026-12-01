@@ -4,6 +4,7 @@
  * 守 allInVolume 的两条：/context 抖一次就把「已取过」的标记写死的话，同一系列内再怎么换书都不会
  * 重取，allInVolume 恒空，顶栏的章节列表按钮永久消失且没有任何报错；跨系列换书时旧系列的书不当场
  * 丢掉的话，两个系列都有「第 1 卷」就交集非空，按钮亮着而点进去跳到另一个系列的书。
+ * 换书或换系列时，上一本还在途的前后书与上下文请求被中止，迟到的结果不列到新书上。
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -160,5 +161,41 @@ describe('上一本与下一本', () => {
     await waitFor(() => expect(console.error).toHaveBeenCalledTimes(2));
     expect(result.current.prev).toBeNull();
     expect(result.current.next).toBeNull();
+  });
+});
+
+describe('换书时的在途请求', () => {
+  const book = (id: number, name: string) => ({ id, name, title: { String: '', Valid: false }, volume: '1' });
+
+  it('换书时中止上一本的前后书与上一个系列的上下文请求，迟到的前后书不列到新书上', async () => {
+    const latePrev = Promise.withResolvers<unknown>();
+    const stub = fetchStub()
+      .on('GET', '/api/book-prev/2', () => latePrev.promise)
+      .on('GET', '/api/book-next/2', () => new Promise(() => {}))
+      .on('GET', `/api/series/${SERIES_ID}/context`, () => new Promise(() => {}))
+      .on('GET', '/api/book-prev/91', jsonResponse({ error: 'not found' }, { status: 404 }))
+      .on('GET', '/api/book-next/91', book(92, '别的系列 第 2 话'))
+      .on('GET', `/api/series/${OTHER_SERIES_ID}/context`, OTHER_CONTEXT_PAYLOAD);
+    const seriesIdRef = { current: SERIES_ID as number | null };
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) => useReaderSiblings({ bookId: id, seriesIdRef, bookVolume: '1', loading: false }),
+      { initialProps: { id: '2' } },
+    );
+
+    seriesIdRef.current = OTHER_SERIES_ID;
+    rerender({ id: '91' });
+    await waitFor(() => expect(result.current.next?.id).toBe(92));
+
+    const old = [
+      ...stub.requests('GET', '/api/book-prev/2'),
+      ...stub.requests('GET', '/api/book-next/2'),
+      ...stub.requests('GET', `/api/series/${SERIES_ID}/context`),
+    ];
+    expect(old.map((req) => req.signal?.aborted)).toEqual([true, true, true]);
+    await act(async () => {
+      latePrev.resolve(book(1, '第 1 话'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.prev).toBeNull();
   });
 });

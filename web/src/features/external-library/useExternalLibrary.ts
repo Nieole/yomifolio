@@ -73,10 +73,10 @@ async function startTransfer(libId: string, sessionId: string, seriesIds: number
   return (await res.json()) as ExternalTransferResponse;
 }
 
-async function fetchTransferRuns(libId: string): Promise<RunSnapshot[] | null> {
+async function fetchTransferRuns(libId: string, signal: AbortSignal): Promise<RunSnapshot[] | null> {
   const res = await fetch(`/api/system/tasks${query({ type: 'transfer_external_library', scope: 'library', scope_id: libId, limit: 20 })}`, {
     headers: localeHeaders(),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal,
   });
   await throwIfNotOk(res);
   return (await res.json()) as RunSnapshot[] | null;
@@ -156,6 +156,8 @@ export function useExternalLibrary({
     },
   });
   const browserRequest = useLatestRequest();
+  // 补拉传输终态：轮询与重连都会发起，只认最新一次。
+  const transferRequest = useLatestRequest();
   // 当前页的系列只按内容认：列表换了对象而 id 没变（比如收藏了一本）不重拉覆盖。
   const seriesKey = allSeriesIds.join(',');
   const seriesIds = useMemo(() => (seriesKey ? seriesKey.split(',').map(Number) : []), [seriesKey]);
@@ -166,8 +168,9 @@ export function useExternalLibrary({
       sessionRequest.invalidate();
       coverageRequest.invalidate();
       browserRequest.invalidate();
+      transferRequest.invalidate();
     };
-  }, [scope, sessionRequest, coverageRequest, browserRequest]);
+  }, [scope, sessionRequest, coverageRequest, browserRequest, transferRequest]);
 
   // 1. 初始化：localStorage 读取
   useEffect(() => {
@@ -403,14 +406,17 @@ export function useExternalLibrary({
       if (session?.status === 'ready') setCoverageRevision(value => value + 1);
       return;
     }
-    try {
-      const data = await fetchTransferRuns(libId);
-      if (!isCurrent()) return;
-      const run = Array.isArray(data) ? data.find(item => (item.labels?.session_id ?? item.params?.session_id) === externalSession.session_id) : undefined;
-      if (run && isTerminalRunStatus(run.status)) await receiveRun(run, true);
-      else if (session?.status === 'ready') setCoverageRevision(value => value + 1);
-    } catch (err) { if (isCurrent()) console.warn('Failed to recover external transfer', err); }
-  }, [externalSession?.session_id, externalTransferTaskKey, libId, refreshSession, receiveRun, isCurrent]);
+    const sessionId = externalSession.session_id;
+    await transferRequest.run((signal) => fetchTransferRuns(libId, signal), {
+      onSuccess: (data) => {
+        if (!isCurrent()) return;
+        const run = Array.isArray(data) ? data.find(item => (item.labels?.session_id ?? item.params?.session_id) === sessionId) : undefined;
+        if (run && isTerminalRunStatus(run.status)) void receiveRun(run, true);
+        else if (session?.status === 'ready') setCoverageRevision(value => value + 1);
+      },
+      onError: (err) => { if (isCurrent()) console.warn('Failed to recover external transfer', err); },
+    });
+  }, [externalSession?.session_id, externalTransferTaskKey, libId, refreshSession, receiveRun, isCurrent, transferRequest]);
   useSessionRecovery(() => { void recover(); });
 
   useEffect(() => {
