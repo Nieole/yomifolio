@@ -87,10 +87,8 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		r.Post("/system/koreader/reconcile", f.maintenance.reconcileKOReaderProgress)
 		f.maintenance.mountRebuilds(r)
 
-		r.Route("/pages", func(r chi.Router) {
-			r.Get("/{bookId}", c.content.getPagesByBook)
-			r.Get("/{bookId}/{pageNumber}", c.content.servePageImage)
-		})
+		c.content.mountPageList(r)
+		r.Get("/pages/{bookId}/{pageNumber}", c.content.servePageImage)
 
 		r.Route("/covers", func(r chi.Router) {
 			r.Get("/{bookId}", c.content.serveCoverImage)

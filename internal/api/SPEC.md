@@ -40,7 +40,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 - 视图或被拒的错误实现 `headerSetter` 时，adapter 让它写自己的响应头：开始、改名或结束浏览器会话的答复带的 Cookie（`sessionCookies`），登录被限流时的 `Retry-After`。
 - 路径 ID 用 `parseID`：不是正整数就返回 `errInvalidID`，答 400 `invalid_id`；查询参数整数用 `parseQueryInt`，读不出返回 `errInvalidQuery`，答 400 `invalid_query`。handle 照旧逐个调用解析辅助函数，不做通用绑定。Mihon、OPDS 与二进制路由用 `rawPathID`，对 ID 的答复保持原样。
 
-读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。
+读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径；书信息与上一本、下一本（`book-info`、`book-prev`、`book-next`）都答它，方向上没有书时分别是 404 `no_previous_book`、`no_next_book`。页清单 `GET /api/pages/{bookId}` 只列页号（`PageView`），归档打得开却一页都没有时答 `[]`，由阅读器说「没有页」（核对入口 `book_views_routes_test.go`）。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。
 
 拒绝：handle 返回领域错误，adapter 先查路由登记的拒绝表，再查 `sharedRefusals`。一行（`refusal`）写明：用 `errors.Is` 匹配的错误、状态码、`code`、文案键，可选 `retryAfter`（秒，写成 `Retry-After`）与 `detailOf` 声明的有类型详情；详情里带文案时用 `localizedDetailOf`，按界面语言取。没有 `err` 的行按详情的错误类型（`errors.As`）匹配。答复是 `{code, error}` 加详情结构体的各字段并列；详情先经同一出口脱敏。
 

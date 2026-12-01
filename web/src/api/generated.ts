@@ -778,6 +778,10 @@ export interface PageCacheStats {
   file_count: number;
 }
 
+export interface PageView {
+  number: number;
+}
+
 export interface PasswordChangeRequest {
   current_password: string;
   new_password: string;
@@ -827,7 +831,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;

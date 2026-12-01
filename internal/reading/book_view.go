@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 
@@ -12,6 +13,15 @@ import (
 )
 
 var ErrInvalidSubject = errors.New("invalid reading subject")
+
+// ErrBookNotFound, ErrNoNextBook and ErrNoPreviousBook are why a book view could not be read: the
+// book is not in the catalogue, or it has no book after or before it in its series. Each also matches
+// sql.ErrNoRows.
+var (
+	ErrBookNotFound   = errors.New("book not found")
+	ErrNoNextBook     = errors.New("no next book in the series")
+	ErrNoPreviousBook = errors.New("no previous book in the series")
+)
 
 // Subject identifies either a site user or the explicit anonymous compatibility path.
 // Its zero value is invalid.
@@ -81,7 +91,7 @@ func (q *Queries) BookView(ctx context.Context, subject Subject, bid int64) (Boo
 	if err := subject.validate(); err != nil {
 		return BookView{}, err
 	}
-	book, err := q.store.GetBook(ctx, bid)
+	book, err := q.getBook(ctx, bid)
 	if err != nil {
 		return BookView{}, err
 	}
@@ -134,7 +144,7 @@ func (q *Queries) AdjacentView(ctx context.Context, subject Subject, bid int64, 
 	if err := subject.validate(); err != nil {
 		return BookView{}, err
 	}
-	book, err := q.store.GetBook(ctx, bid)
+	book, err := q.getBook(ctx, bid)
 	if err != nil {
 		return BookView{}, err
 	}
@@ -155,7 +165,19 @@ func (q *Queries) AdjacentView(ctx context.Context, subject Subject, bid int64, 
 		}
 		break
 	}
-	return BookView{}, sql.ErrNoRows
+	if next {
+		return BookView{}, fmt.Errorf("%w: %w", ErrNoNextBook, sql.ErrNoRows)
+	}
+	return BookView{}, fmt.Errorf("%w: %w", ErrNoPreviousBook, sql.ErrNoRows)
+}
+
+// getBook reads the catalogue row of bid; a missing book is ErrBookNotFound.
+func (q *Queries) getBook(ctx context.Context, bid int64) (database.Book, error) {
+	book, err := q.store.GetBook(ctx, bid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return database.Book{}, fmt.Errorf("%w: %d: %w", ErrBookNotFound, bid, err)
+	}
+	return book, err
 }
 
 // bindBooks separates reader state without mutating catalogue rows. The lookup remains batched.

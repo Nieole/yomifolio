@@ -26,19 +26,16 @@ func TestNavigationProjectsTargetForCurrentReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		name       string
-		handler    http.HandlerFunc
+		route      string
 		from, want int64
-	}{{"next", c.reader.getNextBook, first.ID, second.ID}, {"prev", c.reader.getPrevBook, second.ID, first.ID}} {
-		t.Run(test.name, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			req := withUserContext(requestWithRouteParam(http.MethodGet, "/", nil, "bookId", strconv.FormatInt(test.from, 10)), user)
-			test.handler(rec, req)
-			var got database.Book
+	}{{"book-next", first.ID, second.ID}, {"book-prev", second.ID, first.ID}} {
+		t.Run(test.route, func(t *testing.T) {
+			rec := c.serve(c.signedIn(t, user, httptest.NewRequest(http.MethodGet, "/api/"+test.route+"/"+strconv.FormatInt(test.from, 10), nil)))
+			var got BookView
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if rec.Code != 200 || got.ID != test.want || got.IsRead || got.LastReadPage.Valid || got.LastReadAt.Valid {
+			if rec.Code != 200 || got.ID != test.want || got.IsRead || got.LastReadPage != nil {
 				t.Fatalf("navigation leaked global: %d %+v", rec.Code, got)
 			}
 		})
@@ -68,6 +65,14 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 		handler(rec, withUserContext(requestWithRouteParam(http.MethodGet, url, nil, param, strconv.FormatInt(id, 10)), user))
 		if rec.Code != 200 {
 			t.Fatalf("GET %s: %d %s", url, rec.Code, rec.Body.String())
+		}
+		return rec.Body.Bytes()
+	}
+	throughRoutes := func(user database.User, path string) []byte {
+		t.Helper()
+		rec := c.serve(c.signedIn(t, user, httptest.NewRequest(http.MethodGet, path, nil)))
+		if rec.Code != 200 {
+			t.Fatalf("GET %s: %d %s", path, rec.Code, rec.Body.String())
 		}
 		return rec.Body.Bytes()
 	}
@@ -120,19 +125,22 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var detail database.Book
-				if err = json.Unmarshal(run(c.reader.getBookInfo, user, "bookId", book.ID, "/"), &detail); err != nil {
+				var detail BookView
+				if err = json.Unmarshal(throughRoutes(user, "/api/book-info/"+strconv.FormatInt(book.ID, 10)), &detail); err != nil {
 					t.Fatal(err)
 				}
-				var books []database.Book
-				if err = json.Unmarshal(run(c.reader.getBooksBySeries, user, "seriesId", series.ID, "/"), &books); err != nil {
+				var listed struct {
+					Books []BookView `json:"books"`
+				}
+				if err = json.Unmarshal(throughRoutes(user, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/context"), &listed); err != nil {
 					t.Fatal(err)
 				}
+				books := listed.Books
 				var summary SeriesContinue
 				if err = json.Unmarshal(run(c.reader.getSeriesContinueEndpoint, user, "seriesId", series.ID, "/"), &summary); err != nil {
 					t.Fatal(err)
 				}
-				if len(books) != 1 || books[0].LastReadPage != detail.LastReadPage || books[0].IsRead != detail.IsRead || detail.LastReadPage.Int64 != wantPage || detail.IsRead != (wantCompleted && pageCount == 0) || summary.ReadPages != wantPage || (summary.ReadBooks == 1) != wantCompleted {
+				if len(books) != 1 || !reflect.DeepEqual(books[0].LastReadPage, detail.LastReadPage) || books[0].IsRead != detail.IsRead || pageOf(detail.LastReadPage) != wantPage || detail.IsRead != (wantCompleted && pageCount == 0) || summary.ReadPages != wantPage || (summary.ReadBooks == 1) != wantCompleted {
 					t.Fatalf("subject=%d detail=%+v list=%+v summary=%+v", user.ID, detail, books, summary)
 				}
 				if wantCompleted && summary.NextUnreadBookID != 0 {
@@ -192,4 +200,12 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 			}
 		})
 	}
+}
+
+// pageOf reads a book view's last read page, zero when the reader has none.
+func pageOf(page *int64) int64 {
+	if page == nil {
+		return 0
+	}
+	return *page
 }

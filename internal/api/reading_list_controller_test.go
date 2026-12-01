@@ -355,9 +355,8 @@ func TestReadingListProjectsCurrentBooksWithoutAggregateSnapshot(t *testing.T) {
 		t.Fatalf("projection=%+v status=%d", got, rec.Code)
 	}
 	target := strconv.FormatInt(got[0].NextBookID, 10)
-	bookRec := httptest.NewRecorder()
-	controller.reader.getBookInfo(bookRec, requestWithRouteParam(http.MethodGet, "/api/books/"+target, nil, "bookId", target))
-	var reopened database.Book
+	bookRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/book-info/"+target, nil))
+	var reopened BookView
 	if err := json.Unmarshal(bookRec.Body.Bytes(), &reopened); err != nil {
 		t.Fatal(err)
 	}

@@ -163,6 +163,11 @@ func parsePositiveDimension(raw string) (int, error) {
 	return v, nil
 }
 
+// mountPageList serves the reader's page list under /api.
+func (c *contentHTTP) mountPageList(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/pages/{bookId}", http.StatusOK, contentRefusals, c.listPages)
+}
+
 // mountPageCache serves the maintenance page's view of the processed page cache and its clear.
 func (c *contentHTTP) mountPageCache(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/system/page-cache", http.StatusOK, nil, c.getPageCacheStats)
@@ -473,47 +478,40 @@ func (c *contentHTTP) serveBookFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, displayName, handle.Info.ModTime(), handle)
 }
 
-func (c *contentHTTP) getPagesByBook(w http.ResponseWriter, r *http.Request) {
+// PageView is one page of a book's page list: its one-based number in reading order. The reader
+// fetches its image from /api/pages/{bookId}/{number}.
+type PageView struct {
+	Number int64 `json:"number"`
+}
+
+// listPages answers a book's pages in reading order; an archive that holds none answers none.
+func (c *contentHTTP) listPages(r *http.Request) ([]PageView, error) {
 	ctx := r.Context()
 	bookID, err := parseID(r, "bookId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid Book ID")
-		return
+		return nil, err
 	}
-
-	release, ok := c.guardBookRead(w, r, bookID)
-	if !ok {
-		return
+	release, err := c.content.AcquireRead(ctx, bookID, c.engine)
+	if err != nil {
+		return nil, err
 	}
 	defer release()
 	manifest, err := c.content.List(ctx, bookID)
-	if err != nil {
-		if errors.Is(err, bookcontent.ErrBusy) {
-			jsonError(w, http.StatusServiceUnavailable, "Storage is busy")
-			return
-		}
-		if errors.Is(err, bookcontent.ErrSourceMissing) {
-			jsonError(w, http.StatusNotFound, "Book not found")
-			return
-		}
-		c.writeStorageFailure(w, r, storageTargetFromSource(manifest.Source), err, "list_pages")
-		return
+	switch {
+	case errors.Is(err, bookcontent.ErrNoPages):
+		return []PageView{}, nil
+	case errors.Is(err, bookcontent.ErrSourceMissing):
+		return nil, err
+	case errors.Is(err, bookcontent.ErrBusy):
+		return nil, fmt.Errorf("%w: %w", errLibraryUnavailable, err)
+	case err != nil:
+		return nil, c.storageFailureOf(ctx, storageTargetFromSource(manifest.Source), err, "list_pages")
 	}
-	pagesInfo := manifest.Pages
-	type PageResponse struct {
-		Number int64  `json:"number"`
-		URL    string `json:"url"`
+	pages := make([]PageView, len(manifest.Pages))
+	for i := range pages {
+		pages[i] = PageView{Number: int64(i + 1)}
 	}
-
-	var pages []PageResponse
-	for i := range pagesInfo {
-		pages = append(pages, PageResponse{
-			Number: int64(i + 1),
-			URL:    fmt.Sprintf("/api/books/page/%d/%d", bookID, i+1),
-		})
-	}
-
-	jsonResponse(w, http.StatusOK, pages)
+	return pages, nil
 }
 
 func (c *contentHTTP) serveThumbnailImage(w http.ResponseWriter, r *http.Request) {
