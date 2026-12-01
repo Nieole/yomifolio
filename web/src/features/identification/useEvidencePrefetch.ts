@@ -3,7 +3,7 @@ import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '..
 import type { PrefetchLaunch } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
-import { useRequestLifetime } from '../../session/useRequestLifetime';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 /**
  * 启动证据包预取并用一条提示报告结果。给了资料库只预取它，不给就覆盖全部资料库；
@@ -12,10 +12,10 @@ import { useRequestLifetime } from '../../session/useRequestLifetime';
 export function useEvidencePrefetch() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const beginRequest = useRequestLifetime();
+  // 每次启动各报各的结果，后一次不取代前一次；菜单关掉或会话结束之后回来的结果不再提示。
+  const request = useLatestRequest();
   return useCallback(async (libraryId?: number) => {
-    const alive = beginRequest();
-    try {
+    await request.follow(async () => {
       const res = await fetch('/api/identification/prefetch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -23,13 +23,13 @@ export function useEvidencePrefetch() {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const launch = (await res.json()) as PrefetchLaunch;
-      if (!alive()) return;
-      showToast(launch.series > 0 ? t('identification.prefetch.started', { series: launch.series }) : t('identification.prefetch.nothingPending'), 'success');
-    } catch (error) {
-      if (!alive()) return;
-      console.error(error);
-      showToast(t('identification.prefetch.failed'), 'error');
-    }
-  }, [beginRequest, showToast, t]);
+      return (await res.json()) as PrefetchLaunch;
+    }, {
+      onSuccess: (launch) => showToast(launch.series > 0 ? t('identification.prefetch.started', { series: launch.series }) : t('identification.prefetch.nothingPending'), 'success'),
+      onError: (error) => {
+        console.error(error);
+        showToast(t('identification.prefetch.failed'), 'error');
+      },
+    });
+  }, [request, showToast, t]);
 }
