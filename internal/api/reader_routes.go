@@ -1,6 +1,10 @@
 package api
 
-import "github.com/go-chi/chi/v5"
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
 
 // SetupRoutes mounts the session-authenticated reader API inside /api.
 func (c *ReaderHTTP) SetupRoutes(r chi.Router) {
@@ -27,6 +31,7 @@ func (c *ReaderHTTP) setupRootRoutes(r chi.Router) {
 }
 
 func (c *ReaderHTTP) setupSeriesRoutes(r chi.Router) {
+	c.mountSeriesViews(r)
 	r.Get("/{libraryId}", c.getSeriesByLibrary)
 	r.Post("/bulk-progress", c.bulkUpdateSeriesProgress)
 	r.Get("/search", c.searchSeriesPaged)
@@ -39,8 +44,12 @@ func (c *ReaderHTTP) setupSeriesRoutes(r chi.Router) {
 	r.Delete("/{seriesId}/review", c.deleteSeriesReview)
 	r.Get("/{seriesId}/authors", c.getSeriesAuthors)
 	r.Get("/{seriesId}/links", c.getSeriesLinks)
-	r.Get("/{seriesId}/context", c.getSeriesContext)
 	r.Get("/{seriesId}/continue", c.getSeriesContinueEndpoint)
+}
+
+// mountSeriesViews serves the reader family's typed routes under /api/series.
+func (c *ReaderHTTP) mountSeriesViews(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/{seriesId}/context", http.StatusOK, readerRefusals, c.getSeriesContext)
 }
 
 func (c *ReaderHTTP) setupBooksRoutes(r chi.Router) {

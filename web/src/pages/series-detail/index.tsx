@@ -23,8 +23,8 @@ import { SeriesSelectionBar } from './SeriesSelectionBar';
 import { SeriesSidePanel, SeriesSidePanelBadge, type SeriesSidePanelTab } from './SeriesSidePanel';
 import { SeriesMetadataEditorModal } from './SeriesMetadataEditorModal';
 import { SeriesSearchModal } from './SeriesSearchModal';
-import type { Book } from './types';
-import { useSeriesContext } from './hooks/useSeriesContext';
+import type { BookView } from '../../api/generated';
+import { useSeriesContext } from '../../features/series-context/useSeriesContext';
 import { useSeriesSelection } from './hooks/useSeriesSelection';
 import { useSeriesScrape } from './hooks/useSeriesScrape';
 import { useSeriesEdit } from '../../features/series-metadata/useSeriesEdit';
@@ -33,7 +33,6 @@ import { useSeriesMetadataReview } from './hooks/useSeriesMetadataReview';
 import { useSeriesRelations } from './hooks/useSeriesRelations';
 import { useSeriesProgress } from './hooks/useSeriesProgress';
 import { useSeriesFailedTasks } from './hooks/useSeriesFailedTasks';
-import { useSeriesVolumes } from './hooks/useSeriesVolumes';
 import { useSeriesOpenVolumes } from './hooks/useSeriesOpenVolumes';
 import { buildContinueCta } from './hooks/useSeriesContinue';
 import { SeriesFranchiseView } from './SeriesFranchiseView';
@@ -55,7 +54,11 @@ export default function SeriesDetailPage() {
   // 系列详情页把多个后端端点折叠为一个上下文：系列主体、书籍、标签、作者、关系、待审核元数据和继续阅读信息。
   // 页面组件只消费 ctx，避免各个子面板各自请求导致刷新顺序不一致或保存后局部状态过期。
   const ctx = useSeriesContext({ seriesId });
-  const { volumes, standaloneBooks, allBookIds } = useSeriesVolumes(ctx.books);
+  const { volumes, standaloneBooks } = ctx;
+  const allBookIds = useMemo(
+    () => [...volumes.flatMap((v) => v.book_ids), ...standaloneBooks.map((b) => b.id)],
+    [volumes, standaloneBooks],
+  );
   const openVolumes = useSeriesOpenVolumes({ seriesId, knownVolumes: volumes.map((v) => v.name) });
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -120,7 +123,7 @@ export default function SeriesDetailPage() {
   // 写入而变（例如 KOReader 重建索引回填的身份指纹），整库任一无关变更都会让这张大图重下。
   // 封面端点带弱 ETag 且是 must-revalidate，封面真变了浏览器自然拿到新图。
   const coverUrl = useMemo(() => {
-    const b = ctx.books.find((book) => book.cover_path?.Valid && book.cover_path?.String) || ctx.books[0];
+    const b = ctx.books.find((book) => book.has_cover) || ctx.books[0];
     return b ? `/api/covers/${b.id}` : null;
   }, [ctx.books]);
 
@@ -150,26 +153,26 @@ export default function SeriesDetailPage() {
   );
 
   const handleQuickToggleBookRead = useCallback(
-    (book: Book, makeRead: boolean) => {
+    (book: BookView, makeRead: boolean) => {
       void progress.quickToggleBook(book.id, makeRead);
     },
     [progress],
   );
 
   const handleQuickToggleVolumeRead = useCallback(
-    (volume: { books: Book[] }, makeRead: boolean) => {
+    (volume: { books: BookView[] }, makeRead: boolean) => {
       void progress.bulkUpdate(makeRead, volume.books.map((b) => b.id));
     },
     [progress],
   );
 
-  const handleExportBookComicInfo = useCallback((book: Book) => {
+  const handleExportBookComicInfo = useCallback((book: BookView) => {
     window.location.href = `/api/books/${book.id}/comicinfo.xml`;
   }, []);
 
   // 写回 ComicInfo：修改用户原始归档（仅 cbz/zip，原子替换、不备份），二次确认后触发。
   const handleWriteBookComicInfo = useCallback(
-    async (book: Book) => {
+    async (book: BookView) => {
       if (!window.confirm(t('series.book.writeComicInfoConfirm'))) return;
       try {
         const res = await fetch(`/api/books/${book.id}/comicinfo`, {
@@ -212,7 +215,7 @@ export default function SeriesDetailPage() {
   }, [seriesId, showToast, t]);
 
   const handleCopyBookPath = useCallback(
-    async (book: Book) => {
+    async (book: BookView) => {
       try {
         await navigator.clipboard.writeText(`book#${book.id} ${book.name}`);
         showToast(t('series.book.pathCopied'), 'success');

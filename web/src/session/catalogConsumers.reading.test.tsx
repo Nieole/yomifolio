@@ -11,7 +11,8 @@ import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
-import { useSeriesContext } from '../pages/series-detail/hooks/useSeriesContext';
+import { useSeriesContext } from '../features/series-context/useSeriesContext';
+import { seriesContext } from '../test/fixtures';
 import type { PropsWithChildren } from 'react';
 class Source {
   static current: Source;
@@ -47,7 +48,7 @@ it('reading commits survive a failed detail refresh without reporting a failed w
   // 状态探测与系列上下文答法相同。
   const getReply = () => {
     if (committed) throw new Error('refresh unavailable');
-    return { series: { id: 8 }, books: [] };
+    return seriesContext(8);
   };
   fetchStub()
     .on('GET', '/api/auth/status', getReply)

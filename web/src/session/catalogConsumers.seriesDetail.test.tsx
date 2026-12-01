@@ -10,7 +10,8 @@ import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
-import { useSeriesContext } from '../pages/series-detail/hooks/useSeriesContext';
+import { useSeriesContext } from '../features/series-context/useSeriesContext';
+import { seriesContext } from '../test/fixtures';
 import { useSeriesEdit } from '../features/series-metadata/useSeriesEdit';
 import type { PropsWithChildren } from 'react';
 class Source {
@@ -49,7 +50,7 @@ it('session refresh preserves the series draft and its original save version', a
   let saved: Record<string, unknown> | undefined;
   serve((method, path, body) => {
     let data: unknown = [];
-    if (path === '/api/series/8/context') data = { series: { id: 8, library_id: 1, name: 'Series', title: { String: 'Title', Valid: true }, summary: { String: summary, Valid: true }, book_count: 1 }, books: [], tags: [], authors: [], links: [], metadata_version: version };
+    if (path === '/api/series/8/context') data = seriesContext(8, { series: { name: 'Series', title: 'Title', summary }, metadata_version: version });
     if (method === 'PUT') saved = body as Record<string, unknown>;
     return { data };
   });
@@ -77,7 +78,7 @@ it('does not let an old save reload or close the new series editor', async () =>
   serve(async (method, path) => {
     let data: unknown = [];
     const id = Number(/series\/(\d+)\/context/.exec(path)?.[1]);
-    if (id) data = { series: { id, library_id: 1, name: `Series ${id}`, title: { String: `Title ${id}`, Valid: true }, summary: { String: `Summary ${id}`, Valid: true }, book_count: 1 }, books: [], tags: [], authors: [], links: [], metadata_version: `v${id}` };
+    if (id) data = seriesContext(id, { series: { name: `Series ${id}`, title: `Title ${id}`, summary: `Summary ${id}` }, metadata_version: `v${id}` });
     if (method === 'PUT') await new Promise<void>(resolve => { finish = resolve; });
     return { data };
   });
@@ -104,7 +105,7 @@ it('does not let an old save reload or close the new series editor', async () =>
 
 it('ordinary series reload and retry do not declare catalog writes', async () => {
   vi.stubGlobal('EventSource', Source);
-  serve(() => ({ data: { series: { id: 8 }, books: [] } }));
+  serve(() => ({ data: seriesContext(8) }));
   const view = renderHook(() => ({ ctx: useSeriesContext({ seriesId: '8' }), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
   await act(async () => view.result.current.ctx.reload());
@@ -123,7 +124,7 @@ it.each(['edit', 'reading', 'partial reading'] as const)('%s retains its refresh
       return { data: { committed_book_ids: [7] }, status: kind === 'partial reading' ? 500 : 200 };
     }
     if (path.endsWith('/context') && committed) await new Promise<void>((_, reject) => pending.push(() => reject(new Error('refresh unavailable'))));
-    return { data: { series: { id: 8, title: { String: 'Title', Valid: true } }, books: [], metadata_version: 'v1' } };
+    return { data: seriesContext(8, { series: { title: 'Title' }, metadata_version: 'v1' }) };
   });
   const showToast = vi.fn(); const t = (key: string) => key;
   const view = renderHook(() => {
@@ -165,7 +166,7 @@ it.each([
     }
     const id = Number(/series\/(\d+)\/context/.exec(path)?.[1]);
     if (id === 8 && committed) await new Promise<void>((_, reject) => { rejectRefresh = () => reject(new Error('old refresh failed')); });
-    return { data: { series: { id, title: { String: `Title ${id}`, Valid: true } }, books: [], metadata_version: `v${id}` } };
+    return { data: seriesContext(id, { series: { title: `Title ${id}` }, metadata_version: `v${id}` }) };
   });
   const showToast = vi.fn(); const t = (key: string) => key;
   const view = renderHook(({ id }) => {

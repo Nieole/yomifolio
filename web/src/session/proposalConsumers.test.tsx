@@ -4,7 +4,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { fetchStub, type FetchStub } from '../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from './ApplicationSessionProvider';
-import { useSeriesContext } from '../pages/series-detail/hooks/useSeriesContext';
+import { useSeriesContext } from '../features/series-context/useSeriesContext';
+import { seriesContext } from '../test/fixtures';
 import { useSeriesMetadataReview } from '../pages/series-detail/hooks/useSeriesMetadataReview';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -36,7 +37,7 @@ function setup(applied = true) {
     .on('GET', /^\/api\/series\/\d+\/context$/, async (req) => {
       const id = Number(/series\/(\d+)\/context/.exec(req.path)?.[1]);
       if (committed && id === 8) { refreshing = true; await refresh.promise; }
-      return { series: { id, library_id: 1, name: `Series ${id}` }, metadata_version: committed ? 'v2' : 'v1', books: [] };
+      return seriesContext(id, { series: { name: `Series ${id}` }, metadata_version: committed ? 'v2' : 'v1' });
     });
   const showToast = vi.fn();
   const view = renderHook(({ id }) => {

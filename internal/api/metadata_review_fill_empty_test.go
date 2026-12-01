@@ -123,11 +123,11 @@ func inboxItem(page metadataReviewInboxResponse, reviewID int64) (metadataReview
 	return metadataReviewInboxItemView{}, false
 }
 
-func inboxField(item metadataReviewInboxItemView, name string) (metadataReviewFieldView, bool) {
+func inboxField(item metadataReviewInboxItemView, name string) (MetadataReviewFieldView, bool) {
 	for _, field := range item.Fields {
 		if field.Name == name {
 			return field, true
 		}
 	}
-	return metadataReviewFieldView{}, false
+	return MetadataReviewFieldView{}, false
 }

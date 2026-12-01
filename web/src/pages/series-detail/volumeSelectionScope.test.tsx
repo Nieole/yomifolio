@@ -12,48 +12,25 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { fetchStub } from '../../test/fetchStub';
+import { bookView, seriesContext } from '../../test/fixtures';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import type { Book, SeriesContextResponse } from './types';
 import SeriesDetailPage from './index';
 
-function makeBook(id: number, volume: string): Book {
-  return {
-    id,
-    name: `书${id}`,
-    library_id: 1,
-    volume,
-    page_count: 10,
-    last_read_page: { Valid: false, Int64: 0 },
-  };
-}
-
 // 一个既有卷、又有独立书的系列：卷视图只渲染第3卷的两本，全选不得越出这两本。
-const BOOKS: Book[] = [
-  makeBook(101, '第1卷'),
-  makeBook(102, '第1卷'),
-  makeBook(301, '第3卷'),
-  makeBook(302, '第3卷'),
-  makeBook(900, ''),
-];
-
-const CONTEXT: SeriesContextResponse = {
-  series: {
-    id: 1,
-    name: '测试系列',
-    library_id: 1,
-    path: '/lib/1',
-    book_count: BOOKS.length,
-    locked_fields: { String: '', Valid: false },
-  },
-  books: BOOKS,
-  tags: [],
-  authors: [],
-  links: [],
-};
+const CONTEXT = seriesContext(1, {
+  series: { name: '测试系列' },
+  books: [
+    bookView(101, { volume: '第1卷' }),
+    bookView(102, { volume: '第1卷' }),
+    bookView(301, { volume: '第3卷' }),
+    bookView(302, { volume: '第3卷' }),
+    bookView(900),
+  ],
+});
 
 // 页面上的动作按 isAdmin 决定渲不渲染，本文件守的是选择范围，故一律以管理员登录。
 function mockApi() {

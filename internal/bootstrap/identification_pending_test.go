@@ -229,7 +229,7 @@ func TestOwnerPicksCandidatesAndTheSeriesIsSupplemented(t *testing.T) {
 		}
 	}
 	// The pick supplemented the series at once: the placeholder title gave way to the Bangumi name.
-	if s := web.series(ids[0]); s.Title.String != "中文名" || s.Summary.String != "Bangumi summary" {
+	if s := web.series(ids[0]); textOf(s.Title) != "中文名" || textOf(s.Summary) != "Bangumi summary" {
 		t.Fatalf("supplemented series %+v", s)
 	}
 	var supplemented receipt
