@@ -9,12 +9,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { fetchStub, responseHandled, type FetchStub, type StubRequest } from '../../../test/fetchStub';
-import type { MetadataReview, SeriesContextResponse } from '../types';
+import type { MetadataReviewView, SeriesContextResponse } from '../../api/generated';
+import { fetchStub, responseHandled, type FetchStub, type StubRequest } from '../../test/fetchStub';
+import { bookView, seriesContext } from '../../test/fixtures';
 import { useSeriesContext } from './useSeriesContext';
-import { useSeriesEdit } from '../../../features/series-metadata/useSeriesEdit';
+import { useSeriesEdit } from '../series-metadata/useSeriesEdit';
 
-function makeReview(seriesId: number): MetadataReview {
+function makeReview(seriesId: number): MetadataReviewView {
   return {
     id: seriesId,
     series_id: seriesId,
@@ -33,22 +34,13 @@ function makeReview(seriesId: number): MetadataReview {
 }
 
 function contextOf(seriesId: number): SeriesContextResponse {
-  return {
-    series: {
-      id: seriesId,
-      name: `系列${seriesId}`,
-      library_id: 1,
-      path: `/lib/${seriesId}`,
-      summary: { String: `系列${seriesId}简介`, Valid: true },
-      book_count: 1,
-      locked_fields: { String: '', Valid: false },
-    },
-    books: [{ id: seriesId * 100, name: `系列${seriesId}-book`, library_id: 1, volume: '', page_count: 10 }],
+  return seriesContext(seriesId, {
+    series: { summary: `系列${seriesId}简介` },
+    books: [bookView(seriesId * 100, { series_id: seriesId, name: `系列${seriesId}-book` })],
     tags: [{ id: seriesId, name: `标签${seriesId}` }],
     authors: [{ id: seriesId, name: `作者${seriesId}`, role: 'author' }],
-    links: [],
     metadata_review: { reviews: [makeReview(seriesId)], provenance: [] },
-  };
+  });
 }
 
 // /context 一律挂起，由用例决定哪个系列的响应先到——这就是本文件要复现的那个顺序。
@@ -100,7 +92,7 @@ describe('useSeriesContext 快速切换系列', () => {
     await deliver(1);
 
     expect(result.current.series?.id).toBe(2);
-    expect(result.current.series?.summary?.String).toBe('系列2简介');
+    expect(result.current.series?.summary).toBe('系列2简介');
     expect(result.current.books.map((b) => b.name)).toEqual(['系列2-book']);
     expect(result.current.tags.map((tag) => tag.name)).toEqual(['标签2']);
     expect(result.current.authors.map((a) => a.name)).toEqual(['作者2']);

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { csrfHeaders, errorBody, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
-import type { Author, MetaTag, Series, SeriesLink } from './types';
+import type { AuthorView, SeriesLinkView, SeriesView, TagView } from '../../api/generated';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 export type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 
 interface UseSeriesEditParams {
   seriesId: string | undefined;
-  series: Series | null;
-  tags: MetaTag[];
-  authors: Author[];
-  links: SeriesLink[];
+  series: SeriesView | null;
+  tags: TagView[];
+  authors: AuthorView[];
+  links: SeriesLinkView[];
   metadataVersion: string | null;
   reload: (requireFresh?: boolean) => Promise<void>;
   showToast: (message: string, level: 'success' | 'error') => void;
@@ -29,8 +29,8 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<SeriesEditForm>({});
   const [lockedFields, setLockedFields] = useState<Set<string>>(new Set());
-  const [allTags, setAllTags] = useState<MetaTag[]>([]);
-  const [allAuthors, setAllAuthors] = useState<Author[]>([]);
+  const [allTags, setAllTags] = useState<TagView[]>([]);
+  const [allAuthors, setAllAuthors] = useState<AuthorView[]>([]);
   // hasConflict：最近一次保存被服务端以「编辑期间有人改过」为由拒绝。置上后表单原样留着，
   // 用户确认后再点一次保存即以自己这份为准。
   const [hasConflict, setHasConflict] = useState(false);
@@ -52,15 +52,15 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
     formSeriesIdRef.current = series.id;
     formVersionRef.current = metadataVersion;
     setHasConflict(false);
-    setLockedFields(new Set(series.locked_fields?.Valid && series.locked_fields.String ? series.locked_fields.String.split(',') : []));
+    setLockedFields(new Set(series.locked_fields ? series.locked_fields.split(',') : []));
     setEditForm({
       id: series.id,
-      title: series.title?.String ?? '',
-      summary: series.summary?.String ?? '',
-      publisher: series.publisher?.String ?? '',
-      status: series.status?.String ?? '',
-      rating: series.rating?.Float64 ?? 0,
-      language: series.language?.String ?? '',
+      title: series.title ?? '',
+      summary: series.summary ?? '',
+      publisher: series.publisher ?? '',
+      status: series.status ?? '',
+      rating: series.rating ?? 0,
+      language: series.language ?? '',
       tagsInput: tags.map((tag) => tag.name),
       authorsInput: authors.map((author) => ({ name: author.name, role: author.role })),
       linksInput: links.map((link) => ({ name: link.name, url: link.url })),
@@ -78,8 +78,8 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
         .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as unknown; })
         .catch(() => null),
     ]).then(([tagList, authorList]) => {
-      setAllTags(Array.isArray(tagList) ? (tagList as MetaTag[]) : []);
-      setAllAuthors(Array.isArray(authorList) ? (authorList as Author[]) : []);
+      setAllTags(Array.isArray(tagList) ? (tagList as TagView[]) : []);
+      setAllAuthors(Array.isArray(authorList) ? (authorList as AuthorView[]) : []);
     });
   }, [isEditing]);
 

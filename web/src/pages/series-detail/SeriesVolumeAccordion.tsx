@@ -1,24 +1,24 @@
 import { bookReadingState } from '../../reading/bookState';
 import { ChevronDown, CheckCircle2, FolderOpen } from 'lucide-react';
-import type { Book } from './types';
-import type { VolumeItem } from './hooks/useSeriesVolumes';
+import type { BookView } from '../../api/generated';
+import type { SeriesVolume } from '../../features/series-context/volumes';
 import { SeriesBookGrid } from './SeriesBookGrid';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface SeriesVolumeAccordionProps {
-  volumes: VolumeItem[];
+  volumes: SeriesVolume[];
   isOpen: (name: string) => boolean;
   onToggle: (name: string) => void;
   isSelectionMode: boolean;
   selectedVolumes: string[];
   selectedBooks: number[];
   onToggleVolumeSelection: (name: string) => void;
-  onCardClick: (book: Book) => void;
-  onQuickToggleVolumeRead: (volume: VolumeItem, makeRead: boolean) => void;
-  onQuickToggleBookRead: (book: Book, makeRead: boolean) => void;
-  onExportComicInfo: (book: Book) => void;
-  onWriteComicInfo: (book: Book) => void;
-  onCopyPath: (book: Book) => void;
+  onCardClick: (book: BookView) => void;
+  onQuickToggleVolumeRead: (volume: SeriesVolume, makeRead: boolean) => void;
+  onQuickToggleBookRead: (book: BookView, makeRead: boolean) => void;
+  onExportComicInfo: (book: BookView) => void;
+  onWriteComicInfo: (book: BookView) => void;
+  onCopyPath: (book: BookView) => void;
   seriesUpdatedAt?: string;
 }
 
@@ -47,10 +47,10 @@ export function SeriesVolumeAccordion({
         {volumes.map((volume) => {
           const open = isOpen(volume.name);
           const selected = selectedVolumes.includes(volume.name);
-          const isFullyRead = volume.is_read ?? (volume.books.length > 0 && volume.books.every((book) => bookReadingState(book).completed));
+          const isFullyRead = volume.books.length > 0 && volume.books.every((book) => bookReadingState(book).completed);
           const progressPct = isFullyRead ? 100 : volume.total_pages > 0 ? Math.min(100, (volume.read_pages / volume.total_pages) * 100) : 0;
           const coverSrc =
-            volume.cover_path?.Valid && volume.cover_path?.String && volume.cover_book_id
+            volume.cover_book_id != null
               ? `/api/covers/${volume.cover_book_id}${seriesUpdatedAt ? `?v=${new Date(seriesUpdatedAt).getTime()}` : ''}`
               : null;
 

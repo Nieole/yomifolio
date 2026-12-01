@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 189
+const unmigratedCeiling = 188
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -142,7 +142,6 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/series/search":                                                          true,
 	"GET /api/series/{seriesId}/authors":                                              true,
 	"POST /api/series/{seriesId}/comicinfo":                                           true,
-	"GET /api/series/{seriesId}/context":                                              true,
 	"GET /api/series/{seriesId}/continue":                                             true,
 	"GET /api/series/{seriesId}/custom-fields":                                        true,
 	"PUT /api/series/{seriesId}/custom-fields":                                        true,

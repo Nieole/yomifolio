@@ -1,11 +1,8 @@
 package api
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strconv"
 	"testing"
 
@@ -34,34 +31,5 @@ func TestBookReaderEndpointsRejectInvalidSubject(t *testing.T) {
 				t.Fatalf("invalid subject became reader: %d %s", rec.Code, rec.Body.String())
 			}
 		})
-	}
-}
-
-func TestBookInfoPreservesFlatCompatibilityContract(t *testing.T) {
-	c, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "01.cbz", 20)
-	expected, err := store.GetBook(context.Background(), book.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	c.reader.getBookInfo(rec, requestWithRouteParam(http.MethodGet, "/", nil, "bookId", strconv.FormatInt(book.ID, 10)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("detail=%d %s", rec.Code, rec.Body.String())
-	}
-	var got, want map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	expected.Path = ""
-	data, err := json.Marshal(expected)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &want); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("flat book contract changed: got=%v want=%v", got, want)
 	}
 }

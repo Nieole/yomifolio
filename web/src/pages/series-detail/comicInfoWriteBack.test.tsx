@@ -15,16 +15,10 @@ import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
 import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
-import type { SeriesContextResponse } from './types';
+import { bookView, seriesContext } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
-const CONTEXT: SeriesContextResponse = {
-  series: { id: 1, name: '测试系列', library_id: 1, path: '/lib/1', book_count: 1, locked_fields: { String: '', Valid: false } },
-  books: [{ id: 11, name: '书11', library_id: 1, volume: '', page_count: 10, last_read_page: { Valid: false, Int64: 0 } }],
-  tags: [],
-  authors: [],
-  links: [],
-};
+const CONTEXT = seriesContext(1, { series: { name: '测试系列' }, books: [bookView(11)] });
 
 const ADMIN = {
   setup_required: false,

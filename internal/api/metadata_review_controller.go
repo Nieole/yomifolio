@@ -12,7 +12,7 @@ import (
 	"yomifolio/internal/proposal"
 )
 
-type metadataReviewFieldView struct {
+type MetadataReviewFieldView struct {
 	Name       string  `json:"name"`
 	Label      string  `json:"label"`
 	Current    string  `json:"current"`
@@ -23,7 +23,7 @@ type metadataReviewFieldView struct {
 	SourceURL  string  `json:"source_url"`
 }
 
-type metadataReviewView struct {
+type MetadataReviewView struct {
 	ID          int64                     `json:"id"`
 	SeriesID    int64                     `json:"series_id"`
 	Provider    string                    `json:"provider"`
@@ -38,10 +38,10 @@ type metadataReviewView struct {
 	UpdatedAt   time.Time                 `json:"updated_at"`
 	AppliedAt   *time.Time                `json:"applied_at,omitempty"`
 	RejectedAt  *time.Time                `json:"rejected_at,omitempty"`
-	Fields      []metadataReviewFieldView `json:"fields"`
+	Fields      []MetadataReviewFieldView `json:"fields"`
 }
 
-type metadataProvenanceView struct {
+type MetadataProvenanceView struct {
 	FieldName  string    `json:"field_name"`
 	Label      string    `json:"label"`
 	Value      string    `json:"value"`
@@ -51,13 +51,13 @@ type metadataProvenanceView struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-type metadataReviewResponse struct {
-	Reviews    []metadataReviewView     `json:"reviews"`
-	Provenance []metadataProvenanceView `json:"provenance"`
+type MetadataReviewResponse struct {
+	Reviews    []MetadataReviewView     `json:"reviews"`
+	Provenance []MetadataProvenanceView `json:"provenance"`
 }
 
 type metadataReviewInboxItemView struct {
-	metadataReviewView
+	MetadataReviewView
 	LibraryID        int64  `json:"library_id"`
 	LibraryName      string `json:"library_name"`
 	SeriesName       string `json:"series_name"`
@@ -134,8 +134,8 @@ func titleFieldLabel(s string) string {
 
 // metadataReviewFieldToView 把待审字段转成前端视图：只搬字段，只补面向用户的标签。
 // 锁定标志由 proposal.Field.Locked 定值，展示层不得参与那条规则。
-func metadataReviewFieldToView(field proposal.Field) metadataReviewFieldView {
-	return metadataReviewFieldView{
+func metadataReviewFieldToView(field proposal.Field) MetadataReviewFieldView {
+	return MetadataReviewFieldView{
 		Name:       field.Name,
 		Label:      metadataFieldLabel(field.Name),
 		Current:    field.Current,
@@ -147,8 +147,8 @@ func metadataReviewFieldToView(field proposal.Field) metadataReviewFieldView {
 	}
 }
 
-func metadataReviewToView(review database.MetadataReview, fields []proposal.Field) metadataReviewView {
-	view := metadataReviewView{
+func metadataReviewToView(review database.MetadataReview, fields []proposal.Field) MetadataReviewView {
+	view := MetadataReviewView{
 		ID:          review.ID,
 		SeriesID:    review.SeriesID,
 		Provider:    review.Provider,
@@ -161,7 +161,7 @@ func metadataReviewToView(review database.MetadataReview, fields []proposal.Fiel
 		RawPayload:  review.RawPayload,
 		CreatedAt:   review.CreatedAt,
 		UpdatedAt:   review.UpdatedAt,
-		Fields:      make([]metadataReviewFieldView, 0, len(fields)),
+		Fields:      make([]MetadataReviewFieldView, 0, len(fields)),
 	}
 	if review.AppliedAt.Valid {
 		value := review.AppliedAt.Time
@@ -195,7 +195,7 @@ func metadataReviewInboxRowToView(row database.ListPendingMetadataReviewInboxRow
 		RejectedAt:  row.RejectedAt,
 	}
 	view := metadataReviewInboxItemView{
-		metadataReviewView: metadataReviewToView(review, fields),
+		MetadataReviewView: metadataReviewToView(review, fields),
 		LibraryID:          row.LibraryID,
 		LibraryName:        row.LibraryName,
 		SeriesName:         row.SeriesName,
@@ -214,8 +214,8 @@ func metadataReviewInboxRowToView(row database.ListPendingMetadataReviewInboxRow
 	return view
 }
 
-func provenanceToView(row database.SeriesMetadataProvenance) metadataProvenanceView {
-	return metadataProvenanceView{
+func provenanceToView(row database.SeriesMetadataProvenance) MetadataProvenanceView {
+	return MetadataProvenanceView{
 		FieldName:  row.FieldName,
 		Label:      metadataFieldLabel(row.FieldName),
 		Value:      row.Value,
@@ -281,19 +281,19 @@ func (c *organizationHTTP) listSeriesMetadataReview(w http.ResponseWriter, r *ht
 
 // loadSeriesMetadataReview 把模块给出的提案折成响应体。系列详情的上下文接口也用它，
 // 两处因此不会对同一批数据给出两种形状。
-func (c *organizationHTTP) loadSeriesMetadataReview(ctx context.Context, seriesID int64) (metadataReviewResponse, error) {
+func (c *organizationHTTP) loadSeriesMetadataReview(ctx context.Context, seriesID int64) (MetadataReviewResponse, error) {
 	listed, err := c.proposals.ListBySeries(ctx, seriesID)
 	if err != nil {
-		return metadataReviewResponse{}, err
+		return MetadataReviewResponse{}, err
 	}
 
 	return metadataReviewResponseFrom(listed), nil
 }
 
-func metadataReviewResponseFrom(listed proposal.SeriesProposals) metadataReviewResponse {
-	payload := metadataReviewResponse{
-		Reviews:    make([]metadataReviewView, 0, len(listed.Proposals)),
-		Provenance: make([]metadataProvenanceView, 0, len(listed.Provenance)),
+func metadataReviewResponseFrom(listed proposal.SeriesProposals) MetadataReviewResponse {
+	payload := MetadataReviewResponse{
+		Reviews:    make([]MetadataReviewView, 0, len(listed.Proposals)),
+		Provenance: make([]MetadataProvenanceView, 0, len(listed.Provenance)),
 	}
 	for _, item := range listed.Proposals {
 		payload.Reviews = append(payload.Reviews, metadataReviewToView(item.Row, item.Fields))

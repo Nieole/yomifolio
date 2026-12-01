@@ -1,60 +1,49 @@
 package seriescontext
 
 import (
-	"database/sql"
 	"sort"
 	"strings"
-	"time"
 	"yomifolio/internal/booksort"
 	"yomifolio/internal/reading"
 )
 
+// Volume summarizes the books of a series filed under one volume name.
 type Volume struct {
 	Name        string
 	BookCount   int
 	TotalPages  int64
 	ReadPages   int64
-	CoverBookID int64
-	CoverPath   sql.NullString
-	UpdatedAt   time.Time
-	Books       []reading.BookView
+	CoverBookID int64 // zero when no book of the volume has a cover
+	BookIDs     []int64
 }
 
-func Volumes(books []reading.BookView, includeBooks bool) []Volume {
-	type volumeAccumulator struct {
-		summary Volume
-		books   []reading.BookView
-	}
-	volumeMap := make(map[string]*volumeAccumulator)
+// Volumes groups books, already in reading order, by their volume name with surrounding spaces
+// trimmed; books without one belong to no volume. Each volume lists its books in the order given,
+// and volumes are ordered by their names (booksort.CompareLabels).
+func Volumes(books []reading.BookView) []Volume {
+	byName := make(map[string]*Volume)
 	for _, view := range books {
 		book := view.Facts
-		volumeName := strings.TrimSpace(book.Volume)
-		if volumeName == "" {
+		name := strings.TrimSpace(book.Volume)
+		if name == "" {
 			continue
 		}
-		acc, ok := volumeMap[volumeName]
+		volume, ok := byName[name]
 		if !ok {
-			acc = &volumeAccumulator{summary: Volume{Name: volumeName}}
-			volumeMap[volumeName] = acc
+			volume = &Volume{Name: name}
+			byName[name] = volume
 		}
-		acc.summary.BookCount++
-		acc.summary.TotalPages += book.PageCount
-		acc.summary.ReadPages += view.Inspect().ReadPages
-		if acc.summary.CoverBookID == 0 && book.CoverPath.Valid && strings.TrimSpace(book.CoverPath.String) != "" {
-			acc.summary.CoverBookID = book.ID
-			acc.summary.CoverPath = book.CoverPath
-			acc.summary.UpdatedAt = book.UpdatedAt
-		}
-		if includeBooks {
-			acc.books = append(acc.books, view)
+		volume.BookCount++
+		volume.TotalPages += book.PageCount
+		volume.ReadPages += view.Inspect().ReadPages
+		volume.BookIDs = append(volume.BookIDs, book.ID)
+		if volume.CoverBookID == 0 && book.CoverPath.Valid && strings.TrimSpace(book.CoverPath.String) != "" {
+			volume.CoverBookID = book.ID
 		}
 	}
-	items := make([]Volume, 0, len(volumeMap))
-	for _, acc := range volumeMap {
-		if includeBooks {
-			acc.summary.Books = acc.books
-		}
-		items = append(items, acc.summary)
+	items := make([]Volume, 0, len(byName))
+	for _, volume := range byName {
+		items = append(items, *volume)
 	}
 	sort.Slice(items, func(i, j int) bool {
 		return booksort.CompareLabels(items[i].Name, items[j].Name) < 0

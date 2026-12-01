@@ -12,12 +12,11 @@ import type { SeriesIdentification } from '../../api/generated';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { SeriesSearchModal } from './SeriesSearchModal';
-import type { SearchResult, Series } from './types';
+import { seriesView } from '../../test/fixtures';
+import type { SeriesSearchSubject } from './SeriesSearchModal';
+import type { SearchResult } from './types';
 
-const SERIES: Series = {
-  id: 5, name: 'Title 1', library_id: 1, path: '/lib/Title 1', book_count: 1,
-  title: { String: 'Title 1', Valid: true }, summary: { String: 'Owner summary', Valid: true }, locked_fields: { String: 'title', Valid: true },
-};
+const SERIES = seriesView(5, { name: 'Title 1', title: 'Title 1', summary: 'Owner summary', locked_fields: 'title' });
 
 function result(id: number, title: string): SearchResult {
   return {
@@ -36,7 +35,7 @@ const IDENTIFICATION: SeriesIdentification = {
   excluded_candidates: [{ source: 'bangumi', entry_id: '9', entry_url: 'https://bgm.tv/subject/9', title: '否决过的作品', user_id: 1, excluded_at: '2026-03-01T09:00:00Z', proposal_id: 0 }],
 };
 
-function renderModal(provider: string, selected: SearchResult, onApply = vi.fn(), series: Series = SERIES, onReSearch = vi.fn()) {
+function renderModal(provider: string, selected: SearchResult, onApply = vi.fn(), series: SeriesSearchSubject = SERIES, onReSearch = vi.fn()) {
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <SeriesSearchModal
@@ -86,7 +85,7 @@ describe('SeriesSearchModal 识别口径', () => {
   });
 
   it('previews the title the replaced entry brought as replaced too', () => {
-    renderModal('bangumi', result(7, '怪物'), vi.fn(), { ...SERIES, title: { String: '错的作品', Valid: true } });
+    renderModal('bangumi', result(7, '怪物'), vi.fn(), { ...SERIES, title: '错的作品' });
 
     expect(screen.getByTestId('preview-title').getAttribute('data-outcome')).toBe('fill');
     expect(screen.getByText(/撤换会先撤回原条目带来/)).toBeTruthy();

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"yomifolio/internal/api"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
@@ -150,13 +151,29 @@ func (w *identificationWeb) latestScan(ctx context.Context) int64 {
 }
 
 // series reads the series metadata the series page shows.
-func (w *identificationWeb) series(id int64) database.Series {
+func (w *identificationWeb) series(id int64) api.SeriesView {
 	w.t.Helper()
 	var view struct {
-		Series database.Series `json:"series"`
+		Series api.SeriesView `json:"series"`
 	}
 	w.call("GET", "/api/series/"+strconv.FormatInt(id, 10)+"/context", http.StatusOK, &view)
 	return view.Series
+}
+
+// textOf reads a nullable text field of a view, "" when it is null.
+func textOf(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+// numberOf reads a nullable number field of a view, 0 when it is null.
+func numberOf(v *float64) float64 {
+	if v == nil {
+		return 0
+	}
+	return *v
 }
 
 func TestScanKeepsSourceBackedValuesWhenANewBookBringsComicInfo(t *testing.T) {
@@ -175,10 +192,10 @@ func TestScanKeepsSourceBackedValuesWhenANewBookBringsComicInfo(t *testing.T) {
 	got := web.series(series.ID)
 	// Values the identification brought in, still as recorded, survive; the publisher the owner
 	// changed and the language nobody recorded follow ComicInfo as before.
-	if got.Summary.String != "Source summary" || got.Status.String != "completed" || got.Rating.Float64 != 8.6 || got.Title.String != "Monster" {
+	if textOf(got.Summary) != "Source summary" || textOf(got.Status) != "completed" || numberOf(got.Rating) != 8.6 || textOf(got.Title) != "Monster" {
 		t.Fatalf("source-backed values after the scan: %+v", got)
 	}
-	if got.Publisher.String != "ComicInfo publisher" || got.Language.String != "ja" {
+	if textOf(got.Publisher) != "ComicInfo publisher" || textOf(got.Language) != "ja" {
 		t.Fatalf("values without a matching source record after the scan: %+v", got)
 	}
 	if status := web.identification(series.ID).Status; status != "identified" {
@@ -203,7 +220,7 @@ func TestNewBookNamingAnotherWorkSendsSeriesToRecheck(t *testing.T) {
 		t.Fatalf("identification after a contradicting book: %+v (before %+v)", after, before)
 	}
 	got := web.series(series.ID)
-	if got.Summary.String != "Source summary" || got.Status.String != "completed" || got.Rating.Float64 != 8.6 || got.Title.String != "Monster" || got.BookCount != 2 {
+	if textOf(got.Summary) != "Source summary" || textOf(got.Status) != "completed" || numberOf(got.Rating) != 8.6 || textOf(got.Title) != "Monster" || got.BookCount != 2 {
 		t.Fatalf("series after a contradicting book: %+v", got)
 	}
 

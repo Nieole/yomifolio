@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { SeriesFailedTask } from '../types';
+import type { RunSnapshot } from '../../../api/generated';
 
 interface UseSeriesFailedTasksParams {
   seriesId: string | undefined;
-  setFailedTasks: React.Dispatch<React.SetStateAction<SeriesFailedTask[]>>;
+  setFailedTasks: React.Dispatch<React.SetStateAction<RunSnapshot[]>>;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
 }
@@ -30,7 +30,7 @@ export function useSeriesFailedTasks({ seriesId, setFailedTasks, showToast, t }:
           });
           await throwIfNotOk(res);
           const tasks: unknown = await res.json();
-          setFailedTasks(Array.isArray(tasks) ? (tasks as SeriesFailedTask[]) : []);
+          setFailedTasks(Array.isArray(tasks) ? (tasks as RunSnapshot[]) : []);
         }
       } catch (err) {
         showToast(getApiErrorMessage(err, t('series.toast.retryTaskFailed')), 'error');

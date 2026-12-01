@@ -10,10 +10,11 @@ import { act, renderHook } from '@testing-library/react';
 
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
-import type { SearchResult, Series } from '../types';
+import { seriesView } from '../../../test/fixtures';
+import type { SearchResult } from '../types';
 import { useSeriesScrape } from './useSeriesScrape';
 
-const SERIES: Series = { id: 5, name: 'Title 1', library_id: 1, path: '/lib/Title 1', book_count: 1, locked_fields: { String: '', Valid: false } };
+const SERIES = seriesView(5, { name: 'Title 1' });
 
 const RESULT: SearchResult = {
   Title: '怪物', OriginalTitle: '', Summary: '', Publisher: '', CoverURL: '', Rating: 0, Tags: [], SourceID: 7,

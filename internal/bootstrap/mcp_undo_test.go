@@ -139,7 +139,7 @@ func (w *undoWorld) history() string {
 func TestUndoReversesOnlyWhatItsOperationStillHolds(t *testing.T) {
 	w := openUndoWorld(t, "Title 1", "Title 2")
 	first, second := w.series[0], w.series[1]
-	if got := w.web.series(first); got.Summary.String != "Space journey" || w.links(first) != 1 {
+	if got := w.web.series(first); textOf(got.Summary) != "Space journey" || w.links(first) != 1 {
 		t.Fatalf("identified series %+v links=%d", got, w.links(first))
 	}
 	// An edit of a field the operation did not change neither blocks undo nor is undone by it.
@@ -148,7 +148,7 @@ func TestUndoReversesOnlyWhatItsOperationStillHolds(t *testing.T) {
 	if reverted.Outcome != "changed" || reverted.ParentID != w.ops[first] {
 		t.Fatalf("undo %+v", reverted)
 	}
-	if got := w.web.series(first); got.Summary.Valid || got.Publisher.String != "Owner publisher" || w.links(first) != 0 {
+	if got := w.web.series(first); got.Summary != nil || textOf(got.Publisher) != "Owner publisher" || w.links(first) != 0 {
 		t.Fatalf("undone series %+v links=%d", got, w.links(first))
 	}
 	if again := w.undone("undo-first-again", w.ops[first]); again.Outcome != "no-change" {
@@ -165,7 +165,7 @@ func TestUndoReversesOnlyWhatItsOperationStillHolds(t *testing.T) {
 	if conflict := w.undone("undo-locked", w.ops[second]); conflict.Outcome != "conflict" {
 		t.Fatalf("undo over a locked field %+v", conflict)
 	}
-	if got := w.web.series(second); got.Summary.String != "Space journey" || w.links(second) != 1 {
+	if got := w.web.series(second); textOf(got.Summary) != "Space journey" || w.links(second) != 1 {
 		t.Fatalf("a blocked undo changed the series %+v", got)
 	}
 	w.exec(`UPDATE series SET locked_fields = '' WHERE id = ?`, second)
@@ -178,7 +178,7 @@ func TestUndoReversesOnlyWhatItsOperationStillHolds(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"outcome":"changed"`) {
 		t.Fatalf("owner undo %d %s", rec.Code, rec.Body)
 	}
-	if got := w.web.series(second); got.Summary.Valid || w.links(second) != 0 {
+	if got := w.web.series(second); got.Summary != nil || w.links(second) != 0 {
 		t.Fatalf("owner-undone series %+v", got)
 	}
 }
@@ -209,7 +209,7 @@ func TestUndoFailuresAreDurablePrivateReceipts(t *testing.T) {
 			t.Fatalf("failed field claims a change: %s", encoded)
 		}
 	}
-	if got := w.web.series(series); got.Summary.String != "Space journey" || w.links(series) != 1 {
+	if got := w.web.series(series); textOf(got.Summary) != "Space journey" || w.links(series) != 1 {
 		t.Fatalf("partial undo survived %+v", got)
 	}
 	if original := w.receipt(operation); original.UndoneBy != "" {
@@ -241,7 +241,7 @@ func TestUndoFailuresAreDurablePrivateReceipts(t *testing.T) {
 	if replay := w.undone("undo-storage-failure", operation); replay.ID != failed.ID || replay.Outcome != "failed" || !replay.Replayed || replay.Applied {
 		t.Fatalf("replay %+v", replay)
 	}
-	if got := w.web.series(series); got.Summary.String != "Space journey" {
+	if got := w.web.series(series); textOf(got.Summary) != "Space journey" {
 		t.Fatalf("replay wrote metadata %+v", got)
 	}
 	if _, changed := w.undo("undo-storage-failure", w.ops[w.series[1]]); !changed.IsError {
@@ -284,7 +284,7 @@ func TestUndoFailuresAreDurablePrivateReceipts(t *testing.T) {
 	if original := w.receipt(operation); succeeded == "" || original.UndoneBy != succeeded {
 		t.Fatalf("the failure hid the successful undo %+v", original)
 	}
-	if got := w.web.series(series); got.Summary.Valid || w.links(series) != 0 {
+	if got := w.web.series(series); got.Summary != nil || w.links(series) != 0 {
 		t.Fatalf("undone series %+v", got)
 	}
 

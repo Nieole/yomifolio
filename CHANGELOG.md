@@ -13,6 +13,7 @@
 - 系列识别相关的错误提示（待人工页的各项决定、系列详情页的识别页签、手动搜索挑中条目、证据包预取）随界面语言显示，参数不合法、请求格式不对时提示一致；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文。预取被拒绝时提示原因（如资料库暂时不可用）。
 - 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页会自己刷新，新书直接出现，不用手动刷新页面。
 - 网络断开又恢复后，书架和系列页会自己刷新一次，补上断线期间别人或后台做的改动。
+- 系列页的书序与分卷改用服务端的结果，与阅读器一致：从系列页点开一本、读完翻到下一本不再跳顺序，阅读器顶栏的卷内列表与系列页的分卷相同。部分系列在系列页上的顺序与分卷会因此变化：卷名用「巻」的系列按卷号排（「第二巻 / 第十巻 / 第十二巻」）；书名开头方括号里的年份（如「[2019] Title 10」）不参与排序；文件名里取不到序号的书按标题里的序号排（标题为「第3话」的书排在第 2 话与第 4 话之间，不再排到最后）；卷名只差首尾空格的书归为同一卷。
 
 **`/api` 脚本**
 
@@ -20,6 +21,7 @@
 - 识别接口（`/api/identification/…`）的错误一律带稳定的 `code`，如 `invalid_id`、`invalid_body`、`invalid_query`、`series_not_found`、`not_pending`；`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案，脚本请按 `code` 分支。意外错误只回 500 `{"code":"internal"}`，不再带 `error`。
 - `POST /api/identification/prefetch` 与 `POST /api/identification/series/{id}/research` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体不变。
 - 浏览器用的 `/api` JSON 接口收到 `0` 或负数的路径 ID 时一律回 `400`，此前多为 `404` 或空结果。Mihon、OPDS 与页图、封面、下载等二进制接口照旧。
+- `GET /api/series/{id}/context` 的书只剩 `id`、`series_id`、`name`、`title`、`volume`、`page_count`、`last_read_page`、`is_read` 与取代 `cover_path` 的 `has_cover`，不再带资料库 ID、路径、大小、修改时间、哈希与指纹、`summary`、`number`、`sort_number`、`cover_locked`、`last_read_at`、`created_at`、`updated_at`。空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`（书的 `title`、`last_read_page`，系列的 `title`、`summary`、`publisher`、`status`、`rating`、`language`、`locked_fields`）。每卷新增按书序排列的 `book_ids`，没有封面时 `cover_book_id` 为 `null`，去掉 `cover_path` 与 `updated_at`；标签只剩 `id`、`name`，作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`。系列不存在时回 404 `{"code":"series_not_found"}`，`error` 随界面语言。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

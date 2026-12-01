@@ -1,4 +1,4 @@
-import type { Book, SeriesContinue } from '../types';
+import type { BookView, SeriesContinue } from '../../../api/generated';
 
 export interface ContinueCta {
   bookId: number;
@@ -8,7 +8,7 @@ export interface ContinueCta {
   bookLabel: string;
 }
 
-export function buildContinueCta(continueInfo: SeriesContinue | null, books: Book[]): ContinueCta | null {
+export function buildContinueCta(continueInfo: SeriesContinue | null, books: BookView[]): ContinueCta | null {
   if (!continueInfo) return null;
   const bookId = continueInfo.next_unread_book_id || continueInfo.last_read_book_id;
   if (!bookId) return null;
@@ -20,7 +20,7 @@ export function buildContinueCta(continueInfo: SeriesContinue | null, books: Boo
     page,
     totalPages,
     volumeLabel: book?.volume?.trim() || undefined,
-    bookLabel: book?.title?.Valid && book.title.String ? book.title.String : book?.name || '',
+    bookLabel: book?.title || book?.name || '',
   };
 }
 

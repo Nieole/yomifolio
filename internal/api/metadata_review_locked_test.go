@@ -135,7 +135,7 @@ func inboxPage(t *testing.T, controller *apiFixture) metadataReviewInboxResponse
 }
 
 // lockedBadges 数 diff 面板上会画出锁标记的字段。
-func lockedBadges(fields []metadataReviewFieldView) int64 {
+func lockedBadges(fields []MetadataReviewFieldView) int64 {
 	var count int64
 	for _, field := range fields {
 		if field.Locked {

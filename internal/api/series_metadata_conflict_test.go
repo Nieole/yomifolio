@@ -17,8 +17,7 @@ import (
 // seriesMetadataVersionOf 走 GET /context 读出这一刻的元数据版本，即用户打开编辑器时手里那份。
 func seriesMetadataVersionOf(t *testing.T, controller *apiFixture, seriesID int64) string {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.reader.getSeriesContext(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/context", nil, "seriesId", strconv.FormatInt(seriesID, 10)))
+	rec := serveReaderSeriesViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(seriesID, 10)+"/context", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected series context 200, got %d", rec.Code)
 	}
