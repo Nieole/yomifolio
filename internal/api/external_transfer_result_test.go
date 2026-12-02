@@ -3,8 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,9 +40,8 @@ func TestExternalTransferHTTPAcceptedRunPreservesPartialCommitAndCoverage(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	params := map[string]string{"libraryId": strconv.FormatInt(lib.ID, 10), "sessionId": session.SessionID}
-	rec := httptest.NewRecorder()
-	c.families.disk.transferToExternalLibrary(rec, requestWithRouteParams(http.MethodPost, "/transfer", body, params))
+	sessionPath := fmt.Sprintf("/api/libraries/%d/external-libraries/session/%s", lib.ID, session.SessionID)
+	rec := asAdmin(t, c, http.MethodPost, sessionPath+"/transfer", body)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("launch=%d %s", rec.Code, rec.Body.String())
 	}
@@ -50,8 +49,7 @@ func TestExternalTransferHTTPAcceptedRunPreservesPartialCommitAndCoverage(t *tes
 	if run.Status != "failed" || run.MessageParams["success"] != "1" || run.MessageParams["failed"] != "1" || run.MessageParams["committed_book_ids"] != strconv.FormatInt(book.ID, 10) || run.Current != 1 {
 		t.Fatalf("actual run=%+v", run)
 	}
-	rec = httptest.NewRecorder()
-	c.families.disk.getExternalLibrarySession(rec, requestWithRouteParams(http.MethodGet, "/session", nil, params))
+	rec = asAdmin(t, c, http.MethodGet, sessionPath, nil)
 	var coverage struct {
 		MatchedBooks int `json:"matched_books"`
 	}

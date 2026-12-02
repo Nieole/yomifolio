@@ -24,6 +24,7 @@
 - 从资料库书架对系列发起刮削时，弹窗按这个系列锁定的字段处理，锁定的字段不再被当成可改；此前书架读错了系列详情，锁定在书架发起的刮削里不生效。
 - 书架、系列短评与标签管理页读取失败时，提示随界面语言显示，不再附带「Failed to fetch series」这类英文原文；保存短评时评分越界的提示同样随界面语言。
 - KOReader 设置页与 MCP 设置页（凭据、操作记录）的错误提示随界面语言显示，并说明原因：新建 KOReader 账号时提示用户名不能为空或已存在，账号操作失败时提示账号已不存在；另一个标签页先保存了 KOReader 设置时提示「设置已在别处保存过」，改动留在页面上；MCP 凭据设置无效、凭据已不存在或操作记录找不到时各自说明，不再是英文句子。
+- 资料库路径迁移、恢复自动处理与外部库的每种失败都有随界面语言的说明，不再落到通用的「操作失败」：确认迁移或恢复被拒时说明原因（如检查后文件、记录或设置已变化，需先接受文件异常，相关读取或工作尚未退出，检查尚未完成），发起检查被拒时说明原因（如这个资料库已经排着一次检查、资料库暂时不可用）；外部库扫描或传输失败时说明原因（如目录不存在、不是绝对路径、与资料库重叠、会话已失效、仍在扫描）。服务端出了意料之外的错，提示说的是哪项操作失败。
 
 **`/api` 脚本**
 
@@ -57,6 +58,10 @@
   - 短评的 `updated_at` 总在，没写过短评时为 `null`；`DELETE /api/series/{id}/review` 由 `{"status":"ok"}` 改为回删除后的短评（`exists: false`）。评分越界回 400 `invalid_rating`。
   - 拒绝：`libraryId` 缺失或不是整数、识别状态不认得、全局搜索的 `target` 或 `limit` 不合法回 400 `invalid_query`；非管理员按识别状态筛选回 403 `admin_required`；系列不存在回 404 `series_not_found`；全局搜索的游标接不上照旧回 400 `invalid_search_cursor`。
 - 删除 `GET /api/series/{libraryId}`（按资料库列出全部系列，网页端已不再调用）；书架按页读 `GET /api/series/search?libraryId=…`。
+- 迁移、恢复与外部库接口（`/api/libraries/{id}/relocation-…`、`/api/relocation-plans/…`、`/api/relocation-operations/…`、`/api/libraries/{id}/external-libraries/session…`）的错误一律带 `code`，`error` 随界面语言。原有的 `relocation_check_queued`、`relocation_conflict`、`relocation_stale_plan`、`relocation_anomalies_require_confirmation`、`relocation_plan_not_ready` 不变；新增 `relocation_not_found`（404，计划、操作或资料库不存在，此前没有 `code`）、`restoration_check_not_found`（404）、`relocation_target_required`（400）、`external_session_not_found`（404）、`external_session_not_ready`（409）、`external_path_required`、`external_path_invalid`、`external_path_missing`、`external_path_unreadable`、`external_series_required`、`external_too_many_series`（均为 400，此前没有 `code`，不存在的路径等还带服务端错误原文）与 `library_not_found`（404，此前为 400）。`relocation_persistence_failed` 取消，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`；计划明细的 `kind`、`offset`、`limit` 与覆盖查询的 `ids` 不合法回 400 `invalid_query`，此前 `offset`、`limit` 不合法时按默认值处理。同类扫描或传输已在运行回 409 `task_already_running`，此前 409 没有 `code`。
+- 建外部库会话时，目录与资料库重叠（`external_root_overlap`）或目录边界无法安全解析（`external_root_unresolvable`）由 `400` 改为 `409`，与传输相同。
+- 外部库传输（`POST /api/libraries/{id}/external-libraries/session/{sessionId}/transfer`）不论有没有书要复制都回 `202`，此前所选系列已全部在外部库时回 `200`。响应体去掉英文 `message`，改用 `outcome` 区分：`queued`（带 `task_key`）或 `already_present`（不带 `task_key`）。
+- 迁移保护（`GET /api/libraries/{id}/relocation-restoration` 的 `protection`，以及计划里的 `protection`）不再带 `facts_digest`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

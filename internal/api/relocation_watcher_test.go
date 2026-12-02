@@ -3,12 +3,11 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,8 +73,7 @@ func TestRelocationKeepsIndependentNestedLibraryWatching(t *testing.T) {
 				c.runtime.Watcher = c.watcher
 				c.watcher.Start()
 				body, _ := json.Marshal(map[string]string{"source_root": filepath.Clean(strings.Replace(lib.Path, "/SOURCE", "/source", 1)), "target_root": target})
-				rec := httptest.NewRecorder()
-				c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+				rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 				var started RelocationPlan
 				if err = json.Unmarshal(rec.Body.Bytes(), &started); err != nil || rec.Code != http.StatusAccepted {
 					t.Fatalf("check explicit native source root: %d %s %v", rec.Code, rec.Body.String(), err)

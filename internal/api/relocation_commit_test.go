@@ -55,8 +55,7 @@ func TestRelocationCommitPreservesIdentityAndReadsNewLocation(t *testing.T) {
 	if plan.BlockerCount != 0 || plan.AnomalyCount != 0 {
 		t.Fatalf("preview: %+v", plan)
 	}
-	rec := httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(plan.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(`{}`))
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("commit: %d %s", rec.Code, rec.Body.String())
 	}
@@ -71,8 +70,7 @@ func TestRelocationCommitPreservesIdentityAndReadsNewLocation(t *testing.T) {
 			t.Fatalf("operation did not finish: %+v", result)
 		default:
 		}
-		rec = httptest.NewRecorder()
-		c.families.relocation.getRelocationOperation(rec, requestWithRouteParam(http.MethodGet, "/api/relocation-operations/1", nil, "operationId", strconv.FormatInt(result.ID, 10)))
+		rec = asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-operations/%d", result.ID), nil)
 		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("get operation: %d %s %v", rec.Code, rec.Body.String(), err)
 		}
@@ -475,8 +473,7 @@ func TestRelocationBlocksNewConflictingLibraryRootsUntilEffectsFinish(t *testing
 
 func submitRelocation(t *testing.T, c *apiFixture, planID int64) RelocationOperation {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(planID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", planID), []byte(`{}`))
 	var op RelocationOperation
 	if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("submit: %d %s %v", rec.Code, rec.Body.String(), err)
@@ -517,8 +514,7 @@ func TestRelocationCommitRejectsChangedConfirmationFacts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			rec := httptest.NewRecorder()
-			c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(plan.ID, 10)))
+			rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(`{}`))
 			if rec.Code != http.StatusAccepted {
 				t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
 			}
@@ -567,8 +563,7 @@ func awaitRelocationOperation(t *testing.T, c *apiFixture, id int64) RelocationO
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
 	for {
-		rec := httptest.NewRecorder()
-		c.families.relocation.getRelocationOperation(rec, requestWithRouteParam(http.MethodGet, "/api/relocation-operations/1", nil, "operationId", strconv.FormatInt(id, 10)))
+		rec := asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-operations/%d", id), nil)
 		var op RelocationOperation
 		if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("result: %d %s %v", rec.Code, rec.Body.String(), err)

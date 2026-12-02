@@ -34,7 +34,7 @@ export interface SavedSmartFilter {
   createdAt: string;
 }
 
-export type { ExternalSession, ExternalSeriesStatus, ExternalSessionCreateResponse } from '../../features/external-library/types';
+export type { ExternalSession, ExternalSeriesCoverage } from '../../api/generated';
 
 export const DEFAULT_PAGE_SIZE = 30;
 export const PAGINATION_MODE_KEY_PREFIX = 'lib_pagination_mode_';

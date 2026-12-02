@@ -1822,11 +1822,7 @@ func TestExternalLibraryScanAndTransferFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal create external session payload failed: %v", err)
 	}
-	createReq := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session", createPayload, map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-	})
-	createRec := httptest.NewRecorder()
-	controller.families.disk.createExternalLibrarySession(createRec, createReq)
+	createRec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session", lib.ID), createPayload)
 	if createRec.Code != http.StatusAccepted {
 		t.Fatalf("expected create external session 202, got %d body=%s", createRec.Code, createRec.Body.String())
 	}
@@ -1856,12 +1852,7 @@ func TestExternalLibraryScanAndTransferFlow(t *testing.T) {
 		t.Fatalf("expected session ready, got %+v", session)
 	}
 
-	seriesReq := requestWithRouteParams(http.MethodGet, "/api/libraries/1/external-libraries/session/s/series?ids="+strconv.FormatInt(series.ID, 10), nil, map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-		"sessionId": session.SessionID,
-	})
-	seriesRec := httptest.NewRecorder()
-	controller.families.disk.getExternalLibrarySeries(seriesRec, seriesReq)
+	seriesRec := asAdmin(t, controller, http.MethodGet, fmt.Sprintf("/api/libraries/%d/external-libraries/session/%s/series?ids=%d", lib.ID, session.SessionID, series.ID), nil)
 	if seriesRec.Code != http.StatusOK {
 		t.Fatalf("expected series coverage 200, got %d body=%s", seriesRec.Code, seriesRec.Body.String())
 	}
@@ -1874,23 +1865,16 @@ func TestExternalLibraryScanAndTransferFlow(t *testing.T) {
 		t.Fatalf("unexpected coverage: %+v", coverage)
 	}
 
-	transferReq := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session/s/transfer", []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`), map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-		"sessionId": session.SessionID,
-	})
-	transferRec := httptest.NewRecorder()
-	controller.families.disk.transferToExternalLibrary(transferRec, transferReq)
+	transferRec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session/%s/transfer", lib.ID, session.SessionID), []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`))
 	if transferRec.Code != http.StatusAccepted {
 		t.Fatalf("expected transfer queued 202, got %d body=%s", transferRec.Code, transferRec.Body.String())
 	}
-	var transferResp struct {
-		TaskKey string `json:"task_key"`
-	}
+	var transferResp ExternalTransferStart
 	if err := json.NewDecoder(transferRec.Body).Decode(&transferResp); err != nil {
 		t.Fatalf("decode transfer response failed: %v", err)
 	}
-	if transferResp.TaskKey == "" {
-		t.Fatal("expected task_key in transfer response")
+	if transferResp.Outcome != ExternalTransferQueued || transferResp.TaskKey == "" || transferResp.MissingBooks != 1 || transferResp.ExistingBooks != 1 {
+		t.Fatalf("transfer answered %+v, want queued with a task key", transferResp)
 	}
 
 	// A committed file can precede the session coverage refresh. Await the admitted
@@ -1943,11 +1927,7 @@ func TestExternalLibraryScanIgnoreExtensionOption(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal create external session payload failed: %v", err)
 		}
-		req := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session", body, map[string]string{
-			"libraryId": strconv.FormatInt(lib.ID, 10),
-		})
-		rec := httptest.NewRecorder()
-		controller.families.disk.createExternalLibrarySession(rec, req)
+		rec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session", lib.ID), body)
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("expected create external session 202, got %d body=%s", rec.Code, rec.Body.String())
 		}
@@ -1996,23 +1976,19 @@ func TestExternalLibraryScanIgnoreExtensionOption(t *testing.T) {
 		t.Fatalf("unexpected ignore-extension coverage: %+v", ignoreCoverage)
 	}
 
-	transferReq := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session/s/transfer", []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`), map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-		"sessionId": ignoreSession.SessionID,
-	})
-	transferRec := httptest.NewRecorder()
-	controller.families.disk.transferToExternalLibrary(transferRec, transferReq)
-	if transferRec.Code != http.StatusOK {
-		t.Fatalf("expected transfer to be skipped with 200, got %d body=%s", transferRec.Code, transferRec.Body.String())
+	transferRec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session/%s/transfer", lib.ID, ignoreSession.SessionID), []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`))
+	if transferRec.Code != http.StatusAccepted {
+		t.Fatalf("expected the transfer answered 202 like any start, got %d body=%s", transferRec.Code, transferRec.Body.String())
 	}
-	var transferResp struct {
-		MissingBooks int `json:"missing_books"`
-	}
+	var transferResp map[string]any
 	if err := json.NewDecoder(transferRec.Body).Decode(&transferResp); err != nil {
 		t.Fatalf("decode transfer response failed: %v", err)
 	}
-	if transferResp.MissingBooks != 0 {
-		t.Fatalf("expected no missing books when ignoring extension, got %+v", transferResp)
+	if transferResp["outcome"] != "already_present" || transferResp["missing_books"] != float64(0) || transferResp["existing_books"] != float64(1) {
+		t.Fatalf("expected nothing to copy when ignoring extension, got %+v", transferResp)
+	}
+	if _, queued := transferResp["task_key"]; queued {
+		t.Fatalf("a transfer with nothing to copy names a run: %+v", transferResp)
 	}
 }
 

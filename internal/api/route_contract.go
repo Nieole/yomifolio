@@ -37,11 +37,7 @@ type BrowserContract struct {
 // unmigratedRefusalCodes are the refusal codes handlers outside the adapter still write by hand, so
 // the frontend may branch on them. A family that migrates moves its codes into its refusal table;
 // the list ends empty.
-var unmigratedRefusalCodes = []string{
-	"external_root_overlap", "external_root_unresolvable",
-	"relocation_anomalies_require_confirmation", "relocation_check_queued", "relocation_conflict",
-	"relocation_persistence_failed", "relocation_plan_not_ready", "relocation_stale_plan",
-}
+var unmigratedRefusalCodes = []string{}
 
 // Contract reads the browser contract off the typed routes, without any dependency.
 func Contract() BrowserContract {
@@ -83,6 +79,8 @@ func mountTypedFamilies(r chi.Router) {
 	r.Route("/api", func(r chi.Router) {
 		(*administrationHTTP)(nil).mountIdentification(r)
 		(*libraryHTTP)(nil).mountLibraries(r)
+		(*relocationHTTP)(nil).mountRelocation(r)
+		(*diskHTTP)(nil).mountExternalLibraries(r)
 		(*administrationHTTP)(nil).mountSession(r)
 		(*administrationHTTP)(nil).mountAccounts(r)
 		(*administrationHTTP)(nil).mountSettings(r)

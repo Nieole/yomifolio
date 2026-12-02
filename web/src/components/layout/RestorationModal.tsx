@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationDetails, RelocationOperation, RelocationPlan, RelocationRestoration, RunLive, RunSnapshot } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -28,6 +28,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // error is a message key, or a refusal already in the interface language; t passes the latter through.
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const [history, setHistory] = useState(false);
@@ -170,7 +171,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
         }
         setFacts(current); setPlan(check); setStale(false);
       },
-      onError: () => setError('restoration.checkError'),
+      onError: (err) => setError(getApiErrorMessage(err, 'restoration.checkError')),
       onSettled: () => setSubmitting(false),
     });
   };
@@ -195,8 +196,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
         if (data.status === 'completed') completed.current?.();
       },
       onError: (err) => {
-        const code = errorCode(err);
-        resetConsent(); setStale(true); setError(code ? `restoration.error.${code}` : 'restoration.releaseError');
+        resetConsent(); setStale(true); setError(getApiErrorMessage(err, 'restoration.releaseError'));
       },
       onSettled: () => setSubmitting(false),
     });
@@ -225,7 +225,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     <div className="space-y-5 text-gray-300">
       <p className="font-medium text-white">{library.name}</p>
       {loading && <p role="status">{t('common.loading')}</p>}
-      {error && <p role="alert" className="text-red-300">{t(error, undefined, t('restoration.releaseError'))}</p>}
+      {error && <p role="alert" className="text-red-300">{t(error)}</p>}
       {!loading && !facts?.protection && !operation && <p>{t('restoration.notProtected')}</p>}
       {facts?.protection && <section className={modalSectionClass}>
         {operation?.status !== 'completed' && <p className="font-medium text-amber-200">{t('relocation.protection.active')}</p>}
@@ -240,7 +240,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
         <p className="mt-2 text-sm text-amber-200">{t(stale || (facts?.protection && plan.protection_id !== facts.protection.operation_id) ? 'restoration.stale' : 'restoration.checkOnly')}</p>
         <a href="/ops?tab=tasks" className="mt-2 inline-block text-sm text-komgaPrimary">{t('relocation.taskCenter')}</a>
       </section>}
-      {operation && <section className={modalSectionClass} role="status"><p className="font-medium text-white">{t(operation.status === 'completed' ? 'restoration.completed' : operation.status === 'paths_committed' ? 'restoration.recovering' : `relocation.operation.${operation.status}`)}</p>{operation.code && <p className="mt-2 text-sm text-amber-200">{t(`restoration.error.${operation.code}`, undefined, t('restoration.releaseError'))}</p>}</section>}
+      {operation && <section className={modalSectionClass} role="status"><p className="font-medium text-white">{t(operation.status === 'completed' ? 'restoration.completed' : operation.status === 'paths_committed' ? 'restoration.recovering' : `relocation.operation.${operation.status}`)}</p>{operation.code && <p className="mt-2 text-sm text-amber-200">{t(`restoration.outcome.${operation.code}`, undefined, t('restoration.releaseError'))}</p>}</section>}
       {(plan || facts?.accepted) && <section className={modalSectionClass}>
         <div className="flex gap-3"><button type="button" aria-pressed={!history} className={modalGhostButtonClass} onClick={() => { setHistory(false); setOffset(0); }}>{t('restoration.currentDetails')}</button>{facts?.accepted && <button type="button" aria-pressed={history} className={modalGhostButtonClass} onClick={() => { setHistory(true); setOffset(0); }}>{t('restoration.historicalDetails')}</button>}</div>
         <label className="mt-3 block text-sm">{t('restoration.detailKind')}<select className={control} value={kind} onChange={(event) => { setKind(event.target.value); setOffset(0); }}><option value="anomaly">{t('relocation.anomalies')}</option><option value="blocker">{t('relocation.blockers')}</option></select></label>

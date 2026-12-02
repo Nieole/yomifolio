@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Heart, ImageIcon, RefreshCw, Sparkles } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { SeriesListItem } from '../../api/generated';
-import type { ExternalSeriesStatus, ViewMode } from './types';
+import type { ExternalSeriesCoverage, ViewMode } from './types';
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 
 interface LibraryCardProps {
@@ -22,7 +22,7 @@ interface LibraryCardProps {
   onCloseScrapeMenu: () => void;
   onChooseScrapeProvider: (series: SeriesListItem, provider: string) => void;
   scrapeProviders?: ScrapeProvider[];
-  externalStatus?: ExternalSeriesStatus;
+  externalStatus?: ExternalSeriesCoverage;
   externalSessionActive: boolean;
   // canManage 为假时不渲染刮削/重扫/收藏：三者在后端都是管理员专属（收藏写的是 series 表的
   // is_favorite，是站点级标记而非每用户收藏）。已收藏仍以一个静态心形标出来，只是点不动。
