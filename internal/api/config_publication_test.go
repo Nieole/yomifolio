@@ -64,8 +64,7 @@ func TestPendingDatabaseSettingDoesNotRedirectActualTrashTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	c.families.removal.removeBooks(rec, requestWithRouteParam(http.MethodPost, "/remove", body, "", ""))
+	rec := c.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/books/remove", bytes.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("remove=%d %s", rec.Code, rec.Body.String())
 	}

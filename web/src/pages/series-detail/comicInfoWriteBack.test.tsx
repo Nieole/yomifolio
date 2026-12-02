@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守系列详情页的 ComicInfo 写回：确认后才发请求，整系列写回按服务端的计数提示，单本写回与失败各有提示。
+ * 守系列详情页的 ComicInfo 写回：确认后才发请求，整系列写回在后台开跑并按服务端给的本数提示，单本写回与失败各有提示。
  * 判据渲染真的页面与真的 AuthProvider，只替掉 HTTP。
  */
 
@@ -16,6 +16,7 @@ import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
 import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
 import { bookView, seriesContext } from '../../test/fixtures';
+import { refusal } from '../../test/libraryFixtures';
 import SeriesDetailPage from './index';
 
 const CONTEXT = seriesContext(1, { series: { name: '测试系列' }, books: [bookView(11)] });
@@ -73,14 +74,14 @@ afterEach(() => {
 });
 
 describe('系列详情的 ComicInfo 写回', () => {
-  it('整系列写回在确认后发出，并按服务端的计数提示', async () => {
+  it('整系列写回在确认后发出，并提示后台开始写回几本', async () => {
     const stub = await renderPage();
-    stub.on('POST', '/api/series/1/comicinfo', { written: 3, skipped: 1, failed: 0 });
+    stub.on('POST', '/api/series/1/comicinfo', jsonResponse({ run_id: 9, task_key: 'write_comicinfo_series_1', total: 3 }, { status: 202 }));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.writeComicInfo'] }));
 
-    expect(await screen.findByText('写入完成：3 成功 · 1 跳过 · 0 失败')).toBeTruthy();
+    expect(await screen.findByText('已在后台开始写回 3 本的 ComicInfo，进度见任务中心')).toBeTruthy();
     expect(stub.requests('POST', '/api/series/1/comicinfo')).toHaveLength(1);
   });
 
@@ -95,17 +96,17 @@ describe('系列详情的 ComicInfo 写回', () => {
 
   it('整系列写回被拒时提示服务端给的原因', async () => {
     const stub = await renderPage();
-    stub.on('POST', '/api/series/1/comicinfo', jsonResponse({ error: '归档只读' }, { status: 500 }));
+    stub.on('POST', '/api/series/1/comicinfo', jsonResponse(refusal('task_already_running', '同样的任务已在运行'), { status: 409 }));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.writeComicInfo'] }));
 
-    expect(await screen.findByText('归档只读')).toBeTruthy();
+    expect(await screen.findByText('同样的任务已在运行')).toBeTruthy();
   });
 
   it('单本写回打到这本书的端点并提示完成', async () => {
     const stub = await renderPage();
-    stub.on('POST', '/api/books/11/comicinfo', {});
+    stub.on('POST', '/api/books/11/comicinfo', { book_id: 11 });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     openBookMenu();
 

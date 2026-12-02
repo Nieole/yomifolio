@@ -45,6 +45,7 @@ var unions = []reflect.Type{
 	reflect.TypeOf(reading.SyncStatus("")),
 	reflect.TypeOf(api.SeriesRelationOutcome("")),
 	reflect.TypeOf(organize.FranchiseStatus("")),
+	reflect.TypeOf(api.ScrapeOutcome("")),
 	reflect.TypeOf(organize.CollectionViewKind("")),
 }
 

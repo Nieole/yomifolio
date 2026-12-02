@@ -1292,7 +1292,7 @@ export const messages: MessageCatalog = {
     'series.header.exportComicInfo': 'Export ComicInfo.zip for this series',
     'series.header.writeComicInfo': 'Write ComicInfo into all archives',
     'series.header.writeComicInfoConfirm': 'This merges metadata into the ComicInfo.xml inside every writable archive (cbz/zip) in this series. Only fields this app manages are overwritten; every other field in the archive is kept. rar/cbr are skipped, the write cannot be undone and no backup is kept. Continue?',
-    'series.header.writeComicInfoDone': 'Done: {{written}} written · {{skipped}} skipped · {{failed}} failed',
+    'series.header.writeComicInfoStarted': 'one=Writing ComicInfo into {{count}} book in the background; see the task center for progress|other=Writing ComicInfo into {{count}} books in the background; see the task center for progress',
     'series.header.openDirectory': 'Open system directory',
     'series.header.rescan': 'Rescan this series',
     'series.header.scrape': 'Scrape metadata',

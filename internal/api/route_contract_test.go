@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 36
+const unmigratedCeiling = 18
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -39,36 +39,18 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/ai-grouping/reviews/{reviewId}/collections/{collectionId}/apply":  true,
 	"POST /api/ai-grouping/reviews/{reviewId}/collections/{collectionId}/reject": true,
 	"POST /api/ai-grouping/reviews/{reviewId}/reject":                            true,
-	"POST /api/books/{bookId}/comicinfo":                                         true,
-	"POST /api/books/{bookId}/cover":                                             true,
-	"POST /api/books/{bookId}/cover/upload":                                      true,
-	"GET /api/books/duplicates":                                                  true,
-	"POST /api/books/remove":                                                     true,
 	"POST /api/libraries/{libraryId}/ai-grouping":                                true,
-	"GET /api/metadata/providers":                                                true,
 	"GET /api/metadata/reviews":                                                  true,
 	"POST /api/metadata/reviews/bulk-apply":                                      true,
 	"POST /api/metadata/reviews/bulk-reject":                                     true,
 	"POST /api/metadata/reviews/{reviewId}/apply":                                true,
 	"POST /api/metadata/reviews/{reviewId}/reject":                               true,
-	"GET /api/metadata/search":                                                   true,
 	"GET /api/reviews/inbox":                                                     true,
 	"GET /api/reviews/inbox/summary":                                             true,
 	"POST /api/series/bulk-edit":                                                 true,
 	"POST /api/series/bulk-update":                                               true,
-	"PUT /api/series/info/{seriesId}":                                            true,
-	"POST /api/series/{seriesId}/comicinfo":                                      true,
-	"PUT /api/series/{seriesId}/custom-fields":                                   true,
 	"GET /api/series/{seriesId}/metadata-review":                                 true,
-	"POST /api/series/{seriesId}/open-dir":                                       true,
-	"POST /api/series/{seriesId}/rescan":                                         true,
-	"POST /api/series/{seriesId}/scrape":                                         true,
-	"POST /api/series/{seriesId}/scrape-apply":                                   true,
-	"GET /api/series/{seriesId}/scrape-search":                                   true,
 	"POST /api/system/rebuild-franchises":                                        true,
-	"DELETE /api/tags/{tagId}":                                                   true,
-	"PATCH /api/tags/{tagId}":                                                    true,
-	"POST /api/tags/{tagId}/merge":                                               true,
 }
 
 func routeKey(method, pattern string) string { return method + " " + pattern }

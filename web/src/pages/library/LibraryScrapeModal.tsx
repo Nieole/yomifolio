@@ -32,7 +32,7 @@ export function LibraryScrapeModal({ scraping, providers }: LibraryScrapeModalPr
       onSearchQueryChange={scraping.setScrapeModalSearchQuery}
       onReSearch={scraping.reSearch}
       onSelectMetadata={scraping.setSelectedScrapeResult}
-      onApplyMetadata={(metadata) => scraping.applyScrape(metadata as unknown as Record<string, unknown>)}
+      onApplyMetadata={(metadata) => void scraping.applyScrape(metadata)}
     />
   );
 }

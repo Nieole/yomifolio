@@ -210,7 +210,7 @@ func (b *BangumiProvider) SearchMetadata(ctx context.Context, title string, limi
 			decErr := json.NewDecoder(resp.Body).Decode(&result)
 			resp.Body.Close()
 			if decErr != nil {
-				return nil, 0, fmt.Errorf("bangumi: failed to decode response: %w", decErr)
+				return nil, 0, malformedAnswer(fmt.Errorf("bangumi: failed to decode response: %w", decErr))
 			}
 			break
 		}
@@ -236,7 +236,7 @@ func (b *BangumiProvider) SearchMetadata(ctx context.Context, title string, limi
 		}
 
 		safeBody := logUpstreamFailure(ctx, "Bangumi API error", status, respBody, "", "url", apiUrl)
-		return nil, 0, fmt.Errorf("bangumi: API returned status %d: %s", status, safeBody)
+		return nil, 0, &StatusError{Provider: "bangumi", Status: status, Body: safeBody}
 	}
 
 	if len(result.Data) == 0 {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { csrfHeaders, errorBody, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
-import type { AuthorView, SeriesLinkView, SeriesView, TagUsageView, TagView } from '../../api/generated';
+import type { AuthorView, SeriesLinkView, SeriesView, TagUsageView, TagView, UpdateSeriesRequest } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 import { SERIES_AND_READING_LIST_AREAS } from '../../session/refreshScopes';
@@ -140,18 +140,18 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
         body: JSON.stringify({
-          title: editForm.title,
-          summary: editForm.summary,
-          publisher: editForm.publisher,
-          status: editForm.status,
-          rating: editForm.rating,
-          language: editForm.language,
+          title: editForm.title ?? '',
+          summary: editForm.summary ?? '',
+          publisher: editForm.publisher ?? '',
+          status: editForm.status ?? '',
+          rating: editForm.rating ?? 0,
+          language: editForm.language ?? '',
           locked_fields: Array.from(lockedFields).join(','),
           tags: editForm.tagsInput,
           authors: editForm.authorsInput,
           links: editForm.linksInput,
           expected_version: expectedVersion,
-        }),
+        } satisfies UpdateSeriesRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
@@ -170,12 +170,12 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       }
     } catch (err) {
       if (activeScope.current !== scope) return;
-      // 409：编辑期间服务端被别的途径写过（刮削应用了提案、另一个标签页保存、另一个用户改了）。
+      // 编辑期间服务端被别的途径写过（刮削应用了提案、另一个标签页保存、另一个用户改了）。
       // 弹窗与用户敲进去的内容一律不动——保存没成功，输入就不该消失；把服务端给的最新版本记为
       // 新基线，用户看过提示后再点一次保存即以自己这份为准。
-      if (err instanceof HttpError && err.status === 409) {
-        const current = errorBody(err)?.current_version;
-        if (typeof current === 'string' && current) formVersionRef.current = current;
+      const conflict = refusalDetail(err, 'series_metadata_changed');
+      if (conflict) {
+        if (conflict.current_version) formVersionRef.current = conflict.current_version;
         setHasConflict(true);
         showToast(t('series.toast.saveConflict'), 'error');
         return;

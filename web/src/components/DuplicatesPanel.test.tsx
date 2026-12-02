@@ -11,16 +11,14 @@ import { afterEach, expect, it } from 'vitest';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { duplicateBook, duplicateGroup } from '../test/fixtures';
 import { DuplicatesPanel } from './DuplicatesPanel';
 import { ToastProvider } from './ToastProvider';
 
-const GROUP = {
-  file_hash: 'abcdef0123456789',
-  books: [
-    { id: 11, name: '第1卷.cbz', path: '/a/第1卷.cbz', size: 2048, page_count: 20, series_name: '甲' },
-    { id: 12, name: '第1卷 (1).cbz', path: '/b/第1卷 (1).cbz', size: 2048, page_count: 20, series_name: '甲' },
-  ],
-};
+const GROUP = duplicateGroup('abcdef0123456789', [
+  duplicateBook(11, 'abcdef0123456789', { name: '第1卷.cbz', path: '/a/第1卷.cbz', size: 2048, page_count: 20, series_name: '甲' }),
+  duplicateBook(12, 'abcdef0123456789', { name: '第1卷 (1).cbz', path: '/b/第1卷 (1).cbz', size: 2048, page_count: 20, series_name: '甲' }),
+]);
 
 function renderPanel() {
   render(
@@ -37,7 +35,7 @@ afterEach(cleanup);
 it('只移除勾选的那本，按选择移入回收站，移除后重新列出', async () => {
   const stub = fetchStub()
     .on('GET', '/api/books/duplicates', { groups: [GROUP] })
-    .on('POST', '/api/books/remove', { removed: 1, failed: 0 });
+    .on('POST', '/api/books/remove', { removed: 1, trashed: 1, failed: 0 });
   renderPanel();
 
   const [, second] = await screen.findAllByRole('checkbox', { name: /第1卷/ });

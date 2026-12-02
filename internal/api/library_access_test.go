@@ -288,7 +288,10 @@ func TestExclusiveBlocksAllLibraryDispatchesAndKeepsOtherLibraryUsable(t *testin
 	for _, launch := range []func() error{
 		func() error { return c.families.library.launchLibraryScanTask(lib, false, task.TriggerManual) },
 		func() error { return c.families.library.launchLibraryScanTask(lib, false, task.TriggerScheduled) },
-		func() error { return c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerManual) },
+		func() error {
+			_, err := c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerManual)
+			return err
+		},
 		func() error { return c.families.library.runWatchedLibraryScan(context.Background(), lib.ID) },
 		func() error { return c.families.library.runWatchedLibraryCleanup(context.Background(), lib.ID) },
 		func() error { return c.launchCoverRun(lib.ID, task.TriggerChained, true) },

@@ -112,9 +112,13 @@ func (c *ReaderHTTP) getSeriesInfo(r *http.Request) (SeriesView, error) {
 
 // seriesOf reads the series seriesID; a series that is not there is errSeriesNotFound.
 func (c *ReaderHTTP) seriesOf(ctx context.Context, seriesID int64) (database.Series, error) {
-	series, err := c.store.GetSeries(ctx, seriesID)
+	return seriesFound(c.store.GetSeries(ctx, seriesID))
+}
+
+// seriesFound passes a series read on, naming a series that is not there errSeriesNotFound.
+func seriesFound(series database.Series, err error) (database.Series, error) {
 	if errors.Is(err, sql.ErrNoRows) {
-		return database.Series{}, fmt.Errorf("%w: %d", errSeriesNotFound, seriesID)
+		return database.Series{}, fmt.Errorf("%w: %w", errSeriesNotFound, err)
 	}
 	return series, err
 }

@@ -157,8 +157,9 @@ type LLMTestResult struct {
 	Response string `json:"response"`
 }
 
-// The LLM connection test's failures, one per metadata.LLMFailure. The upstream's own text stays in
-// the server log; the page reads only which of them it was.
+// The LLM connection test's failures, one per metadata.SourceFailure; a rate-limited service reads as
+// one answering an error. The upstream's own text stays in the server log; the page reads only which
+// of them it was.
 var (
 	errLLMAuthFailed    = errors.New("llm refused the credentials")
 	errLLMModelNotFound = errors.New("llm has no such model")
@@ -167,11 +168,12 @@ var (
 	errLLMTestFailed    = errors.New("llm test failed")
 )
 
-var llmTestFailures = map[metadata.LLMFailure]error{
-	metadata.LLMFailureAuth:          errLLMAuthFailed,
-	metadata.LLMFailureModelNotFound: errLLMModelNotFound,
-	metadata.LLMFailureUnreachable:   errLLMUnreachable,
-	metadata.LLMFailureUpstream:      errLLMUpstreamError,
+var llmTestFailures = map[metadata.SourceFailure]error{
+	metadata.SourceFailureAuth:          errLLMAuthFailed,
+	metadata.SourceFailureModelNotFound: errLLMModelNotFound,
+	metadata.SourceFailureUnreachable:   errLLMUnreachable,
+	metadata.SourceFailureRateLimited:   errLLMUpstreamError,
+	metadata.SourceFailureUpstream:      errLLMUpstreamError,
 }
 
 // testLLMConfig sends the test prompt over the connection the settings page holds.
@@ -198,7 +200,7 @@ func (c *administrationHTTP) testLLMConfig(r *http.Request, req LLMTestRequest) 
 	var provider metadata.ConnectionTester = c.sources.ai(req.Provider, req.APIMode, req.BaseURL, req.RequestPath, req.Model, req.APIKey, cfg.LLM.Timeout)
 	response, err := provider.TestLLM(r.Context(), req.Prompt)
 	if err != nil {
-		failure := metadata.LLMFailureOf(err)
+		failure := metadata.SourceFailureOf(err)
 		slog.WarnContext(r.Context(), "LLM connection test failed", "provider", req.Provider, "base_url", req.BaseURL, "model", req.Model, "failure", failure, "error", err)
 		if refused, ok := llmTestFailures[failure]; ok {
 			return LLMTestResult{}, refused

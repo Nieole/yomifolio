@@ -107,7 +107,7 @@ func (c *ComicVineProvider) FetchSeriesMetadata(ctx context.Context, title strin
 
 func (c *ComicVineProvider) SearchMetadata(ctx context.Context, title string, limit, offset int) ([]*SeriesMetadata, int, error) {
 	if c.apiKey == "" {
-		return nil, 0, fmt.Errorf("comicvine: api key not configured")
+		return nil, 0, fmt.Errorf("comicvine: api key %w", ErrCredentialsMissing)
 	}
 	if limit <= 0 {
 		limit = 20
@@ -165,7 +165,7 @@ func (c *ComicVineProvider) SearchMetadata(ctx context.Context, title string, li
 			decErr := json.NewDecoder(resp.Body).Decode(&result)
 			resp.Body.Close()
 			if decErr != nil {
-				return nil, 0, fmt.Errorf("comicvine: failed to decode response: %w", decErr)
+				return nil, 0, malformedAnswer(fmt.Errorf("comicvine: failed to decode response: %w", decErr))
 			}
 			break
 		}
@@ -190,17 +190,17 @@ func (c *ComicVineProvider) SearchMetadata(ctx context.Context, title string, li
 			continue
 		}
 
-		// 上游网关的错误页常把「被请求的 URI」原样回显，而这段串既进日志又进 HTTP 响应体
-		// 交给用户看——不脱敏就等于把密钥从后端搬到了前端，所以要把 apiKey 交给出口去抹。
+		// 上游网关的错误页常把「被请求的 URI」原样回显，而这段串既进日志又随错误交出去——
+		// 不脱敏就等于把密钥抄进了日志与任务说明，所以要把 apiKey 交给出口去抹。
 		body := logUpstreamFailure(ctx, "Comic Vine API error", status, respBody, c.apiKey)
-		return nil, 0, fmt.Errorf("comicvine: API returned status %d: %s", status, body)
+		return nil, 0, &StatusError{Provider: "comicvine", Status: status, Body: body}
 	}
 
 	// Comic Vine 对「Key 失效 / 配额耗尽 / 参数非法」一律回 HTTP 200，把真正的失败写在
 	// 响应体的 error 字段里（成功时为 "OK"）——必须读取并校验该字段，否则这些故障会被
 	// 误判成「未找到匹配条目」，用户看到的是刮不到结果，而不是「该换 Key 了」。
 	if e := strings.TrimSpace(result.Error); e != "" && !strings.EqualFold(e, "OK") {
-		return nil, 0, fmt.Errorf("comicvine: API error: %s", e)
+		return nil, 0, comicVineBodyError(e)
 	}
 
 	if len(result.Results) == 0 {
@@ -268,4 +268,17 @@ func stripComicVineHTML(s string) string {
 	s = comicvineTagRegexp.ReplaceAllString(s, " ")
 	s = html.UnescapeString(s)
 	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+}
+
+// comicVineBodyError is the failure Comic Vine reports in a 200 answer's error field, as the status
+// it stands for: a refused key as 401, an exhausted quota as 429, anything else an unusable answer.
+func comicVineBodyError(message string) error {
+	lower := strings.ToLower(message)
+	switch {
+	case strings.Contains(lower, "api key"):
+		return &StatusError{Provider: "comicvine", Status: http.StatusUnauthorized, Body: message}
+	case strings.Contains(lower, "rate limit"):
+		return &StatusError{Provider: "comicvine", Status: http.StatusTooManyRequests, Body: message}
+	}
+	return malformedAnswer(fmt.Errorf("comicvine: API error: %s", message))
 }

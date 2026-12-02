@@ -40,6 +40,20 @@ func parseQueryInt(r *http.Request, name string, fallback int) (int, error) {
 	return value, nil
 }
 
+// parseQueryBool reads the query parameter name as a yes or no: 1, true, yes or on, and 0, false, no
+// or off, in any case. An absent or blank value is no; anything else is errInvalidQuery, which a typed
+// route answers as the invalid_query refusal.
+func parseQueryBool(r *http.Request, name string) (bool, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	switch strings.ToLower(raw) {
+	case "", "0", "false", "no", "off":
+		return false, nil
+	case "1", "true", "yes", "on":
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: %s %q", errInvalidQuery, name, raw)
+}
+
 // parseQueryIntIn reads the query parameter name as an integer from least to most, fallback when it is
 // absent or blank. Anything else, a number out of that range included, is errInvalidQuery.
 func parseQueryIntIn(r *http.Request, name string, fallback, least, most int) (int, error) {
@@ -92,8 +106,6 @@ const (
 	maxPageNumber = 100_000
 	// maxListLimit 是单次列表请求允许返回的最大条数。
 	maxListLimit = 500
-	// maxListOffset 是 offset 型分页允许的最大偏移。
-	maxListOffset = maxPageNumber * maxListLimit
 
 	// 外部元数据源的搜索分页上限。这两个值会原样透传给第三方 API，
 	// 上限比站内列表更严：既是保护自己的配额，也是不去踩对方的限流。
@@ -125,20 +137,6 @@ func clampLimit(raw string, def, max int) int {
 	return value
 }
 
-// clampOffset 解析 offset 型参数并钳到 [0, maxListOffset]。
-// 上界的意义不只是防滥用：offset 最终会被转成 int32 传给 SQLite，
-// 未钳制时超大值会截断成 0，让「第 100 万页」静默返回第一页。
-func clampOffset(raw string) int {
-	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || value < 0 {
-		return 0
-	}
-	if value > maxListOffset {
-		return maxListOffset
-	}
-	return value
-}
-
 // clampPage 解析 page 型参数并钳到 [1, maxPageNumber]。
 func clampPage(raw string) int {
 	value, err := strconv.Atoi(strings.TrimSpace(raw))
@@ -151,13 +149,9 @@ func clampPage(raw string) int {
 	return value
 }
 
-// queryLimit / queryOffset / queryPage 是直接从请求取值的便捷包装。
+// queryLimit / queryPage 是直接从请求取值的便捷包装。
 func queryLimit(r *http.Request, key string, def, max int) int {
 	return clampLimit(r.URL.Query().Get(key), def, max)
-}
-
-func queryOffset(r *http.Request, key string) int {
-	return clampOffset(r.URL.Query().Get(key))
 }
 
 func queryPage(r *http.Request, key string) int {

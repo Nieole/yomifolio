@@ -1,12 +1,12 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
-	"yomifolio/internal/application/seriesediting"
+
+	"yomifolio/internal/database"
 	"yomifolio/internal/seriesmeta"
 )
 
@@ -14,6 +14,8 @@ type UpdateAuthorRequest = seriesmeta.Author
 
 type UpdateLinkRequest = seriesmeta.Link
 
+// UpdateSeriesRequest is the metadata editor's whole form. A scalar left out is saved empty; a list
+// left out stays as it is, and an empty list clears it.
 type UpdateSeriesRequest struct {
 	Title        string                `json:"title"`
 	Summary      string                `json:"summary"`
@@ -22,9 +24,9 @@ type UpdateSeriesRequest struct {
 	Rating       float64               `json:"rating"`
 	Language     string                `json:"language"`
 	LockedFields string                `json:"locked_fields"`
-	Tags         []string              `json:"tags"`
-	Authors      []UpdateAuthorRequest `json:"authors"`
-	Links        []UpdateLinkRequest   `json:"links"`
+	Tags         []string              `json:"tags,omitempty"`
+	Authors      []UpdateAuthorRequest `json:"authors,omitempty"`
+	Links        []UpdateLinkRequest   `json:"links,omitempty"`
 	// ExpectedVersion 是用户开始编辑时手里那份元数据的版本（见 seriesmeta.Version）。
 	// 服务端此刻的版本与它不符，说明编辑期间有别的途径写过这个系列，保存被拒而不是照写不误——
 	// 这份请求是「先清空再重建」的全量替换，照写会把别人新加的标签、作者、链接整批抹掉。
@@ -44,17 +46,26 @@ type BulkEditSeriesRequest struct {
 	Publisher  *string  `json:"publisher"`
 }
 
-func (c *organizationHTTP) updateSeriesInfo(w http.ResponseWriter, r *http.Request) {
+// SeriesMetadataConflict is the version a stale metadata save was refused against: the editor keeps
+// its input and saves again with this version to have its way.
+type SeriesMetadataConflict struct {
+	CurrentVersion string `json:"current_version"`
+}
+
+// seriesMetadataChanged is a save refused because the series' metadata moved past the version the
+// editor started from (seriesmeta.ErrConflict).
+type seriesMetadataChanged struct{ current string }
+
+func (e *seriesMetadataChanged) Error() string { return seriesmeta.ErrConflict.Error() }
+func (e *seriesMetadataChanged) Unwrap() error { return seriesmeta.ErrConflict }
+
+// updateSeriesInfo saves the metadata editor's whole form and answers the saved series. The form
+// replaces tags, authors and links wholesale, so a save carrying an expected_version the series has
+// moved past is refused rather than wiping what another writer added.
+func (c *organizationHTTP) updateSeriesInfo(r *http.Request, req UpdateSeriesRequest) (SeriesView, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
-	}
-
-	var req UpdateSeriesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
+		return SeriesView{}, err
 	}
 	result, err := c.metadata.Save(r.Context(), seriesID, seriesmeta.ManualInput{
 		Title: req.Title, Summary: req.Summary, Publisher: req.Publisher,
@@ -62,30 +73,14 @@ func (c *organizationHTTP) updateSeriesInfo(w http.ResponseWriter, r *http.Reque
 		LockedFields: req.LockedFields, Tags: req.Tags, Authors: req.Authors,
 		Links: req.Links, ExpectedVersion: req.ExpectedVersion,
 	})
-	if errors.Is(err, seriesediting.ErrInvalidVersion) {
-		jsonError(w, http.StatusBadRequest, err.Error())
-		return
+	switch {
+	case errors.Is(err, seriesmeta.ErrConflict):
+		return SeriesView{}, &seriesMetadataChanged{current: result.CurrentVersion}
+	case err != nil:
+		_, err = seriesFound(database.Series{}, err)
+		return SeriesView{}, err
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		jsonError(w, http.StatusNotFound, "Series not found")
-		return
-	}
-
-	if errors.Is(err, seriesmeta.ErrConflict) {
-		// 409 而不是 412：请求里带的是我们自己定义的 expected_version 字段，不是 If-Match 前置条件头。
-		// 载荷只报「变了」和最新版本，不报变的是哪几项——版本是内容指纹，服务端手里没有用户那一版的原值。
-		jsonResponse(w, http.StatusConflict, map[string]any{
-			"error":           "Series metadata was changed by someone else while you were editing",
-			"current_version": result.CurrentVersion,
-		})
-		return
-	}
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to update series metadata")
-		return
-	}
-
-	jsonResponse(w, http.StatusOK, result.Series)
+	return seriesViewOf(result.Series), nil
 }
 
 func (c *organizationHTTP) bulkEditSeries(w http.ResponseWriter, r *http.Request) {

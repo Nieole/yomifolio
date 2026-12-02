@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"yomifolio/internal/application/maintenance"
@@ -1161,9 +1162,7 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		]
 	}`)
 
-	updateReq := requestWithRouteParam(http.MethodPut, "/api/series/1", payload, "seriesId", strconv.FormatInt(series.ID, 10))
-	updateRec := httptest.NewRecorder()
-	controller.organizationHTTP.updateSeriesInfo(updateRec, updateReq)
+	updateRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPut, "/api/series/info/"+strconv.FormatInt(series.ID, 10), bytes.NewReader(payload)))
 
 	if updateRec.Code != http.StatusOK {
 		t.Fatalf("expected update series 200, got %d", updateRec.Code)
@@ -1306,99 +1305,6 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 	}
 }
 
-func TestMetadataLookupValidationHandlers(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	providersRec := httptest.NewRecorder()
-	controller.providers.listProviders(providersRec, httptest.NewRequest(http.MethodGet, "/api/providers", nil))
-	if providersRec.Code != http.StatusOK {
-		t.Fatalf("expected list providers 200, got %d", providersRec.Code)
-	}
-	var providers []map[string]string
-	if err := json.NewDecoder(providersRec.Body).Decode(&providers); err != nil {
-		t.Fatalf("decode providers failed: %v", err)
-	}
-	if providers[0]["id"] != "bangumi" {
-		t.Fatalf("expected first provider to be bangumi: %+v", providers)
-	}
-	providerIDs := map[string]bool{}
-	for _, p := range providers {
-		providerIDs[p["id"]] = true
-	}
-	for _, want := range []string{"bangumi", "anilist", "mangadex", "llm"} {
-		if !providerIDs[want] {
-			t.Fatalf("expected provider %q present, got %+v", want, providers)
-		}
-	}
-	// 未配置密钥时 MyAnimeList / Comic Vine 不应出现。
-	if providerIDs["myanimelist"] || providerIDs["comicvine"] {
-		t.Fatalf("key-gated providers should be absent without config: %+v", providers)
-	}
-
-	searchRec := httptest.NewRecorder()
-	controller.providers.searchMetadata(searchRec, httptest.NewRequest(http.MethodGet, "/api/metadata/search", nil))
-	if searchRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected missing q to return 400, got %d", searchRec.Code)
-	}
-
-	scrapeSearchRec := httptest.NewRecorder()
-	controller.providers.scrapeSearchMetadata(scrapeSearchRec, requestWithRouteParam(http.MethodGet, "/api/series/invalid/scrape/search", nil, "seriesId", "invalid"))
-	if scrapeSearchRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid series id to return 400, got %d", scrapeSearchRec.Code)
-	}
-
-	notFoundRec := httptest.NewRecorder()
-	controller.providers.scrapeSearchMetadata(notFoundRec, requestWithRouteParam(http.MethodGet, "/api/series/999/scrape/search", nil, "seriesId", "999"))
-	if notFoundRec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing series to return 404, got %d", notFoundRec.Code)
-	}
-
-	applyRec := httptest.NewRecorder()
-	controller.providers.applyScrapedMetadata(applyRec, requestWithRouteParam(http.MethodPost, "/api/series/1/scrape/apply", []byte("{"), "seriesId", "1"))
-	if applyRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid payload to return 400, got %d", applyRec.Code)
-	}
-}
-
-func TestOpenSeriesDirectory(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-
-	var openedPath string
-	controller.catalogue.openPath = func(path string) error {
-		openedPath = path
-		return nil
-	}
-
-	successRec := httptest.NewRecorder()
-	successReq := requestWithRouteParam(http.MethodPost, "/api/series/1/open-dir", nil, "seriesId", strconv.FormatInt(series.ID, 10))
-	controller.catalogue.openSeriesDirectory(successRec, successReq)
-	if successRec.Code != http.StatusOK {
-		t.Fatalf("expected open series directory 200, got %d body=%s", successRec.Code, successRec.Body.String())
-	}
-	if openedPath != series.Path {
-		t.Fatalf("expected opened path %q, got %q", series.Path, openedPath)
-	}
-
-	notFoundRec := httptest.NewRecorder()
-	notFoundReq := requestWithRouteParam(http.MethodPost, "/api/series/999/open-dir", nil, "seriesId", "999")
-	controller.catalogue.openSeriesDirectory(notFoundRec, notFoundReq)
-	if notFoundRec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing series 404, got %d", notFoundRec.Code)
-	}
-
-	controller.catalogue.openPath = func(path string) error {
-		return os.ErrPermission
-	}
-
-	errorRec := httptest.NewRecorder()
-	errorReq := requestWithRouteParam(http.MethodPost, "/api/series/1/open-dir", nil, "seriesId", strconv.FormatInt(series.ID, 10))
-	controller.catalogue.openSeriesDirectory(errorRec, errorReq)
-	if errorRec.Code != http.StatusInternalServerError {
-		t.Fatalf("expected open failure 500, got %d body=%s", errorRec.Code, errorRec.Body.String())
-	}
-}
-
 func TestSearchSeriesPagedFiltersChineseInitials(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	lib, _, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
@@ -1465,9 +1371,7 @@ func TestGlobalMetadataEndpoints(t *testing.T) {
 		"authors":[{"name":"Writer A","role":"story"}],
 		"links":[{"name":"Bangumi","url":"https://bgm.tv/subject/1"}]
 	}`)
-	updateReq := requestWithRouteParam(http.MethodPut, "/api/series/1", updatePayload, "seriesId", strconv.FormatInt(series.ID, 10))
-	updateRec := httptest.NewRecorder()
-	controller.organizationHTTP.updateSeriesInfo(updateRec, updateReq)
+	updateRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPut, "/api/series/info/"+strconv.FormatInt(series.ID, 10), bytes.NewReader(updatePayload)))
 	if updateRec.Code != http.StatusOK {
 		t.Fatalf("expected update series 200, got %d", updateRec.Code)
 	}
@@ -1759,9 +1663,8 @@ func TestDuplicateLaunchQueuesAndBadIDsAreRejected(t *testing.T) {
 
 	seriesKey := "scan_series_" + strconv.FormatInt(series.ID, 10)
 	seedTask(t, controller.taskEngine, taskSeed{Key: seriesKey, Identity: seriesTask("scan_series", series.ID, variantSole), Total: 1})
-	scanSeriesRec := httptest.NewRecorder()
-	controller.families.library.scanSeries(scanSeriesRec, requestWithRouteParam(http.MethodPost, "/api/series/1/scan", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if scanSeriesRec.Code != http.StatusOK {
+	admin := signedInRouter(t, controller)
+	if scanSeriesRec := admin.send(http.MethodPost, fmt.Sprintf("/api/series/%d/rescan", series.ID), nil); scanSeriesRec.Code != http.StatusAccepted {
 		t.Fatalf("expected duplicate scan series to be accepted, got %d", scanSeriesRec.Code)
 	}
 	if got := currentTask(t, controller.taskEngine, seriesKey).Status; got != "queued" {
@@ -1770,7 +1673,6 @@ func TestDuplicateLaunchQueuesAndBadIDsAreRejected(t *testing.T) {
 
 	cleanupKey := "cleanup_library_" + strconv.FormatInt(lib.ID, 10)
 	seedTask(t, controller.taskEngine, taskSeed{Key: cleanupKey, Identity: libraryTask("cleanup_library", lib.ID, variantSole), Total: 1})
-	admin := signedInRouter(t, controller)
 	cleanupRec := admin.send(http.MethodPost, fmt.Sprintf("/api/libraries/%d/cleanup", lib.ID), nil)
 	if cleanupRec.Code != http.StatusAccepted {
 		t.Fatalf("expected duplicate cleanup to be accepted, got %d", cleanupRec.Code)
@@ -1779,9 +1681,7 @@ func TestDuplicateLaunchQueuesAndBadIDsAreRejected(t *testing.T) {
 		t.Fatalf("duplicate cleanup status = %q, want queued", got)
 	}
 
-	invalidScanRec := httptest.NewRecorder()
-	controller.families.library.scanSeries(invalidScanRec, requestWithRouteParam(http.MethodPost, "/api/series/bad/scan", nil, "seriesId", "bad"))
-	if invalidScanRec.Code != http.StatusBadRequest {
+	if invalidScanRec := admin.send(http.MethodPost, "/api/series/bad/rescan", nil); invalidScanRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected invalid scan series 400, got %d", invalidScanRec.Code)
 	}
 
@@ -2722,30 +2622,16 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 		"Confidence":0.92
 	}`)
 
-	req := requestWithRouteParam(
-		http.MethodPost,
-		"/api/series/1/scrape-apply?provider=bangumi",
-		payload,
-		"seriesId",
-		strconv.FormatInt(series.ID, 10),
-	)
-	req.URL.RawQuery = "provider=bangumi"
-	rec := httptest.NewRecorder()
-	controller.providers.applyScrapedMetadata(rec, req)
-
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/scrape-apply?provider=bangumi", bytes.NewReader(payload)))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
+		t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
 	}
 
-	var queued struct {
-		Queued     bool  `json:"queued"`
-		ReviewID   int64 `json:"review_id"`
-		FieldCount int   `json:"field_count"`
-	}
+	var queued ScrapeResult
 	if err := json.NewDecoder(rec.Body).Decode(&queued); err != nil {
 		t.Fatalf("decode queued response failed: %v", err)
 	}
-	if !queued.Queued || queued.ReviewID == 0 || queued.FieldCount == 0 {
+	if queued.Outcome != ScrapeQueued || queued.ReviewID == nil || queued.FieldCount == 0 {
 		t.Fatalf("expected metadata review to be queued, got %+v", queued)
 	}
 
@@ -2782,7 +2668,7 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 		"/api/metadata/reviews/1/apply",
 		nil,
 		"reviewId",
-		strconv.FormatInt(queued.ReviewID, 10),
+		strconv.FormatInt(*queued.ReviewID, 10),
 	))
 	if applyRec.Code != http.StatusOK {
 		t.Fatalf("expected metadata review apply 200, got %d body=%s", applyRec.Code, applyRec.Body.String())
@@ -2849,7 +2735,7 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 	foundTitleProvenance := false
 	for _, row := range provenance {
 		if row.FieldName == "title" {
-			foundTitleProvenance = row.Source == "bangumi" && row.ReviewID.Valid && row.ReviewID.Int64 == queued.ReviewID
+			foundTitleProvenance = row.Source == "bangumi" && row.ReviewID.Valid && row.ReviewID.Int64 == *queued.ReviewID
 		}
 	}
 	if !foundTitleProvenance {
@@ -3013,18 +2899,9 @@ func TestScrapeSeriesMetadataReturnsErrorForInvalidLLMEndpoint(t *testing.T) {
 	cfg.LLM.Model = "fake"
 	controller.config.Replace(&cfg)
 
-	req := requestWithRouteParam(
-		http.MethodPost,
-		"/api/series/1/scrape",
-		[]byte(`{"provider":"llm"}`),
-		"seriesId",
-		strconv.FormatInt(series.ID, 10),
-	)
-	rec := httptest.NewRecorder()
-	controller.providers.scrapeSeriesMetadata(rec, req)
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("expected 500, got %d body=%s", rec.Code, rec.Body.String())
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/scrape", strings.NewReader(`{"provider":"llm"}`)))
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"code":"metadata_source_unreachable"`) {
+		t.Fatalf("expected 500 metadata_source_unreachable, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

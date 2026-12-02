@@ -197,7 +197,7 @@ func (a *AniListProvider) SearchMetadata(ctx context.Context, title string, limi
 			decErr := json.NewDecoder(resp.Body).Decode(&result)
 			resp.Body.Close()
 			if decErr != nil {
-				return nil, 0, fmt.Errorf("anilist: failed to decode response: %w", decErr)
+				return nil, 0, malformedAnswer(fmt.Errorf("anilist: failed to decode response: %w", decErr))
 			}
 			break
 		}
@@ -223,11 +223,11 @@ func (a *AniListProvider) SearchMetadata(ctx context.Context, title string, limi
 		}
 
 		safeBody := logUpstreamFailure(ctx, "AniList API error", status, respBody, "", "url", a.Endpoint)
-		return nil, 0, fmt.Errorf("anilist: API returned status %d: %s", status, safeBody)
+		return nil, 0, &StatusError{Provider: "anilist", Status: status, Body: safeBody}
 	}
 
 	if len(result.Errors) > 0 {
-		return nil, 0, fmt.Errorf("anilist: GraphQL error: %s", result.Errors[0].Message)
+		return nil, 0, malformedAnswer(fmt.Errorf("anilist: GraphQL error: %s", result.Errors[0].Message))
 	}
 
 	if len(result.Data.Page.Media) == 0 {

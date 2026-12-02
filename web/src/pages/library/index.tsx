@@ -28,6 +28,7 @@ import { useLibraryKeyboard } from './hooks/useLibraryKeyboard';
 import { useExternalLibrary } from '../../features/external-library/useExternalLibrary';
 import { useSeriesScraping } from './hooks/useSeriesScraping';
 import { ownerPickMessage } from '../../features/identification/ownerPick';
+import { scrapeNotice } from '../../features/series-metadata/scrape';
 import { useSmartFilters } from './hooks/useSmartFilters';
 import { smartFilterToSnapshot } from './hooks/smartFilterNormalize';
 import { useLibraryFilterOptions } from './hooks/useLibraryFilterOptions';
@@ -196,9 +197,10 @@ export default function LibraryPage() {
 
   // ===== 刮削 =====
   const scraping = useSeriesScraping({
-    onSuccess: () => {
-      showToast(t('series.toast.metadataReviewQueued', { count: 0 }), 'success');
-      refreshLoadedSeries();
+    onApplied: (_seriesId, result) => {
+      const notice = scrapeNotice(result);
+      showToast(t(notice.key, notice.params), notice.level);
+      if (result.outcome === 'queued') refreshLoadedSeries();
     },
     onError: showError,
     onIdentified: (_seriesId, result) => {

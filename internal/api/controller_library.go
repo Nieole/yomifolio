@@ -167,8 +167,8 @@ const (
 	LibraryRunCoalesced LibraryRunOutcome = "coalesced"
 )
 
-// LibraryRunStart answers a library scan or cleanup the administrator started: the run that does the
-// work, which is the queued one when this start merged into it.
+// LibraryRunStart answers a library or series scan, or a cleanup, the administrator started: the run
+// that does the work, which is the queued one when this start merged into it.
 type LibraryRunStart struct {
 	RunID   int64             `json:"run_id"`
 	Outcome LibraryRunOutcome `json:"outcome"`
@@ -215,25 +215,31 @@ func (c *libraryHTTP) scanLibrary(r *http.Request) (LibraryRunStart, error) {
 }
 
 // launchSeriesScanTask adapts legacy series inputs to the application use case.
-func (c *libraryHTTP) launchSeriesScanTask(seriesID int64, force bool, trigger task.Trigger) error {
-	return taskLaunchError(c.scans.ScanSeries(seriesID, force, trigger))
+func (c *libraryHTTP) launchSeriesScanTask(seriesID int64, force bool, trigger task.Trigger) (task.Launched, error) {
+	launched, err := c.scans.ScanSeries(seriesID, force, trigger)
+	return launched, taskLaunchError(err)
 }
 
-func (c *libraryHTTP) scanSeries(w http.ResponseWriter, r *http.Request) {
+// mountSeriesScan serves rescanning one series inside the shared /api/series subrouter.
+func (c *libraryHTTP) mountSeriesScan(r chi.Router) {
+	jsonRoute(r, http.MethodPost, "/{seriesId}/rescan", http.StatusAccepted, libraryRefusals, c.scanSeries)
+}
+
+// scanSeries starts rescanning one series, force rereading books whose files look unchanged.
+func (c *libraryHTTP) scanSeries(r *http.Request) (LibraryRunStart, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
+		return LibraryRunStart{}, err
 	}
-
-	forceParam := r.URL.Query().Get("force")
-	isForce := forceParam == "true"
-	if err := c.launchSeriesScanTask(seriesID, isForce, task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "A series scan is already running", "Failed to start series scan")
-		return
+	force, err := parseQueryBool(r, "force")
+	if err != nil {
+		return LibraryRunStart{}, err
 	}
-
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "Scan initiated"})
+	launched, err := c.launchSeriesScanTask(seriesID, force, task.TriggerManual)
+	if err != nil {
+		return LibraryRunStart{}, err
+	}
+	return libraryRunStart(launched), nil
 }
 
 // startCleanupLibraryRun exposes the shared cleanup launch result.

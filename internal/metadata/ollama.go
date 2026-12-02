@@ -86,12 +86,12 @@ func (o *OllamaProvider) sendRequest(ctx context.Context, prompt string, require
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
-		return "", &LLMStatusError{Provider: "ollama", Status: resp.StatusCode, Body: truncateUpstreamBody(respBody)}
+		return "", &StatusError{Provider: "ollama", Status: resp.StatusCode, Body: truncateUpstreamBody(respBody)}
 	}
 
 	var ollamaResp ollamaResponse
 	if err := json.NewDecoder(resp.Body).Decode(&ollamaResp); err != nil {
-		return "", malformedLLMResponse(fmt.Errorf("ollama: failed to decode response: %w", err))
+		return "", malformedAnswer(fmt.Errorf("ollama: failed to decode response: %w", err))
 	}
 
 	return ollamaResp.Response, nil
