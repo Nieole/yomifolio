@@ -1,7 +1,7 @@
-// 本文件收拢元数据 Provider 交出上游失败时的脱敏与截断。上游响应体有两个出口——写进 HTTP 响应体
-// 的错误串（刮削失败提示、AI 推荐 500）和写进日志的行——两者都可能夹带密钥或上游整段响应，
-// 必须在这里处理干净。新增 Provider 时：transport 错误经 sanitizeTransportError 包装；
-// 非 2xx 一律调 logUpstreamFailure，它同时产出日志行与可回显的错误串，不要自己拼 slog。
+// 本文件收拢元数据 Provider 交出上游失败时的脱敏与截断。上游响应体有两个出口——交出去的错误串
+// （进任务失败说明与日志）和写进日志的行——两者都可能夹带密钥或上游整段响应，必须在这里处理干净。
+// 新增 Provider 时：transport 错误经 sanitizeTransportError 包装；非 2xx 一律调 logUpstreamFailure，
+// 再交出 StatusError，它同时产出日志行与可回显的响应体片段，不要自己拼 slog。
 
 package metadata
 

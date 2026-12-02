@@ -23,7 +23,7 @@ import { SeriesSelectionBar } from './SeriesSelectionBar';
 import { SeriesSidePanel, SeriesSidePanelBadge, type SeriesSidePanelTab } from './SeriesSidePanel';
 import { SeriesMetadataEditorModal } from './SeriesMetadataEditorModal';
 import { SeriesSearchModal } from './SeriesSearchModal';
-import type { BookView } from '../../api/generated';
+import type { BookView, ComicInfoWriteStart } from '../../api/generated';
 import { useSeriesContext } from '../../features/series-context/useSeriesContext';
 import { useSeriesSelection } from './hooks/useSeriesSelection';
 import { useSeriesScrape } from './hooks/useSeriesScrape';
@@ -189,7 +189,7 @@ export default function SeriesDetailPage() {
     [showToast, t],
   );
 
-  // 整系列写回：对所有可写归档（cbz/zip）写入 ComicInfo，rar/cbr 跳过。二次确认后触发。
+  // 整系列写回：后台对所有可写归档（cbz/zip）写入 ComicInfo，rar/cbr 跳过。二次确认后触发。
   const handleWriteSeriesComicInfo = useCallback(async () => {
     if (!seriesId) return;
     if (!window.confirm(t('series.header.writeComicInfoConfirm'))) return;
@@ -200,15 +200,8 @@ export default function SeriesDetailPage() {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as { written: number; skipped: number; failed: number };
-      showToast(
-        t('series.header.writeComicInfoDone', {
-          written: data.written,
-          skipped: data.skipped,
-          failed: data.failed,
-        }),
-        data.failed > 0 ? 'error' : 'success',
-      );
+      const started = (await res.json()) as ComicInfoWriteStart;
+      showToast(t('series.header.writeComicInfoStarted', { count: started.total }), 'success');
     } catch (err) {
       showToast(getApiErrorMessage(err, t('series.book.writeComicInfoFailed')), 'error');
     }

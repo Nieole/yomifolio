@@ -412,7 +412,10 @@ func (s *SqlStore) refreshSeriesStatsBatch(ctx context.Context, seriesIDs []int6
 	}
 }
 
-// RenameTag 重命名标签。若新名与已有标签重名会因 UNIQUE 约束返回错误——调用方应转而合并。
+// ErrTagNameTaken is a rename to a name another tag has; the caller merges the two instead.
+var ErrTagNameTaken = errors.New("tag name already taken")
+
+// RenameTag 重命名标签。新名与已有标签重名时返回 ErrTagNameTaken——调用方应转而合并。
 func (s *SqlStore) RenameTag(ctx context.Context, tagID int64, newName string) error {
 	newName = strings.TrimSpace(newName)
 	if newName == "" {
@@ -423,6 +426,9 @@ func (s *SqlStore) RenameTag(ctx context.Context, tagID int64, newName string) e
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE tags SET name = ? WHERE id = ?`, newName, tagID); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return fmt.Errorf("%w: %q", ErrTagNameTaken, newName)
+		}
 		return err
 	}
 	s.refreshSeriesStatsBatch(ctx, affected)

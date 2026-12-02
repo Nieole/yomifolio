@@ -20,15 +20,6 @@ var apiMessages = map[string]map[string]string{
 		"maintenance.file_identity_rebuild_started": "文件身份索引重建已启动",
 		"config.saved": "配置已保存；生效范围见设置结果。",
 
-		"comicinfo.write.unsupported":   "该格式不支持写入元数据（仅 cbz/zip 可写，rar/cbr 会跳过）。",
-		"comicinfo.write.failed":        "写入 ComicInfo 到归档失败。",
-		"comicinfo.write.not_mergeable": "归档里已有的 ComicInfo.xml 不是 UTF-8 或语法有误，无法在不损坏原有字段的前提下合并，已跳过。",
-
-		"tag.rename.conflict": "已存在同名标签，请改用「合并」。",
-
-		"cover.upload.not_image": "上传的文件不是图片。",
-		"cover.upload.too_large": "封面图片过大（上限 16 MiB）。",
-
 		"auth.login_required":           "请先登录。",
 		"auth.csrf_invalid":             "会话校验失败，请刷新页面后重试。",
 		"auth.forbidden":                "没有权限执行此操作。",
@@ -53,15 +44,6 @@ var apiMessages = map[string]map[string]string{
 		"maintenance.file_identity_rebuild_started": "File identity index rebuild started",
 		"config.saved": "Configuration saved; see the settings result for when changes take effect.",
 
-		"comicinfo.write.unsupported":   "This format cannot embed metadata (only cbz/zip are writable; rar/cbr are skipped).",
-		"comicinfo.write.failed":        "Failed to write ComicInfo into the archive.",
-		"comicinfo.write.not_mergeable": "The archive's existing ComicInfo.xml is not UTF-8 or is malformed, so it cannot be merged without losing its fields; skipped.",
-
-		"tag.rename.conflict": "A tag with that name already exists — use Merge instead.",
-
-		"cover.upload.not_image": "The uploaded file is not an image.",
-		"cover.upload.too_large": "Cover image is too large (16 MiB max).",
-
 		"auth.login_required":           "Please sign in first.",
 		"auth.csrf_invalid":             "Session validation failed — please refresh and try again.",
 		"auth.forbidden":                "You do not have permission to perform this action.",
@@ -72,7 +54,7 @@ var apiMessages = map[string]map[string]string{
 
 // messageTables are every message table apiText reads. A family whose refusals have their own texts
 // keeps them in its own table beside its refusal table and adds it here; a key lives in one table.
-var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages, relationMessages, readingListMessages, koreaderMessages, mcpAdministrationMessages, relocationMessages, externalMessages, collectionMessages, reviewMessages}
+var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages, relationMessages, readingListMessages, koreaderMessages, mcpAdministrationMessages, relocationMessages, externalMessages, collectionMessages, seriesEditMessages, reviewMessages}
 
 // apiText 返回给定 locale 的 API 响应文案；未知 locale/key 回退 zh-CN，再回退 key 本身。
 // 语义与 opdsText 一致。

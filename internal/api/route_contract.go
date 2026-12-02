@@ -88,19 +88,29 @@ func mountTypedFamilies(r chi.Router) {
 		(*administrationHTTP)(nil).mountMCPAdministration(r)
 		(*ReaderHTTP)(nil).mountSearch(r)
 		(*ReaderHTTP)(nil).mountBookInfoViews(r)
+		(*providerHTTP)(nil).mountMetadataSources(r)
 		// Families share the /series, /books and /tags subrouters as Host.SetupRoutes shares them: chi
 		// mounts a prefix once.
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)
 			(*organizationHTTP)(nil).mountSeriesRelations(r)
+			(*providerHTTP)(nil).mountSeriesScrape(r)
+			(*organizationHTTP)(nil).mountSeriesEditing(r)
+			(*catalogMaintenanceHTTP)(nil).mountSeriesMaintenance(r)
+			(*libraryHTTP)(nil).mountSeriesScan(r)
+			(*diskHTTP)(nil).mountSeriesComicInfo(r)
 			(*organizationHTTP)(nil).mountSeriesReviews(r)
 			(*catalogMaintenanceHTTP)(nil).mountSeriesFavorites(r)
 		})
 		r.Route("/books", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountBookViews(r)
+			(*removalHTTP)(nil).mountBookRemoval(r)
+			(*diskHTTP)(nil).mountBookComicInfo(r)
+			(*coverHTTP)(nil).mountCovers(r)
 		})
 		r.Route("/tags", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountTagViews(r)
+			(*catalogMaintenanceHTTP)(nil).mountTagEdits(r)
 		})
 		r.Route("/authors", (*ReaderHTTP)(nil).mountAuthorViews)
 		(*ReaderHTTP)(nil).mountInsights(r)

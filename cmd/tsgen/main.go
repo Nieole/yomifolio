@@ -48,6 +48,7 @@ var unions = []reflect.Type{
 	reflect.TypeOf(api.AIGroupingStatus("")),
 	reflect.TypeOf(api.MetadataReviewMode("")),
 	reflect.TypeOf(api.MetadataReviewOutcome("")),
+	reflect.TypeOf(api.ScrapeOutcome("")),
 	reflect.TypeOf(organize.CollectionViewKind("")),
 }
 

@@ -133,7 +133,7 @@ func (m *MangaDexProvider) SearchMetadata(ctx context.Context, title string, lim
 			decErr := json.NewDecoder(resp.Body).Decode(&result)
 			resp.Body.Close()
 			if decErr != nil {
-				return nil, 0, fmt.Errorf("mangadex: failed to decode response: %w", decErr)
+				return nil, 0, malformedAnswer(fmt.Errorf("mangadex: failed to decode response: %w", decErr))
 			}
 			break
 		}
@@ -159,7 +159,7 @@ func (m *MangaDexProvider) SearchMetadata(ctx context.Context, title string, lim
 		}
 
 		safeBody := logUpstreamFailure(ctx, "MangaDex API error", status, respBody, "", "url", apiURL)
-		return nil, 0, fmt.Errorf("mangadex: API returned status %d: %s", status, safeBody)
+		return nil, 0, &StatusError{Provider: "mangadex", Status: status, Body: safeBody}
 	}
 
 	if len(result.Data) == 0 {

@@ -7,24 +7,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Copy, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import type { BookRemoval, BookRemovalRequest, DuplicateGroup, DuplicateGroups } from '../api/generated';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from './ToastProvider';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-
-interface DupBook {
-  id: number;
-  name: string;
-  path: string;
-  size: number;
-  page_count: number;
-  series_name: string;
-}
-
-interface DupGroup {
-  file_hash: string;
-  books: DupBook[];
-}
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -36,7 +23,7 @@ function formatBytes(bytes: number): string {
 export function DuplicatesPanel() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const [groups, setGroups] = useState<DupGroup[]>([]);
+  const [groups, setGroups] = useState<DuplicateGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [moveToTrash, setMoveToTrash] = useState(false);
@@ -52,8 +39,7 @@ export function DuplicatesPanel() {
     void list.run(async (signal) => {
       const res = await fetch('/api/books/duplicates', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      const data = (await res.json()) as { groups?: DupGroup[] } | null;
-      return data?.groups || [];
+      return ((await res.json()) as DuplicateGroups).groups;
     }, {
       onSuccess: setGroups,
       onError: (err) => showToast(getApiErrorMessage(err, t('dedup.loadFailed')), 'error'),
@@ -81,14 +67,14 @@ export function DuplicatesPanel() {
       const res = await fetch('/api/books/remove', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ book_ids: [...selected], move_to_trash: moveToTrash }),
+        body: JSON.stringify({ book_ids: [...selected], move_to_trash: moveToTrash } satisfies BookRemovalRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      return (await res.json()) as { removed?: number; failed?: number } | null;
+      return (await res.json()) as BookRemoval;
     }, {
       onSuccess: (outcome) => {
-        showToast(t('dedup.removed', { count: outcome?.removed ?? 0 }), outcome?.failed ? 'error' : 'success');
+        showToast(t('dedup.removed', { count: outcome.removed }), outcome.failed ? 'error' : 'success');
         setSelected(new Set());
         load();
       },

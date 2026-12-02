@@ -25,3 +25,5 @@
 - 2026-12-01 用户决定（19 遗留）：前端 `useExternalLibrary.clearExternalSession` 调的 `DELETE …/external-libraries/session/{sessionId}` 在后端不存在，删掉这次调用。
 - 2026-12-01 用户决定：给了但不合法的查询参数一律回 400 `invalid_query`。本票清扫已合入的各家庭，凡是还在静默回落默认值的都改过来，写进 CHANGELOG。又建又改的路由一律回 201，同样核对一遍。
 - 2026-12-01 清理（09、18、19 交接）：`web/src/api/contracts.ts` 已没有导入方，`cmd/tsgen` 的 `nullTypeNames` 随之可删；`ListSeriesByLibrary` 这条 SQL 已没有生产调用方；`writeTaskLaunchError` 若已没有调用方就删除。
+- 2026-12-01 用户决定：查询参数给了但超出上下限，也回 400 `invalid_query`，不再夹到上限。本票清扫，包括 12 的智能书架 `limit`/`preview_limit`；参数解析辅助函数（`parseQueryInt`、`parseQueryIntIn`、`optionalPositiveQueryInt`、`requiredQueryInt64`、`parseQueryBool`）能合并的合并，`internal/api/SPEC.md` 如实列出。
+- 2026-12-01 主会话定（比照用户此前几次「纳入」的选择）：书架刮削失败（`useSeriesScraping` 的 `onError`）改为和系列页一样，显示服务端给的本地化原因。

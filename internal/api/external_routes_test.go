@@ -106,6 +106,15 @@ func TestExternalSessionRoutesAnswerAnUnavailableLibraryAndAreNotCached(t *testi
 		t.Fatalf("session read: %d cache %q", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
 
+	// Creating the session started the scan comparing it, and a running scan holds the library: wait
+	// for that run to end before taking the library exclusively.
+	scans, err := c.taskEngine.listRunSnapshots(t.Context(), taskFilters{Type: "scan_external_library", Scope: taskScopeLibrary, ScopeID: &lib.ID})
+	if err != nil || len(scans) != 1 {
+		t.Fatalf("session scans %+v %v", scans, err)
+	}
+	if err := c.taskEngine.awaitRunOutcome(t.Context(), scans[0].RunID); err != nil {
+		t.Fatalf("session scan: %v", err)
+	}
 	release, err := c.taskEngine.engine.AcquireLibraryExclusive(context.Background(), lib.ID)
 	if err != nil {
 		t.Fatal(err)

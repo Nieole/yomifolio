@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import type { SeriesCustomFieldView } from '../../api/generated';
+import type { SeriesCustomFieldsRequest, SeriesCustomFieldView } from '../../api/generated';
 import { Loader2, Plus, Save, X } from 'lucide-react';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -54,12 +54,17 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
       const res = await fetch(`/api/series/${seriesId}/custom-fields`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ fields: rows.filter((row) => row.key.trim() !== '') }),
+        body: JSON.stringify({ fields: rows.filter((row) => row.key.trim() !== '') } satisfies SeriesCustomFieldsRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
+      return (await res.json()) as SeriesCustomFieldView[];
     }, {
-      onSuccess: () => showToast(t('customFields.saved'), 'success'),
+      // 服务端去掉键的首尾空白、丢掉重复键，编辑区换成它留下的那份。
+      onSuccess: (kept) => {
+        setRows(kept);
+        showToast(t('customFields.saved'), 'success');
+      },
       onError: (err) => showToast(getApiErrorMessage(err, t('customFields.saveFailed')), 'error'),
       onSettled: () => setSaving(false),
     });

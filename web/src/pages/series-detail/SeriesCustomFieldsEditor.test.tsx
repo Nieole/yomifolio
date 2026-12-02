@@ -33,7 +33,7 @@ describe('SeriesCustomFieldsEditor', () => {
   it('loads the saved fields and saves them back without the unnamed rows', async () => {
     const stub = fetchStub()
       .on('GET', '/api/series/3/custom-fields', [{ key: 'ISBN', value: '978-7' }])
-      .on('PUT', '/api/series/3/custom-fields', {});
+      .on('PUT', '/api/series/3/custom-fields', [{ key: 'ISBN', value: '978-7' }]);
     renderEditor();
     expect(await screen.findByDisplayValue('ISBN')).toBeTruthy();
 
@@ -44,6 +44,22 @@ describe('SeriesCustomFieldsEditor', () => {
     const [req] = stub.requests('PUT', '/api/series/3/custom-fields');
     expect(req.headers.get('Content-Type')).toBe('application/json');
     expect(req.body).toEqual({ fields: [{ key: 'ISBN', value: '978-7' }] });
+  });
+
+  it('shows the fields as the server kept them after a save', async () => {
+    fetchStub()
+      .on('GET', '/api/series/3/custom-fields', [])
+      .on('PUT', '/api/series/3/custom-fields', [{ key: '位置', value: 'B2' }]);
+    renderEditor();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: zhCN['customFields.add'] })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: zhCN['customFields.add'] }));
+    fireEvent.change(screen.getByPlaceholderText(zhCN['customFields.keyPlaceholder']), { target: { value: '  位置 ' } });
+    fireEvent.click(screen.getByRole('button', { name: zhCN['customFields.save'] }));
+
+    expect(await screen.findByText(zhCN['customFields.saved'])).toBeTruthy();
+    expect(screen.getByDisplayValue('位置')).toBeTruthy();
+    expect(screen.getByDisplayValue('B2')).toBeTruthy();
   });
 
   it('starts empty when the fields cannot be read', async () => {

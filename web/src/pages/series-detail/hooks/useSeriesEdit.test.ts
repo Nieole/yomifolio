@@ -15,6 +15,7 @@ import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../ses
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
 import type { SeriesContextResponse } from '../../../api/generated';
 import { seriesContext } from '../../../test/fixtures';
+import { refusal } from '../../../test/libraryFixtures';
 import { useSeriesContext } from '../../../features/series-context/useSeriesContext';
 import { useSeriesEdit } from '../../../features/series-metadata/useSeriesEdit';
 
@@ -205,7 +206,7 @@ describe('useSeriesEdit 候选取数的生命周期', () => {
 
 /** 造一个 409 应答，模拟服务端认出「编辑期间有人改过」。 */
 function conflictResponse(currentVersion: string) {
-  return jsonResponse({ error: 'conflict', current_version: currentVersion }, { status: 409 });
+  return jsonResponse(refusal('series_metadata_changed', 'conflict', { current_version: currentVersion }), { status: 409 });
 }
 
 describe('useSeriesEdit 并发保存', () => {
@@ -313,6 +314,23 @@ describe('useSeriesEdit 并发保存', () => {
     expect(result.current.edit.editForm.summary).toBe('用户敲了半天的简介');
     expect(result.current.edit.editForm.tagsInput).toEqual(['用户加的标签']);
     expect(showToast).toHaveBeenCalledWith('series.toast.saveConflict', 'error');
+  });
+
+  it('别的原因的 409 按保存失败提示，不当成元数据冲突', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    stub.on('PUT', '/api/series/info/1', jsonResponse(refusal('relocation_protected', '迁移保护中'), { status: 409 }));
+    const showToast = vi.fn();
+    const { result } = renderEditor('1', showToast);
+    await flush();
+    act(() => result.current.edit.setIsEditing(true));
+    await flush();
+
+    await act(async () => {
+      await result.current.edit.save();
+    });
+
+    expect(result.current.edit.hasConflict).toBe(false);
+    expect(showToast).toHaveBeenCalledWith('series.toast.saveFailed: 迁移保护中', 'error');
   });
 
   it('看过冲突提示后再存一次，以服务端最新版本为基线覆盖', async () => {

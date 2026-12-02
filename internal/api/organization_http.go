@@ -169,6 +169,11 @@ func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 // setupSeriesRoutes shares the host series subtree with reader and legacy routes.
 func (c *organizationHTTP) setupSeriesRoutes(r chi.Router) {
 	c.mountSeriesReviews(r)
-	r.Put("/info/{seriesId}", c.updateSeriesInfo)
+	c.mountSeriesEditing(r)
 	c.mountSeriesRelations(r)
+}
+
+// mountSeriesEditing serves the metadata editor's save inside the shared /api/series subrouter.
+func (c *organizationHTTP) mountSeriesEditing(r chi.Router) {
+	jsonBodyRoute(r, http.MethodPut, "/info/{seriesId}", http.StatusOK, seriesEditRefusals, c.updateSeriesInfo)
 }

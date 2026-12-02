@@ -31,7 +31,7 @@ func (c *Service) Restart(ctx context.Context, id task.Identity, args map[string
 		}
 		return c.ScanLibrary(lib, args["force"] == "true", t)
 	case id.Type == "scan_series" && id.Scope == task.ScopeSeries && id.ScopeID > 0:
-		return task.Launched{}, c.ScanSeries(id.ScopeID, args["force"] == "true", t)
+		return c.ScanSeries(id.ScopeID, args["force"] == "true", t)
 	case id.Type == "generate_covers" && id.Scope == task.ScopeLibrary && id.ScopeID > 0:
 		// Missing input preserves the pre-declaration recovery behavior for old runs.
 		return c.startCoverRun(ctx, id.ScopeID, t, args["backfill"] != "false")

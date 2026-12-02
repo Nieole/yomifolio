@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -36,8 +37,7 @@ func seriesMetadataVersionOf(t *testing.T, controller *apiFixture, seriesID int6
 // putSeriesInfo 打一次手工保存，返回状态码与响应体。
 func putSeriesInfo(t *testing.T, controller *apiFixture, seriesID int64, payload string) (int, map[string]any) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.updateSeriesInfo(rec, requestWithRouteParam(http.MethodPut, "/api/series/info/1", []byte(payload), "seriesId", strconv.FormatInt(seriesID, 10)))
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPut, "/api/series/info/"+strconv.FormatInt(seriesID, 10), strings.NewReader(payload)))
 	var body map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&body)
 	return rec.Code, body
@@ -79,7 +79,7 @@ func TestUpdateSeriesInfoConcurrentEditConflict(t *testing.T) {
 		if code != http.StatusConflict {
 			t.Fatalf("expected 409 on stale save, got %d", code)
 		}
-		if v, _ := body["current_version"].(string); v == "" {
+		if v, _ := body["current_version"].(string); v == "" || body["code"] != "series_metadata_changed" {
 			t.Fatalf("expected the conflict payload to carry current_version, got %+v", body)
 		}
 
