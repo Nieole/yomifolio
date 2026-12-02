@@ -1,14 +1,3 @@
-// Null* 契约原语统一收敛到 api/contracts.ts（单一来源），此处再导出以保持既有 import 路径不变。
-export type { NullString, NullFloat64 } from '../../api/contracts';
-import type { NullString } from '../../api/contracts';
-
-export interface SeriesRelationCandidate {
-  id: number;
-  name: string;
-  title?: NullString;
-  cover_path?: NullString;
-}
-
 export interface SearchResult {
   Title: string;
   OriginalTitle: string;

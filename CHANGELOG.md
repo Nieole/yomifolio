@@ -20,6 +20,8 @@
 - 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）的错误提示随界面语言显示。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么；不再显示服务端的内部错误原文，原文记在服务端日志里。
 - 有改动时只刷新受影响的页面：系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新，其他页面不受打扰。改变待审队列的改动（系列被识别、资料库被删除、AI 分组生成与应用）照样让开着的审核页和仪表盘的待审核横幅自己更新。
 - 阅读清单新建、改名、删除失败或清单列表取不到时会提示原因，不再点了没反应；新建与改名的弹窗留着，输入不丢。系列关联与阅读清单的错误提示随界面语言显示，服务端出了意料之外的错时说的是哪项操作失败，不再显示服务端的内部错误原文。
+- 从资料库书架对系列发起刮削时，弹窗按这个系列锁定的字段处理，锁定的字段不再被当成可改；此前书架读错了系列详情，锁定在书架发起的刮削里不生效。
+- 书架、系列短评与标签管理页读取失败时，提示随界面语言显示，不再附带「Failed to fetch series」这类英文原文；保存短评时评分越界的提示同样随界面语言。
 
 **`/api` 脚本**
 
@@ -41,6 +43,12 @@
 - `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
 - 阅读进度上报 `POST /api/books/{id}/progress` 成功时回 `{outcome}`，`outcome` 为 `updated` 或 `unchanged`，取代 `{"status":"Progress updated"}` 与 `{"status":"Progress unchanged"}` 这两句英文；Mihon 的 `/api/mihon/v1/books/{id}/progress` 照旧回 `status` 与 `outcome`。离线补传 `POST /api/books/bulk-progress/sync` 每条结果去掉英文 `message`，`status` 照旧。标记阅读状态（`POST /api/books/bulk-progress`、`POST /api/series/bulk-progress`）成功时回 `{updated, committed_book_ids, warnings}`，没选书时也是这个形状，不再带英文 `message`；后面的批次失败、前面已写进去时回 500 `read_marks_incomplete`，`committed_book_ids` 列出已写进去的书，不再带 `updated`、`warnings`、`message`；一次标记超过上限回 400 `read_marks_over_limit`。书不存在回 404 `book_not_found`，ID 或请求体不合法回 400 `invalid_id`、`invalid_body`，意外错误只回 500 `{"code":"internal"}`；`error` 随界面语言。这几条成功时仍回 `200`。
 - 系列关联、作品群与阅读清单接口（`/api/series/{id}/relations`、`/api/series/{id}/franchise`、`/api/relations/{id}`、`/api/libraries/{id}/franchise`、`/api/franchise-state`、`/api/reading-lists…`）的错误一律带 `code`：`relation_self`（422）、`relation_not_found`、`reading_list_not_found`、`reading_list_item_not_found`、`series_not_found`（404）、`relation_type_required`、`reading_list_name_required`、`invalid_reading_list_order`、`invalid_body`、`invalid_id`（400），意外错误只回 500 `{"code":"internal"}`；缺 `target_series_id` 或 `series_id` 改答 `invalid_body`。状态码变化：建关联不论新建还是两部系列早已关联，一律回 `201`，响应体由 `{"status":"created"}` / `{"status":"exists","id"}` 改为 `{outcome, id}`（`outcome` 为 `created` 或 `exists`，两种情况都带 `id`）；往阅读清单加系列由 `200` 改为 `201`。响应体不再是 `{"status": …}`：改关联、删关联回 `{id}`，删清单、重排条目回清单的 `{id}`，移除条目回条目的 `{id}`。
+- 系列列表与详情的空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`，错误一律带 `code`，`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。涉及 `GET /api/series/search`、`/api/series/recent-read`、`/api/series/info/{id}`、`/api/series/{id}/tags|authors|links|custom-fields|continue|review`、`/api/search`、`/api/tags/all|search`、`/api/authors/all|search`，成功状态码都不变：
+  - `GET /api/series/search` 的每一项是系列自身字段加 `cover_path`（没有封面为 `null`）、`read_pages`、`last_read_at`、`last_read_book_id`、`last_read_page`。改名：`read_count` → `read_pages`，`actual_book_count` → `book_count`；`total_pages` 改为数字；去掉 `tags_string`。`/api/series/recent-read` 的每一项同为系列自身字段加 `cover_path`、`recent_book_id`、`last_read_at`、`last_read_page`。
+  - 标签只剩 `id`、`name`（`/api/tags/all` 另带 `series_count`），作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`，都不再带 `created_at`。
+  - 短评的 `updated_at` 总在，没写过短评时为 `null`；`DELETE /api/series/{id}/review` 由 `{"status":"ok"}` 改为回删除后的短评（`exists: false`）。评分越界回 400 `invalid_rating`。
+  - 拒绝：`libraryId` 缺失或不是整数、识别状态不认得、全局搜索的 `target` 或 `limit` 不合法回 400 `invalid_query`；非管理员按识别状态筛选回 403 `admin_required`；系列不存在回 404 `series_not_found`；全局搜索的游标接不上照旧回 400 `invalid_search_cursor`。
+- 删除 `GET /api/series/{libraryId}`（按资料库列出全部系列，网页端已不再调用）；书架按页读 `GET /api/series/search?libraryId=…`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

@@ -2,8 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, GitCompareArrows, Loader2, RefreshCw, Repeat2, X } from 'lucide-react';
 import type { RunSnapshot } from '../../api/generated';
-import type { SeriesRelation } from '../../api/generated';
-import type { MetadataProvenance, MetadataReview, SeriesRelationCandidate } from './types';
+import type { SeriesListItem, SeriesRelation } from '../../api/generated';
+import type { MetadataProvenance, MetadataReview } from './types';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { SeriesRelationsPanel } from './SeriesRelationsPanel';
@@ -21,7 +21,7 @@ interface SeriesSidePanelProps {
   onTabChange: (tab: SeriesSidePanelTab) => void;
 
   relations: SeriesRelation[];
-  relationCandidates: SeriesRelationCandidate[];
+  relationCandidates: SeriesListItem[];
   relationType: string;
   relationSearch: string;
   selectedTargetId: number | null;

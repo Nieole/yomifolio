@@ -69,7 +69,7 @@ export function useLibraryTransfer({
     const summary = selectedSeries.reduce<TransferSummary>(
       (acc, seriesId) => {
         const status = coverage[seriesId];
-        const total = status?.external_total_count ?? allSeries.find((item) => item.id === seriesId)?.actual_book_count ?? 0;
+        const total = status?.external_total_count ?? allSeries.find((item) => item.id === seriesId)?.book_count ?? 0;
         const matched = status?.external_match_count ?? 0;
         acc.total += total;
         acc.matched += matched;

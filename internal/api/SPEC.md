@@ -38,9 +38,9 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 - 视图经 `jsonResponse` 这一个出口写出：非管理员照常经 `redactHostPaths` 脱敏，视图里的 nil 切片一律编码成 `[]`（字节切片除外）。整个家庭不缓存时用 `noStore` 中间件包住它的路由组，拒绝也带 `no-store`。
 - 版本前提：视图实现 `versioned`（`version()`）时，adapter 把它的版本写成 `ETag`；保存这类资源的请求在 `If-Match` 里带回读到的版本，由保存它的用例在同一次保存里比对（系统配置与 KOReader 设置都经 `configuration.Service`）。缺 `If-Match` 答 428 `version_required`，不是当前版本答 409 `version_changed`，两行都在 `sharedRefusals`。
 - 视图或被拒的错误实现 `headerSetter` 时，adapter 让它写自己的响应头：开始、改名或结束浏览器会话的答复带的 Cookie（`sessionCookies`），登录被限流时的 `Retry-After`。
-- 路径 ID 用 `parseID`：不是正整数就返回 `errInvalidID`，答 400 `invalid_id`；查询参数整数用 `parseQueryInt`，读不出返回 `errInvalidQuery`，答 400 `invalid_query`。handle 照旧逐个调用解析辅助函数，不做通用绑定。Mihon、OPDS 与二进制路由用 `rawPathID`，对 ID 的答复保持原样。
+- 路径 ID 用 `parseID`：不是正整数就返回 `errInvalidID`，答 400 `invalid_id`；查询参数整数用 `parseQueryInt`（缺省取默认值）或 `requiredQueryInt64`（必须带），读不出返回 `errInvalidQuery`，答 400 `invalid_query`。handle 照旧逐个调用解析辅助函数，不做通用绑定。Mihon、OPDS 与二进制路由用 `rawPathID`，对 ID 的答复保持原样。
 
-读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。
+读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。书架分页（`GET /api/series/search`）的每一项是 `SeriesListItem`：系列视图加封面与这位读者的进度，不是查询行，SQL 列别名不进契约（核对入口 `catalogue_routes_test.go`）。
 
 浏览器的阅读进度上报答 `ProgressReportResult`，`outcome` 是 `updated`（成为这位读者的位置）或 `unchanged`（重放、陈旧或同页），离线补传逐条答 `reading.SyncStatus`；Mihon 的同名进度路由不经 adapter，照旧答它协议里的 `status` 与 `outcome`。标记阅读状态按批原子提交，后面的批次失败时前面的已经写进去：答 500 `read_marks_incomplete`，详情 `committed_book_ids` 列出写进去的书，页面据此重读而不当作一本没标。核对入口 `progress_routes_test.go`、`read_marks_routes_test.go`。
 
@@ -61,7 +61,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 ## 藏书名称搜索
 
-名称匹配语义归 `mm-database`；全局排名、去重、分数与游标语义归 `mm-catalogsearch`，HTTP 不另定义排序或 score。`GET /api/search` 的 target 默认 all，支持 series、book 与 title（book 别名）；非法 target 返回 400。limit 默认 20，显式参数须为单个十进制正整数且不超过 100，非法值返回 400。cursor 省略或为空表示首批；游标规则归 mm-catalogsearch，无效、重复或上下文失配的游标，以及非法查询串编码，返回 400、稳定 code 为 invalid_search_cursor。每次请求仍由现有 authGate 重新校验会话和当前账号，游标不绕过授权。
+名称匹配语义归 `mm-database`；全局排名、去重、分数与游标语义归 `mm-catalogsearch`，HTTP 不另定义排序或 score。`GET /api/search` 的 target 默认 all，支持 series、book 与 title（book 别名）；非法 target 返回 400 `invalid_query`。limit 默认 20，显式参数须为单个十进制正整数且不超过 100，非法值返回 400 `invalid_query`。cursor 省略或为空表示首批；游标规则归 mm-catalogsearch，无效、重复或上下文失配的游标，以及非法查询串编码，返回 400、稳定 code 为 invalid_search_cursor。每次请求仍由现有 authGate 重新校验会话和当前账号，游标不绕过授权。
 
 具名 `SearchResult`、`SearchHit` 与 `SearchHitFields` 纳入 tsgen：保留 hits、total_hits、max_score 及原身份和 fields，新增 has_more 和 next_cursor；hits 始终为数组，末页游标为空字符串。total_hits 只表示当前批条数，不是全局总数或累计数。空关键词、归一化为空或无命中均返回同一空批形状，不进行目录全匹配；资料库与协议的无关键词目录浏览语义不变。
 
@@ -131,7 +131,7 @@ MCP 的识别工具只映射 `identification.Service` 与 `enrichment.Service` �
 - 待人工：`GET pending?category=&offset=&limit=`（默认 20、上限 50，`limit=0` 只回计数）；决定为 `POST series/{id}/identify {candidate_ids}`、`exclusions {candidate_id}`、`not-found`、`keep-identification`、`notes/{noteId}/close`。
 - 手动搜索与详情：`PUT series/{id}/conclusions/{source}` 的请求体是 `{"result": <搜索结果>}`，按来源快照规则校验，LLM 等非目录来源回 400，挑中排除候选时响应带 `lifted_exclusion`；`DELETE series/{id}/conclusions/{source}` 撤回识别。
 - 决定落到已经变了的系列时回 409 与 `code`：`not_pending`、`candidate_unavailable`、`not_a_note`，前端显示响应里的文案并据此重读这个系列；重复否决同一候选、关闭已关闭的备注回 200 且不改动。整个前缀经类型化 adapter 登记，识别用例的拒绝到状态码、`code` 与文案键的映射只在 `identificationRefusals` 一张表里。
-- 资料库浏览 `GET /api/series/search?identification=<状态>` 读同一状态视图，可与其它条件组合；普通账号带这个参数回 403，取值不在六个状态里回 400。
+- 资料库浏览 `GET /api/series/search?identification=<状态>` 读同一状态视图，可与其它条件组合；普通账号带这个参数回 403 `admin_required`，取值不在六个状态里回 400 `invalid_query`。
 
 核对入口：`bootstrap` 的 `TestPendingListAndDecisionsNeedAnAdministrator`、`TestAgentDisputesAPersonsIdentificationForTheOwnerToRecheck`、`TestRunListingFollowsEachRunsCapability`、`TestLibraryBrowsingFiltersByIdentificationStatus`、`TestInspectionNeedsOnlyReadAndGrantsNoWrite`、`TestAgentSubmitsVerdictsSeriesBySeries`、`TestIdentificationImagesLeaveOutWholeImagesBeyondTheResultBudget`、`TestIdentificationRefusalsReadInTheInterfaceLanguage`、`TestIdentificationRoutesRefuseMalformedRequestsAlike`。
 

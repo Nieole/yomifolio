@@ -1,42 +1,8 @@
-// Null* 契约原语统一收敛到 api/contracts.ts（单一来源），此处再导出以保持既有 import 路径不变。
-export type { NullString, NullInt64, NullTime, NullFloat64 } from '../../api/contracts';
-import type { NullString, NullInt64, NullTime, NullFloat64 } from '../../api/contracts';
-
 export interface AIRecommendation {
   series_id: number;
   reason: string;
   title: string;
   cover_path: string;
-}
-
-/**
- * 资料库列表/卡片视图的系列形状：来自系列分页/搜索接口（基于 series_stats 聚合），
- * 携带封面、卷数、已读数、收藏、外部同步等展示与统计字段。
- * 注意：这与 series-detail/types.ts 的 `Series`（单系列详情行，含 library_id/path/
- * publisher/status/language/locked_fields）是**不同接口的不同 DTO**，只是恰好同名，
- * 不可互换使用。
- */
-export interface Series {
-  id: number;
-  name: string;
-  title?: NullString;
-  summary?: NullString;
-  rating?: NullFloat64;
-  cover_path?: NullString;
-  tags_string?: string | null;
-  volume_count: number;
-  actual_book_count: number;
-  read_count: number;
-  total_pages: NullFloat64;
-  is_favorite: boolean;
-  recent_book_id?: number;
-  last_read_at?: NullTime;
-  last_read_page?: NullInt64;
-  last_read_book_id?: NullInt64;
-  updated_at?: string;
-  external_match_count?: number;
-  external_total_count?: number;
-  external_sync_status?: 'missing' | 'partial' | 'complete';
 }
 
 export interface NamedOption {
@@ -66,15 +32,6 @@ export interface SavedSmartFilter {
   sortDir: string;
   pageSize: number;
   createdAt: string;
-}
-
-export interface SeriesSearchResponse {
-  items?: Series[];
-  total?: number;
-  page?: number;
-  limit?: number;
-  next_cursor?: string;
-  has_more?: boolean;
 }
 
 export type { ExternalSession, ExternalSeriesStatus, ExternalSessionCreateResponse } from '../../features/external-library/types';

@@ -39,7 +39,6 @@ type BrowserContract struct {
 // the list ends empty.
 var unmigratedRefusalCodes = []string{
 	"external_root_overlap", "external_root_unresolvable",
-	"invalid_search_cursor",
 	"relocation_anomalies_require_confirmation", "relocation_check_queued", "relocation_conflict",
 	"relocation_persistence_failed", "relocation_plan_not_ready", "relocation_stale_plan",
 }
@@ -87,8 +86,9 @@ func mountTypedFamilies(r chi.Router) {
 		(*administrationHTTP)(nil).mountSession(r)
 		(*administrationHTTP)(nil).mountAccounts(r)
 		(*administrationHTTP)(nil).mountSettings(r)
-		// Families share the /series and /books subrouters as Host.SetupRoutes shares them: chi mounts a
-		// prefix once.
+		(*ReaderHTTP)(nil).mountSearch(r)
+		// Families share the /series, /books and /tags subrouters as Host.SetupRoutes shares them: chi
+		// mounts a prefix once.
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)
 			(*organizationHTTP)(nil).mountSeriesRelations(r)
@@ -96,6 +96,10 @@ func mountTypedFamilies(r chi.Router) {
 		r.Route("/books", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountBookViews(r)
 		})
+		r.Route("/tags", func(r chi.Router) {
+			(*ReaderHTTP)(nil).mountTagViews(r)
+		})
+		r.Route("/authors", (*ReaderHTTP)(nil).mountAuthorViews)
 		(*runsHTTP)(nil).mountRuns(r)
 		(*maintenanceHTTP)(nil).mountRebuilds(r)
 		(*contentHTTP)(nil).mountPageCache(r)

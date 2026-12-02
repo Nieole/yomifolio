@@ -5227,7 +5227,7 @@ WHERE s.library_id = ?
 // and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
 // scraping, which read the series' own columns (not the cover) and do not care about ordering. On
 // 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
-// the cover-bearing ListSeriesByLibrary is kept for the UI series list.
+// ListSeriesByLibrary is the same list with each series' cover resolved.
 func (q *Queries) ListSeriesByLibraryLite(ctx context.Context, libraryID int64) ([]Series, error) {
 	rows, err := q.db.QueryContext(ctx, listSeriesByLibraryLite, libraryID)
 	if err != nil {

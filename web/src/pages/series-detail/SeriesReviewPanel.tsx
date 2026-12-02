@@ -7,15 +7,10 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Star } from 'lucide-react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import type { SeriesReviewInput, SeriesReviewView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
-
-interface ReviewResponse {
-  exists: boolean;
-  rating: number | null;
-  review: string;
-}
 
 export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
   const { t } = useI18n();
@@ -37,11 +32,11 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
     void read.run(async (signal) => {
       const res = await fetch(`/api/series/${seriesId}/review`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return (await res.json()) as ReviewResponse;
+      return (await res.json()) as SeriesReviewView;
     }, {
       onSuccess: (data) => {
-        setRating(data.rating ?? null);
-        setReview(data.review ?? '');
+        setRating(data.rating);
+        setReview(data.review);
       },
       onError: (err) => showToast(getApiErrorMessage(err, t('seriesReview.loadFailed')), 'error'),
       onSettled: () => setLoading(false),
@@ -54,7 +49,7 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
       const res = await fetch(`/api/series/${seriesId}/review`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ rating, review: review.trim() }),
+        body: JSON.stringify({ rating, review: review.trim() } satisfies SeriesReviewInput),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);

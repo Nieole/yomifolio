@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { fetchStub } from '../../../test/fetchStub';
+import { seriesListItem, seriesPage } from '../../../test/fixtures';
 import { ApplicationSessionProvider } from '../../../session/ApplicationSessionProvider';
 import { EMPTY_ADVANCED_FILTERS } from './libraryFilterParams';
 import { useLibrarySeries } from './useLibrarySeries';
@@ -39,7 +40,7 @@ it('does not reuse another reader response for the same catalogue query', async 
   vi.useFakeTimers();
   vi.stubGlobal('EventSource', Source);
   let name = 'reader one';
-  fetchStub().on('GET', '/api/series/search', () => ({ items: [{ id: 1, name }], total: 1 }));
+  fetchStub().on('GET', '/api/series/search', () => seriesPage([seriesListItem(1, { name })]));
   const view = render(<ApplicationSessionProvider identity="one:regular" isAdmin={false}><Catalogue /></ApplicationSessionProvider>);
   await settle();
   expect(screen.getByText('reader one')).toBeTruthy();
@@ -53,7 +54,7 @@ it('refreshes completed-series facts within the dedup window while keeping selec
   vi.useFakeTimers();
   vi.stubGlobal('EventSource', Source);
   let name = 'old completed series';
-  const stub = fetchStub().on('GET', '/api/series/search', () => ({ items: [{ id: 1, name }], total: 1 }));
+  const stub = fetchStub().on('GET', '/api/series/search', () => seriesPage([seriesListItem(1, { name })]));
   render(<ApplicationSessionProvider identity="refresh:regular" isAdmin={false}><Catalogue /></ApplicationSessionProvider>);
   await settle();
   fireEvent.change(screen.getByLabelText('selection'), { target: { value: 'keep selected' } });

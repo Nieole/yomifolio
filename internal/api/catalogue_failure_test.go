@@ -21,8 +21,7 @@ func (failedSeriesSearch) SearchGlobalBatch(context.Context, string, string, int
 func TestCatalogueSearchFailureIsNotEmptySuccess(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	c.reader.search = catalogsearch.New(failedSeriesSearch{store})
-	rec := httptest.NewRecorder()
-	c.reader.searchBooks(rec, httptest.NewRequest(http.MethodGet, "/?q=anything&target=series", nil))
+	rec := serveReaderViews(c, httptest.NewRequest(http.MethodGet, "/api/search?q=anything&target=series", nil))
 	if rec.Code != 500 {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

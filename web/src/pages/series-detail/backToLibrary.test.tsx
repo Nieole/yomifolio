@@ -23,23 +23,14 @@ import {
   useLibraryFilters,
   type UseLibraryFiltersResult,
 } from '../library/hooks/useLibraryFilters';
-import type { Series as CardSeries } from '../library/types';
-import { bookView, seriesContext } from '../../test/fixtures';
+import { bookView, seriesContext, seriesListItem, seriesPage } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
 const LIBRARY_ID = 1;
 const SERIES_ID = 1;
 const SERIES_NAME = '测试系列';
 
-const CARD_SERIES: CardSeries = {
-  id: SERIES_ID,
-  name: SERIES_NAME,
-  volume_count: 1,
-  actual_book_count: 1,
-  read_count: 0,
-  total_pages: { Valid: true, Float64: 10 },
-  is_favorite: false,
-};
+const CARD_SERIES = seriesListItem(SERIES_ID, { name: SERIES_NAME, library_id: LIBRARY_ID, volume_count: 1, book_count: 1, total_pages: 10 });
 
 const CONTEXT = seriesContext(SERIES_ID, {
   series: { name: SERIES_NAME, library_id: LIBRARY_ID },
@@ -55,7 +46,7 @@ function mockApi() {
     csrf_token: 'csrf',
     user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
   };
-  const search = { items: [CARD_SERIES], total: 1, next_cursor: '' };
+  const search = seriesPage([CARD_SERIES]);
   fetchStub()
     .on('GET', '/api/auth/status', admin)
     .on('GET', '/api/metadata/providers', [])

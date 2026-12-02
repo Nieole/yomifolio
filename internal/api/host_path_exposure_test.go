@@ -100,7 +100,6 @@ func TestReadEndpointsHideHostPathFromRegularUser(t *testing.T) {
 		{name: "book info", path: "/api/book-info/" + bookID, adminSeesPath: true},
 		{name: "next book", path: "/api/book-next/" + strconv.FormatInt(f.order[0].ID, 10), adminSeesPath: true},
 		{name: "prev book", path: "/api/book-prev/" + strconv.FormatInt(f.order[1].ID, 10), adminSeesPath: true},
-		{name: "series by library", path: "/api/series/" + libID, adminSeesPath: true},
 		{name: "series info", path: "/api/series/info/" + seriesID, adminSeesPath: true},
 		{name: "series search", path: "/api/series/search?libraryId=" + libID, adminSeesPath: true},
 		{name: "series context", path: "/api/series/" + seriesID + "/context", adminSeesPath: true},

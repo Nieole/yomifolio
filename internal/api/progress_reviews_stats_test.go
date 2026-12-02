@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"yomifolio/internal/recommendation"
@@ -216,13 +217,11 @@ func TestSeriesReviewRatingValidationAndClearOnEmpty(t *testing.T) {
 	sid := strconv.FormatInt(series.ID, 10)
 
 	put := func(u *database.User, body string) *httptest.ResponseRecorder {
-		req := requestWithRouteParam(http.MethodPut, "/x", []byte(body), "seriesId", sid)
+		req := httptest.NewRequest(http.MethodPut, "/api/series/"+sid+"/review", strings.NewReader(body))
 		if u != nil {
 			req = withUserContext(req, *u)
 		}
-		rec := httptest.NewRecorder()
-		controller.reader.putSeriesReview(rec, req)
-		return rec
+		return serveReaderViews(controller, req)
 	}
 
 	// 评分越界 -> 400（该校验在 uid 判断之前）。
@@ -232,8 +231,7 @@ func TestSeriesReviewRatingValidationAndClearOnEmpty(t *testing.T) {
 		}
 	}
 	// 非法 series id -> 400。
-	badRec := httptest.NewRecorder()
-	controller.reader.putSeriesReview(badRec, withUserContext(requestWithRouteParam(http.MethodPut, "/x", []byte(`{"rating":3}`), "seriesId", "abc"), user))
+	badRec := serveReaderViews(controller, withUserContext(httptest.NewRequest(http.MethodPut, "/api/series/abc/review", strings.NewReader(`{"rating":3}`)), user))
 	if badRec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid series id want 400 got %d", badRec.Code)
 	}
@@ -255,7 +253,7 @@ func TestSeriesReviewRatingValidationAndClearOnEmpty(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("clear want 200 got %d", rec.Code)
 	}
-	var resp seriesReviewResponse
+	var resp SeriesReviewView
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if resp.Exists {
 		t.Fatalf("empty review should clear -> exists=false, got %+v", resp)
@@ -288,17 +286,16 @@ func TestSeriesReviewPerUserGetAndDelete(t *testing.T) {
 		t.Fatalf("seed review: %v", err)
 	}
 
-	get := func(u *database.User) seriesReviewResponse {
-		req := requestWithRouteParam(http.MethodGet, "/x", nil, "seriesId", sid)
+	get := func(u *database.User) SeriesReviewView {
+		req := httptest.NewRequest(http.MethodGet, "/api/series/"+sid+"/review", nil)
 		if u != nil {
 			req = withUserContext(req, *u)
 		}
-		rec := httptest.NewRecorder()
-		controller.reader.getSeriesReview(rec, req)
+		rec := serveReaderViews(controller, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("get review want 200 got %d", rec.Code)
 		}
-		var resp seriesReviewResponse
+		var resp SeriesReviewView
 		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 		return resp
 	}
@@ -314,8 +311,7 @@ func TestSeriesReviewPerUserGetAndDelete(t *testing.T) {
 	}
 
 	// A 删除自己的短评。
-	delRec := httptest.NewRecorder()
-	controller.reader.deleteSeriesReview(delRec, withUserContext(requestWithRouteParam(http.MethodDelete, "/x", nil, "seriesId", sid), userA))
+	delRec := serveReaderViews(controller, withUserContext(httptest.NewRequest(http.MethodDelete, "/api/series/"+sid+"/review", nil), userA))
 	if delRec.Code != http.StatusOK {
 		t.Fatalf("delete want 200 got %d", delRec.Code)
 	}

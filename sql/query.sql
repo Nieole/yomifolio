@@ -72,7 +72,7 @@ ORDER BY s.name;
 -- and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
 -- scraping, which read the series' own columns (not the cover) and do not care about ordering. On
 -- 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
--- the cover-bearing ListSeriesByLibrary is kept for the UI series list.
+-- ListSeriesByLibrary is the same list with each series' cover resolved.
 SELECT
        s.id,
        s.library_id,
