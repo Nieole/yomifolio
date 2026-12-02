@@ -18,7 +18,8 @@ import { collectionView, franchiseState, smartCollectionView, smartFilter } from
 import type { SmartFilter } from '../../api/generated';
 import Collections from './index';
 import { SmartFilterChips } from './SmartFilterChips';
-import { SMART_SORT_FIELDS, type TFunc } from './types';
+import { SeriesSortFieldValues } from '../../api/generated';
+import type { TFunc } from './types';
 
 // 用词条表直接拼出 t：与 LocaleProvider 同样「缺 key 就回退成 key」，缺词条会原样暴露在断言里。
 function catalogT(messages: Record<string, string>): TFunc {
@@ -71,9 +72,9 @@ describe('SmartFilterChips 把筛选条件显示成人话', () => {
     expectNoRawKey(container);
   });
 
-  it('九个排序取值在两个语言包里都有词条', () => {
+  it('每个排序取值在两个语言包里都有词条', () => {
     for (const [localeName, messages] of [['zh-CN', zhCN], ['en-US', enUS]] as const) {
-      for (const field of SMART_SORT_FIELDS) {
+      for (const field of SeriesSortFieldValues) {
         const key = `collections.smartChip.sort.${field}`;
         expect(messages[key], `${localeName} 缺词条 ${key}`).toBeTruthy();
         const container = renderChips({ sortByField: field, sortDir: 'desc' }, catalogT(messages));

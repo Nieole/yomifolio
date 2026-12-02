@@ -41,6 +41,11 @@ const (
 	StatusUnprocessed   = "unprocessed"
 )
 
+// Statuses lists every identification status, for the filters that take one.
+func Statuses() []string {
+	return []string{StatusUnprocessed, StatusIdentified, StatusAwaitingOwner, StatusNeedsRecheck, StatusNotFound, StatusOwnerReviewed}
+}
+
 // Confirmer kinds of a conclusion.
 const (
 	ConfirmedByOwner = "owner"

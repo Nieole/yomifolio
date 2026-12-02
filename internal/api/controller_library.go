@@ -202,7 +202,7 @@ func (c *libraryHTTP) scanLibrary(r *http.Request) (LibraryRunStart, error) {
 	if err != nil {
 		return LibraryRunStart{}, err
 	}
-	lib, err := c.store.GetLibrary(r.Context(), libID)
+	lib, err := database.LibraryFound(c.store.GetLibrary(r.Context(), libID))
 	if err != nil {
 		return LibraryRunStart{}, err
 	}

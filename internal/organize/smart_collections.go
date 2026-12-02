@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,41 +13,41 @@ import (
 )
 
 type SmartFilter struct {
-	ID              int64     `json:"id"`
-	LibraryID       int64     `json:"library_id"`
-	Name            string    `json:"name"`
-	ActiveTag       *string   `json:"activeTag"`
-	ActiveAuthor    *string   `json:"activeAuthor"`
-	ActiveStatus    *string   `json:"activeStatus"`
-	ActiveLetter    *string   `json:"activeLetter"`
-	ReadState       *string   `json:"readState"`
-	MinRating       *float64  `json:"minRating"`
-	MaxRating       *float64  `json:"maxRating"`
-	MinProgress     *float64  `json:"minProgress"`
-	MaxProgress     *float64  `json:"maxProgress"`
-	AddedWithinDays *int      `json:"addedWithinDays"`
-	SortByField     string    `json:"sortByField"`
-	SortDir         string    `json:"sortDir"`
-	PageSize        int       `json:"pageSize"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	ID              int64                    `json:"id"`
+	LibraryID       int64                    `json:"library_id"`
+	Name            string                   `json:"name"`
+	ActiveTag       *string                  `json:"activeTag"`
+	ActiveAuthor    *string                  `json:"activeAuthor"`
+	ActiveStatus    *string                  `json:"activeStatus"`
+	ActiveLetter    *string                  `json:"activeLetter"`
+	ReadState       *string                  `json:"readState"`
+	MinRating       *float64                 `json:"minRating"`
+	MaxRating       *float64                 `json:"maxRating"`
+	MinProgress     *float64                 `json:"minProgress"`
+	MaxProgress     *float64                 `json:"maxProgress"`
+	AddedWithinDays *int                     `json:"addedWithinDays"`
+	SortByField     database.SeriesSortField `json:"sortByField"`
+	SortDir         string                   `json:"sortDir"`
+	PageSize        int                      `json:"pageSize"`
+	CreatedAt       time.Time                `json:"createdAt"`
+	UpdatedAt       time.Time                `json:"updatedAt"`
 }
 
 type SaveSmartFilter struct {
-	Name            string   `json:"name"`
-	ActiveTag       *string  `json:"activeTag"`
-	ActiveAuthor    *string  `json:"activeAuthor"`
-	ActiveStatus    *string  `json:"activeStatus"`
-	ActiveLetter    *string  `json:"activeLetter"`
-	ReadState       *string  `json:"readState"`
-	MinRating       *float64 `json:"minRating"`
-	MaxRating       *float64 `json:"maxRating"`
-	MinProgress     *float64 `json:"minProgress"`
-	MaxProgress     *float64 `json:"maxProgress"`
-	AddedWithinDays *int     `json:"addedWithinDays"`
-	SortByField     string   `json:"sortByField"`
-	SortDir         string   `json:"sortDir"`
-	PageSize        int      `json:"pageSize"`
+	Name            string                   `json:"name"`
+	ActiveTag       *string                  `json:"activeTag"`
+	ActiveAuthor    *string                  `json:"activeAuthor"`
+	ActiveStatus    *string                  `json:"activeStatus"`
+	ActiveLetter    *string                  `json:"activeLetter"`
+	ReadState       *string                  `json:"readState"`
+	MinRating       *float64                 `json:"minRating"`
+	MaxRating       *float64                 `json:"maxRating"`
+	MinProgress     *float64                 `json:"minProgress"`
+	MaxProgress     *float64                 `json:"maxProgress"`
+	AddedWithinDays *int                     `json:"addedWithinDays"`
+	SortByField     database.SeriesSortField `json:"sortByField"`
+	SortDir         string                   `json:"sortDir"`
+	PageSize        int                      `json:"pageSize"`
 }
 
 // CollectionViewKind tells a hand-made collection from a smart collection among the collection views.
@@ -171,7 +172,7 @@ func saveParams(libraryID int64, req SaveSmartFilter) database.UpsertSmartFilter
 		MinProgress:     nullFloatFromPointer(req.MinProgress),
 		MaxProgress:     nullFloatFromPointer(req.MaxProgress),
 		AddedWithinDays: nullIntFromPointer(req.AddedWithinDays),
-		SortByField:     req.SortByField,
+		SortByField:     string(req.SortByField),
 		SortDir:         req.SortDir,
 		PageSize:        int64(req.PageSize),
 	}
@@ -351,7 +352,7 @@ func smartFilterFromDB(row database.SmartFilter) SmartFilter {
 		MinProgress:     nullFloatPointer(row.MinProgress),
 		MaxProgress:     nullFloatPointer(row.MaxProgress),
 		AddedWithinDays: nullIntPointer(row.AddedWithinDays),
-		SortByField:     row.SortByField,
+		SortByField:     database.SeriesSortField(row.SortByField),
 		SortDir:         row.SortDir,
 		PageSize:        int(row.PageSize),
 		CreatedAt:       row.CreatedAt,
@@ -373,12 +374,8 @@ func normalizeSmartFilter(req SaveSmartFilter) (SaveSmartFilter, error) {
 	req.ActiveStatus = cleanOptionalString(req.ActiveStatus)
 	req.ActiveLetter = cleanOptionalString(req.ActiveLetter)
 	req.ReadState = cleanOptionalString(req.ReadState)
-	if req.ReadState != nil {
-		switch *req.ReadState {
-		case "unread", "reading", "completed":
-		default:
-			return req, errors.New("Invalid read state")
-		}
+	if req.ReadState != nil && !slices.Contains(database.SeriesReadStates(), database.SeriesReadState(*req.ReadState)) {
+		return req, errors.New("Invalid read state")
 	}
 	if err := validateOptionalFloatRange(req.MinRating, req.MaxRating, 0, 10, "rating"); err != nil {
 		return req, err
@@ -393,11 +390,9 @@ func normalizeSmartFilter(req SaveSmartFilter) (SaveSmartFilter, error) {
 	}
 
 	if req.SortByField == "" {
-		req.SortByField = "name"
+		req.SortByField = database.SortByName
 	}
-	switch req.SortByField {
-	case "name", "created", "updated", "rating", "volumes", "books", "pages", "read", "favorite":
-	default:
+	if !slices.Contains(database.SeriesSortFields(), req.SortByField) {
 		return req, errors.New("Invalid sort field")
 	}
 

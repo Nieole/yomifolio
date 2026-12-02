@@ -207,8 +207,11 @@ export function seriesContext(seriesId: number, { series, ...parts }: SeriesCont
     metadata_review: { reviews: [], provenance: [] },
     metadata_summary: { pending_review_count: 0, provenance_count: 0 },
     failed_tasks: [],
-    failed_task_summary: { count: 0 },
-    continue: { total_books: books.length, read_books: 0, total_pages: 0, read_pages: 0 },
+    failed_task_summary: { count: 0, latest_at: null },
+    continue: {
+      next_unread_book_id: null, last_read_book_id: null, last_read_page: null, last_read_at: null,
+      total_books: books.length, read_books: 0, total_pages: 0, read_pages: 0,
+    },
     metadata_version: `v${seriesId}`,
     ...parts,
     series: seriesView(seriesId, { book_count: books.length, ...series }),
@@ -406,6 +409,7 @@ export function koreaderSystem(fields: Partial<KOReaderSystemResponse> = {}): KO
     path_match_depth: 2,
     account_count: 0,
     enabled_account_count: 0,
+    latest_error: null,
     stats: {
       configured: false,
       has_password: false,
@@ -432,6 +436,8 @@ export function koreaderAccount(id: number, fields: Partial<KOReaderAccountRespo
     enabled: true,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
+    last_used_at: null,
+    latest_error: null,
     ...fields,
   };
 }
@@ -468,9 +474,9 @@ export function seriesMetadata(title: string, sourceId: number, fields: Partial<
   };
 }
 
-/** scrapeCandidates 是来源按默认分页答回的 results，总数就是条数。 */
+/** scrapeCandidates 是来源按默认分页答回的 results，总数就是条数，所以没有下一页。 */
 export function scrapeCandidates(results: SeriesMetadata[], fields: Partial<ScrapeCandidates> = {}): ScrapeCandidates {
-  return { results, provider: 'bangumi', limit: 20, offset: 0, total: results.length, ...fields };
+  return { results, provider: 'bangumi', limit: 20, offset: 0, total: results.length, next_offset: null, ...fields };
 }
 
 /** scrapeResult 是一次刮削的结局；只有 queued 带着审核与字段数（默认 3 个字段）。 */

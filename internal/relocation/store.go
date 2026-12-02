@@ -296,14 +296,14 @@ func (s *Service) add(ctx context.Context, plan *RelocationPlan, detail Relocati
 
 func countDetail(plan *RelocationPlan, detail RelocationDetail) {
 	switch detail.Kind {
-	case "blocker":
+	case DetailBlocker:
 		plan.BlockerCount++
-	case "anomaly":
+	case DetailAnomaly:
 		plan.AnomalyCount++
 		plan.AnomalyCounts[detail.Reason]++
-	case "policy":
+	case DetailPolicy:
 		plan.PolicyCount++
-	case "mapping":
+	case DetailMapping:
 		if len(plan.Samples) < 6 {
 			plan.Samples = append(plan.Samples, detail)
 		}

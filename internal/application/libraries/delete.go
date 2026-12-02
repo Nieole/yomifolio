@@ -59,7 +59,7 @@ func New(store Store, engine *task.Engine, effects Effects) *Service {
 func (s *Service) Delete(ctx context.Context, id int64) (result DeleteResult, err error) {
 	result = DeleteResult{LibraryID: id}
 	// Only existence is checked here; path facts are loaded again after admission closes.
-	if _, err := s.store.GetLibrary(ctx, id); err != nil {
+	if _, err := database.LibraryFound(s.store.GetLibrary(ctx, id)); err != nil {
 		return result, err
 	}
 	reservation, err := s.engine.ReserveLibrary(ctx, id)
@@ -67,7 +67,7 @@ func (s *Service) Delete(ctx context.Context, id int64) (result DeleteResult, er
 		return deleteConflict(result, err)
 	}
 	defer reservation.Release()
-	library, err := s.store.GetLibrary(ctx, id)
+	library, err := database.LibraryFound(s.store.GetLibrary(ctx, id))
 	if err != nil {
 		return result, err
 	}

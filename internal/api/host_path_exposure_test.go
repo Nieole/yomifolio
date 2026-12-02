@@ -229,8 +229,8 @@ func TestJSONResponseRedactsHostPathsByDefault(t *testing.T) {
 // TestRedactHostPathsSkipsExemptTypes 两处对普通用户回显路径是现行可见行为（整理页的健康问题、
 // 读不到字节时的错误提示），净化必须放过它们，否则会静默改掉界面上已有的显示。
 func TestRedactHostPathsSkipsExemptTypes(t *testing.T) {
-	issue := database.HealthIssue{Type: "missing_file", Path: "/srv/manga/x.cbz"}
-	if got := redactHostPaths(issue).(database.HealthIssue); got.Path != issue.Path {
+	issue := HealthIssue{Type: "missing_file", Path: "/srv/manga/x.cbz"}
+	if got := redactHostPaths(issue).(HealthIssue); got.Path != issue.Path {
 		t.Fatalf("HealthIssue.Path 不该被裁：%+v", got)
 	}
 	failure := StorageFailure{LibraryPath: "/srv/manga", Path: "/srv/manga/x.cbz"}

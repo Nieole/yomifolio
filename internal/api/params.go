@@ -73,9 +73,9 @@ func parseQueryBool(r *http.Request, name string) (bool, error) {
 }
 
 // parseQueryChoice reads the query parameter name as one of choices, exactly; "" when it is absent
-// or blank.
-func parseQueryChoice(r *http.Request, name string, choices ...string) (string, error) {
-	raw := strings.TrimSpace(r.URL.Query().Get(name))
+// or blank. The choices come from the package that owns the values (such as task.RunStatuses).
+func parseQueryChoice[T ~string](r *http.Request, name string, choices ...T) (T, error) {
+	raw := T(strings.TrimSpace(r.URL.Query().Get(name)))
 	if raw == "" || slices.Contains(choices, raw) {
 		return raw, nil
 	}

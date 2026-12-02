@@ -33,7 +33,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 登记：`jsonRoute(r, method, pattern, status, refusals, handle)` 用于不读 JSON 体的路由（multipart 上传也是，表单由 handle 自己解析），handle 形如 `func(*http.Request) (View, error)`；`jsonBodyRoute(..., handle, options...)` 的 handle 形如 `func(*http.Request, In) (View, error)`。
 
-- 成功状态码按路由固定：创建资源的回 201，启动运行（入队）的回 202，其余回 200。一条路由有两种成功结果时用视图里的枚举字段区分，不换状态码。
+- 成功状态码按路由固定：创建资源的回 201，启动运行（入队）的回 202，其余回 200。一条路由有两种成功结果时用视图里的枚举字段区分，不换状态码。答复不重复状态码：视图里没有恒为 `ok` 的 `status`，没有别的可答时是空对象 `{}`。
 - JSON 体解不出（含空体、超过路由上限）回 400 `invalid_body`，handle 不运行。`optionalBody` 让空体代表零值输入；`bodyLimit(n)` 把这条路由的体积上限压到全局上限之下；`knownFieldsOnly` 让写了输入没声明的字段的体也回 `invalid_body`，用在拼错一个字段就会悄悄少给一项授权的地方（MCP 凭据、撤销与清理）。
 - 视图经 `jsonResponse` 这一个出口写出：非管理员照常经 `redactHostPaths` 脱敏，视图里的 nil 切片一律编码成 `[]`（字节切片除外）。整个家庭不缓存时用 `noStore` 中间件包住它的路由组，拒绝也带 `no-store`。
 - 版本前提：视图实现 `versioned`（`version()`）时，adapter 把它的版本写成 `ETag`；保存这类资源的请求在 `If-Match` 里带回读到的版本，由保存它的用例在同一次保存里比对（系统配置与 KOReader 设置都经 `configuration.Service`）。缺 `If-Match` 答 428 `version_required`，不是当前版本答 409 `version_changed`，两行都在 `sharedRefusals`。
@@ -52,11 +52,12 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 拒绝：handle 返回领域错误，adapter 先查路由登记的拒绝表，再查 `sharedRefusals`。一行（`refusal`）写明：用 `errors.Is` 匹配的错误、状态码、`code`、文案键，可选 `retryAfter`（秒，写成 `Retry-After`）与 `detailOf` 声明的有类型详情；详情里带文案时用 `localizedDetailOf`，按界面语言取。没有 `err` 的行按详情的错误类型（`errors.As`）匹配。答复是 `{code, error}` 加详情结构体的各字段并列；详情先经同一出口脱敏。
 
 - `sharedRefusals` 是请求层的拒绝：`authGate` 在路由之前的 401 `login_required`（没有有效会话）、403 `csrf_invalid`（写请求的 `X-CSRF-Token` 不对）、403 `admin_required`（普通账号碰管理员路由）、403 `password_change_required`（初始密码还没改），`authGate` 经 `writeRefusal` 答出同样的 `{code, error}`；以及 `invalid_id`、`invalid_body`、`invalid_query`，版本前提的 428 `version_required` 与 409 `version_changed`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`，详情 `conflicts` 列出占着资料库的阅读与运行，资料库因删除、迁移等别的操作关闭时为空数组），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。
-- 哪张表都没有命名的错误答 500 `{code: "internal"}`，不带 `error`，原错误经带 ctx 的 slog 记进服务端日志；前端落到调用处自带的本地化兜底。经 adapter 的路由不把 `err.Error()` 发给用户。
+- 哪张表都没有命名的错误答 500 `{code: "internal"}`，不带 `error`，原错误经带 ctx 的 slog 记进服务端日志；前端落到调用处自带的本地化兜底。经 adapter 的路由不把 `err.Error()` 发给用户，视图里也不带：后台工作的失败按原因归类成枚举（外部库会话的 `failure`、作品群状态的 `status`），原文只记日志。
+- 拒绝表映射领域错误，不映射 `sql.ErrNoRows`：资料库不存在是 `database.ErrLibraryNotFound`（查库结果经 `database.LibraryFound` 得出），别的记录查不到不会被答成资料库不存在。
 - `code` 在整个包里只对应一种状态码、一个文案键和一种详情类型（含「没有详情」）。详情是结构体，不用 `code`、`error` 作字段名。
 - 文案键在后端消息表里，按 `X-App-Locale`／`Accept-Language` 取中英文案（`apiText`）。家庭自己的拒绝文案放在自己的消息表里、紧挨它的拒绝表，并登记进 `messageTables`；一个键只在一张表里，中英两版都要有。
 
-契约清单：`Contract()` 从 `mountTypedFamilies` 挂出的路由树读出全部类型化路由（方法、模式、状态码、视图、输入）与各表的拒绝码（带详情类型），`cmd/tsgen` 据此生成视图与输入的接口、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`；前端 `errorCode` 返回这个联合，前端不手写后端答复的形状。视图字段用到的具名字符串类型在自己包里声明了常量的，生成这组常量的字面量联合；视图不得含 `database/sql` 类型，tsgen 遇到就失败。`cmd/tsgen` 手工列出的只有不经路由的契约：运行推送载荷、刷新帧的作用域与事件名。`mountTypedFamilies` 用 nil 接收者挂各家庭，所以家庭的挂载方法只取接收者的方法值，不读字段。加一条路由时：
+契约清单：`Contract()` 从 `mountTypedFamilies` 挂出的路由树读出全部类型化路由（方法、模式、状态码、视图、输入）与各表的拒绝码（带详情类型），`cmd/tsgen` 据此生成视图与输入的接口、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`；前端 `errorCode` 返回这个联合，前端不手写后端答复的形状。视图字段用到的具名字符串类型在自己包里声明了常量的，生成这组常量的字面量联合；视图不得含 `database/sql` 类型，tsgen 遇到就失败。`cmd/tsgen` 手工列出的只有不经路由的契约：运行推送载荷、刷新帧的作用域与事件名，以及前端要遍历取值的字面量联合（`valueLists`，如排序字段 `database.SeriesSortField`），它们另生成只读数组 `<名字>Values`。没有字段的视图生成 `Record<string, never>`。`mountTypedFamilies` 用 nil 接收者挂各家庭，所以家庭的挂载方法只取接收者的方法值，不读字段。加一条路由时：
 
 - 经 `jsonRoute`／`jsonBodyRoute` 登记，它所在家庭的挂载方法在 `mountTypedFamilies` 里，路径前缀与 `Host.SetupRoutes` 一致；
 - 拒绝写进家庭的表，文案进家庭的消息表。
@@ -135,7 +136,7 @@ MCP 的识别工具只映射 `identification.Service` 与 `enrichment.Service` �
 - 待人工：`GET pending?category=&offset=&limit=`（默认 20、上限 50，`limit=0` 只回计数）；决定为 `POST series/{id}/identify {candidate_ids}`、`exclusions {candidate_id}`、`not-found`、`keep-identification`、`notes/{noteId}/close`。
 - 手动搜索与详情：`PUT series/{id}/conclusions/{source}` 的请求体是 `{"result": <搜索结果>}`，按来源快照规则校验，LLM 等非目录来源回 400，挑中排除候选时响应带 `lifted_exclusion`；`DELETE series/{id}/conclusions/{source}` 撤回识别。
 - 决定落到已经变了的系列时回 409 与 `code`：`not_pending`、`candidate_unavailable`、`not_a_note`，前端显示响应里的文案并据此重读这个系列；重复否决同一候选、关闭已关闭的备注回 200 且不改动。整个前缀经类型化 adapter 登记，识别用例的拒绝到状态码、`code` 与文案键的映射只在 `identificationRefusals` 一张表里。
-- 资料库浏览 `GET /api/series/search?identification=<状态>` 读同一状态视图，可与其它条件组合；普通账号带这个参数回 403 `admin_required`，取值不在六个状态里回 400 `invalid_query`。
+- 资料库浏览 `GET /api/series/search?identification=<状态>` 读同一状态视图，可与其它条件组合；普通账号带这个参数回 403 `admin_required`，取值不是 `identification.Statuses` 之一回 400 `invalid_query`。
 
 核对入口：`bootstrap` 的 `TestPendingListAndDecisionsNeedAnAdministrator`、`TestAgentDisputesAPersonsIdentificationForTheOwnerToRecheck`、`TestRunListingFollowsEachRunsCapability`、`TestLibraryBrowsingFiltersByIdentificationStatus`、`TestInspectionNeedsOnlyReadAndGrantsNoWrite`、`TestAgentSubmitsVerdictsSeriesBySeries`、`TestIdentificationImagesLeaveOutWholeImagesBeyondTheResultBudget`、`TestIdentificationRefusalsReadInTheInterfaceLanguage`、`TestIdentificationRoutesRefuseMalformedRequestsAlike`。
 

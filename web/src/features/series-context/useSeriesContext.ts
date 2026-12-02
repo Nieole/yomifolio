@@ -57,13 +57,6 @@ export interface SeriesContextState {
  * 只认最新一次请求，本系列或全局的目录刷新到来时静默重取。
  */
 export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesContextState {
-  const activeScope = useRef({ seriesId });
-  if (activeScope.current.seriesId !== seriesId) activeScope.current = { seriesId };
-  const scope = activeScope.current;
-  useEffect(() => {
-    activeScope.current = scope;
-    return () => { if (activeScope.current === scope) activeScope.current = { seriesId: undefined }; };
-  }, [scope]);
   const [loading, setLoading] = useState(true);
   const [series, setSeries] = useState<SeriesView | null>(null);
   const [books, setBooks] = useState<BookView[]>([]);
@@ -81,15 +74,16 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
 
   // 在关系图/合集/作品群里连点系列时，A 的 /context 还在飞就已经跳到了 B：写内容、写错误、清 loading 都只能
   // 认最新一次请求，否则地址栏是 B 而页面挂着 A 的书列表，用户在这页上做批量已读就把进度写到了 A 的书 id 上。
+  // 请求按系列分作用域：A 页面上迟到的 reload（比如写完之后的刷新）不再发起，也不取代 B 的请求。
   // 本系列或全局的目录刷新静默重取，不闪加载态。
-  const request = useLatestRequest({ refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(true); } });
+  const request = useLatestRequest({ scope: seriesId, refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(true); } });
   // 当前状态属于哪个系列。只能记在 ref 里：effect 里读 series 状态拿到的是上一轮渲染的闭包值，
   // 切系列时它还是上一个系列的非空值。
   const shownSeriesIdRef = useRef<string | undefined>(undefined);
 
   const load = useCallback(
     async (silent: boolean, requireFresh = false) => {
-      if (!seriesId || activeScope.current !== scope) return;
+      if (!seriesId || !request.isCurrent()) return;
       if (!silent) setLoading(true);
       setError(null);
       let failure: { error: unknown } | undefined;
@@ -124,7 +118,7 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
       );
       if (requireFresh && failure) throw failure.error;
     },
-    [request, seriesId, scope],
+    [request, seriesId],
   );
 
   // A reload only refreshes this projection; committed actions own shared effects.

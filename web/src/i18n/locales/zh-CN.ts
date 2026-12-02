@@ -862,6 +862,8 @@ export const messages: MessageCatalog = {
     'home.external.statusScanning': '正在扫描外部库',
     'home.external.statusReady': '外部库已就绪',
     'home.external.statusFailed': '外部库扫描失败',
+    'home.external.failure.canceled': '扫描在完成前被中止，可以重新扫描。',
+    'home.external.failure.failed': '扫描没能完成，原因记在服务端日志里。',
     'home.external.scanCompleted': '外部库扫描完成',
     'home.external.scanCompletedWithCount': '外部库扫描完成，已扫描 {{count}} 个文件',
     'home.external.matchRule': '匹配规则：{{rule}}',

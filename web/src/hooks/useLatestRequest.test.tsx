@@ -216,6 +216,48 @@ describe('useLatestRequest 有效期', () => {
   });
 });
 
+describe('useLatestRequest 作用域', () => {
+  it('换了作用域，旧作用域在飞的请求中止；旧作用域再 run 一出生就作废，不取代当前作用域的请求', async () => {
+    const stub = stubItems();
+    const landed: string[] = [];
+    const { result, rerender } = renderHook(({ scope }) => useLatestRequest({ scope }), { initialProps: { scope: 'A' } });
+    const old = result.current;
+    act(() => { void old.run((signal) => getItem(1, signal), { onSuccess: (v) => landed.push(v) }); });
+
+    rerender({ scope: 'B' });
+    const current = result.current;
+    expect(current).not.toBe(old);
+    act(() => { void current.run((signal) => getItem(2, signal), { onSuccess: (v) => landed.push(v) }); });
+    // 旧作用域的闭包（比如写完之后的 reload）迟到地再跑一次。
+    act(() => { void old.run((signal) => getItem(3, signal), { onSuccess: (v) => landed.push(v) }); });
+
+    const [first, second, third] = stub.requests('GET', ITEM);
+    expect(first.signal?.aborted).toBe(true);
+    expect(second.signal?.aborted).toBe(false);
+    expect(third.signal?.aborted).toBe(true);
+    await deliver(1);
+    await deliver(3);
+    await deliver(2);
+    expect(landed).toEqual(['item 2']);
+  });
+
+  it('isCurrent 在作用域换了或卸载之后为 false，写完之后据此决定还要不要刷新与提示', () => {
+    const { result, rerender, unmount } = renderHook(({ scope }) => useLatestRequest({ scope }), { initialProps: { scope: 7 } });
+    const first = result.current;
+    expect(first.isCurrent()).toBe(true);
+
+    rerender({ scope: 7 });
+    expect(result.current).toBe(first);
+    rerender({ scope: 8 });
+    expect(first.isCurrent()).toBe(false);
+    const second = result.current;
+    expect(second.isCurrent()).toBe(true);
+
+    unmount();
+    expect(second.isCurrent()).toBe(false);
+  });
+});
+
 describe('useLatestRequest 超时与打断', () => {
   it('超时中止请求并按失败交给 onError；被新输入打断的静默放弃', async () => {
     vi.useFakeTimers();

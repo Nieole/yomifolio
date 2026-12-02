@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '../utils/apiAuth';
-import { csrfHeaders, errorBody, errorCode, getApiErrorMessage, HttpError, isCancel, localeHeaders, onUnauthorized, query, REQUEST_TIMEOUT_MS, setRequestLocale, throwIfNotOk } from './http';
+import { csrfHeaders, errorBody, errorCode, getApiErrorMessage, HttpError, isAbortFailure, isCancel, localeHeaders, onUnauthorized, query, REQUEST_TIMEOUT_MS, setRequestLocale, throwIfNotOk } from './http';
 
 afterEach(() => {
   setCsrfToken('');
@@ -141,6 +141,20 @@ describe('isCancel', () => {
     { name: 'undefined', error: undefined, expected: false },
   ])('$name → $expected', ({ error, expected }) => {
     expect(isCancel(error)).toBe(expected);
+  });
+});
+
+describe('isAbortFailure', () => {
+  it.each([
+    { name: 'AbortError DOMException', error: new DOMException('aborted', 'AbortError'), expected: true },
+    { name: 'TimeoutError DOMException', error: new DOMException('timed out', 'TimeoutError'), expected: true },
+    { name: 'TimeoutError from another realm', error: { name: 'TimeoutError', message: 'timed out' }, expected: true },
+    { name: 'TypeError', error: new TypeError('Failed to fetch'), expected: false },
+    { name: 'HttpError', error: new HttpError(500, ''), expected: false },
+    { name: 'string', error: 'TimeoutError', expected: false },
+    { name: 'null', error: null, expected: false },
+  ])('$name → $expected', ({ error, expected }) => {
+    expect(isAbortFailure(error)).toBe(expected);
   });
 });
 

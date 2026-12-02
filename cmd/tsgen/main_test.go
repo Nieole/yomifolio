@@ -147,6 +147,40 @@ func TestStringTypeAFieldUsesBecomesUnionOfItsConstantsWithoutBeingRegistered(t 
 	assertContains(t, out, "export interface Brush {\n  tone: Tone;\n  tones: Tone[];\n  note: string;\n}\n")
 }
 
+func TestValueListCarriesTheUnionsValuesForTheBrowserToIterate(t *testing.T) {
+	type Brush struct {
+		Tone fixture.Tone `json:"tone"`
+	}
+
+	out, err := generate(typesOf(Brush{}), nil, nil, typesOf(fixture.Tone(""))...)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+
+	assertContains(t, out, "export type Tone = \"warm\" | \"cool\" | \"neutral\";\n")
+	assertContains(t, out, "export const ToneValues: readonly Tone[] = [\"warm\", \"cool\", \"neutral\"];\n")
+	assertContains(t, out, "export interface Brush {\n  tone: Tone;\n}\n")
+}
+
+func TestValueListOfATypeWithoutConstantsIsRefused(t *testing.T) {
+	_, err := generate(nil, nil, nil, typesOf(fixture.Caption(""))...)
+
+	if err == nil || !strings.Contains(err.Error(), "Caption") {
+		t.Fatalf("generate = %v, want it to refuse a value list without values", err)
+	}
+}
+
+func TestAViewWithoutFieldsIsAnEmptyObjectType(t *testing.T) {
+	type Acknowledged struct{}
+
+	out := mustGenerate(t, typesOf(Acknowledged{}), nil)
+
+	assertContains(t, out, "export type Acknowledged = Record<string, never>;\n")
+	if strings.Contains(out, "export interface Acknowledged") {
+		t.Fatalf("an empty interface accepts any value:\n%s", out)
+	}
+}
+
 func TestSQLNullFieldsAreRefused(t *testing.T) {
 	type Row struct {
 		Title sql.NullString `json:"title"`

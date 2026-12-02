@@ -31,7 +31,10 @@ const IDENTIFICATION: SeriesIdentification = {
   excluded_candidates: [{ source: 'bangumi', entry_id: '9', entry_url: 'https://bgm.tv/subject/9', title: '否决过的作品', user_id: 1, excluded_at: '2026-03-01T09:00:00Z', proposal_id: 0 }],
 };
 
-function renderModal(provider: string, selected: SeriesMetadata, onApply = vi.fn(), series: SeriesSearchSubject = SERIES, onReSearch = vi.fn()) {
+interface Paging { currentOffset: number; searchTotal: number; nextOffset: number | null }
+
+function renderModal(provider: string, selected: SeriesMetadata, onApply = vi.fn(), series: SeriesSearchSubject = SERIES, onReSearch = vi.fn(),
+  paging: Paging = { currentOffset: 0, searchTotal: 3, nextOffset: null }) {
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <SeriesSearchModal
@@ -42,8 +45,9 @@ function renderModal(provider: string, selected: SeriesMetadata, onApply = vi.fn
         modalSearchQuery="Monster"
         isScraping={false}
         searchResults={[result(7, '怪物'), result(1, '错的作品'), result(9, '否决过的作品')]}
-        currentOffset={0}
-        searchTotal={3}
+        currentOffset={paging.currentOffset}
+        searchTotal={paging.searchTotal}
+        nextOffset={paging.nextOffset}
         currentSeries={series}
         currentTags={[]}
         lockedFields={new Set(['title'])}
@@ -124,5 +128,18 @@ describe('SeriesSearchModal 搜索框遇上输入法组字', () => {
 
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onReSearch).toHaveBeenCalledWith(0);
+  });
+});
+
+describe('SeriesSearchModal 翻页', () => {
+  it('turns to the page the search says comes next, and offers none past it', () => {
+    const onReSearch = vi.fn();
+    renderModal('bangumi', result(7, '怪物'), vi.fn(), SERIES, onReSearch, { currentOffset: 980, searchTotal: 5000, nextOffset: 1000 });
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(onReSearch).toHaveBeenCalledWith(1000);
+
+    cleanup();
+    renderModal('bangumi', result(7, '怪物'), vi.fn(), SERIES, onReSearch, { currentOffset: 1000, searchTotal: 5000, nextOffset: null });
+    expect((screen.getByRole('button', { name: '下一页' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

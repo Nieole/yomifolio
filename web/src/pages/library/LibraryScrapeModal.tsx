@@ -25,6 +25,7 @@ export function LibraryScrapeModal({ scraping, providers }: LibraryScrapeModalPr
       searchResults={scraping.scrapeSearchResults}
       currentOffset={scraping.scrapeOffset}
       searchTotal={scraping.scrapeTotal}
+      nextOffset={scraping.scrapeNextOffset}
       currentSeries={scraping.scrapeSubject}
       currentTags={scraping.scrapeCurrentTags}
       lockedFields={scraping.scrapeLockedFields}

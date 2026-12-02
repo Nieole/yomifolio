@@ -63,13 +63,6 @@ func runDomainIdentity(run RunSnapshot) task.Identity {
 	return id
 }
 
-// runStatuses and taskScopes are the values the status and scope filters take.
-var (
-	runStatuses = []string{string(task.StatusQueued), string(task.StatusRunning), string(task.StatusPaused), string(task.StatusCancelling),
-		string(task.StatusCompleted), string(task.StatusCancelled), string(task.StatusFailed), string(task.StatusInterrupted)}
-	taskScopes = []string{string(task.ScopeSystem), string(task.ScopeLibrary), string(task.ScopeSeries)}
-)
-
 // taskFiltersFromQuery parses the shared run/task query filters: status a run status, scope a task
 // scope, scope_id and task_id positive IDs, limit 1 to maxListLimit (every match when left out).
 func taskFiltersFromQuery(r *http.Request) (taskFilters, error) {
@@ -78,13 +71,15 @@ func taskFiltersFromQuery(r *http.Request) (taskFilters, error) {
 		Type:  strings.TrimSpace(query.Get("type")),
 		Query: strings.ToLower(strings.TrimSpace(query.Get("q"))),
 	}
-	var err error
-	if filters.Status, err = parseQueryChoice(r, "status", runStatuses...); err != nil {
+	status, err := parseQueryChoice(r, "status", task.RunStatuses()...)
+	if err != nil {
 		return filters, err
 	}
-	if filters.Scope, err = parseQueryChoice(r, "scope", taskScopes...); err != nil {
+	scope, err := parseQueryChoice(r, "scope", task.Scopes()...)
+	if err != nil {
 		return filters, err
 	}
+	filters.Status, filters.Scope = string(status), string(scope)
 	scopeID, err := parseQueryInt(r, "scope_id", int64(0), 1, math.MaxInt64)
 	if err != nil {
 		return filters, err
@@ -188,7 +183,7 @@ func (c *runsHTTP) clearTasks(r *http.Request) (RunsCleared, error) {
 
 // retryTask 用这个任务最近一次跑完的运行的作用域与入参，再发起一次同一件事。
 //
-// 这里**不判一次「是不是已经在跑」**：准入只剩一处，而那一处如今的答案不是拒绝而是排队——
+// 这里**不判一次「是不是已经在跑」**：准入只有一处，它的答案不是拒绝而是排队——
 // 重启函数回到同一个**身份**上，撞上活动运行就进**排队中**，撞上排队的就被**合并**进去。
 // 在这里补一道 409 等于让「什么叫已经在跑」重新有两个答案，而其中一个还会把这次重试丢掉。
 func (c *runsHTTP) retryTask(r *http.Request) (TaskRetry, error) {
@@ -216,7 +211,7 @@ func (c *runsHTTP) retryTask(r *http.Request) (TaskRetry, error) {
 
 // runControl 是暂停 / 恢复 / 取消三条共用的形状：它们只在「调哪个引擎方法」上不同。
 //
-// 寻址用**运行 id** 而不是**任务键**：队列出现之后，同一个键此刻可以有两条仍会变化的运行
+// 寻址用**运行 id** 而不是**任务键**：同一个键此刻可以有两条仍会变化的运行
 // （一条在跑、一条排队），按键寻址就答不出用户按的是哪一张卡片上的按钮（见 taskEngine.pauseRun）。
 // 「这次运行还能不能接受这个动作」一律由领域裁决，拒绝的翻译在 runRefusals。
 func (c *runsHTTP) runControl(r *http.Request, control func(int64) error) (RunControl, error) {

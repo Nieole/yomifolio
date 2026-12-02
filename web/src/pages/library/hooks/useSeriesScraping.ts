@@ -38,6 +38,8 @@ interface UseSeriesScrapingResult {
   selectedScrapeResult: SeriesMetadata | null;
   scrapeTotal: number;
   scrapeOffset: number;
+  /** 下一页从哪条开始；没有能翻到的下一页时为 null。 */
+  scrapeNextOffset: number | null;
   isScraping: boolean;
   scrapingSeries: SeriesListItem | null;
   scrapeSeriesDetail: SeriesView | null;
@@ -72,6 +74,7 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
   const [selectedScrapeResult, setSelectedScrapeResult] = useState<SeriesMetadata | null>(null);
   const [scrapeTotal, setScrapeTotal] = useState(0);
   const [scrapeOffset, setScrapeOffset] = useState(0);
+  const [scrapeNextOffset, setScrapeNextOffset] = useState<number | null>(null);
   const [isScraping, setIsScraping] = useState(false);
   const [scrapingSeries, setScrapingSeries] = useState<SeriesListItem | null>(null);
   const [scrapeSeriesDetail, setScrapeSeriesDetail] = useState<SeriesView | null>(null);
@@ -118,6 +121,7 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
             setScrapeSearchResults(search.results);
             setScrapeTotal(search.total);
             setScrapeOffset(0);
+            setScrapeNextOffset(search.next_offset);
             setShowScrapeModal(true);
           },
           onError: (err) => {
@@ -142,6 +146,7 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
             setScrapeSearchResults(search.results);
             setScrapeTotal(search.total);
             setScrapeOffset(offset);
+            setScrapeNextOffset(search.next_offset);
           },
           onError: (err) => {
             console.error('Re-search failed', err);
@@ -197,6 +202,7 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
     selectedScrapeResult,
     scrapeTotal,
     scrapeOffset,
+    scrapeNextOffset,
     isScraping,
     scrapingSeries,
     scrapeSeriesDetail,

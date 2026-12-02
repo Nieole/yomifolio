@@ -1,11 +1,12 @@
 package api
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
+
+	"yomifolio/internal/database"
 
 	"yomifolio/internal/external"
 )
@@ -30,7 +31,7 @@ var externalRefusals = refusalTable{
 	{err: fs.ErrPermission, status: http.StatusBadRequest, code: "external_path_unreadable", message: "external.path_unreadable"},
 	{err: errExternalSeriesRequired, status: http.StatusBadRequest, code: "external_series_required", message: "external.series_required"},
 	{err: errExternalTooManySeries, status: http.StatusBadRequest, code: "external_too_many_series", message: "external.too_many_series"},
-	{err: sql.ErrNoRows, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
+	{err: database.ErrLibraryNotFound, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
 }
 
 // externalMessages are the texts of the external library family's refusals.

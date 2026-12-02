@@ -68,15 +68,12 @@ type PasswordResetRequest struct {
 // PasswordReset is an account after an administrator set its password: its sessions are revoked
 // and it must change the password on its next sign-in.
 type PasswordReset struct {
-	Status            string  `json:"status"`
 	PasswordCommitted bool    `json:"password_committed"`
 	User              Account `json:"user"`
 }
 
-// AccountDeleted answers an account's deletion.
-type AccountDeleted struct {
-	Status string `json:"status"`
-}
+// AccountDeleted answers an account's deletion with an empty body.
+type AccountDeleted struct{}
 
 func (c *administrationHTTP) listUsers(r *http.Request) ([]Account, error) {
 	users, err := c.management.List(r.Context(), accounts.Actor{ID: c.currentUserID(r)})
@@ -120,7 +117,7 @@ func (c *administrationHTTP) resetUserPassword(r *http.Request, in PasswordReset
 	if err != nil {
 		return PasswordReset{}, err
 	}
-	return PasswordReset{Status: "ok", PasswordCommitted: out.Committed, User: accountOf(out.User)}, nil
+	return PasswordReset{PasswordCommitted: out.Committed, User: accountOf(out.User)}, nil
 }
 
 // deleteUser deletes an account; never the acting one, never the last administrator.
@@ -132,7 +129,7 @@ func (c *administrationHTTP) deleteUser(r *http.Request) (AccountDeleted, error)
 	if err := c.management.Delete(r.Context(), accounts.Actor{ID: c.currentUserID(r)}, id); err != nil {
 		return AccountDeleted{}, err
 	}
-	return AccountDeleted{Status: "ok"}, nil
+	return AccountDeleted{}, nil
 }
 
 // accountRefusals answers the session and account management routes.

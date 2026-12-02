@@ -11,7 +11,7 @@ import { ToastProvider } from '../../components/ToastProvider';
 import { SettingsProvider } from '../../features/settings-editor';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
-import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled } from '../../test/fetchStub';
 import { SettingsConnectionsPage } from './SettingsConnectionsPage';
 
 afterEach(cleanup);
@@ -53,12 +53,13 @@ it('aborts the connection read when the page is left and never reports its late 
   const view = render(page(true));
   await waitFor(() => expect(stub.requests('GET', '/api/system/client-connections')).toHaveLength(1));
 
+  const [request] = stub.requests('GET', '/api/system/client-connections');
   view.rerender(page(false));
   await act(async () => {
     late.resolve(jsonResponse({ error: 'boom' }, { status: 500 }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await responseHandled(request);
   });
 
-  expect(stub.requests('GET', '/api/system/client-connections')[0].signal?.aborted).toBe(true);
+  expect(request.signal?.aborted).toBe(true);
   expect(screen.queryByText(zhCN['settings.connections.loadFailed'])).toBeNull();
 });

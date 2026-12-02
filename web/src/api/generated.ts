@@ -85,9 +85,7 @@ export interface AccountCreateRequest {
   display_name: string;
 }
 
-export interface AccountDeleted {
-  status: string;
-}
+export type AccountDeleted = Record<string, never>;
 
 export type AccountRole = "admin" | "regular";
 
@@ -709,7 +707,7 @@ export interface ExternalSession {
   external_path: string;
   ignore_extension: boolean;
   status: string;
-  error?: string;
+  failure: ScanFailure | null;
   scanned_files: number;
   matched_books: number;
   unmatched_files: number;
@@ -787,7 +785,6 @@ export interface FranchiseState {
   available: boolean;
   stale: boolean;
   status: FranchiseStatus;
-  last_error?: string;
   next_retry_at_ms?: number;
 }
 
@@ -796,16 +793,16 @@ export type FranchiseStatus = "current" | "pending" | "failed";
 export interface HealthIssue {
   type: string;
   severity: string;
-  library_id?: number;
-  library_name?: string;
-  series_id?: number;
-  series_name?: string;
-  book_id?: number;
-  book_name?: string;
-  path?: string;
-  detail?: string;
-  count?: number;
-  last_run_id?: number;
+  library_id: number | null;
+  library_name: string;
+  series_id: number | null;
+  series_name: string;
+  book_id: number | null;
+  book_name: string;
+  path: string;
+  detail: string;
+  count: number;
+  last_run_id: number | null;
 }
 
 export interface HealthIssueSummary {
@@ -868,14 +865,14 @@ export interface KOReaderAccountResponse {
   enabled: boolean;
   created_at: string;
   updated_at: string;
-  last_used_at?: string;
-  latest_error?: string;
+  last_used_at: string | null;
+  latest_error: string | null;
 }
 
 export interface KOReaderDeviceConflictItem {
   id: string;
   source_table: string;
-  progress_id?: number;
+  progress_id: number | null;
   type: string;
   severity: string;
   username: string;
@@ -883,7 +880,7 @@ export interface KOReaderDeviceConflictItem {
   device_id: string;
   document: string;
   normalized_key: string;
-  book_id?: number;
+  book_id: number | null;
   matched_by: string;
   status: string;
   message: string;
@@ -918,10 +915,10 @@ export interface KOReaderDeviceItem {
   total_records: number;
   matched_records: number;
   unmatched_records: number;
-  latest_sync_at?: string;
+  latest_sync_at: string | null;
   latest_document: string;
   latest_matched_by: string;
-  latest_error?: string;
+  latest_error: string | null;
   match_methods: KOReaderMatchMethodItem[];
   suggestion: string;
 }
@@ -961,7 +958,7 @@ export interface KOReaderSystemResponse {
   path_match_depth: number;
   account_count: number;
   enabled_account_count: number;
-  latest_error?: string;
+  latest_error: string | null;
   stats: KOReaderSyncStats;
 }
 
@@ -1366,9 +1363,8 @@ export interface PasswordChangeRequest {
 }
 
 export interface PasswordChanged {
-  status: string;
-  csrf_token: string;
   user: Account;
+  csrf_token: string;
   password_committed: boolean;
 }
 
@@ -1378,7 +1374,6 @@ export interface PasswordCommitted {
 }
 
 export interface PasswordReset {
-  status: string;
   password_committed: boolean;
   user: Account;
 }
@@ -1501,9 +1496,7 @@ export interface ReadingStreak {
   longest: number;
 }
 
-export interface ReadingTimeRecorded {
-  status: string;
-}
+export type ReadingTimeRecorded = Record<string, never>;
 
 export interface ReadingTimeRequest {
   seconds: number;
@@ -1595,7 +1588,7 @@ export interface RelocationConfirmation {
 
 export interface RelocationDetail {
   ordinal: number;
-  kind: string;
+  kind: RelocationDetailKind;
   record_type: string;
   record_id: number;
   source_path: string;
@@ -1612,6 +1605,8 @@ export interface RelocationDetail {
   policy_before?: RelocationPolicy;
   policy_after?: RelocationPolicy;
 }
+
+export type RelocationDetailKind = "blocker" | "anomaly" | "mapping" | "policy";
 
 export interface RelocationDetails {
   items: RelocationDetail[];
@@ -1894,10 +1889,12 @@ export interface SaveSmartFilter {
   minProgress: number | null;
   maxProgress: number | null;
   addedWithinDays: number | null;
-  sortByField: string;
+  sortByField: SeriesSortField;
   sortDir: string;
   pageSize: number;
 }
+
+export type ScanFailure = "canceled" | "failed";
 
 export type Scope = "system" | "library" | "series";
 
@@ -1907,6 +1904,7 @@ export interface ScrapeCandidates {
   limit: number;
   offset: number;
   total: number;
+  next_offset: number | null;
 }
 
 export type ScrapeOutcome = "queued" | "duplicate_ignored" | "no_changes" | "all_locked" | "rejected_before" | "not_found";
@@ -1965,10 +1963,10 @@ export interface SeriesContextResponse {
 }
 
 export interface SeriesContinue {
-  next_unread_book_id?: number;
-  last_read_book_id?: number;
-  last_read_page?: number;
-  last_read_at?: string;
+  next_unread_book_id: number | null;
+  last_read_book_id: number | null;
+  last_read_page: number | null;
+  last_read_at: string | null;
   total_books: number;
   read_books: number;
   total_pages: number;
@@ -1990,7 +1988,7 @@ export interface SeriesDirectory {
 
 export interface SeriesFailedTaskSummary {
   count: number;
-  latest_at?: string;
+  latest_at: string | null;
 }
 
 export interface SeriesFavoriteUpdate {
@@ -2118,6 +2116,10 @@ export interface SeriesSelectionEdit {
   refresh_failed_series_ids: number[];
 }
 
+export type SeriesSortField = "name" | "created" | "updated" | "rating" | "volumes" | "books" | "pages" | "read" | "favorite";
+
+export const SeriesSortFieldValues: readonly SeriesSortField[] = ["name", "created", "updated", "rating", "volumes", "books", "pages", "read", "favorite"];
+
 export interface SeriesView {
   id: number;
   library_id: number;
@@ -2168,9 +2170,7 @@ export interface SetupSession {
   warnings: string[];
 }
 
-export interface SignedOut {
-  status: string;
-}
+export type SignedOut = Record<string, never>;
 
 export interface SiteRating {
   value: number;
@@ -2230,7 +2230,7 @@ export interface SmartFilter {
   minProgress: number | null;
   maxProgress: number | null;
   addedWithinDays: number | null;
-  sortByField: string;
+  sortByField: SeriesSortField;
   sortDir: string;
   pageSize: number;
   createdAt: string;

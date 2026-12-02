@@ -147,6 +147,19 @@ type ScrapeCandidates struct {
 	Limit    int                        `json:"limit"`
 	Offset   int                        `json:"offset"`
 	Total    int                        `json:"total"`
+	// NextOffset is where the next page starts: null past the source's last candidate, or past
+	// maxScrapeSearchOffset, the furthest a search may ask for.
+	NextOffset *int `json:"next_offset"`
+}
+
+// nextScrapeOffset is where the page after offset and limit starts, or nil when a search cannot ask
+// for it.
+func nextScrapeOffset(offset, limit, total int) *int {
+	next := offset + limit
+	if next >= total || next > maxScrapeSearchOffset {
+		return nil
+	}
+	return &next
 }
 
 // scrapeSearchMetadata 向来源搜系列的候选：不给 q 时按系列标题（没有就按名字）搜。
@@ -176,7 +189,7 @@ func (c *providerHTTP) scrapeSearchMetadata(r *http.Request) (ScrapeCandidates, 
 	if err != nil {
 		return ScrapeCandidates{}, metadataSourceFailure(r.Context(), provider.Name(), err)
 	}
-	return ScrapeCandidates{Results: results, Provider: provider.Name(), Limit: limit, Offset: offset, Total: total}, nil
+	return ScrapeCandidates{Results: results, Provider: provider.Name(), Limit: limit, Offset: offset, Total: total, NextOffset: nextScrapeOffset(offset, limit, total)}, nil
 }
 
 // scrapeSearchPage reads the page a candidate search asks the source for: limit 1 to

@@ -11,7 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
-import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled } from '../../test/fetchStub';
 import { SeriesCustomFieldsEditor } from './SeriesCustomFieldsEditor';
 
 function renderEditor() {
@@ -85,10 +85,11 @@ describe('SeriesCustomFieldsEditor', () => {
     view.rerender(editor(4));
     expect(await screen.findByDisplayValue('位置')).toBeTruthy();
 
-    expect(stub.requests('GET', '/api/series/3/custom-fields')[0].signal?.aborted).toBe(true);
+    const [old] = stub.requests('GET', '/api/series/3/custom-fields');
+    expect(old.signal?.aborted).toBe(true);
     await act(async () => {
       late.resolve([{ key: 'ISBN', value: '978-7' }]);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(old);
     });
     expect(screen.queryByDisplayValue('ISBN')).toBeNull();
     expect(screen.getByDisplayValue('位置')).toBeTruthy();

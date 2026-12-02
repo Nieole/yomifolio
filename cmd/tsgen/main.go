@@ -14,6 +14,7 @@ import (
 
 	"yomifolio/internal/api"
 	"yomifolio/internal/application"
+	"yomifolio/internal/database"
 )
 
 // pushContracts are the contracts that reach the browser without a route: the run push payload
@@ -29,6 +30,12 @@ var eventUnions = []reflect.Type{
 	reflect.TypeOf(api.ServerEventName("")),
 }
 
+// valueLists are the literal unions the browser also iterates, such as a menu's options: each gets a
+// readonly array of its values beside the union, so the browser keeps no copy of them.
+var valueLists = []reflect.Type{
+	reflect.TypeOf(database.SeriesSortField("")),
+}
+
 func main() {
 	contract := api.Contract()
 	roots, err := routeRoots(contract.Routes)
@@ -36,7 +43,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	out, err := generate(append(roots, pushContracts...), eventUnions, contract.Refusals)
+	out, err := generate(append(roots, pushContracts...), eventUnions, contract.Refusals, valueLists...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -72,8 +79,8 @@ func routeRoots(routes []api.RouteContract) ([]reflect.Type, error) {
 // generate 渲染整份 TypeScript 模块：roots 各生成一个接口，它们引用到的具名结构体（逐层）一并生成，
 // 不必列进 roots；字段用到的具名字符串类型在自己包里声明了常量的，生成为这组常量的字面量联合；
 // unions 是没有字段用到、也要生成联合的类型；refusals 生成拒绝码联合 RefusalCode 与按 code 取详情
-// 类型的 RefusalDetails。声明按名字排序输出，与传入顺序无关。
-func generate(roots, unions []reflect.Type, refusals []api.RefusalContract) (string, error) {
+// 类型的 RefusalDetails；lists 除了联合，还生成取值数组 `<名字>Values`。声明按名字排序输出，与传入顺序无关。
+func generate(roots, unions []reflect.Type, refusals []api.RefusalContract, lists ...reflect.Type) (string, error) {
 	g := &generator{
 		owners: map[string]reflect.Type{},
 		decls:  map[string]string{},
@@ -84,6 +91,9 @@ func generate(roots, unions []reflect.Type, refusals []api.RefusalContract) (str
 	// 联合先登记：之后渲染字段时才认得出哪些字符串类型要写成联合名。
 	for _, t := range unions {
 		g.emitUnion(t)
+	}
+	for _, t := range lists {
+		g.emitValueList(t)
 	}
 	for _, t := range roots {
 		g.emitInterface(t)
@@ -162,6 +172,26 @@ func (g *generator) emitUnion(t reflect.Type) {
 	g.writeUnion(t, values)
 }
 
+// emitValueList 生成登记的 t 的字面量联合，以及按声明顺序列出各个取值的只读数组 `<名字>Values`。
+func (g *generator) emitValueList(t reflect.Type) {
+	g.emitUnion(t)
+	if !g.unions[t] {
+		return
+	}
+	values, err := g.consts.values(t)
+	if err != nil {
+		g.fail("read constants of %s.%s: %v", t.PkgPath(), t.Name(), err)
+		return
+	}
+	name := t.Name() + "Values"
+	if owner, taken := g.owners[name]; taken {
+		g.fail("type name %s is reserved for the values of %s but %s.%s uses it", name, t.Name(), owner.PkgPath(), owner.Name())
+		return
+	}
+	g.owners[name] = t
+	g.decls[name] = fmt.Sprintf("export const %s: readonly %s[] = [%s];\n\n", name, t.Name(), strings.Join(quoted(values), ", "))
+}
+
 // literalUnion 报告字段用到的字符串类型 t 是否写成联合：具名、且在自己包里声明了自己类型的常量的
 // 是，第一次遇到时生成它的联合；内置 string 与没有常量的具名类型照旧是 string。
 func (g *generator) literalUnion(t reflect.Type) bool {
@@ -189,12 +219,17 @@ func (g *generator) writeUnion(t reflect.Type, values []string) {
 		return
 	}
 	g.unions[t] = true
+	g.decls[t.Name()] = fmt.Sprintf("export type %s = %s;\n\n", t.Name(), strings.Join(quoted(values), " | "))
+}
+
+// quoted 是各个取值的 JSON 字符串字面量。
+func quoted(values []string) []string {
 	literals := make([]string, len(values))
 	for i, v := range values {
-		quoted, _ := json.Marshal(v)
-		literals[i] = string(quoted)
+		literal, _ := json.Marshal(v)
+		literals[i] = string(literal)
 	}
-	g.decls[t.Name()] = fmt.Sprintf("export type %s = %s;\n\n", t.Name(), strings.Join(literals, " | "))
+	return literals
 }
 
 // emitRefusals 生成拒绝码的字面量联合 RefusalCode，以及把带详情的 code 映射到详情类型的
@@ -233,11 +268,14 @@ func (g *generator) emitInterface(t reflect.Type) {
 		return
 	}
 	var refs []reflect.Type
-	var b strings.Builder
-	fmt.Fprintf(&b, "export interface %s {\n", t.Name())
-	g.emitFields(t, &refs, &b, "  ")
-	b.WriteString("}\n\n")
-	g.decls[t.Name()] = b.String()
+	var fields strings.Builder
+	g.emitFields(t, &refs, &fields, "  ")
+	if fields.Len() == 0 {
+		// 没有字段的视图（答复体是空对象）：空接口在 TS 里接受任何非空值，写成只容空对象的类型。
+		g.decls[t.Name()] = fmt.Sprintf("export type %s = Record<string, never>;\n\n", t.Name())
+	} else {
+		g.decls[t.Name()] = fmt.Sprintf("export interface %s {\n%s}\n\n", t.Name(), fields.String())
+	}
 	for _, r := range refs {
 		g.emitInterface(r)
 	}

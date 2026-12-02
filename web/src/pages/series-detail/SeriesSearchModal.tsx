@@ -24,6 +24,8 @@ interface SeriesSearchModalProps {
   searchResults: SeriesMetadata[];
   currentOffset: number;
   searchTotal: number;
+  /** 下一页从哪条开始（服务端的 next_offset）；没有下一页、或下一页超出搜索能翻到的范围时为 null。 */
+  nextOffset: number | null;
   currentSeries: SeriesSearchSubject | null;
   currentTags: TagView[];
   lockedFields: Set<string>;
@@ -62,6 +64,7 @@ export function SeriesSearchModal({
   searchResults,
   currentOffset,
   searchTotal,
+  nextOffset,
   currentSeries,
   currentTags,
   lockedFields,
@@ -217,8 +220,8 @@ export function SeriesSearchModal({
               {t('home.pagination.currentPage', { page: Math.floor(currentOffset / 20) + 1, total: Math.max(1, Math.ceil(searchTotal / 20)) })}
             </span>
             <button
-              onClick={() => onReSearch(currentOffset + 20)}
-              disabled={isScraping || currentOffset + 20 >= searchTotal}
+              onClick={() => { if (nextOffset !== null) onReSearch(nextOffset); }}
+              disabled={isScraping || nextOffset === null}
               className={modalSecondaryButtonClass}
             >
               {t('home.pagination.next')}

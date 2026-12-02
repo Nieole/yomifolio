@@ -148,6 +148,12 @@ export function isCancel(err: unknown): boolean {
   return errorName(err) === 'AbortError';
 }
 
+/** isAbortFailure 判断请求是不是因 signal 中止而失败：主动中止（AbortError）或超时（TimeoutError）都算。 */
+export function isAbortFailure(err: unknown): boolean {
+  const name = errorName(err);
+  return name === 'AbortError' || name === 'TimeoutError';
+}
+
 // errorName 按 name 认错误而不用 instanceof：jsdom 与 iframe 里的 DOMException 来自另一个 realm。
 function errorName(err: unknown): string | undefined {
   if (typeof err !== 'object' || err === null) return undefined;

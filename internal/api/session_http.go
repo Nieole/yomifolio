@@ -44,25 +44,19 @@ type BrowserSession struct {
 // SetupSession is the first administrator, signed in. Warnings name the steps that could not claim
 // the data kept from before accounts existed.
 type SetupSession struct {
-	User             Account  `json:"user"`
-	CSRFToken        string   `json:"csrf_token"`
+	BrowserSession
 	AccountCommitted bool     `json:"account_committed"`
 	Warnings         []string `json:"warnings"`
-	sessionCookies
 }
 
 // PasswordChanged is the account after its own password change, signed in again under a new session.
 type PasswordChanged struct {
-	Status            string  `json:"status"`
-	CSRFToken         string  `json:"csrf_token"`
-	User              Account `json:"user"`
-	PasswordCommitted bool    `json:"password_committed"`
-	sessionCookies
+	BrowserSession
+	PasswordCommitted bool `json:"password_committed"`
 }
 
-// SignedOut answers a logout.
+// SignedOut answers a logout: the cookies that end the session, and an empty body.
 type SignedOut struct {
-	Status string `json:"status"`
 	sessionCookies
 }
 
@@ -189,7 +183,7 @@ func (c *administrationHTTP) setupAdmin(r *http.Request, in SetupRequest) (Setup
 		slog.ErrorContext(ctx, "First admin session failed", "user_id", user.ID, "error", err)
 		return SetupSession{}, &setupWithoutSession{warnings: warnings, err: err}
 	}
-	return SetupSession{User: accountOf(user), CSRFToken: csrf, AccountCommitted: true, Warnings: warnings, sessionCookies: cookies}, nil
+	return SetupSession{BrowserSession: BrowserSession{User: accountOf(user), CSRFToken: csrf, sessionCookies: cookies}, AccountCommitted: true, Warnings: warnings}, nil
 }
 
 // login signs a site account in, behind failed-attempt limits per address and per username.
@@ -242,7 +236,7 @@ func (c *administrationHTTP) logout(r *http.Request) (SignedOut, error) {
 	if sess, ok := sessionFromContext(r.Context()); ok {
 		_ = c.store.DeleteSession(r.Context(), sess.ID)
 	}
-	return SignedOut{Status: "ok", sessionCookies: c.endedSessionCookies(r)}, nil
+	return SignedOut{sessionCookies: c.endedSessionCookies(r)}, nil
 }
 
 // authMe answers the signed-in account with its session's CSRF token.
@@ -272,7 +266,7 @@ func (c *administrationHTTP) changePassword(r *http.Request, in PasswordChangeRe
 		slog.ErrorContext(ctx, "Session after password change failed", "user_id", user.ID, "error", err)
 		return PasswordChanged{}, &passwordChangedWithoutSession{committed: out.Committed, err: err, sessionCookies: c.endedSessionCookies(r)}
 	}
-	return PasswordChanged{Status: "ok", CSRFToken: csrf, User: accountOf(out.User), PasswordCommitted: out.Committed, sessionCookies: cookies}, nil
+	return PasswordChanged{BrowserSession: BrowserSession{User: accountOf(out.User), CSRFToken: csrf, sessionCookies: cookies}, PasswordCommitted: out.Committed}, nil
 }
 
 // retryAfterSeconds is wait as Retry-After seconds: rounded up, at least one.
