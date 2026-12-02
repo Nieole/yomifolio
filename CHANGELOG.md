@@ -25,6 +25,10 @@
 - 书架、系列短评与标签管理页读取失败时，提示随界面语言显示，不再附带「Failed to fetch series」这类英文原文；保存短评时评分越界的提示同样随界面语言。
 - KOReader 设置页与 MCP 设置页（凭据、操作记录）的错误提示随界面语言显示，并说明原因：新建 KOReader 账号时提示用户名不能为空或已存在，账号操作失败时提示账号已不存在；另一个标签页先保存了 KOReader 设置时提示「设置已在别处保存过」，改动留在页面上；MCP 凭据设置无效、凭据已不存在或操作记录找不到时各自说明，不再是英文句子。
 - 资料库路径迁移、恢复自动处理与外部库的每种失败都有随界面语言的说明，不再落到通用的「操作失败」：确认迁移或恢复被拒时说明原因（如检查后文件、记录或设置已变化，需先接受文件异常，相关读取或工作尚未退出，检查尚未完成），发起检查被拒时说明原因（如这个资料库已经排着一次检查、资料库暂时不可用）；外部库扫描或传输失败时说明原因（如目录不存在、不是绝对路径、与资料库重叠、会话已失效、仍在扫描）。服务端出了意料之外的错，提示说的是哪项操作失败。
+- 系列编辑、刮削、标签管理、自定义字段、封面、ComicInfo 写回与重复文件的错误提示随界面语言显示，并说明原因：元数据来源没有正常应答、编辑期间元数据已在别处改过、同名标签已存在、标签名为空、上传的不是图片或超过 16 MiB、归档格式不支持写入、系列在服务器上没有可打开的文件夹等；不再显示服务端的内部错误原文或英文句子，来源返回的原文记在服务端日志里。
+- 系列页与书架用同一份口径提示刮削结果：从书架应用一条刮削结果后，加入审核时说出提案里有几个字段（此前总说 0 个），没加入时说明是已有相同提案、此前拒绝过、差异字段都锁着还是没有变化，不再一律按失败提示。
+- 整系列写回 ComicInfo 后提示「已在后台开始写回 N 本」，进度在任务中心看；此前提示的是一句数字全为空的「写入完成」。
+- 保存系列的自定义字段后，编辑区显示服务端实际留下的字段：字段名去掉首尾空白，重复的字段名只留第一个。
 
 **`/api` 脚本**
 
@@ -62,6 +66,16 @@
 - 建外部库会话时，目录与资料库重叠（`external_root_overlap`）或目录边界无法安全解析（`external_root_unresolvable`）由 `400` 改为 `409`，与传输相同。
 - 外部库传输（`POST /api/libraries/{id}/external-libraries/session/{sessionId}/transfer`）不论有没有书要复制都回 `202`，此前所选系列已全部在外部库时回 `200`。响应体去掉英文 `message`，改用 `outcome` 区分：`queued`（带 `task_key`）或 `already_present`（不带 `task_key`）。
 - 迁移保护（`GET /api/libraries/{id}/relocation-restoration` 的 `protection`，以及计划里的 `protection`）不再带 `facts_digest`。
+- 刮削的结果改为枚举：`POST /api/series/{id}/scrape` 与 `/scrape-apply` 成功时由 `200` 改为 `201`，回 `{outcome, review_id, field_count}`。`outcome` 为 `queued`、`duplicate_ignored`、`no_changes`、`all_locked`、`rejected_before`，`scrape` 另有来源没找到时的 `not_found`；只有 `queued` 带 `review_id` 与字段数，其余 `review_id` 为 `null`、`field_count` 为 `0`。不再带 `success`、`scraped`、`queued`、`message`、`provider`、`series`、`metadata`。`force` 认 `1`、`true`、`yes`、`on` 与 `0`、`false`、`no`、`off`，别的值回 400 `invalid_query`；`scrape` 的请求体格式不对回 400 `invalid_body`。
+- `GET /api/series/{id}/scrape-search` 没有候选时 `results` 为 `[]`，不再是 `null`；`limit`、`offset` 不是整数、`limit` 小于 1 或 `offset` 为负回 400 `invalid_query`，超过上限仍截到 50 与 1000。`GET /api/metadata/search` 缺 `q` 回 400 `invalid_query`，没找到时只回 `found: false` 与 `provider`，条目字段为空，不再带 `message`。来源出错时这几条都回 500 `metadata_source_failed`，`error` 不再拼来源的原文。
+- `PUT /api/series/info/{id}` 回系列视图，空值由 `{"String": …, "Valid": …}` 改为 `null`；编辑期间元数据被改过回 409 `series_metadata_changed`，`current_version` 照旧与 `code` 并列；`expected_version` 为空串回 400 `invalid_body`，系列不存在回 404 `series_not_found`。`PUT /api/series/{id}/custom-fields` 回保存后的字段列表，不再是 `{"status":"ok"}`，系列不存在回 404 `series_not_found`。
+- `POST /api/series/{id}/open-dir` 回 `{series_id}`，不再是 `{"success":true}`；系列在服务器上没有文件夹回 400 `series_directory_missing`，服务器打不开文件管理器回 500 `series_directory_open_failed`。
+- `POST /api/series/{id}/rescan` 启动的是后台运行，成功时由 `200` 改为 `202`，响应体由 `{"status":"Scan initiated"}` 改为与资料库扫描相同的 `{run_id, outcome}`；`force` 按上面的取值解析，此前只认 `true`。`POST /api/series/{id}/comicinfo` 去掉 `status`，回 `{run_id, task_key, total}`，同类写回已在运行回 409 `task_already_running`。
+- `POST /api/books/{id}/comicinfo` 回 `{book_id}`，不再是 `{"status":"ok"}`；格式不支持写入回 415 `comicinfo_unsupported`，已有的 ComicInfo.xml 无法安全合并回 415 `comicinfo_not_mergeable`，写入失败回 500 `comicinfo_write_failed`，书不存在回 404 `book_not_found`。
+- 设封面 `POST /api/books/{id}/cover` 页码小于 1 回 400 `invalid_body`；上传封面 `POST /api/books/{id}/cover/upload` 不是表单回 400 `cover_upload_invalid`，缺 `file` 回 400 `cover_file_missing`，超过 16 MiB 回 413 `cover_too_large`（整个请求超限也回它，此前回 400），不是图片回 415 `cover_not_image`；书不存在回 404 `book_not_found`。成功照旧回 `{cover_path}`。
+- 标签管理：改名 `PATCH /api/tags/{id}` 回 `{id, name}`，合并 `POST /api/tags/{id}/merge` 回 `{source_id, target_id}`，删除 `DELETE /api/tags/{id}` 回 `{id}`，不再是 `{"status":"ok"}`；名字为空回 400 `tag_name_required`，与别的标签重名回 409 `tag_name_taken`，合并缺 `target_id` 回 400 `invalid_body`。
+- `POST /api/books/remove` 没选书时也回 `{removed, trashed, failed}`，不再只有 `removed`；资料库暂时不可用回 503 `library_unavailable`。`GET /api/books/duplicates` 的形状不变。
+- 以上接口的错误一律带 `code`，`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

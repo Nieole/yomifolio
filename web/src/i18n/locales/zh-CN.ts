@@ -1289,7 +1289,7 @@ export const messages: MessageCatalog = {
     'series.header.exportComicInfo': '导出本系列 ComicInfo.zip',
     'series.header.writeComicInfo': '写入 ComicInfo 到所有归档',
     'series.header.writeComicInfoConfirm': '这会把元数据合并进本系列所有可写归档（cbz/zip）里的 ComicInfo.xml。只覆盖本项目管理的字段，归档里其余字段原样保留；rar/cbr 会跳过，写入不可撤销且不留备份。确定继续吗？',
-    'series.header.writeComicInfoDone': '写入完成：{{written}} 成功 · {{skipped}} 跳过 · {{failed}} 失败',
+    'series.header.writeComicInfoStarted': '已在后台开始写回 {{count}} 本的 ComicInfo，进度见任务中心',
     'series.header.openDirectory': '打开系统目录',
     'series.header.rescan': '重新扫描该系列',
     'series.header.scrape': '刮削元数据',

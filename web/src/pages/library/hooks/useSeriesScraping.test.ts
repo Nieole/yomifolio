@@ -10,9 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { fetchStub, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
-import type { SeriesListItem, SeriesView, TagView } from '../../../api/generated';
-import { seriesListItem, seriesView } from '../../../test/fixtures';
-import type { SearchResult } from '../../series-detail/types';
+import type { ScrapeCandidates, SeriesListItem, SeriesMetadata, SeriesView, TagView } from '../../../api/generated';
+import { scrapeCandidates, scrapeResult, seriesListItem, seriesMetadata, seriesView } from '../../../test/fixtures';
 import { useSeriesScraping } from './useSeriesScraping';
 
 function makeCard(id: number): SeriesListItem {
@@ -26,24 +25,13 @@ function makeDetail(id: number): SeriesView {
   return seriesView(id, { locked_fields: lockedBySeries[id] ?? null });
 }
 
-function makeCandidate(title: string): SearchResult {
-  return {
-    Title: title,
-    OriginalTitle: title,
-    Summary: '',
-    Publisher: '',
-    CoverURL: '',
-    Rating: 0,
-    Tags: [],
-    SourceID: 1,
-    ReleaseDate: '',
-    VolumeCount: 0,
-  };
+function makeCandidate(title: string): SeriesMetadata {
+  return seriesMetadata(title, 1, { OriginalTitle: title });
 }
 
-function bodyFor(url: string): SeriesView | TagView[] | { results: SearchResult[]; total: number } {
+function bodyFor(url: string): SeriesView | TagView[] | ScrapeCandidates {
   const id = Number(/^\/api\/series\/(?:info\/)?(\d+)/.exec(url)?.[1]);
-  if (url.includes('/scrape-search')) return { results: [makeCandidate(`系列${id}候选`)], total: 1 };
+  if (url.includes('/scrape-search')) return scrapeCandidates([makeCandidate(`系列${id}候选`)]);
   if (url.includes('/tags')) return [{ id, name: `标签${id}` }];
   return makeDetail(id);
 }
@@ -84,9 +72,9 @@ async function deliver(seriesId: number) {
 
 function renderScraping() {
   const onError = vi.fn();
-  const onSuccess = vi.fn();
-  const view = renderHook(() => useSeriesScraping({ onSuccess, onError, onIdentified: vi.fn() }));
-  return { ...view, onError, onSuccess };
+  const onApplied = vi.fn();
+  const view = renderHook(() => useSeriesScraping({ onApplied, onError, onIdentified: vi.fn() }));
+  return { ...view, onError, onApplied };
 }
 
 beforeEach(() => {
@@ -106,7 +94,7 @@ function scrapeApplies() {
 describe('useSeriesScraping 并发刮削', () => {
   it('A 的响应晚于 B 到达时，弹窗里的候选与对比列仍属于 B', async () => {
     mockGet();
-    stub.on('POST', SCRAPE_APPLY, { queued: true });
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('queued'));
     const { result } = renderScraping();
 
     await act(async () => {
@@ -126,9 +114,9 @@ describe('useSeriesScraping 并发刮削', () => {
 
     // 用户在弹窗里挑一条应用：提案必须由 B 的候选生成，并且落在 B 上。
     await act(async () => {
-      await result.current.applyScrape({ title: result.current.scrapeSearchResults[0].Title });
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
     });
-    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=p2', { title: '系列2候选' }]]);
+    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=p2', makeCandidate('系列2候选')]]);
   });
 
   it('重搜的响应晚于新一次刮削到达时，不覆盖新目标的候选', async () => {
@@ -189,7 +177,7 @@ describe('useSeriesScraping 挑中即识别', () => {
     const answer = { identification: { series_id: 2, status: 'identified', conclusions: [], excluded_candidates: [] }, operation_id: 'op-1' };
     stub.on('PUT', IDENTIFICATION, answer);
     const onIdentified = vi.fn();
-    const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified }));
+    const { result } = renderHook(() => useSeriesScraping({ onApplied: vi.fn(), onError: vi.fn(), onIdentified }));
 
     await act(async () => {
       await result.current.startScrape(makeCard(2), 'bangumi');
@@ -197,7 +185,7 @@ describe('useSeriesScraping 挑中即识别', () => {
     expect(result.current.scrapeIdentification?.status).toBe('unprocessed');
     const picked = result.current.scrapeSearchResults[0];
     await act(async () => {
-      await result.current.applyScrape(picked as unknown as Record<string, unknown>);
+      await result.current.applyScrape(picked);
     });
 
     expect(identificationPuts()).toEqual([['/api/identification/series/2/conclusions/bangumi', { result: picked }]]);
@@ -211,13 +199,13 @@ describe('useSeriesScraping 挑中即识别', () => {
     stub.on('PUT', IDENTIFICATION, networkError());
     const onError = vi.fn();
     const onIdentified = vi.fn();
-    const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError, onIdentified }));
+    const { result } = renderHook(() => useSeriesScraping({ onApplied: vi.fn(), onError, onIdentified }));
 
     await act(async () => {
       await result.current.startScrape(makeCard(2), 'bangumi');
     });
     await act(async () => {
-      await result.current.applyScrape(result.current.scrapeSearchResults[0] as unknown as Record<string, unknown>);
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
     });
 
     expect(onError).toHaveBeenCalledWith('identification.pick.failed');
@@ -227,18 +215,45 @@ describe('useSeriesScraping 挑中即识别', () => {
 
   it('LLM 的结果不指向来源条目，仍按原样加入审核队列', async () => {
     mockResolvedGet(null);
-    stub.on('POST', SCRAPE_APPLY, { queued: true });
-    const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified: vi.fn() }));
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('queued'));
+    const { result } = renderHook(() => useSeriesScraping({ onApplied: vi.fn(), onError: vi.fn(), onIdentified: vi.fn() }));
 
     await act(async () => {
       await result.current.startScrape(makeCard(2), 'llm');
     });
     await act(async () => {
-      await result.current.applyScrape({ Title: '模型推断' });
+      await result.current.applyScrape(makeCandidate('模型推断'));
     });
 
-    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=llm', { Title: '模型推断' }]]);
+    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=llm', makeCandidate('模型推断')]]);
     expect(identificationPuts()).toEqual([]);
+  });
+});
+
+describe('useSeriesScraping 应用的结局', () => {
+  it('把服务端的结局交给书架：入队了带上字段数，没入队带上原因', async () => {
+    onSeriesReads((req) => bodyFor(req.path));
+    const { result, onApplied, onError } = renderScraping();
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('queued', { field_count: 4 }));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onApplied).toHaveBeenLastCalledWith(2, scrapeResult('queued', { field_count: 4 }));
+
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('rejected_before'));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onApplied).toHaveBeenLastCalledWith(2, scrapeResult('rejected_before'));
+    expect(onError).not.toHaveBeenCalled();
+    expect(result.current.showScrapeModal).toBe(false);
   });
 });
 

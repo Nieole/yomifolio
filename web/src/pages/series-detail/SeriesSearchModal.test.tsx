@@ -8,21 +8,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import type { SeriesIdentification } from '../../api/generated';
+import type { SeriesIdentification, SeriesMetadata } from '../../api/generated';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { SeriesSearchModal } from './SeriesSearchModal';
-import { seriesView } from '../../test/fixtures';
+import { seriesMetadata, seriesView } from '../../test/fixtures';
 import type { SeriesSearchSubject } from './SeriesSearchModal';
-import type { SearchResult } from './types';
 
 const SERIES = seriesView(5, { name: 'Title 1', title: 'Title 1', summary: 'Owner summary', locked_fields: 'title' });
 
-function result(id: number, title: string): SearchResult {
-  return {
-    Title: title, OriginalTitle: '', Summary: `${title} summary`, Publisher: 'Shogakukan', CoverURL: '', Rating: 0, Tags: ['剧情'],
-    SourceID: id, SourceURL: `https://bgm.tv/subject/${id}`, ReleaseDate: '', VolumeCount: 0,
-  };
+function result(id: number, title: string): SeriesMetadata {
+  return seriesMetadata(title, id, { Summary: `${title} summary`, Publisher: 'Shogakukan', Tags: ['剧情'], SourceURL: `https://bgm.tv/subject/${id}` });
 }
 
 const IDENTIFICATION: SeriesIdentification = {
@@ -35,7 +31,7 @@ const IDENTIFICATION: SeriesIdentification = {
   excluded_candidates: [{ source: 'bangumi', entry_id: '9', entry_url: 'https://bgm.tv/subject/9', title: '否决过的作品', user_id: 1, excluded_at: '2026-03-01T09:00:00Z', proposal_id: 0 }],
 };
 
-function renderModal(provider: string, selected: SearchResult, onApply = vi.fn(), series: SeriesSearchSubject = SERIES, onReSearch = vi.fn()) {
+function renderModal(provider: string, selected: SeriesMetadata, onApply = vi.fn(), series: SeriesSearchSubject = SERIES, onReSearch = vi.fn()) {
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <SeriesSearchModal

@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { ArrowLeft, Ban, BadgeCheck, BookImage, Building2, CheckCircle2, Download, Edit, FolderOpen, Globe, Info, Lock, Replace, Sparkles, Star } from 'lucide-react';
-import type { SeriesIdentification, SeriesView, TagView } from '../../api/generated';
+import type { SeriesIdentification, SeriesMetadata, SeriesView, TagView } from '../../api/generated';
 import { isSameEntry } from '../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../features/identification/sources';
-import type { SearchResult } from './types';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { modalInputClass, modalPrimaryButtonClass, modalSecondaryButtonClass, modalSectionClass } from '../../components/ui/modalStyles';
@@ -22,18 +21,18 @@ interface SeriesSearchModalProps {
   identification?: SeriesIdentification | null;
   modalSearchQuery: string;
   isScraping: boolean;
-  searchResults: SearchResult[];
+  searchResults: SeriesMetadata[];
   currentOffset: number;
   searchTotal: number;
   currentSeries: SeriesSearchSubject | null;
   currentTags: TagView[];
   lockedFields: Set<string>;
-  selectedResult: SearchResult | null;
+  selectedResult: SeriesMetadata | null;
   onClose: () => void;
   onSearchQueryChange: (value: string) => void;
   onReSearch: (offset?: number) => void;
-  onSelectMetadata: (metadata: SearchResult | null) => void;
-  onApplyMetadata: (metadata: SearchResult) => void;
+  onSelectMetadata: (metadata: SeriesMetadata | null) => void;
+  onApplyMetadata: (metadata: SeriesMetadata) => void;
 }
 
 interface PreviewField {
@@ -75,15 +74,15 @@ export function SeriesSearchModal({
 }: SeriesSearchModalProps) {
   const { t } = useI18n();
   // 挑中排除候选要先确认：这是之前否决过的条目，挑中会解除排除。
-  const [confirmingExcluded, setConfirmingExcluded] = useState<SearchResult | null>(null);
+  const [confirmingExcluded, setConfirmingExcluded] = useState<SeriesMetadata | null>(null);
   if (!open) return null;
 
   const identifying = isIdentificationSource(provider);
   // 同一来源已有的识别：挑中别的条目就是撤换它。
   const replacing = identifying ? identification?.conclusions.find((c) => c.source === provider) ?? null : null;
   const excludedEntries = identifying ? (identification?.excluded_candidates ?? []).filter((x) => x.source === provider) : [];
-  const isExcluded = (result: SearchResult) => excludedEntries.some((x) => isSameEntry(result, x));
-  const isCurrent = (result: SearchResult) => Boolean(replacing && isSameEntry(result, replacing));
+  const isExcluded = (result: SeriesMetadata) => excludedEntries.some((x) => isSameEntry(result, x));
+  const isCurrent = (result: SeriesMetadata) => Boolean(replacing && isSameEntry(result, replacing));
   const titlePlaceholder = Boolean(currentSeries && (!currentSeries.title || currentSeries.title === currentSeries.name));
 
   const previewFields: PreviewField[] = selectedResult && currentSeries ? [

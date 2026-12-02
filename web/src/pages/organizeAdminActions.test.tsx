@@ -14,6 +14,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
+import { scrapeResult } from '../test/fixtures';
 import Organize from './Organize';
 
 const mocks = vi.hoisted(() => ({ isAdmin: { value: false } }));
@@ -38,7 +39,7 @@ function renderOrganize(isAdmin: boolean) {
   stub = fetchStub()
     .on('GET', '/api/libraries', [{ id: 1, name: '主库' }])
     .on('GET', '/api/health/report', { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 })
-    .on('GET', '/api/books/duplicates', {});
+    .on('GET', '/api/books/duplicates', { groups: [] });
   return render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
@@ -81,7 +82,7 @@ describe('整理工作台的管理员动作', () => {
 
   it('管理员点修复：提交刮削并重取报告', async () => {
     renderOrganize(true);
-    stub.on('POST', '/api/series/7/scrape', { status: 'queued' });
+    stub.on('POST', '/api/series/7/scrape', jsonResponse(scrapeResult('queued'), { status: 201 }));
     fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
 
     expect(await screen.findByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeTruthy();

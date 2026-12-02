@@ -6,13 +6,10 @@
 
 import { useEffect, useState } from 'react';
 import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import type { MetadataProvider } from '../api/generated';
 import { useLatestRequest } from './useLatestRequest';
 
-export interface ScrapeProvider {
-  id: string;
-  name: string;
-  description: string;
-}
+export type ScrapeProvider = MetadataProvider;
 
 let cached: ScrapeProvider[] | null = null;
 let inflight: Promise<ScrapeProvider[]> | null = null;

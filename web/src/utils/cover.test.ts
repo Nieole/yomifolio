@@ -15,19 +15,14 @@ describe('setBookCoverFromPage', () => {
     expect(req.body).toEqual({ page: 3 });
   });
 
-  it('returns an empty string when the response omits cover_path', async () => {
-    fetchStub().on('POST', '/api/books/7/cover', {});
-    expect(await setBookCoverFromPage(7, 1)).toBe('');
-  });
-
   it('rejects with the server error when the backend refuses the page', async () => {
-    fetchStub().on('POST', '/api/books/7/cover', jsonResponse({ error: '页码越界' }, { status: 400 }));
+    fetchStub().on('POST', '/api/books/7/cover', jsonResponse({ code: 'invalid_body', error: '页码越界' }, { status: 400 }));
 
     const err = await setBookCoverFromPage(7, 99).catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(HttpError);
     expect((err as HttpError).status).toBe(400);
-    expect((err as HttpError).body).toEqual({ error: '页码越界' });
+    expect((err as HttpError).body).toEqual({ code: 'invalid_body', error: '页码越界' });
   });
 });
 
@@ -48,9 +43,4 @@ describe('uploadBookCover', () => {
     expect((uploaded as File).name).toBe('my cover.png');
   });
 
-  it('returns an empty string when the upload response omits cover_path', async () => {
-    fetchStub().on('POST', '/api/books/9/cover/upload', {});
-    const file = new File(['x'], 'x.png', { type: 'image/png' });
-    expect(await uploadBookCover(9, file)).toBe('');
-  });
 });

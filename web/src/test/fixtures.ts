@@ -5,6 +5,8 @@
 
 import type {
   BookView,
+  DuplicateBook,
+  DuplicateGroup,
   FranchiseRelation,
   FranchiseState,
   KOReaderAccountResponse,
@@ -14,11 +16,15 @@ import type {
   ReadingListSummary,
   ReadMarkResult,
   RunSnapshot,
+  ScrapeCandidates,
+  ScrapeOutcome,
+  ScrapeResult,
   SearchHit,
   SearchHitFields,
   SearchResult,
   SeriesContextResponse,
   SeriesListItem,
+  SeriesMetadata,
   SeriesPage,
   SeriesRelation,
   SeriesView,
@@ -279,4 +285,48 @@ export function koreaderDiagnostics(fields: Partial<KOReaderDeviceDiagnosticsRes
     conflicts: [],
     ...fields,
   };
+}
+
+/** seriesMetadata 是来源里标题为 title、条目编号为 sourceId、别的什么都没给的一条条目。 */
+export function seriesMetadata(title: string, sourceId: number, fields: Partial<SeriesMetadata> = {}): SeriesMetadata {
+  return {
+    Title: title,
+    OriginalTitle: '',
+    Summary: '',
+    Publisher: '',
+    Status: '',
+    CoverURL: '',
+    Rating: 0,
+    Tags: [],
+    Authors: [],
+    SourceID: sourceId,
+    SourceURL: '',
+    Provider: '',
+    Confidence: 0,
+    ReleaseDate: '',
+    VolumeCount: 0,
+    ...fields,
+  };
+}
+
+/** scrapeCandidates 是来源按默认分页答回的 results，总数就是条数。 */
+export function scrapeCandidates(results: SeriesMetadata[], fields: Partial<ScrapeCandidates> = {}): ScrapeCandidates {
+  return { results, provider: 'bangumi', limit: 20, offset: 0, total: results.length, ...fields };
+}
+
+/** scrapeResult 是一次刮削的结局；只有 queued 带着审核与字段数（默认 3 个字段）。 */
+export function scrapeResult(outcome: ScrapeOutcome, fields: Partial<ScrapeResult> = {}): ScrapeResult {
+  return outcome === 'queued'
+    ? { outcome, review_id: 1, field_count: 3, ...fields }
+    : { outcome, review_id: null, field_count: 0, ...fields };
+}
+
+/** duplicateBook 是系列 1 里一本 1 KiB、10 页、哈希为 hash 的书。 */
+export function duplicateBook(id: number, hash: string, fields: Partial<DuplicateBook> = {}): DuplicateBook {
+  return { id, name: `书${id}.cbz`, path: `/library/书${id}.cbz`, size: 1024, page_count: 10, file_hash: hash, series_id: 1, series_name: '系列1', ...fields };
+}
+
+/** duplicateGroup 是哈希为 hash 的 books 这一组重复书。 */
+export function duplicateGroup(hash: string, books: DuplicateBook[]): DuplicateGroup {
+  return { file_hash: hash, books };
 }

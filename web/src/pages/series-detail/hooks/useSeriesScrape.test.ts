@@ -10,16 +10,12 @@ import { act, renderHook } from '@testing-library/react';
 
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
-import { seriesView } from '../../../test/fixtures';
-import type { SearchResult } from '../types';
+import { scrapeCandidates, scrapeResult, seriesMetadata, seriesView } from '../../../test/fixtures';
 import { useSeriesScrape } from './useSeriesScrape';
 
 const SERIES = seriesView(5, { name: 'Title 1' });
 
-const RESULT: SearchResult = {
-  Title: '怪物', OriginalTitle: '', Summary: '', Publisher: '', CoverURL: '', Rating: 0, Tags: [], SourceID: 7,
-  SourceURL: 'https://bgm.tv/subject/7', ReleaseDate: '', VolumeCount: 0,
-};
+const RESULT = seriesMetadata('怪物', 7, { SourceURL: 'https://bgm.tv/subject/7' });
 
 const IDENTIFIED: SeriesIdentification = {
   series_id: 5, library_id: 1, status: 'identified', excluded_candidates: [],
@@ -50,7 +46,7 @@ function stubIdentification(identification: SeriesIdentification | null, pick: O
 }
 
 beforeEach(() => {
-  stub = fetchStub().on('GET', '/api/series/5/scrape-search', { results: [RESULT], total: 1 });
+  stub = fetchStub().on('GET', '/api/series/5/scrape-search', scrapeCandidates([RESULT]));
 });
 
 afterEach(() => {
@@ -137,7 +133,7 @@ describe('useSeriesScrape 搜索与刮削', () => {
   });
 
   it('applies a result from a non-identification source through scrape-apply and reports the queued review', async () => {
-    stub.on('POST', '/api/series/5/scrape-apply', { success: true, outcome: 'queued', field_count: 3 });
+    stub.on('POST', '/api/series/5/scrape-apply', scrapeResult('queued', { field_count: 3 }));
     const { result, reload, showToast } = setup();
     await act(async () => {
       await result.current.handleScrape(PLAIN_PROVIDER);
@@ -156,7 +152,7 @@ describe('useSeriesScrape 搜索与刮削', () => {
   });
 
   it('runs the LLM scrape directly and localizes its outcome', async () => {
-    stub.on('POST', '/api/series/5/scrape', { outcome: 'all_locked' });
+    stub.on('POST', '/api/series/5/scrape', scrapeResult('all_locked'));
     const { result, showToast } = setup();
 
     await act(async () => {
@@ -166,6 +162,22 @@ describe('useSeriesScrape 搜索与刮削', () => {
     const [req] = stub.requests('POST', '/api/series/5/scrape');
     expect(req.body).toEqual({ provider: 'llm' });
     expect(showToast).toHaveBeenCalledWith('series.toast.scrapeAllLocked', 'success');
+  });
+
+  it('tells apart a source that found nothing from one whose entry was already reviewed', async () => {
+    stub.on('POST', '/api/series/5/scrape', scrapeResult('not_found'));
+    const { result, reload, showToast } = setup();
+    await act(async () => {
+      await result.current.handleScrape('llm');
+    });
+    expect(showToast).toHaveBeenLastCalledWith('series.toast.metadataNotFound', 'error');
+
+    stub.on('POST', '/api/series/5/scrape', scrapeResult('rejected_before'));
+    await act(async () => {
+      await result.current.handleScrape('llm');
+    });
+    expect(showToast).toHaveBeenLastCalledWith('series.toast.scrapeRejectedBefore', 'success');
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('shows the localized fallback when the LLM scrape never reaches the server', async () => {

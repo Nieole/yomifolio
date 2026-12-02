@@ -2,13 +2,13 @@
  * 本文件是标签管理设置页，提供跨全库的标签重命名 / 合并 / 删除。
  * 它消费后端 /api/tags 系列端点（PATCH 改名、POST merge 合并、DELETE 删除），
  * 这些是影响多个系列的破坏性操作，UI 需给出计数与二次确认。
- * 维护时应关注：改名重名冲突（后端 409）提示改用合并、合并/删除后列表与计数刷新。
+ * 维护时应关注：改名重名冲突（tag_name_taken）由后端文案提示改用合并、合并/删除后列表与计数刷新。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import { Check, GitMerge, Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
-import type { TagUsageView } from '../../api/generated';
+import type { TagMergeRequest, TagRenameRequest, TagUsageView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -70,7 +70,7 @@ export function SettingsTagsPage() {
       const res = await fetch(`/api/tags/${tag.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name } satisfies TagRenameRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
@@ -96,7 +96,7 @@ export function SettingsTagsPage() {
       const res = await fetch(`/api/tags/${tag.id}/merge`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ target_id: target.id }),
+        body: JSON.stringify({ target_id: target.id } satisfies TagMergeRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
