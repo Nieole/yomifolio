@@ -56,6 +56,7 @@ it('保存成功而随后的列表刷新失败时提示刷新失败：刷新订�
   act(() => { saving = view.result.current.handleAddLibrary({ preventDefault() {} } as React.FormEvent); });
   await waitFor(() => expect(held.length).toBeGreaterThan(0));
   refresh();
+  // eslint-disable-next-line no-restricted-syntax -- 等刷新帧引发的重取发出；它可能取代前一次，请求数不定，没有可数的事件。
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   await act(async () => { held.forEach((release) => release()); await saving; });
 

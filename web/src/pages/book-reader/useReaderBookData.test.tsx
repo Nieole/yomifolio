@@ -12,7 +12,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { RefusalCode, StorageFailure } from '../../api/generated';
-import { fetchStub, jsonResponse, networkError, type StubReply } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type StubReply } from '../../test/fetchStub';
 import { loadLocaleMessages, translateInLocale } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { bookView } from '../../test/fixtures';
@@ -260,7 +260,7 @@ describe('快速切书', () => {
     expect(old.map((req) => req.signal?.aborted)).toEqual([true, true]);
     await act(async () => {
       latePages.resolve([{ number: 1 }]);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(old[0]);
     });
     expect(view.result.current.activePages).toHaveLength(2);
     expect(view.result.current.bookVolume).toBe('02');

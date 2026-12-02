@@ -173,8 +173,8 @@ describe('系列详情的返回资料库', () => {
   it('返回资料库后筛选与页码仍在', async () => {
     renderApp(`/library/${LIBRARY_ID}?status=ongoing&page=3`);
     await waitFor(() => expect(latestFilters?.page).toBe(3));
-    // 筛选落盘有 400ms 节流，等它写完再离开，才是用户浏览一会儿再点进去的真实节奏。
-    await new Promise((resolve) => setTimeout(resolve, 450));
+    // 筛选落盘有节流，等它写进 localStorage 再离开，才是用户浏览一会儿再点进去的真实节奏。
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(`library:${LIBRARY_ID}:settings`) ?? '{}')).toMatchObject({ page: 3, activeStatus: 'ongoing' }), { timeout: 3000 });
 
     clickCard();
     await waitForDetailPage();
