@@ -6,11 +6,19 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 合集（增删改查、成员）、合集视图（含智能视图）、智能书架的过滤条件与快照路由经 adapter 登记，移出未迁移名单。创建类路由声明 201。
-- [ ] 合集、智能书架、过滤条件三处按功能写的错误翻译改为拒绝表；不再把 `err.Error()` 发给用户；每行带中英文案键。
-- [ ] 前端合集页、智能书架消费处改用生成类型，`pages/collections` 里手写的类型删除；新夹具用共享构造器。
-- [ ] 后端测试穿过 `Host.SetupRoutes`，覆盖成功形状与每种拒绝；前端渲染测试照旧通过。
-- [ ] CHANGELOG 记一条：合集与智能书架的错误提示随界面语言。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 合集（增删改查、成员）、合集视图（含智能视图）、智能书架的过滤条件与快照路由经 adapter 登记，移出未迁移名单。创建类路由声明 201。
+- [x] 合集、智能书架、过滤条件三处按功能写的错误翻译改为拒绝表；不再把 `err.Error()` 发给用户；每行带中英文案键。
+- [x] 前端合集页、智能书架消费处改用生成类型，`pages/collections` 里手写的类型删除；新夹具用共享构造器。
+- [x] 后端测试穿过 `Host.SetupRoutes`，覆盖成功形状与每种拒绝；前端渲染测试照旧通过。
+- [x] CHANGELOG 记一条：合集与智能书架的错误提示随界面语言。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
+- 2026-12-01 归属补充：`GET`、`POST /api/libraries/{libraryId}/smart-filters` 归本票。
+- 2026-12-01 用户决定：又建又改（upsert）的路由一律算创建，回 201。
+- 2026-12-01 用户决定：给了但不合法的查询参数一律回 400 `invalid_query`，没给的照旧用默认值。
+- 2026-12-01：stress 唯一的红是整机过载（load≈50）下 ApplicationRoutes 超时，单独重跑 5 轮全绿，按用户决定接受。

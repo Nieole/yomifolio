@@ -36,7 +36,7 @@ const session = {
 };
 
 it('setup preserves the submitted username bytes', async () => {
-  stub.on('POST', '/api/auth/setup', session);
+  stub.on('POST', '/api/auth/setup', { ...session, account_committed: true, warnings: [] });
   await submit();
   await screen.findByText('application-ready');
   const [req] = stub.requests('POST', '/api/auth/setup');
@@ -45,7 +45,7 @@ it('setup preserves the submitted username bytes', async () => {
 });
 
 it('a committed account with failed session leads to login instead of another setup', async () => {
-  stub.on('POST', '/api/auth/setup', jsonResponse({ error: 'Administrator was created; sign in to continue', account_committed: true }, { status: 500 }));
+  stub.on('POST', '/api/auth/setup', jsonResponse({ code: 'admin_created_without_session', error: '管理员已创建，但没能自动登录；请用刚设的用户名和密码登录。', account_committed: true, warnings: [] }, { status: 500 }));
   stub.on('POST', '/api/auth/login', session);
   await submit();
   await waitFor(() => expect(document.getElementById('login-username')).toBeTruthy());
@@ -58,7 +58,7 @@ it('a committed account with failed session leads to login instead of another se
 });
 
 it('a setup failure without a committed account stays on setup', async () => {
-  stub.on('POST', '/api/auth/setup', jsonResponse({ error: 'username taken' }, { status: 409 }));
+  stub.on('POST', '/api/auth/setup', jsonResponse({ code: 'username_taken', error: 'username taken' }, { status: 409 }));
   await submit();
   expect(await screen.findByText('username taken')).toBeTruthy();
   expect(document.getElementById('setup-username')).toBeTruthy();
@@ -66,7 +66,7 @@ it('a setup failure without a committed account stays on setup', async () => {
 });
 
 it('successful setup keeps legacy-claim warnings visible after entering the app', async () => {
-  stub.on('POST', '/api/auth/setup', { ...session, warnings: ['reading_progress'] });
+  stub.on('POST', '/api/auth/setup', { ...session, account_committed: true, warnings: ['reading_progress'] });
   await submit();
   await screen.findByText('application-ready');
   expect((await screen.findByRole('alert')).textContent).toContain('历史数据');
@@ -76,7 +76,7 @@ it('committed password with failed replacement session returns to login and pres
   localStorage.setItem('manga-manager:offline-owner', '1');
   localStorage.setItem('manga-manager:offline-books', '{"42":{"bookId":"42"}}');
   stub.on('GET', '/api/auth/status', { setup_required: false, authenticated: true, ...session, user: { ...session.user, must_change_password: true } });
-  stub.on('POST', '/api/auth/change-password', jsonResponse({ error: 'password changed; sign in with your new password', password_committed: true, login_required: true }, { status: 500 }));
+  stub.on('POST', '/api/auth/change-password', jsonResponse({ code: 'password_changed_without_session', error: '密码已修改，但没能自动重新登录；请用新密码登录。', password_committed: true, login_required: true }, { status: 500 }));
   stub.on('POST', '/api/auth/login', session);
   render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><AuthProvider><AuthGate><div>application-ready</div></AuthGate></AuthProvider></MemoryRouter></LocaleProvider>);
   await waitFor(() => expect(document.getElementById('fc-current')).toBeTruthy());
@@ -96,7 +96,7 @@ it('committed password with failed replacement session returns to login and pres
 
 it('a password change rejected before committing stays on the change form', async () => {
   stub.on('GET', '/api/auth/status', { setup_required: false, authenticated: true, ...session, user: { ...session.user, must_change_password: true } });
-  stub.on('POST', '/api/auth/change-password', jsonResponse({ error: 'current password is wrong' }, { status: 400 }));
+  stub.on('POST', '/api/auth/change-password', jsonResponse({ code: 'password_incorrect', error: 'current password is wrong' }, { status: 400 }));
   render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><AuthProvider><AuthGate><div>application-ready</div></AuthGate></AuthProvider></MemoryRouter></LocaleProvider>);
   await waitFor(() => expect(document.getElementById('fc-current')).toBeTruthy());
   for (const [id, value] of [['fc-current', 'wrong'], ['fc-new', 'password2'], ['fc-confirm', 'password2']]) fireEvent.change(document.getElementById(id)!, { target: { value } });

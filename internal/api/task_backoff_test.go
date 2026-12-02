@@ -10,12 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/go-chi/chi/v5"
 
 	"yomifolio/internal/config"
 	"yomifolio/internal/runhandle"
@@ -32,27 +29,18 @@ func setBackoff(t testing.TB, c *apiFixture, factor, maxHours, stopAfter int) {
 	c.config.Replace(&cfg)
 }
 
-// autoLaunchRequest 打一次禁用 / 启用端点，返回状态码。路由经 chi 走一遍而不是直接调 handler：
-// 这两个端点与重试端点占着同一段路径，只在末段动词上分岔。
-// 三条各取各的参数由 TestTaskEndpointsTakeTheirOwnPathParam 在**真路由**上守着。
+// autoLaunchRequest 经路由表打一次禁用 / 启用（或重试）端点，返回状态码：这几个端点占着同一段
+// 路径，只在末段动词上分岔。
 func autoLaunchRequest(t *testing.T, controller *apiFixture, taskID int64, action string) int {
 	t.Helper()
-	router := chi.NewRouter()
-	router.Post("/api/system/tasks/{taskID}/retry", controller.families.runs.retryTask)
-	router.Post("/api/system/tasks/{taskID}/disable", controller.families.runs.disableTask)
-	router.Post("/api/system/tasks/{taskID}/enable", controller.families.runs.enableTask)
-
-	rec := httptest.NewRecorder()
 	path := "/api/system/tasks/" + strconv.FormatInt(taskID, 10) + "/" + action
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
-	return rec.Code
+	return adminRoutesOf(t, controller).serve(http.MethodPost, path).Code
 }
 
 // summaryOf 取任务清单上唯一那一行。
 func summaryOf(t *testing.T, controller *apiFixture) TaskSummary {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.families.runs.listTaskSummaries(rec, httptest.NewRequest(http.MethodGet, "/api/system/tasks/summary", nil))
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/system/tasks/summary")
 	var summaries []TaskSummary
 	if err := json.Unmarshal(rec.Body.Bytes(), &summaries); err != nil {
 		t.Fatalf("解任务清单失败: %v (raw=%s)", err, rec.Body.String())
@@ -117,8 +105,8 @@ func TestDisabledTaskStopsAutomaticLaunchesButNotManualOnes(t *testing.T) {
 	})
 	summary := summaryOf(t, controller)
 
-	if got := autoLaunchRequest(t, controller, summary.TaskID, "disable"); got != http.StatusAccepted {
-		t.Fatalf("禁用端点的状态码为 %d, want 202", got)
+	if got := autoLaunchRequest(t, controller, summary.TaskID, "disable"); got != http.StatusOK {
+		t.Fatalf("禁用端点的状态码为 %d, want 200", got)
 	}
 	if disabled := summaryOf(t, controller); !disabled.Disabled || disabled.StallReason != string(task.StallDisabled) {
 		t.Fatalf("禁用之后清单行是 %+v, want 已禁用且停发原因为 disabled", disabled)
@@ -137,8 +125,8 @@ func TestDisabledTaskStopsAutomaticLaunchesButNotManualOnes(t *testing.T) {
 		t.Fatalf("禁用期间手动发起落成 %+v (err=%v), want 建出一条运行", manual, err)
 	}
 
-	if got := autoLaunchRequest(t, controller, summary.TaskID, "enable"); got != http.StatusAccepted {
-		t.Fatalf("启用端点的状态码为 %d, want 202", got)
+	if got := autoLaunchRequest(t, controller, summary.TaskID, "enable"); got != http.StatusOK {
+		t.Fatalf("启用端点的状态码为 %d, want 200", got)
 	}
 	if enabled := summaryOf(t, controller); enabled.Disabled || enabled.StallReason != "" {
 		t.Fatalf("启用之后清单行是 %+v, want 未禁用且不停发", enabled)

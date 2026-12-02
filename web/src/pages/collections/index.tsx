@@ -6,19 +6,14 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { csrfHeaders, getApiErrorMessage, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import { useLibraryRefresh } from '../../session/ApplicationSessionProvider';
+import type { CollectionView, SmartCollectionSnapshotPreview, SmartFilter } from '../../api/generated';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { FolderHeart, Plus } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
-import type {
-  Collection,
-  SmartCollectionSnapshotPreview,
-  SmartFilter,
-} from './types';
 import { useCollectionSeries } from './useCollectionSeries';
 import { CollectionListPanel } from './CollectionListPanel';
 import { CollectionDetailPanel } from './CollectionDetailPanel';
@@ -28,14 +23,13 @@ import { SnapshotModal } from './SnapshotModal';
 import { FranchiseRepairStatus } from '../../features/organize/FranchiseRepairStatus';
 
 export default function Collections() {
-  const catalogRefresh = useLibraryRefresh({ area: 'collections' });
   const { t } = useI18n();
   const { showToast } = useToast();
   // 合集与智能书架是站点级数据（表里没有 user_id），新建、改名、删除、快照与成员增删在后端
   // 一律要管理员；浏览是读操作，普通用户照旧。
   const { isAdmin } = useAuth();
-  const [collections, setCollections] = useState<Collection[]>([]);
-  const [selected, setSelected] = useState<Collection | null>(null);
+  const [collections, setCollections] = useState<CollectionView[]>([]);
+  const [selected, setSelected] = useState<CollectionView | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -63,21 +57,27 @@ export default function Collections() {
   const [snapshotPreview, setSnapshotPreview] = useState<SmartCollectionSnapshotPreview | null>(null);
   const [snapshotPreviewLoading, setSnapshotPreviewLoading] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [pendingDeleteCollection, setPendingDeleteCollection] = useState<Collection | null>(null);
-  const [pendingDeleteSmart, setPendingDeleteSmart] = useState<Collection | null>(null);
+  const [pendingDeleteCollection, setPendingDeleteCollection] = useState<CollectionView | null>(null);
+  const [pendingDeleteSmart, setPendingDeleteSmart] = useState<CollectionView | null>(null);
   const [kindTab, setKindTab] = useState<'all' | 'manual' | 'smart'>('all');
   const navigate = useNavigate();
   const snapshotPreviewRequest = useLatestRequest();
-  const collectionsRequest = useLatestRequest();
+  // 合集区域刷新时重取左栏，并静默重取选中合集的成员。
+  const collectionsRequest = useLatestRequest({
+    refresh: { area: 'collections' },
+    onRefresh: () => {
+      fetchCollections();
+      if (selectedRef.current) refreshMembers(selectedRef.current);
+    },
+  });
 
-  const fetchCollections = () => {
-    void collectionsRequest.run(async () => {
-      const res = await fetch('/api/collection-views', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const fetchCollections = useCallback(() => {
+    void collectionsRequest.run(async (signal) => {
+      const res = await fetch('/api/collection-views', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return (await res.json()) as Collection[] | null;
+      return (await res.json()) as CollectionView[];
     }, {
-      onSuccess: data => {
-        const next = (data || []).map(item => ({ ...item, id: item.numeric_id }));
+      onSuccess: next => {
         setCollections(next);
         setSelected(current => {
           if (!current) return current;
@@ -87,7 +87,7 @@ export default function Collections() {
       },
       onSettled: () => setLoading(false),
     });
-  };
+  }, [collectionsRequest]);
 
   // 成员响应里回显的筛选定义比左栏列表新（用户可能刚在别处改过），认准是当前选中的那一个才回灌。
   const applySmartFilter = useCallback((viewID: string, filter: SmartFilter) => {
@@ -100,12 +100,9 @@ export default function Collections() {
   const refreshMembers = series.refresh;
   useEffect(() => {
     fetchCollections();
-    if (selectedRef.current) refreshMembers(selectedRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalogRefresh, refreshMembers]);
-  useEffect(() => () => collectionsRequest.invalidate(), [collectionsRequest]);
+  }, [fetchCollections]);
 
-  const selectCollection = (c: Collection) => {
+  const selectCollection = (c: CollectionView) => {
     setSelected(c);
     series.open(c);
   };
@@ -128,6 +125,11 @@ export default function Collections() {
     setSmartSortDir(filter?.sortDir || 'asc');
     setSmartPageSize(filter?.pageSize || 30);
     setShowSmartEdit(true);
+  };
+
+  // 写操作失败时显示后端按界面语言给的说明；意外错误没有说明，就说是哪项操作失败。
+  const reportFailure = (fallbackKey: string) => (err: unknown) => {
+    showToast(getApiErrorMessage(err, t(fallbackKey)), 'error');
   };
 
   const submitSmartEdit = () => {
@@ -157,20 +159,14 @@ export default function Collections() {
       return (await res.json()) as SmartFilter;
     }).then((filter) => {
       setShowSmartEdit(false);
-      const updated: Collection = {
-        ...selected,
-        name: filter.name,
-        numeric_id: Number(filter.id),
-        id: Number(filter.id),
-        smart_filter: filter,
-      };
+      const updated: CollectionView = { ...selected, name: filter.name, numeric_id: filter.id, smart_filter: filter };
       setSelected(updated);
       fetchCollections();
       selectCollection(updated);
-    });
+    }).catch(reportFailure('collections.smartSaveFailed'));
   };
 
-  const deleteSmart = (item: Collection) => {
+  const deleteSmart = (item: CollectionView) => {
     fetch(`/api/smart-filters/${item.numeric_id}`, {
       method: 'DELETE',
       headers: { ...localeHeaders(), ...csrfHeaders() },
@@ -181,7 +177,7 @@ export default function Collections() {
         series.clear();
       }
       fetchCollections();
-    });
+    }).catch(reportFailure('collections.smartDeleteFailed'));
   };
 
   const openSnapshot = () => {
@@ -193,17 +189,17 @@ export default function Collections() {
   };
 
   // 防抖只清得掉还没发出的定时器，清不掉已经发出的那一份：接着改名字，先发的预览后到就盖掉新的，
-  // 转圈也被它提前关掉。发出去的这份因此也要认世代号。
+  // 转圈也被它提前关掉。发出去的这份因此也只认最新一次。
   useEffect(() => {
     if (!showSnapshot || !selected || selected.kind !== 'smart') return;
     const timer = window.setTimeout(() => {
       setSnapshotPreviewLoading(true);
       void snapshotPreviewRequest.run(
-        async () => {
+        async (signal) => {
           const search = query({ name: snapshotName, description: snapshotDesc, preview_limit: 8 });
           const res = await fetch(`/api/collection-views/smart/${selected.numeric_id}/snapshot-preview${search}`, {
             headers: localeHeaders(),
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            signal,
           });
           await throwIfNotOk(res);
           return (await res.json()) as SmartCollectionSnapshotPreview;
@@ -217,11 +213,8 @@ export default function Collections() {
     return () => window.clearTimeout(timer);
   }, [selected, showSnapshot, snapshotName, snapshotDesc, snapshotPreviewRequest]);
 
-  // 后端对重名判 409（不区分大小写、且已裁掉首尾空白）。弹窗保持打开，用户改个名字就能重试。
-  const reportSaveError = (err: unknown) => {
-    const nameConflict = err instanceof HttpError && err.status === 409;
-    showToast(nameConflict ? t('collections.nameConflict') : getApiErrorMessage(err, t('collections.saveFailed')), 'error');
-  };
+  // 重名等拒绝由后端说明（重名不区分大小写、已裁掉首尾空白）。弹窗保持打开，用户改个名字就能重试。
+  const reportSaveError = reportFailure('collections.saveFailed');
 
   const submitSnapshot = () => {
     if (!selected || selected.kind !== 'smart' || !snapshotName.trim()) return;
@@ -268,18 +261,18 @@ export default function Collections() {
     }).catch(reportSaveError);
   };
 
-  const handleDelete = (id: number) => {
-    fetch(`/api/collections/${id}`, {
+  const handleDelete = (item: CollectionView) => {
+    fetch(`/api/collections/${item.numeric_id}`, {
       method: 'DELETE',
       headers: { ...localeHeaders(), ...csrfHeaders() },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }).then(throwIfNotOk).then(() => {
-      if (selected?.id === id) {
+      if (selected?.view_id === item.view_id) {
         setSelected(null);
         series.clear();
       }
       fetchCollections();
-    });
+    }).catch(reportFailure('collections.deleteFailed'));
   };
 
   const handleRemoveSeries = (seriesId: number) => {
@@ -291,7 +284,7 @@ export default function Collections() {
     }).then(throwIfNotOk).then(() => {
       series.removeSeries(seriesId);
       fetchCollections();
-    });
+    }).catch(reportFailure('collections.removeSeriesFailed'));
   };
 
   if (loading) {
@@ -321,7 +314,7 @@ export default function Collections() {
         )}
       </div>
 
-      <FranchiseRepairStatus isAdmin={isAdmin} refreshKey={catalogRefresh} onRepaired={() => {
+      <FranchiseRepairStatus isAdmin={isAdmin} onRepaired={() => {
         fetchCollections();
         if (selectedRef.current) refreshMembers(selectedRef.current);
       }} />
@@ -353,7 +346,7 @@ export default function Collections() {
         onClose={() => setPendingDeleteCollection(null)}
         onConfirm={() => {
           if (!pendingDeleteCollection) return;
-          handleDelete(pendingDeleteCollection.id);
+          handleDelete(pendingDeleteCollection);
           setPendingDeleteCollection(null);
         }}
         title={t('collections.deleteTitle')}

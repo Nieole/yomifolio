@@ -1,5 +1,5 @@
 // 守运行详情那两个今天答不出的问题：「慢在哪一段」由阶段时间线答，「哪些文件失败了、为什么」
-// 由失败明细答。外加端点契约（404 / 400）与「原始日志按这一次运行过滤」。
+// 由失败明细答。外加「原始日志按这一次运行过滤」；端点的拒绝由 task_routes_test.go 守着。
 
 package api
 
@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,9 +22,7 @@ import (
 // runEventsOf 走端点取一条运行的事件流与阶段时间线。
 func runEventsOf(t *testing.T, c *apiFixture, runID int64) RunEventsResponse {
 	t.Helper()
-	req := requestWithRouteParam(http.MethodGet, "/api/system/runs/1/events", nil, "runID", strconv.FormatInt(runID, 10))
-	rec := httptest.NewRecorder()
-	c.families.runs.getRunEvents(rec, req)
+	rec := serveRunsFamily(c.families.runs, http.MethodGet, "/api/system/runs/"+strconv.FormatInt(runID, 10)+"/events")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("取事件流返回 %d，想要 200（body=%s）", rec.Code, rec.Body.String())
 	}
@@ -182,29 +179,6 @@ func TestPhaseTimelineNeverGoesNegative(t *testing.T) {
 			t.Errorf("%q 这一段算出 %dms", span.Phase, span.DurationMillis)
 		}
 	}
-}
-
-// TestRunEventsEndpointContract 钉端点的两条错误分支：运行不存在是 404，路径参数不是运行 id 是 400。
-func TestRunEventsEndpointContract(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	t.Run("运行不存在", func(t *testing.T) {
-		req := requestWithRouteParam(http.MethodGet, "/api/system/runs/4242/events", nil, "runID", "4242")
-		rec := httptest.NewRecorder()
-		controller.families.runs.getRunEvents(rec, req)
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404（body=%s）", rec.Code, rec.Body.String())
-		}
-	})
-
-	t.Run("路径参数不是运行 id", func(t *testing.T) {
-		req := requestWithRouteParam(http.MethodGet, "/api/system/runs//events", nil, "runID", "")
-		rec := httptest.NewRecorder()
-		controller.families.runs.getRunEvents(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400（body=%s）", rec.Code, rec.Body.String())
-		}
-	})
 }
 
 // TestOmittedFailuresAnswerWhileTheRunIsStillGoing 守用户最想问「还有多少条」的那一刻答得出：

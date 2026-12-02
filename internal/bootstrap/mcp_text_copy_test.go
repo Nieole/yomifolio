@@ -96,7 +96,7 @@ func TestMCPEveryToolResultCarriesItsJSONText(t *testing.T) {
 	defer process.Close()
 	web := sourceHTTP(t, process)
 	var issued struct{ Token string }
-	raw := web("POST", "/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"text","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","cleanup"]}`, lib.ID), 200)
+	raw := web("POST", "/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"text","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","cleanup"]}`, lib.ID), 201)
 	if err = json.Unmarshal(raw.Body.Bytes(), &issued); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestMCPEveryToolResultCarriesItsJSONText(t *testing.T) {
 	var launch struct {
 		RunID int64 `json:"run_id"`
 	}
-	if err = json.Unmarshal(web("POST", "/identification/prefetch", fmt.Sprintf(`{"library_id":%d}`, lib.ID), 200).Body.Bytes(), &launch); err != nil {
+	if err = json.Unmarshal(web("POST", "/identification/prefetch", fmt.Sprintf(`{"library_id":%d}`, lib.ID), http.StatusAccepted).Body.Bytes(), &launch); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = process.Application.Engine.Await(ctx, launch.RunID); err != nil {

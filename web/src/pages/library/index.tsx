@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import { useLibraryRefresh, useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
+import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 import { useAuth } from '../../auth/AuthProvider';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import BulkEditSeriesModal from '../../components/BulkEditSeriesModal';
@@ -17,7 +17,8 @@ import { LibrarySelectionBar } from './LibrarySelectionBar';
 import { ExternalLibraryDrawer } from './ExternalLibraryDrawer';
 import { LibraryScrapeModal } from './LibraryScrapeModal';
 import { TransferConfirmModal } from './TransferConfirmModal';
-import { type PaginationMode, type Series, type ViewMode } from './types';
+import type { SeriesListItem } from '../../api/generated';
+import { type PaginationMode, type ViewMode } from './types';
 import { useLibraryFilters, supportsCursorPagination, hasAdvancedFilters } from './hooks/useLibraryFilters';
 import { useResetPageOnFilterChange } from './hooks/useResetPageOnFilterChange';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
@@ -27,6 +28,7 @@ import { useLibraryKeyboard } from './hooks/useLibraryKeyboard';
 import { useExternalLibrary } from '../../features/external-library/useExternalLibrary';
 import { useSeriesScraping } from './hooks/useSeriesScraping';
 import { ownerPickMessage } from '../../features/identification/ownerPick';
+import { scrapeNotice } from '../../features/series-metadata/scrape';
 import { useSmartFilters } from './hooks/useSmartFilters';
 import { smartFilterToSnapshot } from './hooks/smartFilterNormalize';
 import { useLibraryFilterOptions } from './hooks/useLibraryFilterOptions';
@@ -44,7 +46,6 @@ export default function LibraryPage() {
   const { showToast } = useToast();
   const { t } = useI18n();
   const { isAdmin } = useAuth();
-  const refreshTrigger = useLibraryRefresh({ libraryId: libId });
   const invalidateLibrary = useLibraryInvalidation();
 
   // 资料库页面的筛选状态需要同时满足三件事：URL 可回放、后端查询可复现、浏览器刷新后用户选择不丢失。
@@ -126,7 +127,6 @@ export default function LibraryPage() {
     advanced,
     sortByField,
     sortDir,
-    refreshTrigger,
     enabled: settingsReady && debouncedKeyword === keyword.trim(),
     keyword: debouncedKeyword,
     appendMode: paginationMode === 'infinite',
@@ -197,11 +197,12 @@ export default function LibraryPage() {
 
   // ===== 刮削 =====
   const scraping = useSeriesScraping({
-    onSuccess: () => {
-      showToast(t('series.toast.metadataReviewQueued', { count: 0 }), 'success');
-      refreshLoadedSeries();
+    onApplied: (_seriesId, result) => {
+      const notice = scrapeNotice(result);
+      showToast(t(notice.key, notice.params), notice.level);
+      if (result.outcome === 'queued') refreshLoadedSeries();
     },
-    onError: showError,
+    onError: (message) => showToast(message, 'error'),
     onIdentified: (_seriesId, result) => {
       const message = ownerPickMessage(result);
       showToast(t(message.key, message.params), 'success');
@@ -214,9 +215,9 @@ export default function LibraryPage() {
   // 重渲染时大量卡片跟着重算。先解构出稳定的函数（useState setter / useCallback）作为局部依赖，
   // 既满足 exhaustive-deps，又不会因依赖整个每渲染新建的 scraping 对象而失去 memoization。
   const { setScrapeMenuOpenId, startScrape } = scraping;
-  const handleOpenScrapeMenu = useCallback((s: Series) => setScrapeMenuOpenId(s.id), [setScrapeMenuOpenId]);
+  const handleOpenScrapeMenu = useCallback((s: SeriesListItem) => setScrapeMenuOpenId(s.id), [setScrapeMenuOpenId]);
   const handleCloseScrapeMenu = useCallback(() => setScrapeMenuOpenId(null), [setScrapeMenuOpenId]);
-  const handleChooseScrapeProvider = useCallback((s: Series, provider: string) => startScrape(s, provider), [startScrape]);
+  const handleChooseScrapeProvider = useCallback((s: SeriesListItem, provider: string) => startScrape(s, provider), [startScrape]);
 
   // ===== 转移 =====
   const transfer = useLibraryTransfer({

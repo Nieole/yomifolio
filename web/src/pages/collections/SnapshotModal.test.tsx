@@ -3,20 +3,12 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider, useI18n } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { seriesListItem, smartFilter, snapshotPreview } from '../../test/fixtures';
 import { SnapshotModal } from './SnapshotModal';
-import type { SmartCollectionSnapshotPreview } from './types';
 
 afterEach(cleanup);
 
-const PREVIEW: SmartCollectionSnapshotPreview = {
-  items: [{ id: 1001, name: '智能系列 1', cover_path: { String: 'series-1001.jpg', Valid: true }, actual_book_count: 1 }],
-  total: 1,
-  preview_limit: 8,
-  snapshot_limit: 1000,
-  snapshot_count: 1,
-  truncated: false,
-  name_conflict: false,
-};
+const PREVIEW = snapshotPreview(smartFilter(7), [seriesListItem(1001, { name: '智能系列 1', cover_path: 'series-1001.jpg' })], { preview_limit: 8 });
 
 function LocalizedModal() {
   const { t } = useI18n();

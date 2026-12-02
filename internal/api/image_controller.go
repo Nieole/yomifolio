@@ -21,11 +21,22 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-type pageCacheStatsResponse struct {
+// PageCacheStats is the processed page cache on disk: where it is and how much it holds.
+type PageCacheStats struct {
 	Path      string `json:"path"`
 	FileSize  int64  `json:"file_size"`
 	FileCount int64  `json:"file_count"`
 }
+
+// PageCacheCleared is what clearing the processed page cache removed.
+type PageCacheCleared struct {
+	Path         string `json:"path"`
+	ClearedFiles int64  `json:"cleared_files"`
+	ClearedBytes int64  `json:"cleared_bytes"`
+}
+
+// errPageCacheDirUnsafe refuses to clear a page cache directory that resolves to nothing or a root.
+var errPageCacheDirUnsafe = errors.New("page cache directory is empty or a root")
 
 // pageImageCacheControl 是所有需要鉴权的图片端点（页图/封面/缩略图）的缓存策略。
 //
@@ -36,7 +47,7 @@ type pageCacheStatsResponse struct {
 const pageImageCacheControl = "private, max-age=0, must-revalidate"
 
 func (c *contentHTTP) servePageImage(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return
@@ -86,7 +97,7 @@ func (c *contentHTTP) servePageImageByNumber(w http.ResponseWriter, r *http.Requ
 		case errors.Is(err, bookcontent.ErrBusy):
 			jsonError(w, http.StatusServiceUnavailable, "Storage is busy")
 		default:
-			writeStorageFailure(w, c.diagnoseStorageFailure(r.Context(), storageTargetFromSource(result.Source), err), "page_image")
+			c.writeStorageFailure(w, r, storageTargetFromSource(result.Source), err, "page_image")
 		}
 		return
 	}
@@ -152,45 +163,41 @@ func parsePositiveDimension(raw string) (int, error) {
 	return v, nil
 }
 
-func (c *contentHTTP) getPageCacheStats(w http.ResponseWriter, r *http.Request) {
-	stats, err := c.collectPageCacheStats()
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to inspect page cache")
-		return
-	}
-	jsonResponse(w, http.StatusOK, stats)
+// mountPageList serves the reader's page list under /api.
+func (c *contentHTTP) mountPageList(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/pages/{bookId}", http.StatusOK, contentRefusals, c.listPages)
 }
 
-func (c *contentHTTP) clearPageCache(w http.ResponseWriter, r *http.Request) {
+// mountPageCache serves the maintenance page's view of the processed page cache and its clear.
+func (c *contentHTTP) mountPageCache(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/system/page-cache", http.StatusOK, nil, c.getPageCacheStats)
+	jsonRoute(r, http.MethodDelete, "/system/page-cache", http.StatusOK, nil, c.clearPageCache)
+}
+
+func (c *contentHTTP) getPageCacheStats(*http.Request) (PageCacheStats, error) {
+	return c.collectPageCacheStats()
+}
+
+// clearPageCache empties the processed page cache on disk and in memory, answering what it held.
+func (c *contentHTTP) clearPageCache(*http.Request) (PageCacheCleared, error) {
 	dir := filepath.Clean(c.processedImageCacheDir())
 	if dir == "." || dir == string(filepath.Separator) || strings.TrimSpace(dir) == "" {
-		jsonError(w, http.StatusInternalServerError, "Invalid page cache directory")
-		return
+		return PageCacheCleared{}, fmt.Errorf("%w: %q", errPageCacheDirUnsafe, dir)
 	}
-
 	before, err := c.collectPageCacheStats()
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to inspect page cache")
-		return
+		return PageCacheCleared{}, err
 	}
 	if err := removeDirectoryContents(dir); err != nil {
-		slog.Warn("Failed to clear processed page cache", "path", dir, "error", err)
-		jsonError(w, http.StatusInternalServerError, "Failed to clear page cache")
-		return
+		return PageCacheCleared{}, fmt.Errorf("clear page cache %s: %w", dir, err)
 	}
 	c.imageCache.Purge()
-
-	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"message":       "Page cache cleared",
-		"path":          before.Path,
-		"cleared_files": before.FileCount,
-		"cleared_bytes": before.FileSize,
-	})
+	return PageCacheCleared{Path: before.Path, ClearedFiles: before.FileCount, ClearedBytes: before.FileSize}, nil
 }
 
-func (c *contentHTTP) collectPageCacheStats() (pageCacheStatsResponse, error) {
+func (c *contentHTTP) collectPageCacheStats() (PageCacheStats, error) {
 	dir := filepath.Clean(c.processedImageCacheDir())
-	stats := pageCacheStatsResponse{Path: dir}
+	stats := PageCacheStats{Path: dir}
 	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if errors.Is(walkErr, os.ErrNotExist) {
@@ -370,7 +377,7 @@ func removeDirectoryContents(dir string) error {
 
 func (c *contentHTTP) serveCoverImage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return
@@ -429,7 +436,7 @@ func bookDownloadContentType(path string) string {
 // serveBookFile 将内容句柄映射为支持 Range 的原始归档附件。
 // 各路由分别执行会话或协议鉴权，路径由内容能力按书身份解析。
 func (c *contentHTTP) serveBookFile(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return
@@ -445,7 +452,7 @@ func (c *contentHTTP) serveBookFile(w http.ResponseWriter, r *http.Request) {
 		default:
 			var fileErr *bookcontent.FileError
 			if errors.As(err, &fileErr) {
-				writeStorageFailure(w, c.diagnoseStorageFailure(r.Context(), storageTargetFromSource(fileErr.Source), err), "download_book")
+				c.writeStorageFailure(w, r, storageTargetFromSource(fileErr.Source), err, "download_book")
 			} else {
 				jsonError(w, http.StatusInternalServerError, "Failed to open book")
 			}
@@ -471,47 +478,40 @@ func (c *contentHTTP) serveBookFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, displayName, handle.Info.ModTime(), handle)
 }
 
-func (c *contentHTTP) getPagesByBook(w http.ResponseWriter, r *http.Request) {
+// PageView is one page of a book's page list: its one-based number in reading order. The reader
+// fetches its image from /api/pages/{bookId}/{number}.
+type PageView struct {
+	Number int64 `json:"number"`
+}
+
+// listPages answers a book's pages in reading order; an archive that holds none answers none.
+func (c *contentHTTP) listPages(r *http.Request) ([]PageView, error) {
 	ctx := r.Context()
 	bookID, err := parseID(r, "bookId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid Book ID")
-		return
+		return nil, err
 	}
-
-	release, ok := c.guardBookRead(w, r, bookID)
-	if !ok {
-		return
+	release, err := c.content.AcquireRead(ctx, bookID, c.engine)
+	if err != nil {
+		return nil, err
 	}
 	defer release()
 	manifest, err := c.content.List(ctx, bookID)
-	if err != nil {
-		if errors.Is(err, bookcontent.ErrBusy) {
-			jsonError(w, http.StatusServiceUnavailable, "Storage is busy")
-			return
-		}
-		if errors.Is(err, bookcontent.ErrSourceMissing) {
-			jsonError(w, http.StatusNotFound, "Book not found")
-			return
-		}
-		writeStorageFailure(w, c.diagnoseStorageFailure(ctx, storageTargetFromSource(manifest.Source), err), "list_pages")
-		return
+	switch {
+	case errors.Is(err, bookcontent.ErrNoPages):
+		return []PageView{}, nil
+	case errors.Is(err, bookcontent.ErrSourceMissing):
+		return nil, err
+	case errors.Is(err, bookcontent.ErrBusy):
+		return nil, fmt.Errorf("%w: %w", errLibraryUnavailable, err)
+	case err != nil:
+		return nil, c.storageFailureOf(ctx, storageTargetFromSource(manifest.Source), err, "list_pages")
 	}
-	pagesInfo := manifest.Pages
-	type PageResponse struct {
-		Number int64  `json:"number"`
-		URL    string `json:"url"`
+	pages := make([]PageView, len(manifest.Pages))
+	for i := range pages {
+		pages[i] = PageView{Number: int64(i + 1)}
 	}
-
-	var pages []PageResponse
-	for i := range pagesInfo {
-		pages = append(pages, PageResponse{
-			Number: int64(i + 1),
-			URL:    fmt.Sprintf("/api/books/page/%d/%d", bookID, i+1),
-		})
-	}
-
-	jsonResponse(w, http.StatusOK, pages)
+	return pages, nil
 }
 
 func (c *contentHTTP) serveThumbnailImage(w http.ResponseWriter, r *http.Request) {

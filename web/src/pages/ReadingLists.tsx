@@ -1,7 +1,6 @@
-import { useLibraryRefresh } from '../session/ApplicationSessionProvider';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { csrfHeaders, getApiErrorMessage, isCancel, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { ArrowDown, ArrowUp, BookOpen, ListOrdered, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
 import { ModalShell } from '../components/ui/ModalShell';
@@ -10,68 +9,58 @@ import { modalGhostButtonClass, modalInputClass, modalPrimaryButtonClass, modalT
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
-import type { SearchHit } from '../components/layout/types';
-
-interface ReadingList {
-  id: number;
-  name: string;
-  description: string;
-  item_count: number;
-}
-
-interface ReadingListItem {
-  id: number;
-  reading_list_id: number;
-  series_id: number;
-  series_name: string;
-  series_title: string;
-  book_count: number;
-  cover_path: string;
-  next_book_id: number;
-  note: string;
-  read_books: number;
-  completed_books: number;
-  total_books: number;
-}
+import type { ReadingListItemView, ReadingListSummary, ReadingListView, SearchHit, SearchResult } from '../api/generated';
 
 export default function ReadingLists() {
-  const catalogRefresh = useLibraryRefresh({ area: 'reading-lists' });
   const { t } = useI18n();
   const { showToast } = useToast();
   // 阅读清单是站点级数据（表里没有 user_id），增删改与排序在后端一律要管理员；浏览与「继续阅读」
   // 是读操作，普通用户照旧。
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
-  const [lists, setLists] = useState<ReadingList[]>([]);
-  const [selected, setSelected] = useState<ReadingList | null>(null);
-  const [items, setItems] = useState<ReadingListItem[]>([]);
+  const [lists, setLists] = useState<ReadingListSummary[]>([]);
+  const [selected, setSelected] = useState<ReadingListView | null>(null);
+  const [items, setItems] = useState<ReadingListItemView[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [pendingDelete, setPendingDelete] = useState<ReadingList | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ReadingListView | null>(null);
   const [seriesQuery, setSeriesQuery] = useState('');
   const [seriesResults, setSeriesResults] = useState<SearchHit[]>([]);
   const [listProgress, setListProgress] = useState<Record<number, { read: number; total: number }>>({});
-  // 右栏取数的世代号：只有最新一次的响应能落到界面上。
+  // 阅读清单区域刷新时重取左栏；重取换掉了选中项对象，右栏随之重取。
+  const listsRequest = useLatestRequest({ refresh: { area: 'reading-lists' }, onRefresh: () => { void loadLists(); } });
+  // 右栏只认最新一次取数：切清单时上一个清单迟到的成员不能落到界面上。
   const itemsRequest = useLatestRequest();
+  // 系列搜索被新输入打断的静默放弃，超时与其他失败按失败提示。
+  const searchRequest = useLatestRequest();
+  // 清单的增删改各自落地，只用 follow：互不取代，离开页面或换了会话之后迟到的结果不再提示。
+  const writeRequest = useLatestRequest();
 
-  const loadLists = () => {
+  const loadLists = useCallback(() => {
     setLoading(true);
-    fetch('/api/reading-lists/', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
+    return listsRequest.run(
+      async (signal) => {
+        const res = await fetch('/api/reading-lists/', { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        const next = ((await res.json()) as ReadingList[] | null) || [];
-        setLists(next);
-        setSelected((current) => current ? next.find((item) => item.id === current.id) || next[0] || null : next[0] || null);
-      })
-      .finally(() => setLoading(false));
-  };
+        return (await res.json()) as ReadingListSummary[];
+      },
+      {
+        onSuccess: (next) => {
+          setLists(next);
+          setSelected((current) => current ? next.find((item) => item.id === current.id) || next[0] || null : next[0] || null);
+        },
+        onError: (error) => showToast(getApiErrorMessage(error, t('readingLists.toast.listFailed')), 'error'),
+        onSettled: () => setLoading(false),
+      },
+    );
+  }, [listsRequest, showToast, t]);
 
   useEffect(() => {
-    queueMicrotask(loadLists);
-  }, [catalogRefresh]);
+    queueMicrotask(() => { void loadLists(); });
+  }, [loadLists]);
 
   useEffect(() => {
     if (!selected) {
@@ -79,18 +68,17 @@ export default function ReadingLists() {
       queueMicrotask(() => setItems([]));
       return;
     }
-    // 切清单先清空右栏，再按世代号收响应：留着上一个清单的系列、标题却是新清单的，用户分辨不出来。
-    // 失败同样要认世代号——落到空列表加一条报错，而不是把旧成员冒充成新清单的成员。
+    // 切清单先清空右栏，只收最新一次的响应：留着上一个清单的系列、标题却是新清单的，用户分辨不出来。
+    // 失败同样只认最新一次——落到空列表加一条报错，而不是把旧成员冒充成新清单的成员。
     setItems([]);
     void itemsRequest.run(
-      async () => {
-        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      async (signal) => {
+        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as ReadingListItem[] | null;
+        return (await res.json()) as ReadingListItemView[];
       },
       {
-        onSuccess: (data) => {
-          const next = data || [];
+        onSuccess: (next) => {
           setItems(next);
           const aggregate = next.reduce(
             (acc, item) => {
@@ -108,39 +96,30 @@ export default function ReadingLists() {
         },
       },
     );
-  }, [selected, itemsRequest, showToast, t, catalogRefresh]);
+  }, [selected, itemsRequest, showToast, t]);
 
   useEffect(() => {
     const term = seriesQuery.trim();
     if (!term) {
+      searchRequest.invalidate();
       queueMicrotask(() => setSeriesResults([]));
       return;
     }
-    // 新输入与超时都经这个 controller 中止，错误同为 AbortError；是不是超时只看 timedOut，不看中止原因。
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, REQUEST_TIMEOUT_MS);
-    fetch(`/api/search${query({ q: term, target: 'series' })}`, { headers: localeHeaders(), signal: controller.signal })
-      .then(async (res) => {
+    void searchRequest.run(
+      async (signal) => {
+        const res = await fetch(`/api/search${query({ q: term, target: 'series' })}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        const data = (await res.json()) as { hits?: SearchHit[] };
-        setSeriesResults(data.hits || []);
-      })
-      .catch((error) => {
-        // 被新输入打断的静默放弃；超时、服务端报错、断网都按失败提示。
-        if (!timedOut && isCancel(error)) return;
-        setSeriesResults([]);
-        showToast(t('readingLists.toast.searchFailed'), 'error');
-      })
-      .finally(() => clearTimeout(timer));
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [seriesQuery, showToast, t]);
+        return (await res.json()) as SearchResult;
+      },
+      {
+        onSuccess: (data) => setSeriesResults(data.hits),
+        onError: () => {
+          setSeriesResults([]);
+          showToast(t('readingLists.toast.searchFailed'), 'error');
+        },
+      },
+    );
+  }, [seriesQuery, searchRequest, showToast, t]);
 
   const openCreate = () => {
     setName('');
@@ -155,59 +134,77 @@ export default function ReadingLists() {
     setShowEdit(true);
   };
 
+  // 写入不接原语的 signal，照旧自带超时：已经发出的写不该因为界面换了目标就半路断开。
+  const write = <T,>(send: () => Promise<T>, onSuccess: (value: T) => void, fallbackKey: string) => {
+    void writeRequest.follow(send, {
+      onSuccess,
+      onError: (error) => showToast(getApiErrorMessage(error, t(fallbackKey)), 'error'),
+    });
+  };
+
   const saveCreate = () => {
     if (!name.trim()) return;
-    fetch('/api/reading-lists/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ name, description }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(async (res) => {
+    write(async () => {
+      const res = await fetch('/api/reading-lists/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ name, description }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       await throwIfNotOk(res);
-      const created = (await res.json()) as ReadingList;
+      return (await res.json()) as ReadingListView;
+    }, (created) => {
       setShowCreate(false);
       setSelected(created);
-      loadLists();
-    });
+      void loadLists();
+    }, 'readingLists.toast.createFailed');
   };
 
   const saveEdit = () => {
     if (!selected || !name.trim()) return;
-    fetch(`/api/reading-lists/${selected.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ name, description }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(async (res) => {
+    const id = selected.id;
+    write(async () => {
+      const res = await fetch(`/api/reading-lists/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ name, description }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       await throwIfNotOk(res);
-      const saved = (await res.json()) as ReadingList;
+      return (await res.json()) as ReadingListView;
+    }, (saved) => {
       setShowEdit(false);
       setSelected(saved);
-      loadLists();
-    });
+      void loadLists();
+    }, 'readingLists.toast.updateFailed');
   };
 
   const deleteList = () => {
     if (!pendingDelete) return;
-    fetch(`/api/reading-lists/${pendingDelete.id}`, {
-      method: 'DELETE',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
-      if (selected?.id === pendingDelete.id) setSelected(null);
+    const target = pendingDelete;
+    write(async () => {
+      const res = await fetch(`/api/reading-lists/${target.id}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+    }, () => {
+      setSelected((current) => (current?.id === target.id ? null : current));
       setPendingDelete(null);
-      loadLists();
-    });
+      void loadLists();
+    }, 'readingLists.toast.deleteFailed');
   };
 
   const addSeries = (hit: SearchHit) => {
     if (!selected) return;
     const id = Number((hit.id || hit.fields?.id || '').replace('s_', ''));
     if (!id) return;
-    // 这条重取也整份覆盖右栏，同样要认世代号：加完这一步用户可能已经切走了。用 follow 而不是 run
+    // 这条重取也整份覆盖右栏，同样只认最新一次：加完这一步用户可能已经切走了。用 follow 而不是 run
     // ——它该被后发的切换作废，却不该反过来作废右栏正在取的那一份。
+    // 写入不接原语的 signal：已经发出的添加不该因为用户切走就半路断开。
     void itemsRequest.follow(
-      async () => {
+      async (signal) => {
         const added = await fetch(`/api/reading-lists/${selected.id}/items`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -217,14 +214,14 @@ export default function ReadingLists() {
         await throwIfNotOk(added);
         setSeriesQuery('');
         setSeriesResults([]);
-        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as ReadingListItem[] | null;
+        return (await res.json()) as ReadingListItemView[];
       },
       {
         onSuccess: (data) => {
-          setItems(data || []);
-          loadLists();
+          setItems(data);
+          void loadLists();
         },
         onError: (error) => {
           showToast(getApiErrorMessage(error, t('readingLists.toast.addFailed')), 'error');
@@ -235,7 +232,7 @@ export default function ReadingLists() {
 
   // 后端对「条目不在这个清单里」返回 404，所以这里不能再无条件把它从列表里划掉：
   // 划掉再刷新它又回来，正是要修的那种「时灵时不灵」。失败时留在原位并报错。
-  const removeItem = (item: ReadingListItem) => {
+  const removeItem = (item: ReadingListItemView) => {
     if (!selected) return;
     fetch(`/api/reading-lists/${selected.id}/items/${item.id}`, {
       method: 'DELETE',
@@ -243,7 +240,7 @@ export default function ReadingLists() {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }).then(throwIfNotOk).then(() => {
       setItems((prev) => prev.filter((entry) => entry.id !== item.id));
-      loadLists();
+      void loadLists();
     }).catch((error) => {
       showToast(getApiErrorMessage(error, t('readingLists.toast.removeFailed')), 'error');
     });

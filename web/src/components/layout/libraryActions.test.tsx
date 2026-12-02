@@ -10,11 +10,13 @@ import Layout from '../Layout';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import type { LibraryRunStart } from '../../api/generated';
 import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
+import { libraryView, refusal } from '../../test/libraryFixtures';
 
-const LIBRARIES = [{ id: 1, name: 'Comics', path: '/comics' }];
+const LIBRARIES = [libraryView({ id: 1, name: 'Comics', path: '/comics' })];
 const ADMIN = { authenticated: true, setup_required: false, csrf_token: 'csrf', user: { id: 1, username: 'admin', role: 'admin', display_name: 'Admin', must_change_password: false } };
 
 let stub: FetchStub;
@@ -51,7 +53,7 @@ async function confirm(label: string) {
 }
 
 it('queues an incremental scan and reports it queued', async () => {
-  stub.on('POST', '/api/libraries/1/scan', { status: 'queued' });
+  stub.on('POST', '/api/libraries/1/scan', jsonResponse({ run_id: 5, outcome: 'started' } satisfies LibraryRunStart, { status: 202 }));
   mount();
   await chooseAction('重新扫描增量');
   expect(await screen.findByText('增量扫描任务已提交。')).toBeTruthy();
@@ -60,7 +62,7 @@ it('queues an incremental scan and reports it queued', async () => {
 });
 
 it('queues a forced scan after confirmation and shows the server message when it gives one', async () => {
-  stub.on('POST', '/api/libraries/1/scan', { message: '已并入排队中的增量扫描' });
+  stub.on('POST', '/api/libraries/1/scan', jsonResponse({ run_id: 5, outcome: 'coalesced', message: '已并入排队中的增量扫描' } satisfies LibraryRunStart, { status: 202 }));
   mount();
   await chooseAction('强制全量读取');
   expect(stub.requests('POST', '/api/libraries/1/scan')).toEqual([]);
@@ -77,7 +79,7 @@ it('reports a failed scan', async () => {
 });
 
 it('queues a cleanup after confirmation', async () => {
-  stub.on('POST', '/api/libraries/1/cleanup', { status: 'queued' });
+  stub.on('POST', '/api/libraries/1/cleanup', jsonResponse({ run_id: 6, outcome: 'started' } satisfies LibraryRunStart, { status: 202 }));
   mount();
   await chooseAction('清理失效资源');
   await confirm('确认清理');
@@ -85,17 +87,18 @@ it('queues a cleanup after confirmation', async () => {
   expect(stub.requests('POST', '/api/libraries/1/cleanup')).toHaveLength(1);
 });
 
-it('explains a cleanup refused by relocation protection', async () => {
-  stub.on('POST', '/api/libraries/1/cleanup', jsonResponse({ code: 'relocation_protected', error: 'Relocation protection preserves missing records.' }, { status: 409 }));
+it('explains a cleanup refused by relocation protection in the server\'s words', async () => {
+  const explanation = '这个资料库处于迁移保护中，保留着缺失的记录；要恢复自动处理，请先显式恢复。';
+  stub.on('POST', '/api/libraries/1/cleanup', jsonResponse(refusal('relocation_protected', explanation), { status: 409 }));
   mount();
   await chooseAction('清理失效资源');
   await confirm('确认清理');
-  expect(await screen.findByText(zhCN['relocation.protection.explanation'] as string)).toBeTruthy();
+  expect(await screen.findByText(explanation)).toBeTruthy();
   expect(screen.queryByText('清理指令下发失败')).toBeNull();
 });
 
-it('reports any other cleanup failure generically', async () => {
-  stub.on('POST', '/api/libraries/1/cleanup', jsonResponse({ error: 'boom' }, { status: 500 }));
+it('reports an unexpected cleanup failure generically', async () => {
+  stub.on('POST', '/api/libraries/1/cleanup', jsonResponse(refusal('internal'), { status: 500 }));
   mount();
   await chooseAction('清理失效资源');
   await confirm('确认清理');
@@ -103,10 +106,20 @@ it('reports any other cleanup failure generically', async () => {
 });
 
 it('queues AI grouping after confirmation', async () => {
-  stub.on('POST', '/api/libraries/1/ai-grouping', { status: 'queued' });
+  stub.on('POST', '/api/libraries/1/ai-grouping', jsonResponse({ run_id: 9, outcome: 'started' } satisfies LibraryRunStart, { status: 202 }));
   mount();
   await chooseAction('AI 智能分组');
   await confirm('开始计算');
   expect(await screen.findByText('AI 智能分组审核任务已提交后台计算。')).toBeTruthy();
   expect(stub.requests('POST', '/api/libraries/1/ai-grouping')).toHaveLength(1);
+});
+
+it('explains an AI grouping refused because one is already running in the server\'s words', async () => {
+  const explanation = '同样的任务已在运行，等它结束后再试。';
+  stub.on('POST', '/api/libraries/1/ai-grouping', jsonResponse(refusal('task_already_running', explanation), { status: 409 }));
+  mount();
+  await chooseAction('AI 智能分组');
+  await confirm('开始计算');
+  expect(await screen.findByText(explanation)).toBeTruthy();
+  expect(screen.queryByText(zhCN['layout.toast.aiGroupingFailed'])).toBeNull();
 });

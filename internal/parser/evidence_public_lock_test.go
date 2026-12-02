@@ -64,7 +64,7 @@ func publicClueOwnedSession(t *testing.T, binary string, stdio bool) {
 	process.HTTP.SetupRoutes(router)
 	setup := httptest.NewRecorder()
 	router.ServeHTTP(setup, httptest.NewRequest("POST", "/api/auth/setup", strings.NewReader(`{"username":"admin","password":"password123"}`)))
-	if setup.Code != 200 {
+	if setup.Code != 201 {
 		t.Fatalf("setup: %d %s", setup.Code, setup.Body)
 	}
 	var auth struct {
@@ -98,7 +98,7 @@ func publicClueOwnedSession(t *testing.T, binary string, stdio bool) {
 	issue.Header.Set("X-CSRF-Token", auth.CSRF)
 	issued := httptest.NewRecorder()
 	router.ServeHTTP(issued, issue)
-	if issued.Code != 200 {
+	if issued.Code != 201 {
 		t.Fatalf("issue: %d %s", issued.Code, issued.Body)
 	}
 	var credential struct {

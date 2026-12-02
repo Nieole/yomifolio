@@ -4,20 +4,18 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os/exec"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/config"
 	"yomifolio/internal/taskcontrol"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type TaskRuntime struct {
@@ -75,9 +73,12 @@ func constantTimeTokenMatch(provided, expected string) bool {
 	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
+// errLLMTargetUnsupported is an LLM connection whose address is not http or https.
+var errLLMTargetUnsupported = errors.New("llm target is not http or https")
+
 // validateOutboundLLMTarget 对 test-llm 的出站目标做 SSRF 加固：仅允许 http/https scheme，
-// 拒绝 file://、gopher:// 等危险协议。由于本服务默认支持本机 Ollama（localhost），此处不封锁
-// 私有网段/回环地址，未鉴权部署时应配合 server.auth 开启，或置于受信内网/反向代理之后。
+// 拒绝 file://、gopher:// 等危险协议，都答 errLLMTargetUnsupported。由于本服务默认支持本机 Ollama
+// （localhost），此处不封锁私有网段/回环地址，未鉴权部署时应配合 server.auth 开启，或置于受信内网/反向代理之后。
 func validateOutboundLLMTarget(baseURL, endpoint string) error {
 	target := strings.TrimSpace(baseURL)
 	if target == "" {
@@ -88,13 +89,13 @@ func validateOutboundLLMTarget(baseURL, endpoint string) error {
 	}
 	u, err := url.Parse(target)
 	if err != nil {
-		return fmt.Errorf("无效的目标地址: %v", err)
+		return fmt.Errorf("%w: %w", errLLMTargetUnsupported, err)
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
 		return nil
 	default:
-		return fmt.Errorf("不支持的目标协议 %q，仅允许 http/https", u.Scheme)
+		return fmt.Errorf("%w: scheme %q", errLLMTargetUnsupported, u.Scheme)
 	}
 }
 
@@ -155,13 +156,4 @@ func jsonResponse(w http.ResponseWriter, status int, data interface{}) {
 
 func jsonError(w http.ResponseWriter, status int, message string) {
 	jsonResponse(w, status, map[string]string{"error": message})
-}
-
-func parseID(r *http.Request, param string) (int64, error) {
-	return strconv.ParseInt(chi.URLParam(r, param), 10, 64)
-}
-
-type BulkUpdateSeriesRequest struct {
-	SeriesIDs  []int64 `json:"series_ids"`
-	IsFavorite *bool   `json:"is_favorite"`
 }

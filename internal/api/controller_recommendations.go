@@ -3,36 +3,28 @@ package api
 import (
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/task"
 )
 
-type AIRecommendationResponse struct {
-	SeriesID  int64  `json:"series_id"`
-	Reason    string `json:"reason"`
-	Title     string `json:"title"`
-	CoverPath string `json:"cover_path"`
+// mountAIGrouping serves starting an AI grouping of one library; the proposals it produces are
+// decided through the review routes (mountReviews).
+func (c *maintenanceHTTP) mountAIGrouping(r chi.Router) {
+	jsonRoute(r, http.MethodPost, "/libraries/{libraryId}/ai-grouping", http.StatusAccepted, nil, c.aiGroupingLibrary)
 }
 
-func (c *maintenanceHTTP) aiGroupingLibrary(w http.ResponseWriter, r *http.Request) {
+// aiGroupingLibrary queues the run that asks the LLM to group the library's series, in the request's
+// interface language, and answers that run.
+func (c *maintenanceHTTP) aiGroupingLibrary(r *http.Request) (LibraryRunStart, error) {
 	libID, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return LibraryRunStart{}, err
 	}
-	if _, err := c.intelligence.GroupLibrary(r.Context(), libID, requestLocale(r), task.TriggerManual); err != nil {
-		writeTaskLaunchError(w, err, "An AI grouping task is already running for this library", "Failed to start AI grouping")
-		return
+	launched, err := c.intelligence.GroupLibrary(r.Context(), libID, requestLocale(r), task.TriggerManual)
+	if err != nil {
+		return LibraryRunStart{}, taskLaunchError(err)
 	}
-
-	jsonResponse(w, http.StatusAccepted, map[string]string{"message": apiText(requestLocale(r), "recommendations.ai_grouping_submitted")})
-}
-
-func (c *maintenanceHTTP) rebuildInitials(w http.ResponseWriter, r *http.Request) {
-	if err := c.initials.BackfillSeriesInitials(r.Context()); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "success"})
+	return libraryRunStart(launched), nil
 }
 
 // purgeRecommendationCache 清空 AI 推荐缓存（库结构变化后调用）。

@@ -4,10 +4,11 @@
  * 送达的序号本来就带空档，按「序号跳了」判会让一次繁忙的扫描每收一帧就整份重拉一次。
  */
 
-import type { RunPush } from '../api/generated';
+import type { RunPush, ServerEventName } from '../api/generated';
 
-// 推送通道上两种帧的事件名，与后端的 runSnapshotEventPrefix / runLiveEventPrefix 逐字同形。
-const RUN_PUSH_PREFIXES = ['run_snapshot:', 'run_live:'];
+// 推送通道上两种运行帧的前缀：事件名加冒号，载荷跟在后面。
+const RUN_PUSH_EVENTS: ServerEventName[] = ['run_snapshot', 'run_live'];
+const RUN_PUSH_PREFIXES = RUN_PUSH_EVENTS.map(name => `${name}:`);
 
 /** parseRunPush 把一条 SSE 载荷解成推送帧；不是推送帧、或者载荷坏掉即 null。 */
 export function parseRunPush(data: string): RunPush | null {

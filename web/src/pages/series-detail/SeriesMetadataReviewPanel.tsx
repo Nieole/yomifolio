@@ -3,13 +3,13 @@
  */
 
 import { CheckCircle2, ExternalLink, GitCompareArrows, ShieldCheck, XCircle } from 'lucide-react';
-import type { MetadataProvenance, MetadataReview } from './types';
+import type { MetadataProvenanceView, MetadataReviewView } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface SeriesMetadataReviewPanelProps {
-  reviews: MetadataReview[];
-  provenance: MetadataProvenance[];
+  reviews: MetadataReviewView[];
+  provenance: MetadataProvenanceView[];
   busyReviewId: number | null;
   onApply: (reviewId: number) => void;
   onReject: (reviewId: number) => void;

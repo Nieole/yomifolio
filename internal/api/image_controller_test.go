@@ -10,7 +10,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -592,32 +591,18 @@ func TestPageCacheStatsAndClear(t *testing.T) {
 		t.Fatalf("write page cache file failed: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	// 管理员专属端点，直接调处理器要自带角色标记，否则 jsonResponse 会按普通用户裁掉缓存目录路径。
-	controller.media.getPageCacheStats(&adminResponseWriter{ResponseWriter: rec}, httptest.NewRequest(http.MethodGet, "/api/system/page-cache", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected stats 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var stats pageCacheStatsResponse
-	if err := json.NewDecoder(rec.Body).Decode(&stats); err != nil {
-		t.Fatalf("decode stats failed: %v", err)
-	}
-	if stats.Path != filepath.Clean(cacheDir) {
-		t.Fatalf("expected path %q, got %q", filepath.Clean(cacheDir), stats.Path)
-	}
-	if stats.FileCount != 2 {
-		t.Fatalf("expected 2 cache files, got %d", stats.FileCount)
-	}
-	if stats.FileSize != 8 {
-		t.Fatalf("expected 8 cache bytes, got %d", stats.FileSize)
+	admin := adminRoutesOf(t, controller)
+	var stats PageCacheStats
+	admin.call(http.MethodGet, "/api/system/page-cache", http.StatusOK, &stats)
+	if stats != (PageCacheStats{Path: filepath.Clean(cacheDir), FileCount: 2, FileSize: 8}) {
+		t.Fatalf("stats %+v, want 2 files of 8 bytes under %q", stats, filepath.Clean(cacheDir))
 	}
 
 	controller.imageCache.Add("cached-page", []byte("cached"))
-	rec = httptest.NewRecorder()
-	controller.media.clearPageCache(rec, httptest.NewRequest(http.MethodDelete, "/api/system/page-cache", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected clear 200, got %d body=%s", rec.Code, rec.Body.String())
+	var cleared PageCacheCleared
+	admin.call(http.MethodDelete, "/api/system/page-cache", http.StatusOK, &cleared)
+	if cleared != (PageCacheCleared{Path: filepath.Clean(cacheDir), ClearedFiles: 2, ClearedBytes: 8}) {
+		t.Fatalf("cleared %+v, want what the stats counted", cleared)
 	}
 	if _, ok := controller.imageCache.Get("cached-page"); ok {
 		t.Fatal("expected in-memory page cache to be purged")
@@ -631,14 +616,7 @@ func TestPageCacheStatsAndClear(t *testing.T) {
 		t.Fatalf("expected cache dir to be empty after clear, found %d entries", len(remaining))
 	}
 
-	rec = httptest.NewRecorder()
-	controller.media.getPageCacheStats(rec, httptest.NewRequest(http.MethodGet, "/api/system/page-cache", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected stats after clear 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&stats); err != nil {
-		t.Fatalf("decode stats after clear failed: %v", err)
-	}
+	admin.call(http.MethodGet, "/api/system/page-cache", http.StatusOK, &stats)
 	if stats.FileCount != 0 || stats.FileSize != 0 {
 		t.Fatalf("expected empty cache stats after clear, got files=%d bytes=%d", stats.FileCount, stats.FileSize)
 	}

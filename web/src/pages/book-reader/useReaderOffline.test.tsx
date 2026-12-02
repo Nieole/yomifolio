@@ -31,11 +31,7 @@ vi.mock('../../features/offline/offlineReader', () => ({
   syncQueuedOfflineProgress: async () => ({ synced: 0, failed: 0, remaining: 0 }),
 }));
 
-const PAGES: Page[] = [
-  { number: 1, width: 800, height: 1200 },
-  { number: 2, width: 800, height: 1200 },
-  { number: 3, width: 800, height: 1200 },
-];
+const PAGES: Page[] = [{ number: 1 }, { number: 2 }, { number: 3 }];
 
 function renderOffline(initialBookId: string) {
   return renderHook(({ bookId }: { bookId: string }) => useReaderOffline({

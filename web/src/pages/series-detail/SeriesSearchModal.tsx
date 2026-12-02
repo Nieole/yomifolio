@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { ArrowLeft, Ban, BadgeCheck, BookImage, Building2, CheckCircle2, Download, Edit, FolderOpen, Globe, Info, Lock, Replace, Sparkles, Star } from 'lucide-react';
-import type { SeriesIdentification } from '../../api/generated';
+import type { SeriesIdentification, SeriesMetadata, SeriesView, TagView } from '../../api/generated';
 import { isSameEntry } from '../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../features/identification/sources';
-import type { MetaTag, SearchResult, Series } from './types';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { modalInputClass, modalPrimaryButtonClass, modalSecondaryButtonClass, modalSectionClass } from '../../components/ui/modalStyles';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { isImeComposing } from '../../utils/keyboard';
+
+/** SeriesSearchSubject 是弹窗拿来与来源结果逐项对比的系列字段。 */
+export type SeriesSearchSubject = Pick<SeriesView, 'name' | 'title' | 'summary' | 'publisher' | 'status' | 'rating'>;
 
 interface SeriesSearchModalProps {
   open: boolean;
@@ -19,18 +21,20 @@ interface SeriesSearchModalProps {
   identification?: SeriesIdentification | null;
   modalSearchQuery: string;
   isScraping: boolean;
-  searchResults: SearchResult[];
+  searchResults: SeriesMetadata[];
   currentOffset: number;
   searchTotal: number;
-  currentSeries: Series | null;
-  currentTags: MetaTag[];
+  /** 下一页从哪条开始（服务端的 next_offset）；没有下一页、或下一页超出搜索能翻到的范围时为 null。 */
+  nextOffset: number | null;
+  currentSeries: SeriesSearchSubject | null;
+  currentTags: TagView[];
   lockedFields: Set<string>;
-  selectedResult: SearchResult | null;
+  selectedResult: SeriesMetadata | null;
   onClose: () => void;
   onSearchQueryChange: (value: string) => void;
   onReSearch: (offset?: number) => void;
-  onSelectMetadata: (metadata: SearchResult | null) => void;
-  onApplyMetadata: (metadata: SearchResult) => void;
+  onSelectMetadata: (metadata: SeriesMetadata | null) => void;
+  onApplyMetadata: (metadata: SeriesMetadata) => void;
 }
 
 interface PreviewField {
@@ -60,6 +64,7 @@ export function SeriesSearchModal({
   searchResults,
   currentOffset,
   searchTotal,
+  nextOffset,
   currentSeries,
   currentTags,
   lockedFields,
@@ -72,52 +77,52 @@ export function SeriesSearchModal({
 }: SeriesSearchModalProps) {
   const { t } = useI18n();
   // 挑中排除候选要先确认：这是之前否决过的条目，挑中会解除排除。
-  const [confirmingExcluded, setConfirmingExcluded] = useState<SearchResult | null>(null);
+  const [confirmingExcluded, setConfirmingExcluded] = useState<SeriesMetadata | null>(null);
   if (!open) return null;
 
   const identifying = isIdentificationSource(provider);
   // 同一来源已有的识别：挑中别的条目就是撤换它。
   const replacing = identifying ? identification?.conclusions.find((c) => c.source === provider) ?? null : null;
   const excludedEntries = identifying ? (identification?.excluded_candidates ?? []).filter((x) => x.source === provider) : [];
-  const isExcluded = (result: SearchResult) => excludedEntries.some((x) => isSameEntry(result, x));
-  const isCurrent = (result: SearchResult) => Boolean(replacing && isSameEntry(result, replacing));
-  const titlePlaceholder = Boolean(currentSeries && (!currentSeries.title?.Valid || !currentSeries.title.String || currentSeries.title.String === currentSeries.name));
+  const isExcluded = (result: SeriesMetadata) => excludedEntries.some((x) => isSameEntry(result, x));
+  const isCurrent = (result: SeriesMetadata) => Boolean(replacing && isSameEntry(result, replacing));
+  const titlePlaceholder = Boolean(currentSeries && (!currentSeries.title || currentSeries.title === currentSeries.name));
 
   const previewFields: PreviewField[] = selectedResult && currentSeries ? [
     {
       key: 'title',
       label: t('series.searchModal.field.title'),
-      currentValue: currentSeries.title?.Valid ? currentSeries.title.String : currentSeries.name,
+      currentValue: currentSeries.title ?? currentSeries.name,
       nextValue: selectedResult.Title || t('series.searchModal.notProvided'),
       fillable: titlePlaceholder,
     },
     {
       key: 'summary',
       label: t('series.searchModal.field.summary'),
-      currentValue: currentSeries.summary?.Valid ? currentSeries.summary.String : t('series.searchModal.notFilled'),
+      currentValue: currentSeries.summary ?? t('series.searchModal.notFilled'),
       nextValue: selectedResult.Summary || t('series.searchModal.notProvided'),
-      fillable: !currentSeries.summary?.Valid || !currentSeries.summary.String,
+      fillable: !currentSeries.summary,
     },
     {
       key: 'publisher',
       label: t('series.searchModal.field.publisher'),
-      currentValue: currentSeries.publisher?.Valid ? currentSeries.publisher.String : t('series.searchModal.notFilled'),
+      currentValue: currentSeries.publisher ?? t('series.searchModal.notFilled'),
       nextValue: selectedResult.Publisher || t('series.searchModal.notProvided'),
-      fillable: !currentSeries.publisher?.Valid || !currentSeries.publisher.String,
+      fillable: !currentSeries.publisher,
     },
     {
       key: 'status',
       label: t('series.searchModal.field.status'),
-      currentValue: currentSeries.status?.Valid ? currentSeries.status.String : t('series.searchModal.notFilled'),
+      currentValue: currentSeries.status ?? t('series.searchModal.notFilled'),
       nextValue: selectedResult.Status || t('series.searchModal.notProvided'),
-      fillable: !currentSeries.status?.Valid || !currentSeries.status.String,
+      fillable: !currentSeries.status,
     },
     {
       key: 'rating',
       label: t('series.searchModal.field.rating'),
-      currentValue: currentSeries.rating?.Valid ? currentSeries.rating.Float64.toFixed(1) : t('series.searchModal.notFilled'),
+      currentValue: currentSeries.rating != null ? currentSeries.rating.toFixed(1) : t('series.searchModal.notFilled'),
       nextValue: selectedResult.Rating > 0 ? selectedResult.Rating.toFixed(1) : t('series.searchModal.notProvided'),
-      fillable: !currentSeries.rating?.Valid,
+      fillable: currentSeries.rating == null,
     },
     {
       key: 'tags',
@@ -129,7 +134,7 @@ export function SeriesSearchModal({
   ] : [];
 
   // Tag comparison uses sorted sets for order-independent matching
-  const areTagsEqual = (current: MetaTag[], next: string[] | undefined): boolean => {
+  const areTagsEqual = (current: TagView[], next: string[] | undefined): boolean => {
     if (!next?.length && !current.length) return true;
     if (!next?.length || !current.length) return false;
     const currentSet = new Set(current.map((t) => t.name.toLowerCase()));
@@ -154,8 +159,8 @@ export function SeriesSearchModal({
     }
     // 识别只补空字段；目录名标题是扫描设下的占位值，带着锁也会换成来源标题。撤换时，标题若还是
     // 原条目带来的那个，会先撤回成占位值再换成新条目的标题。
-    const placeholderTitle = field.key === 'title' && currentSeries?.title?.Valid &&
-      (currentSeries.title.String === currentSeries.name || (replacesCurrent && currentSeries.title.String === replacing?.title));
+    const placeholderTitle = field.key === 'title' && currentSeries?.title != null &&
+      (currentSeries.title === currentSeries.name || (replacesCurrent && currentSeries.title === replacing?.title));
     if (placeholderTitle && provided) return 'fill';
     if (locked && !placeholderTitle) return 'locked';
     if (!provided) return 'none';
@@ -215,8 +220,8 @@ export function SeriesSearchModal({
               {t('home.pagination.currentPage', { page: Math.floor(currentOffset / 20) + 1, total: Math.max(1, Math.ceil(searchTotal / 20)) })}
             </span>
             <button
-              onClick={() => onReSearch(currentOffset + 20)}
-              disabled={isScraping || currentOffset + 20 >= searchTotal}
+              onClick={() => { if (nextOffset !== null) onReSearch(nextOffset); }}
+              disabled={isScraping || nextOffset === null}
               className={modalSecondaryButtonClass}
             >
               {t('home.pagination.next')}

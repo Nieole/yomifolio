@@ -113,3 +113,25 @@ it('recovers a missed terminal frame for an existing bubble and still expires it
     Source.instances = [];
   }
 });
+
+it('a newer recovery aborts the bubble reads of the one before it', async () => {
+  vi.stubGlobal('EventSource', Source);
+  const stub = fetchStub();
+  stub.on('GET', '/api/system/tasks', () => new Promise(() => {}));
+  try {
+    renderHook(() => useTaskBubbles(), { wrapper });
+    act(() => push({ task_id: TASK_ID, run_id: 9, status: 'running' }));
+    await act(async () => {
+      Source.instances.at(-1)?.onmessage?.({ data: 'run_live:{"sequence":4,"prev":3}' });
+    });
+    await act(async () => {
+      Source.instances.at(-1)?.onmessage?.({ data: 'run_live:{"sequence":8,"prev":7}' });
+    });
+
+    expect(stub.requests('GET', '/api/system/tasks').map((req) => req.signal?.aborted)).toEqual([true, false]);
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+    Source.instances = [];
+  }
+});

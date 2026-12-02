@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../api/http';
 import type { AdjudicationResult, Operation, Page, State } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useOperationCleanups } from './useOperationCleanups';
@@ -35,8 +36,9 @@ export function SettingsMetadataOperationsPage() {
 
 function OperationHistory() {
   const { t } = useI18n();
-  const alive = useRef(false);
-  const request = useRef(0);
+  // 首页与「更多」共用一条最新者胜；撤销与清理只 follow，卸载或会话结束之后迟到的结果不落地。写请求不接 follow 的 signal。
+  const pages = useLatestRequest();
+  const writes = useLatestRequest();
   const [rows, setRows] = useState<Operation[]>([]);
   const [next, setNext] = useState<number>();
   const [loading, setLoading] = useState(true);
@@ -46,57 +48,63 @@ function OperationHistory() {
   const cleanups = useOperationCleanups(rows, t('audit.failed'));
   const [undo, setUndo] = useState<{ operation: Operation; key: string } | null>(null);
   useEffect(() => {
-    alive.current = true;
-    const generation = ++request.current;
-    fetch('/api/mcp/operations', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).then(async (res) => {
+    void pages.run(async (signal) => {
+      const res = await fetch('/api/mcp/operations', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      const data = (await res.json()) as Page;
-      if (alive.current && request.current === generation) { setRows(data.operations); setNext(data.next_before); }
-    }).catch((err) => { if (alive.current && request.current === generation) setError(getApiErrorMessage(err, t('audit.failed'))); })
-      .finally(() => { if (alive.current && request.current === generation) setLoading(false); });
-    return () => { alive.current = false; };
-  }, [t]);
-  async function more() {
+      return (await res.json()) as Page;
+    }, {
+      onSuccess: (data) => { setRows(data.operations); setNext(data.next_before); },
+      onError: (err) => setError(getApiErrorMessage(err, t('audit.failed'))),
+      onSettled: () => setLoading(false),
+    });
+  }, [pages, t]);
+  function more() {
     if (!next || loading) return;
-    const generation = ++request.current;
     setLoading(true); setError('');
-    try {
-      const res = await fetch(`/api/mcp/operations${query({ before: next })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    void pages.run(async (signal) => {
+      const res = await fetch(`/api/mcp/operations${query({ before: next })}`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      const data = (await res.json()) as Page;
-      if (alive.current && generation === request.current) { setRows((old) => [...old, ...data.operations.filter((row) => !old.some((item) => item.id === row.id))]); setNext(data.next_before); }
-    } catch (err) { if (alive.current && request.current === generation) setError(getApiErrorMessage(err, t('audit.failed'))); }
-    finally { if (alive.current && request.current === generation) setLoading(false); }
+      return (await res.json()) as Page;
+    }, {
+      onSuccess: (data) => { setRows((old) => [...old, ...data.operations.filter((row) => !old.some((item) => item.id === row.id))]); setNext(data.next_before); },
+      onError: (err) => setError(getApiErrorMessage(err, t('audit.failed'))),
+      onSettled: () => setLoading(false),
+    });
   }
-  async function restore() {
+  function restore() {
     if (!undo || busy) return;
+    const { operation, key } = undo;
     setBusy(true); setError(''); setNotice('');
-    try {
-      const res = await fetch(`/api/mcp/operations/${undo.operation.id}/undo`, {
+    void writes.follow(async () => {
+      const res = await fetch(`/api/mcp/operations/${operation.id}/undo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ request_key: undo.key }),
+        body: JSON.stringify({ request_key: key }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as Operation;
-      if (!alive.current) return;
-      setNotice(t(`audit.${data.outcome}`));
-      setRows((old) => [data, ...old.filter((row) => row.id !== data.id).map((row) => row.id === undo.operation.id && data.outcome === 'changed' ? { ...row, undone_by: data.id } : row)]);
-      setUndo(null);
-    } catch (err) { if (alive.current) setError(getApiErrorMessage(err, t('audit.failed'))); }
-    finally { if (alive.current) setBusy(false); }
+      return (await res.json()) as Operation;
+    }, {
+      onSuccess: (data) => {
+        setNotice(t(`audit.${data.outcome}`));
+        setRows((old) => [data, ...old.filter((row) => row.id !== data.id).map((row) => row.id === operation.id && data.outcome === 'changed' ? { ...row, undone_by: data.id } : row)]);
+        setUndo(null);
+      },
+      onError: (err) => setError(getApiErrorMessage(err, t('audit.failed'))),
+      onSettled: () => setBusy(false),
+    });
   }
-  async function clean(row: Operation) {
+  function clean(row: Operation) {
     if (busy) return;
     setBusy(true); setError(''); setNotice('');
-    try {
-      const data = await cleanups.clean(row);
-      if (!alive.current) return;
-      setNotice('');
-      setRows((old) => old.map((item) => item.id === row.id ? { ...item, undo_unavailable: data.undo_unavailable, cleaned_by: data.id, old_cover_material: undefined, new_cover_material: undefined, fields: [] } : item));
-    } catch (err) { if (alive.current) setError(getApiErrorMessage(err, t('audit.failed'))); }
-    finally { if (alive.current) setBusy(false); }
+    void writes.follow(() => cleanups.clean(row), {
+      onSuccess: (data) => {
+        setNotice('');
+        setRows((old) => old.map((item) => item.id === row.id ? { ...item, undo_unavailable: data.undo_unavailable, cleaned_by: data.id, old_cover_material: undefined, new_cover_material: undefined, fields: [] } : item));
+      },
+      onError: (err) => setError(getApiErrorMessage(err, t('audit.failed'))),
+      onSettled: () => setBusy(false),
+    });
   }
   return <div className="space-y-6">
     <SettingsPageIntro title={t('audit.title')} description={t('audit.description')} />
@@ -139,11 +147,11 @@ function OperationHistory() {
       {row.fields.some((field) => field.field === 'cover' && field.changed) && <p className="text-sm text-amber-200">{t('audit.cover.risk')}</p>}
       {row.undo_unavailable ? <p className="text-amber-200">{t('audit.cleanup.unavailable')}</p> : row.undone_by ? <p className="text-emerald-300">{t('audit.undone')}</p> : row.kind === 'enrich' && row.outcome === 'changed' && <button className={buttonClass} disabled={busy} onClick={() => setUndo({ operation: row, key: randomId() })}>{t('audit.undo')}</button>}
       {row.cleaned_by && cleanups.results[row.cleaned_by] && <p role="status" className="text-amber-200">{t(cleanups.results[row.cleaned_by].outcome === 'pending' ? 'audit.cleanup.pending' : cleanups.results[row.cleaned_by].outcome === 'partial' ? 'audit.cleanup.partial' : 'audit.cleanup.complete')}</p>}
-      {row.cleaned_by && cleanups.results[row.cleaned_by]?.outcome === 'pending' && cleanups.results[row.cleaned_by]?.retry_request_key && cleanups.results[row.cleaned_by]?.operation_id === row.id && <button className={buttonClass} disabled={busy} onClick={() => void clean(row)}>{t('audit.cleanup.resume')}</button>}
-      {!row.undo_unavailable && !row.cleaned_by && <button className={buttonClass} disabled={busy} onClick={() => void clean(row)}>{t('audit.cleanup.action')}</button>}
+      {row.cleaned_by && cleanups.results[row.cleaned_by]?.outcome === 'pending' && cleanups.results[row.cleaned_by]?.retry_request_key && cleanups.results[row.cleaned_by]?.operation_id === row.id && <button className={buttonClass} disabled={busy} onClick={() => clean(row)}>{t('audit.cleanup.resume')}</button>}
+      {!row.undo_unavailable && !row.cleaned_by && <button className={buttonClass} disabled={busy} onClick={() => clean(row)}>{t('audit.cleanup.action')}</button>}
     </section>)}
     {loading && <p>{t('audit.loading')}</p>}
-    {next && <button className={buttonClass} disabled={loading} onClick={() => void more()}>{t('audit.more')}</button>}
-    <ConfirmDialog open={!!undo} title={t('audit.undo')} description={t(undo?.operation.fields.some((field) => field.field === 'cover' && field.changed) ? 'audit.cover.risk' : 'audit.confirmDescription')} confirmLabel={t('audit.confirm')} loading={busy} onClose={() => setUndo(null)} onConfirm={() => void restore()} />
+    {next && <button className={buttonClass} disabled={loading} onClick={more}>{t('audit.more')}</button>}
+    <ConfirmDialog open={!!undo} title={t('audit.undo')} description={t(undo?.operation.fields.some((field) => field.field === 'cover' && field.changed) ? 'audit.cover.risk' : 'audit.confirmDescription')} confirmLabel={t('audit.confirm')} loading={busy} onClose={() => setUndo(null)} onConfirm={restore} />
   </div>;
 }

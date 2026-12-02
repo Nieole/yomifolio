@@ -16,15 +16,14 @@ import (
 )
 
 // 任务控制（暂停/恢复/取消）与重试查找的哨兵错误。引擎只表达「为什么不行」，
-// 具体的 HTTP 状态码与英文文案由 taskControlResponses 决定，避免引擎依赖传输层语义。
+// 状态码、code 与文案由 runRefusals 决定，避免引擎依赖传输层语义。
 var (
-	errTaskNotFound          = errors.New("task not found")
-	errTaskNotRunning        = errors.New("task is not running")
-	errTaskNotPaused         = errors.New("task is not paused")
-	errTaskNotPausable       = errors.New("task cannot be paused")
-	errTaskNotCancelable     = errors.New("task cannot be cancelled")
-	errTaskGateUnavailable   = errors.New("task pause gate is not available")
-	errTaskCancelUnavailable = errors.New("task cancellation is not available")
+	errTaskNotFound        = errors.New("task not found")
+	errTaskNotRunning      = errors.New("task is not running")
+	errTaskNotPaused       = errors.New("task is not paused")
+	errTaskNotPausable     = errors.New("task cannot be paused")
+	errTaskNotCancelable   = errors.New("task cannot be cancelled")
+	errTaskGateUnavailable = errors.New("task pause gate is not available")
 	// errNoRetryableRun 是「这个任务一条跑完的运行都没有」，与「任务不存在」分开：
 	// 一个正在跑、还没跑完过的任务照样答不出「再跑一次哪一次」，而它就列在任务中心里。
 	// 合成一条的话，用户对着屏幕上明明白白的那一行被告知任务不存在。
@@ -41,12 +40,12 @@ const (
 	taskInterruptedMessageCode = "task.msg.control.interrupted"
 )
 
-// 推送通道上那两种帧的事件名。两种都只投给管理员：任务快照带着宿主机路径，而**实况汇总**
+// 推送通道上那两种帧的前缀。两种都只投给管理员：任务快照带着宿主机路径，而**实况汇总**
 // 说的是「这台机器此刻在干几件事」——任务列表接口对普通用户是 403，事件流不按同一把尺子过滤，
 // 那条 403 就等于没有。
 const (
-	runSnapshotEventPrefix = "run_snapshot:"
-	runLiveEventPrefix     = "run_live:"
+	runSnapshotEventPrefix = string(EventRunSnapshot) + ":"
+	runLiveEventPrefix     = string(EventRunLive) + ":"
 )
 
 // taskEngine 是领域引擎的适配器：两侧的翻译、按**运行**与**任务**寻址的那几个入口，与一份身份缓存。
@@ -484,7 +483,7 @@ func (e *taskEngine) setTaskDisabled(ctx context.Context, taskID int64, disabled
 
 // pauseRun / resumeRun / cancelRun 是三个控制动作，**按运行 id 寻址**。
 //
-// 不按**任务键**：队列出现之后，同一个键此刻可以有两条仍会变化的运行（一条在跑、一条排队），
+// 不按**任务键**：同一个键此刻可以有两条仍会变化的运行（一条在跑、一条排队），
 // 而「这个键最近的那一次」在两者之间来回跳——序号每有一帧就换一次主人。用户按下的是排队那条
 // 卡片上的取消，动到的却可能是正在跑的那条。运行 id 是界面上那张卡片自己带着的（RunSnapshot.RunID），
 // 按它寻址就没有第二种解释（关键决定 15：暂停 / 恢复 / 取消作用在**运行**上）。
@@ -521,15 +520,14 @@ func (e *taskEngine) releaseQueued() {
 	e.engine.ReleaseQueued()
 }
 
-// taskControlError 把领域的控制哨兵翻成本层的哨兵。
+// taskControlError 把领域的控制哨兵翻成本层的哨兵；运行不存在（task.ErrRunNotFound）原样交出。
 //
-// 领域只有一条「进程里没有这条运行的句柄」，而本层历来分成闸门与取消两条：两条对外的英文提示
-// 不同，且删库那条路径按它们分别放过。翻成闸门那条即可——取消不了与暂停不了在这里是同一个原因。
+// 领域的「进程里没有这条运行的句柄」翻成闸门那条：取消不了与暂停不了在这里是同一个原因。
 func taskControlError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, task.ErrRunNotFound), errors.Is(err, task.ErrTaskNotFound):
+	case errors.Is(err, task.ErrTaskNotFound):
 		return errTaskNotFound
 	case errors.Is(err, task.ErrRunNotRunning):
 		return errTaskNotRunning

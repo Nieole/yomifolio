@@ -31,6 +31,9 @@ type SmartSnapshotPreview struct {
 	Filter                                            SmartFilter
 }
 
+// MaxSnapshotPreview is how many members a snapshot preview lists at most.
+const MaxSnapshotPreview = 50
+
 func snapshotLimit(value int) int {
 	if value <= 0 || value > MaxCollectionBatchSize {
 		return MaxCollectionBatchSize
@@ -62,9 +65,7 @@ func (s *SmartCollections) PreviewSnapshot(ctx context.Context, id int64, subjec
 	if previewLimit <= 0 {
 		previewLimit = 12
 	}
-	if previewLimit > 50 {
-		previewLimit = 50
-	}
+	previewLimit = min(previewLimit, MaxSnapshotPreview)
 	limit := snapshotLimit(req.Limit)
 	name, desc := snapshotDetails(filter, req)
 	rows, total, err := s.store.SearchSmartCollectionSeries(ctx, smartCollectionFilterFrom(filter, userID), previewLimit, 0)
@@ -90,7 +91,7 @@ func (s *SmartCollections) Snapshot(ctx context.Context, id int64, subject readi
 	err = s.store.WithSmartSnapshot(ctx, func(q database.SmartSnapshotWrite) error {
 		raw, err := q.GetSmartFilterByID(ctx, id)
 		if err != nil {
-			return err
+			return smartFilterFound(err)
 		}
 		filter := smartFilterFromDB(raw)
 		name, desc := snapshotDetails(filter, req)

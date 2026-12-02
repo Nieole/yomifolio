@@ -1,24 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Info, RefreshCw, Search, Terminal } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
-import { REQUEST_TIMEOUT_MS, getApiErrorMessage, localeHeaders, query as queryString, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, localeHeaders, query as queryString, throwIfNotOk } from '../api/http';
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import { isImeComposing } from '../utils/keyboard';
 import { copyFailureKey } from '../utils/clipboard';
-
-interface LogEntry {
-  time: string;
-  level: string;
-  msg: string;
-  raw: string;
-}
-
-interface LogsResponse {
-  items: LogEntry[];
-  summary: {
-    total: number;
-    by_level: Record<string, number>;
-  };
-}
+import type { LogEntry, LogsResponse, SystemPerformanceResponse } from '../api/generated';
 
 function logLevelBadgeClass(level: string) {
   switch (level) {
@@ -31,16 +18,6 @@ function logLevelBadgeClass(level: string) {
     default:
       return 'border-blue-500/30 bg-blue-500/10 text-blue-500';
   }
-}
-
-interface LogsPerformanceSummary {
-  average_ms: number;
-  p95_ms: number;
-  page_image_requests: number;
-  page_image_cache_hits: number;
-  page_image_io_wait_ms: number;
-  page_image_archive_opens: number;
-  total_bytes: number;
 }
 
 interface LogsProps {
@@ -67,19 +44,17 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   // 复制原文的结果只挂在被点的那一行按钮上，过一会儿撤掉。
   const [copyFeedback, setCopyFeedback] = useState<{ index: number; copied: boolean } | null>(null);
   const copyFeedbackTimerRef = useRef<number | undefined>(undefined);
-  const [performance, setPerformance] = useState<LogsPerformanceSummary | null>(null);
-  const requestIDRef = useRef(0);
+  const [performance, setPerformance] = useState<SystemPerformanceResponse | null>(null);
+  // 慢网下先发的响应后到，不能盖掉按新条件取回的那一份。
+  const request = useLatestRequest();
 
-  const fetchData = useCallback(async () => {
-    // 世代号对不上就整份丢弃：慢网下先发的响应后到，不能盖掉按新条件取回的那一份。
-    const requestID = requestIDRef.current + 1;
-    requestIDRef.current = requestID;
+  const fetchData = useCallback(() => {
     setLoading(true);
     setError(null);
-    try {
-      const init = { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
+    return request.run((signal) => {
+      const init = { headers: localeHeaders(), signal };
       // 性能摘要是附带的：它失败不影响日志本身，只是不显示。
-      const [logsData, perfData] = await Promise.all([
+      return Promise.all([
         fetch(`/api/system/logs${queryString({ limit: 300, level: filterLevel, q: appliedQuery || undefined, run_id: runID || undefined })}`, init)
           .then(async (res) => {
             await throwIfNotOk(res);
@@ -88,25 +63,20 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
         fetch('/api/system/performance', init)
           .then(async (res) => {
             await throwIfNotOk(res);
-            return (await res.json()) as LogsPerformanceSummary;
+            return (await res.json()) as SystemPerformanceResponse;
           })
           .catch(() => null),
       ]);
-      if (requestID !== requestIDRef.current) return;
-
-      setLogs(logsData.items || []);
-      setSummary(logsData.summary || { total: 0, by_level: { DEBUG: 0, ERROR: 0, WARN: 0, INFO: 0 } });
-
-      if (perfData) {
-        setPerformance(perfData);
-      }
-    } catch (err) {
-      if (requestID !== requestIDRef.current) return;
-      setError(getApiErrorMessage(err, t('logs.error.unknown')));
-    } finally {
-      if (requestID === requestIDRef.current) setLoading(false);
-    }
-  }, [appliedQuery, filterLevel, runID, t]);
+    }, {
+      onSuccess: ([logsData, perfData]) => {
+        setLogs(logsData.items);
+        setSummary(logsData.summary);
+        if (perfData) setPerformance(perfData);
+      },
+      onError: (err) => setError(getApiErrorMessage(err, t('logs.error.unknown'))),
+      onSettled: () => setLoading(false),
+    });
+  }, [request, appliedQuery, filterLevel, runID, t]);
 
   // 回车与刷新按钮都走这里：把输入框里的关键词提交为生效条件，并重取一次。
   const applyQuery = useCallback(() => {
@@ -115,7 +85,7 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   }, [query]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData, reloadToken]);
 
   const copyRawLog = async (raw: string, index: number) => {

@@ -200,8 +200,8 @@ func (b *requestDiagnosticsBuffer) reset() {
 	}
 }
 
-func (c *administrationHTTP) getSystemPerformance(w http.ResponseWriter, r *http.Request) {
-	jsonResponse(w, http.StatusOK, buildSystemPerformanceSummary(requestDiagnostics.snapshot()))
+func (c *administrationHTTP) getSystemPerformance(*http.Request) (SystemPerformanceResponse, error) {
+	return buildSystemPerformanceSummary(requestDiagnostics.snapshot()), nil
 }
 
 func annotateRequestPerformance(ctx context.Context, update func(*RequestPerformanceInfo)) {

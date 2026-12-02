@@ -229,7 +229,7 @@ func TestOwnerPicksCandidatesAndTheSeriesIsSupplemented(t *testing.T) {
 		}
 	}
 	// The pick supplemented the series at once: the placeholder title gave way to the Bangumi name.
-	if s := web.series(ids[0]); s.Title.String != "中文名" || s.Summary.String != "Bangumi summary" {
+	if s := web.series(ids[0]); textOf(s.Title) != "中文名" || textOf(s.Summary) != "Bangumi summary" {
 		t.Fatalf("supplemented series %+v", s)
 	}
 	var supplemented receipt
@@ -378,7 +378,7 @@ func TestOwnerResearchesAndReviewsSeriesOnTheList(t *testing.T) {
 		escalateVerdict(ids[1], "uncertain_edition", "two printings share the title"))
 
 	// A custom search joins the evidence the list shows, and the series keeps waiting.
-	if out := web.research(ids[0], `{"query":"Title 7"}`, http.StatusOK); out.Status != "completed" || !reflect.DeepEqual(out.Added, []string{"bangumi:7", "anilist:7"}) {
+	if out := web.research(ids[0], `{"query":"Title 7"}`, http.StatusAccepted); out.Status != "completed" || !reflect.DeepEqual(out.Added, []string{"bangumi:7", "anilist:7"}) {
 		t.Fatalf("research %+v", out)
 	}
 	page := web.pending("")
@@ -419,7 +419,7 @@ func TestPendingListAndDecisionsNeedAnAdministrator(t *testing.T) {
 		t.Fatalf("escalations %+v", web.pending(""))
 	}
 
-	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusOK {
+	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create reader %d %s", rec.Code, rec.Body)
 	}
 	web.loginAs("reader", "initialpass")

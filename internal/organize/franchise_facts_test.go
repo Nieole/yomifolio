@@ -245,7 +245,7 @@ func TestOldFranchiseFailureCannotOverrideNewCascadeRepair(t *testing.T) {
 		t.Fatal("expected the earlier projection failure")
 	}
 	state, err := base.FranchiseState(ctx)
-	if err != nil || state.Stale || state.LastError != "" {
+	if err != nil || state.Stale || state.Status != organize.FranchiseCurrent {
 		t.Fatalf("late failure replaced cascade repair: %+v %v", state, err)
 	}
 }

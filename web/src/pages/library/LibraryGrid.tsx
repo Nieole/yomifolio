@@ -1,30 +1,31 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { LibraryCard } from './LibraryCard';
-import type { ExternalSeriesStatus, Series, ViewMode } from './types';
+import type { SeriesListItem } from '../../api/generated';
+import type { ExternalSeriesCoverage, ViewMode } from './types';
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 
 interface LibraryGridProps {
-  series: Series[];
+  series: SeriesListItem[];
   loading: boolean;
   isSelectionMode: boolean;
   selectedSeriesIds: Set<number>;
   rescanningId: number | null;
   scrapingSeriesId: number | null;
   scrapeMenuOpenId: number | null;
-  externalSeriesMap: Record<number, ExternalSeriesStatus>;
+  externalSeriesMap: Record<number, ExternalSeriesCoverage>;
   externalSessionActive: boolean;
   // 透传给卡片：刮削、重扫与收藏在后端都是管理员专属。
   canManage: boolean;
   hasMore: boolean;
   paginationMode: 'paged' | 'infinite';
   viewMode: ViewMode;
-  onCardClick: (series: Series) => void;
-  onToggleFavorite: (event: React.MouseEvent, series: Series) => void;
-  onRescan: (event: React.MouseEvent, series: Series) => void;
-  onOpenScrapeMenu: (series: Series) => void;
+  onCardClick: (series: SeriesListItem) => void;
+  onToggleFavorite: (event: React.MouseEvent, series: SeriesListItem) => void;
+  onRescan: (event: React.MouseEvent, series: SeriesListItem) => void;
+  onOpenScrapeMenu: (series: SeriesListItem) => void;
   onCloseScrapeMenu: () => void;
-  onChooseScrapeProvider: (series: Series, provider: string) => void;
+  onChooseScrapeProvider: (series: SeriesListItem, provider: string) => void;
   scrapeProviders: ScrapeProvider[];
   onLoadMore: () => void;
 }

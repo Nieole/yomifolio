@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { buildContinueCta, isFullyRead } from './useSeriesContinue'
-import type { Book, SeriesContinue } from '../types'
+import type { BookView, SeriesContinue } from '../../../api/generated'
+import { bookView } from '../../../test/fixtures'
 
-function makeBook(fields: Partial<Book> & { id: number }): Book {
-  return {
-    name: `Book ${fields.id}`,
-    library_id: 1,
-    volume: '',
-    page_count: 0,
-    ...fields,
-  }
+function makeBook({ id, ...fields }: Partial<BookView> & { id: number }): BookView {
+  return bookView(id, { name: `Book ${id}`, page_count: 0, ...fields })
 }
 
 function makeContinue(fields: Partial<SeriesContinue>): SeriesContinue {
@@ -51,16 +46,16 @@ describe('buildContinueCta', () => {
   it('keeps last_read_page when the resolved book equals last_read_book_id and uses the title label', () => {
     const info = makeContinue({ last_read_book_id: 5, last_read_page: 12 })
     const cta = buildContinueCta(info, [
-      makeBook({ id: 5, page_count: 30, title: { String: 'Titled Volume', Valid: true } }),
+      makeBook({ id: 5, page_count: 30, title: 'Titled Volume' }),
     ])
     expect(cta?.page).toBe(12)
     expect(cta?.bookLabel).toBe('Titled Volume')
   })
 
-  it('falls back to the book name when the title is not valid', () => {
+  it('falls back to the book name when the book has no title', () => {
     const info = makeContinue({ last_read_book_id: 7 })
     const cta = buildContinueCta(info, [
-      makeBook({ id: 7, name: 'Fallback Name', title: { String: 'ignored', Valid: false } }),
+      makeBook({ id: 7, name: 'Fallback Name', title: null }),
     ])
     expect(cta?.bookLabel).toBe('Fallback Name')
   })

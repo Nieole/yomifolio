@@ -4,24 +4,25 @@
  * 守 allInVolume 的两条：/context 抖一次就把「已取过」的标记写死的话，同一系列内再怎么换书都不会
  * 重取，allInVolume 恒空，顶栏的章节列表按钮永久消失且没有任何报错；跨系列换书时旧系列的书不当场
  * 丢掉的话，两个系列都有「第 1 卷」就交集非空，按钮亮着而点进去跳到另一个系列的书。
+ * 换书或换系列时，上一本还在途的前后书与上下文请求被中止，迟到的结果不列到新书上。
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
+import { bookView, seriesContext, volumeSummary } from '../../test/fixtures';
 import { useReaderSiblings } from './useReaderSiblings';
 
 const SERIES_ID = 7;
 
-const CONTEXT_PAYLOAD = {
-  series: { id: SERIES_ID },
+const CONTEXT_PAYLOAD = seriesContext(SERIES_ID, {
   books: [
-    { id: 1, name: '第 1 话', volume: '1' },
-    { id: 2, name: '第 2 话', volume: '1' },
-    { id: 3, name: '第 3 话', volume: '2' },
+    bookView(1, { series_id: SERIES_ID, name: '第 1 话', volume: '1' }),
+    bookView(2, { series_id: SERIES_ID, name: '第 2 话', volume: '1' }),
+    bookView(3, { series_id: SERIES_ID, name: '第 3 话', volume: '2' }),
   ],
-};
+});
 
 const NEIGHBOURS = /^\/api\/book-(prev|next)\/\d+$/;
 
@@ -52,10 +53,9 @@ function renderSiblings(bookId: string) {
 const OTHER_SERIES_ID = 8;
 
 // 另一个系列同样有「第 1 卷」——跨系列换书时最常见的形态。
-const OTHER_CONTEXT_PAYLOAD = {
-  series: { id: OTHER_SERIES_ID },
-  books: [{ id: 91, name: '别的系列 第 1 话', volume: '1' }],
-};
+const OTHER_CONTEXT_PAYLOAD = seriesContext(OTHER_SERIES_ID, {
+  books: [bookView(91, { series_id: OTHER_SERIES_ID, name: '别的系列 第 1 话', volume: '1' })],
+});
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -99,6 +99,25 @@ describe('跨系列换书时的卷内章节列表', () => {
   });
 });
 
+describe('卷内章节列表', () => {
+  it('列的是服务端这一卷的书，按服务端的书序，卷名只差首尾空格的书也在内', async () => {
+    // 服务端把「 第二巻」与「第二巻」并成一卷，卷内 b 在 a 前；阅读器拿到的本书卷名是原值。
+    const spaced = bookView(11, { series_id: SERIES_ID, name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
+    const plain = bookView(12, { series_id: SERIES_ID, name: 'a.cbz', title: '第2话', volume: '第二巻' });
+    const other = bookView(21, { series_id: SERIES_ID, name: 'c.cbz', volume: '第十巻' });
+    stubApi().on('GET', `/api/series/${SERIES_ID}/context`, seriesContext(SERIES_ID, {
+      books: [spaced, plain, other],
+      volumes: [volumeSummary('第二巻', [spaced, plain]), volumeSummary('第十巻', [other])],
+    }));
+    const seriesIdRef = { current: SERIES_ID as number | null };
+    const { result } = renderHook(() => useReaderSiblings({ bookId: '12', seriesIdRef, bookVolume: '第二巻', loading: false }));
+
+    await waitFor(() => expect(result.current.allInVolume).toHaveLength(2));
+    expect(result.current.allInVolume.map((book) => [book.id, book.title])).toEqual([[11, '第1话'], [12, '第2话']]);
+    expect(result.current.currentIndexInVolume).toBe(1);
+  });
+});
+
 describe('useReaderSiblings 的系列上下文取数', () => {
   it('取失败之后，同一系列内换一本书要重取，章节列表回得来', async () => {
     mockApi(true);
@@ -127,7 +146,7 @@ describe('useReaderSiblings 的系列上下文取数', () => {
 });
 
 describe('上一本与下一本', () => {
-  const book = (id: number, name: string) => ({ id, name, title: { String: '', Valid: false }, volume: '1' });
+  const book = (id: number, name: string) => bookView(id, { series_id: SERIES_ID, name, volume: '1' });
 
   it('取到前后书就列出它们', async () => {
     fetchStub()
@@ -160,5 +179,41 @@ describe('上一本与下一本', () => {
     await waitFor(() => expect(console.error).toHaveBeenCalledTimes(2));
     expect(result.current.prev).toBeNull();
     expect(result.current.next).toBeNull();
+  });
+});
+
+describe('换书时的在途请求', () => {
+  const book = (id: number, name: string) => bookView(id, { series_id: SERIES_ID, name, volume: '1' });
+
+  it('换书时中止上一本的前后书与上一个系列的上下文请求，迟到的前后书不列到新书上', async () => {
+    const latePrev = Promise.withResolvers<unknown>();
+    const stub = fetchStub()
+      .on('GET', '/api/book-prev/2', () => latePrev.promise)
+      .on('GET', '/api/book-next/2', () => new Promise(() => {}))
+      .on('GET', `/api/series/${SERIES_ID}/context`, () => new Promise(() => {}))
+      .on('GET', '/api/book-prev/91', jsonResponse({ error: 'not found' }, { status: 404 }))
+      .on('GET', '/api/book-next/91', book(92, '别的系列 第 2 话'))
+      .on('GET', `/api/series/${OTHER_SERIES_ID}/context`, OTHER_CONTEXT_PAYLOAD);
+    const seriesIdRef = { current: SERIES_ID as number | null };
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) => useReaderSiblings({ bookId: id, seriesIdRef, bookVolume: '1', loading: false }),
+      { initialProps: { id: '2' } },
+    );
+
+    seriesIdRef.current = OTHER_SERIES_ID;
+    rerender({ id: '91' });
+    await waitFor(() => expect(result.current.next?.id).toBe(92));
+
+    const old = [
+      ...stub.requests('GET', '/api/book-prev/2'),
+      ...stub.requests('GET', '/api/book-next/2'),
+      ...stub.requests('GET', `/api/series/${SERIES_ID}/context`),
+    ];
+    expect(old.map((req) => req.signal?.aborted)).toEqual([true, true, true]);
+    await act(async () => {
+      latePrev.resolve(book(1, '第 1 话'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.prev).toBeNull();
   });
 });

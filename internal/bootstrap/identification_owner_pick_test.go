@@ -109,7 +109,7 @@ func TestOwnerPickInManualSearchIdentifiesAndSupplementsTheSeries(t *testing.T) 
 	// The pick supplements by the identification policy: the directory-name placeholder takes the
 	// source title under its lock, and empty fields fill. No proposal is queued for review.
 	series := web.series(id)
-	if series.Title.String != "怪物" || series.LockedFields.String != "title" || series.Summary.String != "Source summary" || series.Publisher.String != "Shogakukan" {
+	if textOf(series.Title) != "怪物" || textOf(series.LockedFields) != "title" || textOf(series.Summary) != "Source summary" || textOf(series.Publisher) != "Shogakukan" {
 		t.Fatalf("series after the pick %+v", series)
 	}
 	if n := reviewCount(t, store, id); n != 0 {
@@ -182,8 +182,8 @@ func TestOwnerReplacingAnIdentificationExcludesTheOldEntryAndTakesBackWhatItBrou
 	// What the wrong entry brought and nobody touched is taken back and supplemented from the new
 	// entry; the summary the owner rewrote stays.
 	series := web.series(id)
-	if series.Title.String != "怪物" || series.LockedFields.String != "title" || series.Summary.String != "Owner summary" ||
-		series.Publisher.String != "Shogakukan" || series.Rating.Float64 != 9 {
+	if textOf(series.Title) != "怪物" || textOf(series.LockedFields) != "title" || textOf(series.Summary) != "Owner summary" ||
+		textOf(series.Publisher) != "Shogakukan" || numberOf(series.Rating) != 9 {
 		t.Fatalf("series after the replacement %+v", series)
 	}
 	if authors := web.seriesAuthors(id); len(authors) != 1 || !authors["Urasawa/Writer"] {
@@ -229,7 +229,7 @@ func TestOwnerPickOfAnExcludedEntryLiftsTheExclusion(t *testing.T) {
 	if !pick.LiftedExclusion || got.Status != "identified" || len(got.Conclusions) != 1 || got.Conclusions[0].EntryID != "9" || got.Conclusions[0].Confirmer.Kind != "owner" || len(got.Excluded) != 0 {
 		t.Fatalf("identification after picking the excluded entry %+v", got)
 	}
-	if series := web.series(id); series.Summary.String != "Source summary" {
+	if series := web.series(id); textOf(series.Summary) != "Source summary" {
 		t.Fatalf("series after picking the excluded entry %+v", series)
 	}
 }
@@ -259,7 +259,7 @@ func TestOwnerReplacementKeepsWhatOtherSourcesBroughtAndRecomputesTheRating(t *t
 	if added.Replaced != nil || len(added.Identification.Conclusions) != 2 {
 		t.Fatalf("adding a source %+v", added)
 	}
-	if series := web.series(id); series.Rating.Float64 != 7 || series.Publisher.String != "Viz" {
+	if series := web.series(id); numberOf(series.Rating) != 7 || textOf(series.Publisher) != "Viz" {
 		t.Fatalf("series with two sources %+v", series)
 	}
 
@@ -270,7 +270,7 @@ func TestOwnerReplacementKeepsWhatOtherSourcesBroughtAndRecomputesTheRating(t *t
 		t.Fatalf("replacement %+v", replaced)
 	}
 	series := web.series(id)
-	if series.Title.String != "怪物" || series.Summary.String != "Right summary" || series.Publisher.String != "Viz" || series.Rating.Float64 != 8.5 {
+	if textOf(series.Title) != "怪物" || textOf(series.Summary) != "Right summary" || textOf(series.Publisher) != "Viz" || numberOf(series.Rating) != 8.5 {
 		t.Fatalf("series after the replacement %+v", series)
 	}
 	want := map[string]string{"Bangumi": "https://bgm.tv/subject/7", "AniList": "https://anilist.co/manga/5"}
@@ -351,7 +351,7 @@ func TestOwnerPickOfTheIdentifiedEntryMakesItTheOwners(t *testing.T) {
 		got.Conclusions[0].EntryID != "7" || got.Conclusions[0].Confirmer.Kind != "owner" {
 		t.Fatalf("confirming the identified entry %+v", pick)
 	}
-	if series := web.series(id); series.Title.String != "怪物" || series.Summary.String != "Source summary" {
+	if series := web.series(id); textOf(series.Title) != "怪物" || textOf(series.Summary) != "Source summary" {
 		t.Fatalf("series after confirming %+v", series)
 	}
 }
@@ -372,7 +372,7 @@ func TestOwnerPickOnAnOwnerReviewedSeriesLeavesItsMetadataAlone(t *testing.T) {
 	if pick.Identification.Status != "owner_reviewed" || len(pick.Identification.Conclusions) != 1 || pick.OperationID != "" {
 		t.Fatalf("pick on an owner-reviewed series %+v", pick)
 	}
-	if series := web.series(id); series.Title.Valid || series.Summary.Valid {
+	if series := web.series(id); series.Title != nil || series.Summary != nil {
 		t.Fatalf("the pick supplemented an owner-reviewed series %+v", series)
 	}
 }
@@ -397,7 +397,7 @@ func TestOwnerPickRefusesWhatIsNoIdentification(t *testing.T) {
 		t.Fatalf("a refused pick changed the identification %+v", got)
 	}
 
-	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusOK {
+	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create reader %d %s", rec.Code, rec.Body)
 	}
 	web.loginAs("reader", "initialpass")
@@ -475,7 +475,7 @@ func TestLibraryBrowsingFiltersByIdentificationStatus(t *testing.T) {
 	web.browse(lib, "identification=matched", http.StatusBadRequest)
 
 	// Identification is the owner's business: a regular account cannot filter by it.
-	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusOK {
+	if rec := web.raw("POST", "/api/users", `{"username":"reader","password":"initialpass"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create reader %d %s", rec.Code, rec.Body)
 	}
 	web.loginAs("reader", "initialpass")
@@ -549,7 +549,7 @@ func TestOwnerWithdrawingTheOnlyIdentificationHandsTheSeriesBackToTheAgents(t *t
 	// What the withdrawn entry brought and nobody touched goes back to before it: the placeholder
 	// title under its lock, and no summary, rating or link.
 	series := web.series(id)
-	if series.Title.String != "Title 1" || series.LockedFields.String != "title" || series.Summary.Valid || series.Rating.Valid {
+	if textOf(series.Title) != "Title 1" || textOf(series.LockedFields) != "title" || series.Summary != nil || series.Rating != nil {
 		t.Fatalf("series after the withdrawal %+v", series)
 	}
 	if links := web.seriesLinks(id); len(links) != 0 {
@@ -568,7 +568,7 @@ func TestOwnerWithdrawingTheOnlyIdentificationHandsTheSeriesBackToTheAgents(t *t
 	wantResult(t, again[0], id, false, "excluded_candidate")
 	again = agent.submit("again-2", batch.LeaseID, identifyVerdict(id, "the titles match", "bangumi:7"))
 	wantResult(t, again[0], id, true, "identified")
-	if series := web.series(id); series.Title.String != "怪物" || series.Summary.String != "Right summary" {
+	if series := web.series(id); textOf(series.Title) != "怪物" || textOf(series.Summary) != "Right summary" {
 		t.Fatalf("series identified again %+v", series)
 	}
 
@@ -594,7 +594,7 @@ func TestOwnerWithdrawingOneSourceSupplementsFromTheOthersAgain(t *testing.T) {
 	}
 	agent := web.mainLoopAgent(cfg, 1, []int64{library.lib.ID}, []string{delegated.Read, delegated.MetadataWrite})
 	agent.identifyAll("identify", map[int64][]string{id: {"bangumi:1", "anilist:5"}})
-	if series := web.series(id); series.Title.String != "错的作品" || series.Rating.Float64 != 7 {
+	if series := web.series(id); textOf(series.Title) != "错的作品" || numberOf(series.Rating) != 7 {
 		t.Fatalf("series identified with both sources %+v", series)
 	}
 
@@ -606,7 +606,7 @@ func TestOwnerWithdrawingOneSourceSupplementsFromTheOthersAgain(t *testing.T) {
 	}
 	// The fields the withdrawn entry took part in come back from the source that remains.
 	series := web.series(id)
-	if series.Title.String != "Monster" || series.LockedFields.String != "title" || series.Summary.String != "AniList summary" || series.Rating.Float64 != 8 {
+	if textOf(series.Title) != "Monster" || textOf(series.LockedFields) != "title" || textOf(series.Summary) != "AniList summary" || numberOf(series.Rating) != 8 {
 		t.Fatalf("series after withdrawing Bangumi %+v", series)
 	}
 	if links := web.seriesLinks(id); !reflect.DeepEqual(links, map[string]string{"AniList": "https://anilist.co/manga/5"}) {
@@ -666,7 +666,7 @@ func TestAgentMayNotUndoTheOwnersReceipts(t *testing.T) {
 	if err != nil || !refused.IsError || !strings.Contains(resultText(refused), "library_report_series") {
 		t.Fatalf("undo of the owner's receipt %+v %v", refused, err)
 	}
-	if after := web.series(owned); !reflect.DeepEqual(after, before) || after.Title.String != "怪物" {
+	if after := web.series(owned); !reflect.DeepEqual(after, before) || textOf(after.Title) != "怪物" {
 		t.Fatalf("a refused undo changed the series %+v, was %+v", after, before)
 	}
 	if ids := other.operationIDs(owned); len(ids) != 1 {
@@ -682,7 +682,7 @@ func TestAgentMayNotUndoTheOwnersReceipts(t *testing.T) {
 	if result.IsError || undone.Outcome != "changed" {
 		t.Fatalf("undo of another credential's receipt %+v %s", undone, resultText(result))
 	}
-	if got := web.series(agentMade); got.Summary.Valid {
+	if got := web.series(agentMade); got.Summary != nil {
 		t.Fatalf("series after undoing the agent's receipt %+v", got)
 	}
 }

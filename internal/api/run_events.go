@@ -5,7 +5,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -71,22 +70,12 @@ type RunEventsResponse struct {
 }
 
 // getRunEvents 取一条运行的事件流与阶段时间线。
-func (c *runsHTTP) getRunEvents(w http.ResponseWriter, r *http.Request) {
+func (c *runsHTTP) getRunEvents(r *http.Request) (RunEventsResponse, error) {
 	runID, err := parseID(r, "runID")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid run ID")
-		return
+		return RunEventsResponse{}, err
 	}
-	response, err := c.taskEngine.runEvents(r.Context(), runID)
-	if err != nil {
-		if errors.Is(err, task.ErrRunNotFound) {
-			jsonError(w, http.StatusNotFound, "Run not found")
-			return
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to load run events")
-		return
-	}
-	jsonResponse(w, http.StatusOK, response)
+	return c.taskEngine.runEvents(r.Context(), runID)
 }
 
 // runEvents 取这条运行的事件流，并顺手把阶段时间线算出来。

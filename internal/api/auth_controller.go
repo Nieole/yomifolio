@@ -12,8 +12,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -183,8 +181,9 @@ func (c *administrationHTTP) warnUntrustedForwardedProto() {
 	})
 }
 
-func (c *administrationHTTP) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
-	http.SetCookie(w, &http.Cookie{
+// sessionCookie hands the browser the session token until expires.
+func (c *administrationHTTP) sessionCookie(r *http.Request, token string, expires time.Time) *http.Cookie {
+	return &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
@@ -193,16 +192,12 @@ func (c *administrationHTTP) setSessionCookie(w http.ResponseWriter, r *http.Req
 		SameSite: http.SameSiteLaxMode,
 		Expires:  expires,
 		MaxAge:   int(time.Until(expires).Seconds()),
-	})
+	}
 }
 
-func (c *administrationHTTP) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
-	c.clearNamedSessionCookie(w, r, sessionCookieName)
-	c.clearNamedSessionCookie(w, r, legacySessionCookieName)
-}
-
-func (c *administrationHTTP) clearNamedSessionCookie(w http.ResponseWriter, r *http.Request, name string) {
-	http.SetCookie(w, &http.Cookie{
+// expiredSessionCookie clears the session cookie called name.
+func (c *administrationHTTP) expiredSessionCookie(r *http.Request, name string) *http.Cookie {
+	return &http.Cookie{
 		Name:     name,
 		Value:    "",
 		Path:     "/",
@@ -213,7 +208,42 @@ func (c *administrationHTTP) clearNamedSessionCookie(w http.ResponseWriter, r *h
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 		Expires:  time.Unix(0, 0),
-	})
+	}
+}
+
+// endedSessionCookies clear the session cookie under both its names.
+func (c *administrationHTTP) endedSessionCookies(r *http.Request) sessionCookies {
+	return sessionCookies{c.expiredSessionCookie(r, sessionCookieName), c.expiredSessionCookie(r, legacySessionCookieName)}
+}
+
+// renamedSessionCookies move a session presented under the legacy name to the current one, keeping
+// its token and expiry.
+func (c *administrationHTTP) renamedSessionCookies(r *http.Request, token string, expires time.Time) sessionCookies {
+	return sessionCookies{c.sessionCookie(r, token, expires), c.expiredSessionCookie(r, legacySessionCookieName)}
+}
+
+func (c *administrationHTTP) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
+	http.SetCookie(w, c.sessionCookie(r, token, expires))
+}
+
+func (c *administrationHTTP) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	c.endedSessionCookies(r).setHeaders(w.Header())
+}
+
+func (c *administrationHTTP) clearNamedSessionCookie(w http.ResponseWriter, r *http.Request, name string) {
+	http.SetCookie(w, c.expiredSessionCookie(r, name))
+}
+
+// sessionCookies are the cookies an answer sets as it starts, renames or ends the browser session.
+// A view or refused error embeds them, and the typed route adapter writes them (headerSetter).
+type sessionCookies []*http.Cookie
+
+func (s sessionCookies) setHeaders(h http.Header) {
+	for _, cookie := range s {
+		if v := cookie.String(); v != "" {
+			h.Add("Set-Cookie", v)
+		}
+	}
 }
 
 // requestSessionCookie never falls back after a new-name cookie is present (even empty,
@@ -485,36 +515,36 @@ func (c *administrationHTTP) authGate(next http.Handler) http.Handler {
 		// 否则默认 0.0.0.0 监听下，任何网络客户端都能在 setup 窗口内枚举文件系统、读配置、触发扫描/
 		// SSRF，甚至抢先 setup 成为永久管理员。这里直接 401，把 setup 前的攻击面收敛到只剩公开端点。
 		if !c.usersExist(r.Context()) {
-			jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
+			writeRefusal(w, r, nil, errLoginRequired)
 			return
 		}
 		cookie, err := requestSessionCookie(r)
 		if err != nil || cookie.Value == "" {
-			jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
+			writeRefusal(w, r, nil, errLoginRequired)
 			return
 		}
 		now := time.Now()
 		sess, user, err := c.store.GetSessionWithUser(r.Context(), hashSessionID(cookie.Value), now)
 		if err != nil {
 			c.clearSessionCookie(w, r)
-			jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
+			writeRefusal(w, r, nil, errLoginRequired)
 			return
 		}
 		if isMutating(r.Method) && !isCsrfExempt(p) {
 			if !constantTimeTokenMatch(r.Header.Get("X-CSRF-Token"), sess.CSRFToken) {
-				jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.csrf_invalid"))
+				writeRefusal(w, r, nil, errCSRFInvalid)
 				return
 			}
 		}
 		if !c.authorize(user, r) {
-			jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.admin_required"))
+			writeRefusal(w, r, nil, errAdminRequired)
 			return
 		}
 		// must_change_password 必须在服务端校验，不能只靠前端 AuthGate 拦截：否则任何
 		// 非浏览器客户端（curl / 阅读协议以外的脚本）都能拿着管理员分配的初始密码无限期
 		// 使用。这里强制收敛到「只能看自己、登出、改密」几个端点。
 		if user.MustChangePassword && !isPasswordChangeAllowedPath(p) {
-			jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.password_change_required"))
+			writeRefusal(w, r, nil, errPasswordChangeRequired)
 			return
 		}
 		// 滑动续期：推后服务端 expires_at 的同时，必须用同一个令牌、同一套属性把 Cookie 重下发，
@@ -545,15 +575,16 @@ func (c *administrationHTTP) authGate(next http.Handler) http.Handler {
 	})
 }
 
-// startSession 新建会话、下发 cookie，返回该会话的 CSRF 令牌供响应体带回前端。
-func (c *administrationHTTP) startSession(ctx context.Context, w http.ResponseWriter, r *http.Request, userID int64) (string, error) {
+// startSession creates a session for userID and returns its CSRF token, for the answer's body, with
+// the cookies that hand the session to the browser and retire the legacy cookie name.
+func (c *administrationHTTP) startSession(ctx context.Context, r *http.Request, userID int64) (string, sessionCookies, error) {
 	raw, err := generateToken()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	csrf, err := generateToken()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	expires := time.Now().Add(sessionTTL)
 	if err := c.store.CreateSession(ctx, database.Session{
@@ -563,313 +594,7 @@ func (c *administrationHTTP) startSession(ctx context.Context, w http.ResponseWr
 		UserAgent: r.UserAgent(),
 		ExpiresAt: expires,
 	}); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	c.setSessionCookie(w, r, raw, expires)
-	c.clearNamedSessionCookie(w, r, legacySessionCookieName)
-	return csrf, nil
-}
-
-// authSessionResponse 是登录 / setup / me 的统一返回体。
-type authSessionResponse struct {
-	User      database.User `json:"user"`
-	CSRFToken string        `json:"csrf_token"`
-}
-
-// ---- 公开端点 ----
-
-// authStatus 报告站点初始化状态与当前登录态，供前端启动时决定进入 setup / 登录 / 应用。
-func (c *administrationHTTP) authStatus(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	count, err := c.store.CountUsers(ctx)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "failed to read users")
-		return
-	}
-	resp := map[string]any{
-		"setup_required": count == 0,
-		"authenticated":  false,
-	}
-	if cookie, e := requestSessionCookie(r); e == nil && cookie.Value != "" {
-		if sess, user, err := c.store.GetSessionWithUser(ctx, hashSessionID(cookie.Value), time.Now()); err == nil {
-			resp["authenticated"] = true
-			resp["user"] = user
-			resp["csrf_token"] = sess.CSRFToken
-			if cookie.Name == legacySessionCookieName {
-				c.setSessionCookie(w, r, cookie.Value, sess.ExpiresAt)
-				c.clearNamedSessionCookie(w, r, legacySessionCookieName)
-			}
-		} else {
-			c.clearSessionCookie(w, r)
-		}
-	}
-	jsonResponse(w, http.StatusOK, resp)
-}
-
-// setupAdmin maps initialization outcomes and establishes the separate HTTP session.
-func (c *administrationHTTP) setupAdmin(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	var req struct {
-		Username    string `json:"username"`
-		Password    string `json:"password"`
-		DisplayName string `json:"display_name"`
-	}
-	if !decodeAuthJSON(w, r, &req) {
-		return
-	}
-	result, err := c.initialization.Setup(ctx, accounts.SetupInput{Username: req.Username, Password: req.Password, DisplayName: req.DisplayName})
-	if err != nil {
-		switch {
-		case errors.Is(err, accounts.ErrInitialized):
-			jsonError(w, http.StatusConflict, apiText(requestLocale(r), "auth.setup_done"))
-		case errors.Is(err, accounts.ErrUsername):
-			jsonError(w, http.StatusBadRequest, apiText(requestLocale(r), "auth.username_required"))
-		case errors.Is(err, accounts.ErrPassword):
-			jsonError(w, http.StatusBadRequest, apiText(requestLocale(r), "auth.password_too_short"))
-		case errors.Is(err, database.ErrUsernameTaken):
-			jsonError(w, http.StatusConflict, apiText(requestLocale(r), "auth.username_taken"))
-		default:
-			jsonError(w, http.StatusInternalServerError, "failed to create admin")
-		}
-		return
-	}
-	user := result.User
-	c.auth.markUsersExist()
-	warnings := make([]string, 0, len(result.Warnings))
-	for _, warning := range result.Warnings {
-		warnings = append(warnings, warning.Step)
-		slog.WarnContext(ctx, "First admin legacy claim failed", "user_id", user.ID, "step", warning.Step, "error", warning.Err)
-	}
-	csrf, err := c.startSession(ctx, w, r, user.ID)
-	if err != nil {
-		jsonResponse(w, http.StatusInternalServerError, map[string]any{"error": "Administrator was created; sign in to continue", "account_committed": true, "warnings": warnings})
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]any{"user": user, "csrf_token": csrf, "account_committed": true, "warnings": warnings})
-}
-
-// login 校验用户名口令，成功则建会话下发 cookie。带按 IP + 用户名的失败暴破限流。
-//
-// 成功时把 IP 桶也清零，与协议侧（requireBasicAuth）刻意不同，这里不照抄它那三格：
-//   - 口令猜测由用户名桶（5 次 / 15 分钟，跨 IP 生效）封住，清 IP 桶动不了它；
-//   - 剩下的只是「持有效账号者轮换用户名烧 bcrypt」这条 CPU-DoS，而**成功登录本身不限流、
-//     每次也跑一遍 bcrypt**，同一个人直接反复登录就能无上限地烧，绕这一圈换不来更多算力；
-//   - 反过来，照协议侧加一格「成功永不清零的 IP 闸门」必须把阈值抬到很高才不误伤——网页登录
-//     是用户改回口令的唯一入口，一个出口 IP 后面几个人接连打错就把所有人锁在门外，
-//     而抬高阈值恰恰放宽了当下这条 5 次 / 15 分钟的单 IP 撒网防护。
-//
-// 结论：现状是有意为之。要动它得先给成功登录也套上限流，那是另一件事。
-func (c *administrationHTTP) login(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	ipKey := "ip:" + c.clientIP(r)
-	if d, locked := c.auth.loginLimiter.retryAfter(ipKey); locked {
-		respondTooManyAttempts(w, r, d)
-		return
-	}
-	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	}
-	if !decodeAuthJSON(w, r, &req) {
-		return
-	}
-	username := req.Username
-	// 失败计数按**精确**用户名分桶，与账户身份同一把尺子（users.username 按字节判重）。
-	// 桶键折叠大小写会把两个独立账户算作一个：对着其中一个连续失败，另一个跟着被锁在门外。
-	userKey := "user:" + username
-	if d, locked := c.auth.loginLimiter.retryAfter(userKey); locked {
-		respondTooManyAttempts(w, r, d)
-		return
-	}
-	user, ok := c.authenticateUser(ctx, username, req.Password)
-	if !ok {
-		// 同时对来源 IP 与目标用户名计失败：前者挡单机横扫多账户，后者挡分布式打单账户。
-		c.auth.loginLimiter.recordFailure(ipKey)
-		c.auth.loginLimiter.recordFailure(userKey)
-		jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.invalid_credentials"))
-		return
-	}
-	c.auth.loginLimiter.recordSuccess(ipKey)
-	c.auth.loginLimiter.recordSuccess(userKey)
-	csrf, err := c.startSession(ctx, w, r, user.ID)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "failed to start session")
-		return
-	}
-	jsonResponse(w, http.StatusOK, authSessionResponse{User: user, CSRFToken: csrf})
-}
-
-// logout 删除当前会话并清 cookie。
-func (c *administrationHTTP) logout(w http.ResponseWriter, r *http.Request) {
-	// Revoke both presented tokens: clearing the new cookie must not resurrect an old login.
-	for _, cookie := range r.Cookies() {
-		if cookie.Name == sessionCookieName || cookie.Name == legacySessionCookieName {
-			_ = c.store.DeleteSession(r.Context(), hashSessionID(cookie.Value))
-		}
-	}
-	if sess, ok := sessionFromContext(r.Context()); ok {
-		_ = c.store.DeleteSession(r.Context(), sess.ID)
-	}
-	c.clearSessionCookie(w, r)
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
-}
-
-// authMe 返回当前登录用户与其会话的 CSRF 令牌。
-func (c *administrationHTTP) authMe(w http.ResponseWriter, r *http.Request) {
-	user, ok := userFromContext(r.Context())
-	if !ok {
-		jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
-		return
-	}
-	sess, _ := sessionFromContext(r.Context())
-	jsonResponse(w, http.StatusOK, authSessionResponse{User: user, CSRFToken: sess.CSRFToken})
-}
-
-// changePassword 用户自助改密：校验当前密码后更新，并踢掉本人所有会话、重新建立当前会话。
-func (c *administrationHTTP) changePassword(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	user, ok := userFromContext(ctx)
-	if !ok {
-		jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
-		return
-	}
-	var req struct {
-		CurrentPassword string `json:"current_password"`
-		NewPassword     string `json:"new_password"`
-	}
-	if !decodeAuthJSON(w, r, &req) {
-		return
-	}
-	out, err := c.passwords.Change(ctx, accounts.Actor{ID: user.ID}, accounts.ChangePasswordInput{CurrentPassword: req.CurrentPassword, NewPassword: req.NewPassword})
-	if err != nil {
-		if errors.Is(err, accounts.ErrCurrentPassword) {
-			jsonError(w, http.StatusBadRequest, apiText(requestLocale(r), "auth.password_incorrect"))
-		} else {
-			accountManagementError(w, r, err)
-		}
-		return
-	}
-	csrf, err := c.startSession(ctx, w, r, user.ID)
-	if err != nil {
-		c.clearSessionCookie(w, r)
-		jsonResponse(w, http.StatusInternalServerError, map[string]any{"error": "password changed; sign in with your new password", "password_committed": out.Committed, "login_required": true})
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]any{"status": "ok", "csrf_token": csrf, "user": out.User, "password_committed": out.Committed})
-}
-
-// ---- 管理员：账户管理 ----
-
-func accountManagementError(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, accounts.ErrForbidden):
-		jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.admin_required"))
-	case errors.Is(err, accounts.ErrLastAdmin):
-		jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.last_admin"))
-	case errors.Is(err, accounts.ErrSelfDelete):
-		jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.cannot_delete_self"))
-	case errors.Is(err, accounts.ErrRole):
-		jsonError(w, http.StatusBadRequest, apiText(requestLocale(r), "auth.role_invalid"))
-	case errors.Is(err, accounts.ErrUsername):
-		jsonError(w, http.StatusBadRequest, apiText(requestLocale(r), "auth.username_required"))
-	case errors.Is(err, accounts.ErrPassword):
-		jsonError(w, http.StatusBadRequest, apiText(requestLocale(r), "auth.password_too_short"))
-	case errors.Is(err, database.ErrUsernameTaken):
-		jsonError(w, http.StatusConflict, apiText(requestLocale(r), "auth.username_taken"))
-	case errors.Is(err, database.ErrUserNotFound):
-		jsonError(w, http.StatusNotFound, apiText(requestLocale(r), "auth.user_not_found"))
-	default:
-		jsonError(w, http.StatusInternalServerError, "account management failed")
-	}
-}
-func (c *administrationHTTP) listUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := c.management.List(r.Context(), accounts.Actor{ID: c.currentUserID(r)})
-	if err != nil {
-		accountManagementError(w, r, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, users)
-}
-func (c *administrationHTTP) createUser(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Username    string `json:"username"`
-		Password    string `json:"password"`
-		Role        string `json:"role"`
-		DisplayName string `json:"display_name"`
-	}
-	if !decodeAuthJSON(w, r, &in) {
-		return
-	}
-	user, err := c.management.Create(r.Context(), accounts.Actor{ID: c.currentUserID(r)}, accounts.CreateInput{Username: in.Username, Password: in.Password, Role: in.Role, DisplayName: in.DisplayName})
-	if err != nil {
-		accountManagementError(w, r, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, user)
-}
-func (c *administrationHTTP) updateUser(w http.ResponseWriter, r *http.Request) {
-	id, err := parseID(r, "userId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid user ID")
-		return
-	}
-	var in struct {
-		DisplayName string `json:"display_name"`
-		Role        string `json:"role"`
-	}
-	if !decodeAuthJSON(w, r, &in) {
-		return
-	}
-	user, err := c.management.Update(r.Context(), accounts.Actor{ID: c.currentUserID(r)}, id, accounts.UpdateInput{DisplayName: in.DisplayName, Role: in.Role})
-	if err != nil {
-		accountManagementError(w, r, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, user)
-}
-
-// resetUserPassword 由管理员重置某账户密码，并踢掉其全部会话强制重新登录。
-func (c *administrationHTTP) resetUserPassword(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id, err := parseID(r, "userId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid user ID")
-		return
-	}
-
-	var req struct {
-		Password string `json:"password"`
-	}
-	if !decodeAuthJSON(w, r, &req) {
-		return
-	}
-	out, err := c.passwords.Reset(ctx, accounts.Actor{ID: c.currentUserID(r)}, id, req.Password)
-	if err != nil {
-		accountManagementError(w, r, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]any{"status": "ok", "password_committed": out.Committed, "user": out.User})
-}
-
-// deleteUser 删除账户；禁止删除自身与最后一个管理员。
-func (c *administrationHTTP) deleteUser(w http.ResponseWriter, r *http.Request) {
-	id, err := parseID(r, "userId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid user ID")
-		return
-	}
-	if err := c.management.Delete(r.Context(), accounts.Actor{ID: c.currentUserID(r)}, id); err != nil {
-		accountManagementError(w, r, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
-}
-
-// decodeAuthJSON 解码鉴权端点的 JSON 请求体，失败时写 400 并返回 false。
-func decodeAuthJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return false
-	}
-	return true
+	return csrf, sessionCookies{c.sessionCookie(r, raw, expires), c.expiredSessionCookie(r, legacySessionCookieName)}, nil
 }

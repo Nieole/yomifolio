@@ -53,7 +53,10 @@ func guardContentRead(w http.ResponseWriter, r *http.Request, bookID int64, cont
 	}
 	return release, true
 }
+
+// writeLibraryUnavailable answers the shared library_unavailable refusal for routes outside the
+// adapter, without naming occupiers.
 func writeLibraryUnavailable(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "1")
-	jsonResponse(w, http.StatusServiceUnavailable, map[string]string{"error": "Library is temporarily unavailable", "code": "library_unavailable"})
+	jsonResponse(w, http.StatusServiceUnavailable, map[string]any{"error": "Library is temporarily unavailable", "code": "library_unavailable", "conflicts": []task.LibraryConflict{}})
 }

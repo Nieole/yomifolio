@@ -81,7 +81,7 @@ func TestComicInfoCluesLetGoWhenTheClientLeaves(t *testing.T) {
 			snapshot.MCP.AllowLANHTTP = stdio
 			cfg.Replace(&snapshot)
 			var issued struct{ Token string }
-			if err = json.Unmarshal(sourceHTTP(t, process)("POST", "/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"clues","library_ids":[%d],"capabilities":["read"]}`, lib.ID), http.StatusOK).Body.Bytes(), &issued); err != nil {
+			if err = json.Unmarshal(sourceHTTP(t, process)("POST", "/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"clues","library_ids":[%d],"capabilities":["read"]}`, lib.ID), http.StatusCreated).Body.Bytes(), &issued); err != nil {
 				t.Fatal(err)
 			}
 			binary := ""

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { SeriesRelation, SeriesRelationCandidate } from '../types';
+import type { SeriesListItem, SeriesPage, SeriesRelation } from '../../../api/generated';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 
 interface UseSeriesRelationsParams {
   seriesId: string | undefined;
@@ -14,46 +15,42 @@ interface UseSeriesRelationsParams {
 export function useSeriesRelations({ seriesId, libraryId, relations, setRelations, showToast, t }: UseSeriesRelationsParams) {
   const [relationType, setRelationType] = useState('sequel');
   const [relationSearch, setRelationSearch] = useState('');
-  const [relationCandidates, setRelationCandidates] = useState<SeriesRelationCandidate[]>([]);
+  const [relationCandidates, setRelationCandidates] = useState<SeriesListItem[]>([]);
   const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
 
+  // 改了关键词就作废在飞的那次搜索，不等去抖结束：旧关键词的候选不能在去抖窗口里落地。
+  const candidateSearch = useLatestRequest();
   useEffect(() => {
+    candidateSearch.invalidate();
     if (!libraryId || !relationSearch.trim()) {
       setRelationCandidates([]);
+      setIsLoadingCandidates(false);
       return;
     }
-    let active = true;
     const timer = window.setTimeout(() => {
       setIsLoadingCandidates(true);
       const search = query({ libraryId, q: relationSearch.trim(), limit: 20, page: 1, sortBy: 'name_asc' });
-      fetch(`/api/series/search${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-        .then(async (res) => {
-          await throwIfNotOk(res);
-          return (await res.json()) as { items?: SeriesRelationCandidate[] | null };
-        })
-        .then((data) => {
-          if (!active) return;
+      void candidateSearch.run(async (signal) => {
+        const res = await fetch(`/api/series/search${search}`, { headers: localeHeaders(), signal });
+        await throwIfNotOk(res);
+        return (await res.json()) as SeriesPage;
+      }, {
+        onSuccess: (data) => {
           const existingIds = new Set(relations.map((r) => r.target_series_id));
-          const items = (data.items || [])
+          const items = data.items
             .filter((item) => item.id !== Number(seriesId))
             .filter((item) => !existingIds.has(item.id))
             .slice(0, 12);
           setRelationCandidates(items);
-        })
-        .catch(() => {
-          if (active) setRelationCandidates([]);
-        })
-        .finally(() => {
-          if (active) setIsLoadingCandidates(false);
-        });
+        },
+        onError: () => setRelationCandidates([]),
+        onSettled: () => setIsLoadingCandidates(false),
+      });
     }, 200);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [relationSearch, relations, seriesId, libraryId]);
+    return () => window.clearTimeout(timer);
+  }, [candidateSearch, relationSearch, relations, seriesId, libraryId]);
 
   const onSearchChange = useCallback((value: string) => {
     setRelationSearch(value);
@@ -69,7 +66,7 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
       }
       const target = relationCandidates.find((item) => item.id === id);
       setSelectedTargetId(id);
-      setRelationSearch(target?.title?.Valid ? target.title.String : target?.name || '');
+      setRelationSearch(target ? target.title ?? target.name : '');
     },
     [relationCandidates],
   );
@@ -90,8 +87,7 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const list: unknown = await res.json();
-      setRelations(Array.isArray(list) ? (list as SeriesRelation[]) : []);
+      setRelations((await res.json()) as SeriesRelation[]);
       setSelectedTargetId(null);
       setRelationSearch('');
       showToast(t('series.toast.relationAdded'), 'success');

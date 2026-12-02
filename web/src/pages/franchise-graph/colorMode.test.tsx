@@ -3,8 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider, useTheme } from '../../theme/ThemeProvider';
-import type { FranchiseRelation } from '../series-detail/types';
 import { fetchStub, type FetchStub } from '../../test/fetchStub';
+import { franchiseRelation } from '../../test/fixtures';
 import { FranchiseGraphPage } from '.';
 
 // t 必须引用稳定：页面把它放进取数回调的依赖里。
@@ -13,10 +13,7 @@ vi.mock('../../i18n/LocaleProvider', () => {
   return { useI18n: () => ({ t }) };
 });
 
-const relation: FranchiseRelation = {
-  id: 1, source_series_id: 1, target_series_id: 2, relation_type: 'sequel',
-  source_series_name: 'First', target_series_name: 'Second', source_cover_path: '', target_cover_path: '',
-};
+const relation = franchiseRelation(1, 1, 2, { source_series_name: 'First', target_series_name: 'Second' });
 let stub: FetchStub;
 
 beforeEach(() => {

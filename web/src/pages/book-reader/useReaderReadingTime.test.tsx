@@ -15,7 +15,7 @@ function visibility(value: 'visible' | 'hidden') {
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  stub = fetchStub().on('POST', READING_TIME, { status: 'ok' });
+  stub = fetchStub().on('POST', READING_TIME, {});
   visibility('visible');
   Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: vi.fn(() => true) });
 });

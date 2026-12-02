@@ -2,194 +2,141 @@ package api
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
+	"math"
 	"net/http"
-	"strconv"
 
-	"yomifolio/internal/application/relocating"
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/relocation"
 )
 
-type RelocationPlan = relocation.RelocationPlan
 type RelocationDetail = relocation.RelocationDetail
 type RelocationDetails = relocation.RelocationDetails
 type RelocationPolicy = relocation.RelocationPolicy
 type RelocationSourceRoots = relocation.RelocationSourceRoots
-
-func (c *relocationHTTP) relocationSourceRoots(w http.ResponseWriter, r *http.Request) {
-	id, err := parseID(r, "libraryId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
-	}
-	roots, err := c.relocation.SourceRoots(r.Context(), id)
-	if err != nil {
-		writeRelocationError(w, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, roots)
-}
-
 type RelocationOperation = relocation.RelocationOperation
 
-func (c *relocationHTTP) commitRelocationPlan(w http.ResponseWriter, r *http.Request) {
-	id, err := parseID(r, "planId")
-	if err != nil {
-		jsonError(w, 400, "Invalid plan ID")
-		return
-	}
-	var request struct {
-		AcceptAnomalies bool `json:"accept_anomalies"`
-	}
-	if err = json.NewDecoder(r.Body).Decode(&request); err != nil {
-		jsonError(w, 400, "Invalid request payload")
-		return
-	}
-	op, err := c.moves.Confirm(r.Context(), id, request.AcceptAnomalies)
-	if err != nil {
-		writeRelocationError(w, err)
-		return
-	}
-	jsonResponse(w, http.StatusAccepted, op)
+// mountRelocation mounts library relocation and restoration: checks, their details, confirmation and
+// the operations it starts. Starting a check or an operation answers 202.
+func (c *relocationHTTP) mountRelocation(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/libraries/{libraryId}/relocation-source-roots", http.StatusOK, relocationRefusals, c.relocationSourceRoots)
+	jsonBodyRoute(r, http.MethodPost, "/libraries/{libraryId}/relocation-plans", http.StatusAccepted, relocationRefusals, c.createRelocationPlan)
+	jsonRoute(r, http.MethodGet, "/libraries/{libraryId}/relocation-plans/latest", http.StatusOK, relocationRefusals, c.latestRelocationPlan)
+	jsonRoute(r, http.MethodGet, "/libraries/{libraryId}/relocation-restoration", http.StatusOK, relocationRefusals, c.getRelocationRestoration)
+	jsonRoute(r, http.MethodPost, "/libraries/{libraryId}/relocation-restoration/checks", http.StatusAccepted, relocationRefusals, c.createRestorationCheck)
+	jsonBodyRoute(r, http.MethodPost, "/libraries/{libraryId}/relocation-restoration/release", http.StatusAccepted, relocationRefusals, c.releaseRelocationProtection)
+	jsonRoute(r, http.MethodGet, "/relocation-plans/{planId}", http.StatusOK, relocationRefusals, c.getRelocationPlan)
+	jsonRoute(r, http.MethodGet, "/relocation-plans/{planId}/details", http.StatusOK, relocationRefusals, c.relocationDetails)
+	jsonBodyRoute(r, http.MethodPost, "/relocation-plans/{planId}/commit", http.StatusAccepted, relocationRefusals, c.commitRelocationPlan)
+	jsonRoute(r, http.MethodGet, "/relocation-operations/{operationId}", http.StatusOK, relocationRefusals, c.getRelocationOperation)
 }
 
-func (c *relocationHTTP) getRelocationOperation(w http.ResponseWriter, r *http.Request) {
-	id, err := parseID(r, "operationId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid operation ID")
-		return
-	}
-	op, err := c.relocation.Operation(r.Context(), id)
-	if err != nil {
-		writeRelocationError(w, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, op)
-}
-
-func (c *relocationHTTP) createRelocationPlan(w http.ResponseWriter, r *http.Request) {
+func (c *relocationHTTP) relocationSourceRoots(r *http.Request) (RelocationSourceRoots, error) {
 	id, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, 400, "Invalid library ID")
-		return
+		return RelocationSourceRoots{}, err
 	}
-	var request struct {
-		SourceRoot string `json:"source_root"`
-		TargetRoot string `json:"target_root"`
-	}
-	if err = json.NewDecoder(r.Body).Decode(&request); err != nil || request.TargetRoot == "" {
-		jsonError(w, 400, "Target root required")
-		return
-	}
-	plan, err := c.moves.Preview(r.Context(), id, request.SourceRoot, request.TargetRoot)
+	return c.relocation.SourceRoots(r.Context(), id)
+}
+
+// RelocationCheckInput is what a relocation check maps: from the source root (the library's root
+// when empty) to the target root.
+type RelocationCheckInput struct {
+	SourceRoot string `json:"source_root"`
+	TargetRoot string `json:"target_root"`
+}
+
+func (c *relocationHTTP) createRelocationPlan(r *http.Request, in RelocationCheckInput) (RelocationPlan, error) {
+	id, err := parseID(r, "libraryId")
 	if err != nil {
-		writeRelocationError(w, err)
-		return
+		return RelocationPlan{}, err
 	}
-	jsonResponse(w, http.StatusAccepted, plan)
+	if in.TargetRoot == "" {
+		return RelocationPlan{}, errRelocationTargetRequired
+	}
+	plan, err := c.moves.Preview(r.Context(), id, in.SourceRoot, in.TargetRoot)
+	if err != nil {
+		return RelocationPlan{}, taskLaunchError(err)
+	}
+	return relocationPlanOf(plan), nil
 }
 
-func writeRelocationError(w http.ResponseWriter, err error) {
-	if errors.Is(err, relocating.ErrCheckQueued) {
-		jsonResponse(w, 409, map[string]string{"code": "relocation_check_queued", "error": "A relocation check is already queued"})
-		return
-	}
-	if errors.Is(err, relocating.ErrConflict) {
-		jsonResponse(w, 409, map[string]string{"code": "relocation_conflict", "error": "Related library work or access must finish before confirmation"})
-		return
-	}
-	if errors.Is(err, relocating.ErrRestorationCheckNotFound) {
-		jsonError(w, 404, "Check not found")
-		return
-	}
-
-	if errors.Is(err, relocation.ErrStalePlan) {
-		jsonResponse(w, http.StatusConflict, map[string]string{"code": "relocation_stale_plan", "error": "Facts changed. Recheck before confirming."})
-		return
-	}
-	if errors.Is(err, relocation.ErrAnomaliesRequireConfirmation) {
-		jsonResponse(w, http.StatusConflict, map[string]string{"code": "relocation_anomalies_require_confirmation", "error": "Explicitly accept the anomalies in this plan"})
-		return
-	}
-	if errors.Is(err, relocation.ErrPlanNotReady) {
-		jsonResponse(w, http.StatusConflict, map[string]string{"code": "relocation_plan_not_ready", "error": "Recheck this relocation plan before confirming"})
-		return
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		jsonError(w, http.StatusNotFound, "Relocation plan or library not found")
-		return
-	}
-	if errors.Is(err, errLibraryUnavailable) {
-		writeLibraryUnavailable(w)
-		return
-	}
-	jsonResponse(w, http.StatusInternalServerError, map[string]string{"code": "relocation_persistence_failed", "error": "Unable to read or persist relocation plan"})
+// RelocationConfirmation confirms a checked relocation; accept_anomalies accepts the file anomalies
+// the check reported.
+type RelocationConfirmation struct {
+	AcceptAnomalies bool `json:"accept_anomalies"`
 }
 
-func (c *relocationHTTP) reconcileRelocationPlan(ctx context.Context, plan RelocationPlan) (RelocationPlan, error) {
-	return c.moves.ReconcilePlan(ctx, plan)
-}
-
-func (c *relocationHTTP) getRelocationPlan(w http.ResponseWriter, r *http.Request) {
+func (c *relocationHTTP) commitRelocationPlan(r *http.Request, in RelocationConfirmation) (RelocationOperation, error) {
 	id, err := parseID(r, "planId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid plan ID")
-		return
+		return RelocationOperation{}, err
+	}
+	op, err := c.moves.Confirm(r.Context(), id, in.AcceptAnomalies)
+	if err != nil {
+		return RelocationOperation{}, taskLaunchError(err)
+	}
+	return op, nil
+}
+
+func (c *relocationHTTP) getRelocationOperation(r *http.Request) (RelocationOperation, error) {
+	id, err := parseID(r, "operationId")
+	if err != nil {
+		return RelocationOperation{}, err
+	}
+	return c.relocation.Operation(r.Context(), id)
+}
+
+// reconciledPlan is plan with a check whose run already ended recorded as ended.
+func (c *relocationHTTP) reconciledPlan(ctx context.Context, plan relocation.RelocationPlan) (RelocationPlan, error) {
+	plan, err := c.moves.ReconcilePlan(ctx, plan)
+	if err != nil {
+		return RelocationPlan{}, err
+	}
+	return relocationPlanOf(plan), nil
+}
+
+func (c *relocationHTTP) getRelocationPlan(r *http.Request) (RelocationPlan, error) {
+	id, err := parseID(r, "planId")
+	if err != nil {
+		return RelocationPlan{}, err
 	}
 	plan, err := c.relocation.Get(r.Context(), id)
 	if err != nil {
-		writeRelocationError(w, err)
-		return
+		return RelocationPlan{}, err
 	}
-	plan, err = c.reconcileRelocationPlan(r.Context(), plan)
-	if err != nil {
-		writeRelocationError(w, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, plan)
+	return c.reconciledPlan(r.Context(), plan)
 }
 
-func (c *relocationHTTP) latestRelocationPlan(w http.ResponseWriter, r *http.Request) {
+func (c *relocationHTTP) latestRelocationPlan(r *http.Request) (RelocationPlan, error) {
 	id, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return RelocationPlan{}, err
 	}
 	plan, err := c.relocation.Latest(r.Context(), id)
 	if err != nil {
-		writeRelocationError(w, err)
-		return
+		return RelocationPlan{}, err
 	}
-	plan, err = c.reconcileRelocationPlan(r.Context(), plan)
-	if err != nil {
-		writeRelocationError(w, err)
-		return
-	}
-	jsonResponse(w, http.StatusOK, plan)
+	return c.reconciledPlan(r.Context(), plan)
 }
 
-func (c *relocationHTTP) relocationDetails(w http.ResponseWriter, r *http.Request) {
+// relocationDetails pages a check's details of one kind (blocker, anomaly, mapping or policy; every
+// kind when left out), limit (1 to relocation.MaxDetailsPage, 50 when left out) at a time.
+func (c *relocationHTTP) relocationDetails(r *http.Request) (RelocationDetails, error) {
 	id, err := parseID(r, "planId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid plan ID")
-		return
+		return RelocationDetails{}, err
 	}
-	kind := r.URL.Query().Get("kind")
-	if kind != "" && kind != "blocker" && kind != "anomaly" && kind != "mapping" && kind != "policy" {
-		jsonError(w, http.StatusBadRequest, "Invalid detail category")
-		return
-	}
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 {
-		limit = 50
-	}
-	page, err := c.relocation.Details(r.Context(), id, kind, offset, limit)
+	kind, err := parseQueryChoice(r, "kind", relocation.DetailKinds()...)
 	if err != nil {
-		writeRelocationError(w, err)
-		return
+		return RelocationDetails{}, err
 	}
-	jsonResponse(w, http.StatusOK, page)
+	offset, err := parseQueryInt(r, "offset", 0, 0, math.MaxInt32)
+	if err != nil {
+		return RelocationDetails{}, err
+	}
+	limit, err := parseQueryInt(r, "limit", 50, 1, relocation.MaxDetailsPage)
+	if err != nil {
+		return RelocationDetails{}, err
+	}
+	return c.relocation.Details(r.Context(), id, string(kind), offset, limit)
 }

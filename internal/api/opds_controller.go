@@ -760,7 +760,7 @@ func (c *ReaderHTTP) opdsSmartCollectionSeries(w http.ResponseWriter, r *http.Re
 	}
 	filter, err := c.getSmartFilterByID(r, filterID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, organize.ErrSmartFilterNotFound) {
 			http.Error(w, "Smart collection not found", http.StatusNotFound)
 			return
 		}
@@ -1027,7 +1027,7 @@ func (c *ReaderHTTP) opdsSeriesBooks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *ReaderHTTP) opdsStreamPageImage(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
+	bookID, err := rawPathID(r, "bookId")
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid book ID")
 		return

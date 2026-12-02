@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"time"
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/application/identification"
@@ -63,7 +64,10 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 	stats := dashboard.New()
 	reader := api.NewReaderCapabilities(store, app.Relations, app.Proposals, app.Engine, func() { stats.InvalidateVolatile("reading") })
 	delegatedService := delegated.NewWithDiscoveryAndRuns(delegated.NewSQLStore(store.DB()), content, app.Engine, delegated.RunAccess{Engine: app.Engine, Scans: app.Scans, Libraries: store})
-	enrichmentService := enrichment.New(store.DB(), func() { effects.InvalidateStats("metadata_enrichment"); effects.Publish("refresh") }).WithCovers(enrichment.CoverAccess{Images: delegatedService, Config: cfg.Snapshot}).WithCleanup(enrichment.CleanupAccess{Delegated: delegatedService, Start: app.Runs.Start}).WithRelations(app.Relations.Changed).WithIdentifiedSources(identification.SourceEvidence).WithOwnerConfirmed(identification.OwnerConfirmed)
+	enrichmentService := enrichment.New(store.DB(), func(change application.Refresh) {
+		effects.InvalidateStats("metadata_enrichment")
+		effects.Publish(change)
+	}).WithCovers(enrichment.CoverAccess{Images: delegatedService, Config: cfg.Snapshot}).WithCleanup(enrichment.CleanupAccess{Delegated: delegatedService, Start: app.Runs.Start}).WithRelations(app.Relations.Changed).WithIdentifiedSources(identification.SourceEvidence).WithOwnerConfirmed(identification.OwnerConfirmed)
 	clock := options.Clock
 	if clock == nil {
 		clock = time.Now
@@ -86,7 +90,7 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 		Organization: api.OrganizationDependencies{
 			Relations: app.Relations, Proposals: app.Proposals, ProposalQueue: app.Proposals,
 			Collections: organize.NewCollections(store), Shelves: organize.NewSmartCollections(store), ReadingLists: organize.NewReadingLists(store),
-			Grouping: organize.NewAIGrouping(store, func() { effects.Publish("refresh") }), GroupingQueries: store, Series: store, StaticCollections: store,
+			Grouping: organize.NewAIGrouping(store, func() { effects.Publish(groupingApplied) }), GroupingQueries: store, Series: store, StaticCollections: store,
 			Metadata: seriesediting.New(seriesediting.NewSQLStore(store)), Selection: seriesediting.NewSelection(seriesediting.NewSQLStore(store), func() { effects.InvalidateStats("bulk_edit") }),
 			UnmatchedCount: store.CountUnmatchedKOReaderProgress, KOReaderEnabled: func() bool { return cfg.Snapshot().KOReader.Enabled }, Publish: effects.Publish,
 		},
@@ -100,6 +104,10 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 	}
 	return &Process{Application: app, HTTP: host}, nil
 }
+
+// groupingApplied is the refresh an applied AI grouping announces. Applying knows only the review
+// and its collections, so it names the pages listing those rather than a library.
+var groupingApplied = application.Refresh{Areas: []application.RefreshArea{application.RefreshCollections, application.RefreshReviews}}
 
 // recheckAddedBooks hands the books a scan added to the identification check. The check only
 // reads local state; its failure is logged and never reaches the scan.

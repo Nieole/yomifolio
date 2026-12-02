@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守阅读清单右栏的世代号：慢网下连点两个清单时，先发的响应后到，不能盖掉用户已经切过去的
+ * 守阅读清单右栏的最新者胜：慢网下连点两个清单时，先发的响应后到，不能盖掉用户已经切过去的
  * 那一个——否则标题写着新清单，底下列的却是上一个清单的系列。失败路径同理：取不到成员要落到
  * 空列表加一条报错，不能把上一个清单的系列原样留在那儿冒充新清单的成员。
  */
@@ -15,30 +15,18 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { REQUEST_TIMEOUT_MS } from '../api/http';
 import { fetchStub, hang, jsonResponse, networkError, responseHandled, type StubHandler } from '../test/fetchStub';
+import { readingList, readingListItem } from '../test/fixtures';
 import ReadingLists from './ReadingLists';
 
 const mocks = vi.hoisted(() => ({ isAdmin: false }));
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.isAdmin }) }));
 
-const LIST_A = { id: 1, name: '清单甲', description: '', item_count: 1 };
-const LIST_B = { id: 2, name: '清单乙', description: '', item_count: 1 };
+const LIST_A = readingList(1, { name: '清单甲' });
+const LIST_B = readingList(2, { name: '清单乙' });
 
 function item(id: number, seriesName: string) {
-  return {
-    id,
-    reading_list_id: id,
-    series_id: id * 10,
-    series_name: seriesName,
-    series_title: '',
-    book_count: 1,
-    cover_path: '',
-    next_book_id: 0,
-    note: '',
-    read_books: 0,
-    completed_books: 0,
-    total_books: 1,
-  };
+  return readingListItem(id, id * 10, { reading_list_id: id, series_name: seriesName });
 }
 
 afterEach(() => {
@@ -205,5 +193,27 @@ describe('阅读清单的系列搜索', () => {
     expect(first.query.get('q')).toBe('孤');
     expect(first.signal?.aborted).toBe(true);
     expect(screen.queryByText(zhCN['readingLists.toast.searchFailed'])).toBeNull();
+  });
+
+  it('被打断的旧搜索静默放弃，新搜索真正超时才提示，且只提示一次', async () => {
+    const stub = stubSearchPage().on('GET', '/api/search', hang());
+    const input = await searchBox();
+
+    vi.useFakeTimers();
+    fireEvent.change(input, { target: { value: '孤' } });
+    fireEvent.change(input, { target: { value: '孤独' } });
+    // 打断本身不提示：新词的请求还没到点之前，页面上没有失败提示。
+    await act(async () => { await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1); });
+    expect(screen.queryByText(zhCN['readingLists.toast.searchFailed'])).toBeNull();
+    // 新词的请求到点按失败提示；被打断的那次不跟着再报一次。
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    vi.useRealTimers();
+
+    expect(await screen.findAllByText(zhCN['readingLists.toast.searchFailed'])).toHaveLength(1);
+    const [interrupted, timedOut] = stub.requests('GET', '/api/search');
+    expect(interrupted.query.get('q')).toBe('孤');
+    expect(interrupted.signal?.aborted).toBe(true);
+    expect(timedOut.query.get('q')).toBe('孤独');
+    expect(timedOut.signal?.aborted).toBe(true);
   });
 });

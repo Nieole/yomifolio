@@ -5,7 +5,7 @@
 package api
 
 import (
-	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,62 +13,95 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"yomifolio/internal/database"
+	"github.com/go-chi/chi/v5"
 )
 
+// mountBookRemoval serves the duplicates panel inside the shared /api/books subrouter: books with the
+// same bytes, and removing the ones the administrator picks.
+func (c *removalHTTP) mountBookRemoval(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/duplicates", http.StatusOK, seriesEditRefusals, c.getDuplicateBooks)
+	jsonBodyRoute(r, http.MethodPost, "/remove", http.StatusOK, seriesEditRefusals, c.removeBooks)
+}
+
+// DuplicateGroups are the books whose files have the same hash, one group per hash.
+type DuplicateGroups struct {
+	Groups []DuplicateGroup `json:"groups"`
+}
+
+// DuplicateGroup is the books sharing one file hash, by ID.
+type DuplicateGroup struct {
+	FileHash string          `json:"file_hash"`
+	Books    []DuplicateBook `json:"books"`
+}
+
+// DuplicateBook is one copy as the administrator weighs which to keep: where it is on the server, how
+// big it is and which series holds it.
+type DuplicateBook struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	PageCount  int64  `json:"page_count"`
+	FileHash   string `json:"file_hash"`
+	SeriesID   int64  `json:"series_id"`
+	SeriesName string `json:"series_name"`
+}
+
+// BookRemovalRequest names the books to remove; move_to_trash moves their files into the trash
+// directory beside the database first.
+type BookRemovalRequest struct {
+	BookIDs     []int64 `json:"book_ids"`
+	MoveToTrash bool    `json:"move_to_trash"`
+}
+
+// BookRemoval counts what a removal did: records removed, files moved to the trash, and books it could
+// not remove (gone already, or a file that would not move).
+type BookRemoval struct {
+	Removed int `json:"removed"`
+	Trashed int `json:"trashed"`
+	Failed  int `json:"failed"`
+}
+
 // getDuplicateBooks 返回按 file_hash 分组的重复书籍。
-func (c *removalHTTP) getDuplicateBooks(w http.ResponseWriter, r *http.Request) {
+func (c *removalHTTP) getDuplicateBooks(r *http.Request) (DuplicateGroups, error) {
 	rows, err := c.store.FindDuplicateBooks(r.Context())
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to find duplicates")
-		return
-	}
-	type dupGroup struct {
-		FileHash string                      `json:"file_hash"`
-		Books    []database.DuplicateBookRow `json:"books"`
+		return DuplicateGroups{}, err
 	}
 	groupIndex := make(map[string]int)
-	groups := make([]dupGroup, 0)
+	groups := make([]DuplicateGroup, 0)
 	for _, row := range rows {
 		idx, ok := groupIndex[row.FileHash]
 		if !ok {
 			idx = len(groups)
 			groupIndex[row.FileHash] = idx
-			groups = append(groups, dupGroup{FileHash: row.FileHash})
+			groups = append(groups, DuplicateGroup{FileHash: row.FileHash})
 		}
-		groups[idx].Books = append(groups[idx].Books, row)
+		groups[idx].Books = append(groups[idx].Books, DuplicateBook{
+			ID: row.ID, Name: row.Name, Path: row.Path, Size: row.Size, PageCount: row.PageCount,
+			FileHash: row.FileHash, SeriesID: row.SeriesID, SeriesName: row.SeriesName,
+		})
 	}
-	jsonResponse(w, http.StatusOK, map[string]interface{}{"groups": groups})
+	return DuplicateGroups{Groups: groups}, nil
 }
 
 // removeBooks 从库中移除选中书籍（删除数据库记录）。move_to_trash 为真时先把原文件移入回收站目录。
-func (c *removalHTTP) removeBooks(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		BookIDs     []int64 `json:"book_ids"`
-		MoveToTrash bool    `json:"move_to_trash"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
+func (c *removalHTTP) removeBooks(r *http.Request, req BookRemovalRequest) (BookRemoval, error) {
+	ctx := r.Context()
 	if len(req.BookIDs) == 0 {
-		jsonResponse(w, http.StatusOK, map[string]interface{}{"removed": 0})
-		return
+		return BookRemoval{}, nil
 	}
 
 	// Acquire all affected libraries before changing any book, then reload paths below.
 	held := map[int64]bool{}
 	for _, id := range req.BookIDs {
-		book, err := c.store.GetBook(r.Context(), id)
+		book, err := c.store.GetBook(ctx, id)
+		if err != nil || held[book.LibraryID] {
+			continue
+		}
+		release, err := c.engine.AcquireLibraryRead(book.LibraryID)
 		if err != nil {
-			continue
-		}
-		if held[book.LibraryID] {
-			continue
-		}
-		release, ok := c.guardLibraryRead(w, book.LibraryID)
-		if !ok {
-			return
+			return BookRemoval{}, err
 		}
 		defer release()
 		held[book.LibraryID] = true
@@ -78,48 +111,47 @@ func (c *removalHTTP) removeBooks(w http.ResponseWriter, r *http.Request) {
 	if req.MoveToTrash {
 		trashDir = filepath.Join(filepath.Dir(c.databasePath()), "trash")
 		if err := os.MkdirAll(trashDir, 0o755); err != nil {
-			jsonError(w, http.StatusInternalServerError, "Failed to prepare trash directory")
-			return
+			return BookRemoval{}, fmt.Errorf("prepare trash directory: %w", err)
 		}
 	}
 
-	removed, trashed, failed := 0, 0, 0
+	var outcome BookRemoval
 	// 记录受影响的系列：删除会改变系列组成，而 series.book_count/total_pages 与每用户的
 	// user_series_progress 都是派生数据，不重算就会长期偏差（进度条与「已完成」计数出错）。
 	// 按系列去重后统一刷新，避免同系列被重复触发 N 次全量重算。
 	affectedSeries := make(map[int64]struct{})
 	for _, id := range req.BookIDs {
-		book, err := c.store.GetBook(r.Context(), id)
+		book, err := c.store.GetBook(ctx, id)
 		if err != nil {
-			failed++
+			outcome.Failed++
 			continue
 		}
 		if req.MoveToTrash && trashDir != "" {
 			if err := moveFileToTrash(book.Path, trashDir, id); err != nil {
 				// 移动失败即不删记录，避免留下孤儿文件与不一致状态。
-				slog.Warn("move book file to trash failed", "book_id", id, "path", book.Path, "error", err)
-				failed++
+				slog.WarnContext(ctx, "move book file to trash failed", "book_id", id, "path", book.Path, "error", err)
+				outcome.Failed++
 				continue
 			}
-			trashed++
+			outcome.Trashed++
 		}
-		if err := c.store.DeleteBook(r.Context(), id); err != nil {
-			slog.Error("delete book record failed", "book_id", id, "error", err)
-			failed++
+		if err := c.store.DeleteBook(ctx, id); err != nil {
+			slog.ErrorContext(ctx, "delete book record failed", "book_id", id, "error", err)
+			outcome.Failed++
 			continue
 		}
 		affectedSeries[book.SeriesID] = struct{}{}
-		removed++
+		outcome.Removed++
 	}
 
 	for seriesID := range affectedSeries {
-		if err := c.store.RefreshSeriesDerivedData(r.Context(), seriesID); err != nil {
-			slog.Warn("refresh series derived data after removal failed", "series_id", seriesID, "error", err)
+		if err := c.store.RefreshSeriesDerivedData(ctx, seriesID); err != nil {
+			slog.WarnContext(ctx, "refresh series derived data after removal failed", "series_id", seriesID, "error", err)
 		}
 	}
 
 	c.invalidateDashboardStatsCache("dedup_remove")
-	jsonResponse(w, http.StatusOK, map[string]interface{}{"removed": removed, "trashed": trashed, "failed": failed})
+	return outcome, nil
 }
 
 // moveFileToTrash 把文件移入回收站目录（文件名前缀 book ID 避免碰撞）；跨盘 rename 失败时回退复制+删除。

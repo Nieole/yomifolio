@@ -1,13 +1,13 @@
 package api
 
 import (
-	"bytes"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 
 	"yomifolio/internal/metadata"
@@ -85,8 +85,7 @@ func TestSeriesMetadataSourcesComposeWithoutChangingIdentity(t *testing.T) {
 	}
 	assertContent("Manual", "Manual summary", "", []string{"Manual", "Shared"}, []string{"Manual Author"})
 	assertChanged()
-	rec := httptest.NewRecorder()
-	c.organizationHTTP.bulkEditSeries(rec, httptest.NewRequest(http.MethodPost, "/api/series/bulk-edit", bytes.NewBufferString(fmt.Sprintf(`{"series_ids":[%d],"add_tags":["Bulk"],"remove_tags":["Shared"],"status":"completed"}`, series.ID))))
+	rec := adminRoutesOf(t, c).do(http.MethodPost, "/api/series/bulk-edit", "", fmt.Sprintf(`{"series_ids":[%d],"add_tags":["Bulk"],"remove_tags":["Shared"],"status":"completed"}`, series.ID))
 	if rec.Code != 200 {
 		t.Fatalf("bulk: %d %s", rec.Code, rec.Body.String())
 	}
@@ -179,17 +178,14 @@ func TestGlobalTagMaintenanceInvalidatesMetadataFingerprint(t *testing.T) {
 		ids[tag.Name] = tag.ID
 	}
 	for _, step := range []struct {
-		handler http.HandlerFunc
-		id      int64
-		body    string
+		method, path, body string
 	}{
-		{c.catalogue.renameTag, ids["Source"], `{"name":"Renamed"}`},
-		{c.catalogue.mergeTag, ids["Source"], fmt.Sprintf(`{"target_id":%d}`, ids["Target"])},
-		{c.catalogue.deleteTag, ids["Target"], ""},
+		{http.MethodPatch, "/api/tags/" + strconv.FormatInt(ids["Source"], 10), `{"name":"Renamed"}`},
+		{http.MethodPost, "/api/tags/" + strconv.FormatInt(ids["Source"], 10) + "/merge", fmt.Sprintf(`{"target_id":%d}`, ids["Target"])},
+		{http.MethodDelete, "/api/tags/" + strconv.FormatInt(ids["Target"], 10), ""},
 	} {
 		before := seriesMetadataVersionOf(t, c, series.ID)
-		rec := httptest.NewRecorder()
-		step.handler(rec, requestWithRouteParam(http.MethodPost, "/tags", []byte(step.body), "tagId", strconv.FormatInt(step.id, 10)))
+		rec := c.serveAsAdmin(t, httptest.NewRequest(step.method, step.path, strings.NewReader(step.body)))
 		if rec.Code != 200 {
 			t.Fatalf("tag maintenance: %d %s", rec.Code, rec.Body.String())
 		}

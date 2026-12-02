@@ -8,11 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { fetchStub, jsonResponse } from '../../../test/fetchStub';
-import type { SeriesFailedTask } from '../types';
 import { useSeriesFailedTasks } from './useSeriesFailedTasks';
 
-const STILL_FAILING: SeriesFailedTask = {
-  task_id: 12, key: 'scan_series_4', type: 'scan_series', message: '扫描失败', retryable: true, updated_at: '2026-01-01T00:00:00Z',
+const STILL_FAILING = {
+  run_id: 31, task_id: 12, type: 'scan_series', message: '扫描失败', retryable: true, updated_at: '2026-01-01T00:00:00Z',
 };
 
 function setup() {

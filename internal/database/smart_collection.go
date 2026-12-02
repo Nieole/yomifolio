@@ -19,7 +19,7 @@ type SmartCollectionFilter struct {
 	MaxProgress     *float64
 	AddedWithinDays *int
 	ReadState       string
-	SortByField     string
+	SortByField     SeriesSortField
 	SortDir         string
 	// UserID>0 时进度来源为该用户的 user_series_progress（多用户）；0 表示全局 series_stats。
 	UserID int64
@@ -151,12 +151,12 @@ func buildSmartCollectionBaseQuery(filter SmartCollectionFilter) (string, []any)
 		query += " AND s.created_at >= datetime('now', ?)"
 		args = append(args, fmt.Sprintf("-%d days", *filter.AddedWithinDays))
 	}
-	switch strings.TrimSpace(filter.ReadState) {
-	case "unread":
+	switch SeriesReadState(strings.TrimSpace(filter.ReadState)) {
+	case ReadStateUnread:
 		query += " AND COALESCE(ss.read_book_count, 0) = 0"
-	case "reading":
+	case ReadStateReading:
 		query += " AND COALESCE(ss.read_book_count, 0) > 0 AND COALESCE(ss.completed_book_count, 0) < s.book_count"
-	case "completed":
+	case ReadStateCompleted:
 		// 用 >= 与常规库列表(buildSeriesSearchQuery)、续读续集查询保持一致——completed_book_count 可能因
 		// 统计口径短暂 > book_count，用 = 会漏掉这些其实已读完的系列。
 		query += " AND s.book_count > 0 AND COALESCE(ss.completed_book_count, 0) >= s.book_count"
@@ -165,7 +165,7 @@ func buildSmartCollectionBaseQuery(filter SmartCollectionFilter) (string, []any)
 }
 
 func smartCollectionOrderClause(filter SmartCollectionFilter) string {
-	field := strings.TrimSpace(filter.SortByField)
+	field := SeriesSortField(strings.TrimSpace(string(filter.SortByField)))
 	dir := strings.ToUpper(strings.TrimSpace(filter.SortDir))
 	if dir != "ASC" && dir != "DESC" {
 		dir = "ASC"
@@ -174,21 +174,21 @@ func smartCollectionOrderClause(filter SmartCollectionFilter) string {
 	// 行序不再由查询计划决定，页与页之间不会重复或漏掉条目。与主列表
 	// seriesSearchOffsetOrderClause 同一惯例——tie-break 跟随最后一个内容键的方向。
 	switch field {
-	case "rating":
+	case SortByRating:
 		return fmt.Sprintf("s.rating %s, s.name ASC, s.id ASC", dir)
-	case "books":
+	case SortByBooks:
 		return fmt.Sprintf("s.book_count %s, s.name ASC, s.id ASC", dir)
-	case "volumes":
+	case SortByVolumes:
 		return fmt.Sprintf("s.volume_count %s, s.name ASC, s.id ASC", dir)
-	case "pages":
+	case SortByPages:
 		return fmt.Sprintf("s.total_pages %s, s.name ASC, s.id ASC", dir)
-	case "read":
+	case SortByRead:
 		return fmt.Sprintf("read_count %s, s.name ASC, s.id ASC", dir)
-	case "created":
+	case SortByCreated:
 		return fmt.Sprintf("s.created_at %s, s.name ASC, s.id ASC", dir)
-	case "updated":
+	case SortByUpdated:
 		return fmt.Sprintf("s.updated_at %s, s.name ASC, s.id ASC", dir)
-	case "favorite":
+	case SortByFavorite:
 		return fmt.Sprintf("s.is_favorite %s, s.name ASC, s.id ASC", dir)
 	default:
 		return fmt.Sprintf("s.name %s, s.id %s", dir, dir)

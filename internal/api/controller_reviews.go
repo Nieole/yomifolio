@@ -4,85 +4,60 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 	"time"
-
-	"yomifolio/internal/seriesreview"
 )
 
-type seriesReviewResponse struct {
+// SeriesReviewView is this reader's own rating and review of a series; exists is false, rating
+// null and review empty while they have written none.
+type SeriesReviewView struct {
 	Exists    bool       `json:"exists"`
 	Rating    *float64   `json:"rating"`
 	Review    string     `json:"review"`
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at"`
 }
 
-func (c *ReaderHTTP) getSeriesReview(w http.ResponseWriter, r *http.Request) {
+// SeriesReviewInput is the rating and review a reader saves; both empty deletes the review.
+type SeriesReviewInput struct {
+	Rating *float64 `json:"rating"`
+	Review string   `json:"review"`
+}
+
+func (c *ReaderHTTP) getSeriesReview(r *http.Request) (SeriesReviewView, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
+		return SeriesReviewView{}, err
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return SeriesReviewView{}, err
 	}
 	out, err := c.reviews.Get(r.Context(), subject, seriesID)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to load review")
-		return
-	}
-	jsonResponse(w, http.StatusOK, seriesReviewResponse(out))
+	return SeriesReviewView(out), err
 }
 
-func (c *ReaderHTTP) putSeriesReview(w http.ResponseWriter, r *http.Request) {
+func (c *ReaderHTTP) putSeriesReview(r *http.Request, in SeriesReviewInput) (SeriesReviewView, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
-	}
-	var req struct {
-		Rating *float64 `json:"rating"`
-		Review string   `json:"review"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
+		return SeriesReviewView{}, err
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return SeriesReviewView{}, err
 	}
-	out, err := c.reviews.Save(r.Context(), subject, seriesID, req.Rating, req.Review)
-	if errors.Is(err, seriesreview.ErrRating) {
-		jsonError(w, http.StatusBadRequest, apiText(requestLocale(r), "review.rating_range"))
-		return
-	}
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to save review")
-		return
-	}
-	jsonResponse(w, http.StatusOK, seriesReviewResponse(out))
+	out, err := c.reviews.Save(r.Context(), subject, seriesID, in.Rating, in.Review)
+	return SeriesReviewView(out), err
 }
 
-func (c *ReaderHTTP) deleteSeriesReview(w http.ResponseWriter, r *http.Request) {
+// deleteSeriesReview deletes this reader's review and answers it gone.
+func (c *ReaderHTTP) deleteSeriesReview(r *http.Request) (SeriesReviewView, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
+		return SeriesReviewView{}, err
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return SeriesReviewView{}, err
 	}
-	if err := c.reviews.Delete(r.Context(), subject, seriesID); err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to delete review")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
+	return SeriesReviewView{}, c.reviews.Delete(r.Context(), subject, seriesID)
 }

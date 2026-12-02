@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -154,8 +153,7 @@ func TestDeletingABusyLibraryCancelsOnlyLocalRuns(t *testing.T) {
 		seedTask(t, controller.taskEngine, taskSeed{Key: key, Identity: identity, CanCancel: true, CanPause: true})
 	}
 	seedTask(t, controller.taskEngine, taskSeed{Key: coverRunKey(10), Identity: libraryTask("generate_covers", 10, variantSole), CanCancel: true})
-	rec := httptest.NewRecorder()
-	controller.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/9", nil, "libraryId", "9"))
+	rec := signedInRouter(t, controller).send(http.MethodDelete, "/api/libraries/9", nil)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("busy delete HTTP%d: %s", rec.Code, rec.Body.String())
 	}

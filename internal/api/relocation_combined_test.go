@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -72,8 +73,7 @@ func TestRelocationCombinedLegacyRepairProtectionAndPolicyRecovery(t *testing.T)
 			if err = c.admin.persistConfig(&cfg); err != nil {
 				t.Fatal(err)
 			}
-			hintsRec := httptest.NewRecorder()
-			c.families.relocation.relocationSourceRoots(hintsRec, requestWithRouteParam(http.MethodGet, "/sources", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
+			hintsRec := asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/libraries/%d/relocation-source-roots", lib.ID), nil)
 			var hints RelocationSourceRoots
 			if err = json.Unmarshal(hintsRec.Body.Bytes(), &hints); err != nil || hintsRec.Code != http.StatusOK || !hints.RecordsOutsideCurrentRoot {
 				t.Fatalf("legacy repair detection: %d %s %v", hintsRec.Code, hintsRec.Body.String(), err)

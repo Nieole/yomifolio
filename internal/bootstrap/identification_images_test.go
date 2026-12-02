@@ -591,23 +591,20 @@ func TestIdentificationImagesReturnWhatTheyHoldWhenTheCallerLeaves(t *testing.T)
 	}, host)
 	world.web.prefetch("{}")
 	agent := world.web.identificationAgent(world.cfg, 1, []int64{world.library.lib.ID}, []string{"read"})
-	// A disconnect strands the client's idle keep-alives; the call after one drops them first, so
-	// it dials afresh instead of failing on a connection the server already closed.
-	afresh := world.web.server.Client().CloseIdleConnections
 
 	t.Run("local reads", func(t *testing.T) {
 		snapshot := world.cfg.Snapshot()
 		snapshot.Library.IOPolicy.ArchiveOpenConcurrency = 1
 		world.cfg.Replace(&snapshot)
 		pages := &mcp.CallToolParams{Name: "library_get_identification_images", Arguments: map[string]any{"series_id": world.series, "book_id": world.book, "pages": []int{1}}}
-		assertImageRequestRelease(t, agent, world.web.process.Application.Engine, world.cfg.Snapshot(), world.archive, world.library.lib.ID, pages, world.web.server.CloseClientConnections)
+		assertImageRequestRelease(t, agent, world.web.process.Application.Engine, world.cfg.Snapshot(), world.archive, world.library.lib.ID, pages)
 	})
 	for _, mode := range []string{"cancel", "disconnect"} {
 		t.Run("cover download on "+mode, func(t *testing.T) {
 			hold.Clear()
-			afresh()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			ctx, leave := leaving(t, ctx)
 			returned := make(chan struct{})
 			go func() {
 				defer close(returned)
@@ -622,7 +619,7 @@ func TestIdentificationImagesReturnWhatTheyHoldWhenTheCallerLeaves(t *testing.T)
 			if mode == "cancel" {
 				cancel()
 			} else {
-				world.web.server.CloseClientConnections()
+				leave()
 			}
 			gone, _ := hold.LoadOrStore(url, make(chan struct{}))
 			select {
@@ -634,7 +631,6 @@ func TestIdentificationImagesReturnWhatTheyHoldWhenTheCallerLeaves(t *testing.T)
 		})
 	}
 	// Both download slots came back.
-	afresh()
 	call := world.images(agent, map[string]any{"series_id": world.series, "candidate_ids": []string{"bangumi:102", "bangumi:103"}})
 	for _, image := range call.out.Images {
 		if image.Status != "included" {

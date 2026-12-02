@@ -3,10 +3,23 @@
 package api
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
+
+	"yomifolio/internal/application"
+)
+
+// ServerEventName starts every named frame on /api/events: the frame is the name, a colon and
+// the event's JSON payload.
+type ServerEventName string
+
+const (
+	EventRefresh     ServerEventName = "refresh"
+	EventRunSnapshot ServerEventName = "run_snapshot"
+	EventRunLive     ServerEventName = "run_live"
 )
 
 type sseBroker struct {
@@ -89,10 +102,19 @@ func (b *sseBroker) run(done <-chan struct{}) {
 	}
 }
 
-// publish 非阻塞投递一帧所有角色都能看的事件。供 Scanner / FileWatcher 等外部经
-// 载荷带宿主机路径或任务细节的事件必须走 publishAdmin。
+// publish 非阻塞投递一帧所有角色都能看的事件。载荷带宿主机路径或任务细节的事件必须走 publishAdmin。
 func (b *sseBroker) publish(event string) {
 	b.enqueue(sseEvent{data: event})
+}
+
+// publishRefresh 非阻塞投递一帧所有角色都能看的刷新：`refresh:` 加刷新作用域的 JSON。
+func (b *sseBroker) publishRefresh(change application.Refresh) {
+	payload, err := json.Marshal(change)
+	if err != nil {
+		slog.Warn("Failed to marshal a refresh frame", "error", err)
+		return
+	}
+	b.publish(string(EventRefresh) + ":" + string(payload))
 }
 
 // publishAdmin 非阻塞投递一帧只给管理员看的事件（任务快照走这条）。

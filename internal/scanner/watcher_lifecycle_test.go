@@ -83,7 +83,7 @@ func TestStopCancelsAndWaitsForDispatchedWork(t *testing.T) {
 	fw.pendingCleanup[cleanupLibID] = cleanupSchedule{firstEvent: past, lastEvent: past}
 	fw.mu.Unlock()
 
-	fw.Start(nil)
+	fw.Start()
 
 	// 2 秒 ticker，给足余量。
 	for _, c := range []struct {
@@ -155,7 +155,7 @@ func TestStopClosesDispatchBeforeWaiting(t *testing.T) {
 		fw.libs[libPath] = libID
 		fw.pending[libID] = past
 		fw.pendingCleanup[libID] = cleanupSchedule{firstEvent: past, lastEvent: past}
-		fw.dispatchDueLocked(time.Now(), nil)
+		fw.dispatchDueLocked(time.Now())
 		fw.mu.Unlock()
 		fw.inFlight.Wait()
 
@@ -184,7 +184,7 @@ func TestStopClosesDispatchBeforeWaiting(t *testing.T) {
 			fw.mu.Unlock()
 
 			stopWriting := keepWriting(fw, libID)
-			fw.Start(nil)
+			fw.Start()
 			time.Sleep(10 * time.Millisecond)
 			fw.Stop()
 			stopWriting()

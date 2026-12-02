@@ -1,10 +1,10 @@
 /** @vitest-environment jsdom */
 import { beforeEach, afterEach, it, vi, expect } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
-import { fetchStub, jsonResponse, networkError, type FetchStub, type StubReply, type StubRequest } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub, type StubReply, type StubRequest } from '../../test/fetchStub';
 import { SettingsUsersPage } from './SettingsUsersPage';
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: 99, role: 'admin' }, refresh: mocks.refresh }) }));
@@ -56,7 +56,7 @@ it('keeps the original role and shows the server explanation when the command re
 
 it('removes a deleted account using the committed result without reloading the list', async () => {
   stub.on('GET', '/api/users', listOnceThenFail([row]));
-  stub.on('DELETE', '/api/users/1', { status: 'ok' });
+  stub.on('DELETE', '/api/users/1', {});
   setup();
   await screen.findByText('@original');
   fireEvent.click(screen.getByTitle('删除'));
@@ -98,4 +98,22 @@ it('shows the localized fallback when the account list cannot be reached', async
   stub.on('GET', '/api/users', networkError());
   setup();
   expect(await screen.findByText(messages['settingsUsers.loadFailed'])).toBeTruthy();
+});
+
+it('aborts the account list read when the page is left and never reports its late failure', async () => {
+  const late = Promise.withResolvers<Response>();
+  stub.on('GET', '/api/users', () => late.promise);
+  const page = (show: boolean) => <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider>{show ? <SettingsUsersPage /> : null}</ToastProvider></LocaleProvider>;
+  const view = render(page(true));
+  await waitFor(() => expect(stub.requests('GET', '/api/users')).toHaveLength(1));
+
+  const [request] = stub.requests('GET', '/api/users');
+  view.rerender(page(false));
+  await act(async () => {
+    late.resolve(jsonResponse({ error: '迟到的失败' }, { status: 500 }));
+    await responseHandled(request);
+  });
+
+  expect(request.signal?.aborted).toBe(true);
+  expect(screen.queryByText('迟到的失败')).toBeNull();
 });

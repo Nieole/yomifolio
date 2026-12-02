@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { getPagedImages, getScaleClasses, getFilterStyle } from './helpers'
 import type { ImageFilter, Page } from './types'
 
-const page = (n: number): Page => ({ number: n, width: 800, height: 1200 })
+const page = (n: number): Page => ({ number: n })
 
 describe('getPagedImages', () => {
   const pages = [page(1), page(2), page(3), page(4)]

@@ -8,17 +8,17 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 以下位置手写的世代号或计数 ref、`let active`/`cancelled`、两个旧 `useLatestRequest` 的使用，全部改用原语：
+- [x] 以下位置手写的世代号或计数 ref、`let active`/`cancelled`、两个旧 `useLatestRequest` 的使用，全部改用原语：
   - 全局搜索：`useGlobalSearch`；
   - 迁移与恢复：迁移弹窗（含其中 4 处 `let active`）、恢复弹窗、`useRelocationOperation`；
   - 任务中心：`useTaskObservation`（含其中 4 个计数 ref）；
   - 日志页；
   - 设置：MCP 设置页、`useOperationCleanups`、`ConnectionTestingProvider`、`useSettingsMaintenance`、`SettingsEditorProvider`、`KOReaderProvider`。
-- [ ] 全局搜索里的 AbortController、定时器与 `timedOut` 标记删除，改用原语的「超时 / 被打断」归类。
-- [ ] 运行推送与会话恢复的订阅不变，只替换取数部分。
-- [ ] 这些位置为塞刷新水位加的 `exhaustive-deps` 豁免删除。
-- [ ] 调用处照旧直接写 `fetch`。
-- [ ] 现有的任务中心、全局搜索、迁移弹窗测试照旧通过；全局搜索补一条「超时提示、打断静默」的测试。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 全局搜索里的 AbortController、定时器与 `timedOut` 标记删除，改用原语的「超时 / 被打断」归类。
+- [x] 运行推送与会话恢复的订阅不变，只替换取数部分。
+- [x] 这些位置为塞刷新水位加的 `exhaustive-deps` 豁免删除。
+- [x] 调用处照旧直接写 `fetch`。
+- [x] 现有的任务中心、全局搜索、迁移弹窗测试照旧通过；全局搜索补一条「超时提示、打断静默」的测试。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

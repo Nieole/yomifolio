@@ -52,7 +52,7 @@ func TestWatcherRequiresScanAfterEventsArrivingDuringIngestion(t *testing.T) {
 	if err := fw.WatchLibrary(1, root, ""); err != nil {
 		t.Fatal(err)
 	}
-	fw.Start(nil)
+	fw.Start()
 	t.Cleanup(fw.Stop)
 	source.events <- fsnotify.Event{Name: filepath.Join(root, "old.cbz"), Op: fsnotify.Rename}
 	select {

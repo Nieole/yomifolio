@@ -96,7 +96,7 @@ func (c *Service) RebuildThumbnails(trigger task.Trigger) error {
 		FailCode:     "task.msg.rebuild_thumbnails.failed",
 	}
 
-	if err := c.run(systemIdentity("rebuild_thumbnails", ""), trigger, spec, func(ctx context.Context, handle *runhandle.Handle) (task.Result, error) {
+	return c.run(systemIdentity("rebuild_thumbnails", ""), trigger, spec, func(ctx context.Context, handle *runhandle.Handle) (task.Result, error) {
 		c.thumbnails.Begin(handle, 0)
 		defer c.thumbnails.End()
 
@@ -120,11 +120,7 @@ func (c *Service) RebuildThumbnails(trigger task.Trigger) error {
 		}
 		c.effects.WarmStats("rebuild_thumbnails_completed")
 		return task.Result{}, nil
-	}); err != nil {
-		return err
-	}
-	c.effects.Publish("refresh_thumbnails")
-	return nil
+	})
 }
 
 // CleanupThumbnails starts removal of generated thumbnails without retained references.

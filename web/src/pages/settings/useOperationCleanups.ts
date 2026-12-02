@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import type { CleanupResult, Operation } from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { randomId } from '../../utils/randomId';
 
 // The durable cleaned_by link, not a browser cache, is the recovery boundary.
@@ -10,17 +11,22 @@ export function useOperationCleanups(rows: Operation[], failedMessage: string) {
   const known = useRef(new Set<string>());
   const keys = useRef(new Map<string, string>());
   const [refresh, setRefresh] = useState(0);
+  const lookups = useLatestRequest();
   useEffect(() => {
-    let active = true;
+    // 新一轮查找取代上一轮：上一轮迟到的结果不再落地。同一轮里各条各自成败、各自落地。
+    lookups.invalidate();
     const ids = [...new Set(rows.flatMap((row) => row.cleaned_by ? [row.cleaned_by] : []))];
-    void Promise.all(ids.filter((id) => !known.current.has(id)).map(async (id) => {
-      const res = await fetch(`/api/mcp/cleanups/${encodeURIComponent(id)}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as CleanupResult;
-      if (active) { known.current.add(id); setResults((old) => ({ ...old, [id]: data })); }
-    })).catch((err) => { if (active) setError(getApiErrorMessage(err, failedMessage)); });
-    return () => { active = false; };
-  }, [rows, failedMessage, refresh]);
+    for (const id of ids.filter((cleanup) => !known.current.has(cleanup))) {
+      void lookups.follow(async (signal) => {
+        const res = await fetch(`/api/mcp/cleanups/${encodeURIComponent(id)}`, { headers: localeHeaders(), signal });
+        await throwIfNotOk(res);
+        return (await res.json()) as CleanupResult;
+      }, {
+        onSuccess: (data) => { known.current.add(id); setResults((old) => ({ ...old, [id]: data })); },
+        onError: (err) => setError(getApiErrorMessage(err, failedMessage)),
+      });
+    }
+  }, [rows, failedMessage, refresh, lookups]);
   const clean = useCallback(async (row: Operation) => {
     const result = row.cleaned_by ? results[row.cleaned_by] : undefined;
     // An isolated operation must NEVER allocate a new identity, even if lookup failed.

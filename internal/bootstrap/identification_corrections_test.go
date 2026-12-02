@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"yomifolio/internal/api"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
@@ -102,7 +103,7 @@ func TestAgentReplacesItsIdentificationAndKeepsWhatWasChangedSince(t *testing.T)
 	}
 	agent := web.mainLoopAgent(cfg, 1, []int64{library.lib.ID}, []string{delegated.Read, delegated.MetadataWrite})
 	agent.identifyAll("identify", map[int64][]string{id: {"bangumi:1"}})
-	if got := web.series(id); got.Title.String != "错的作品" || got.Summary.String != "Wrong summary" || got.Rating.Float64 != 6 {
+	if got := web.series(id); textOf(got.Title) != "错的作品" || textOf(got.Summary) != "Wrong summary" || numberOf(got.Rating) != 6 {
 		t.Fatalf("identified series %+v", got)
 	}
 	// The owner rates the series by hand after the identification.
@@ -115,7 +116,7 @@ func TestAgentReplacesItsIdentificationAndKeepsWhatWasChangedSince(t *testing.T)
 	// What the wrong entry brought is taken back and filled again from the right one: the
 	// placeholder title is replaced under its lock again. The owner's rating stays.
 	got := web.series(id)
-	if got.Title.String != "对的作品" || got.LockedFields.String != "title" || got.Summary.String != "Right summary" || got.Publisher.String != "Right publisher" || got.Rating.Float64 != 7 {
+	if textOf(got.Title) != "对的作品" || textOf(got.LockedFields) != "title" || textOf(got.Summary) != "Right summary" || textOf(got.Publisher) != "Right publisher" || numberOf(got.Rating) != 7 {
 		t.Fatalf("replaced series %+v", got)
 	}
 	var view struct {
@@ -249,7 +250,7 @@ func TestReplacingOneSourceKeepsTheOthersIdentification(t *testing.T) {
 		t.Fatalf("replacement %+v", result)
 	}
 	// The series reads as if it had been identified with Bangumi 2 and AniList 1 from the start.
-	if got := web.series(id); got.Title.String != "番组 2" || got.Summary.String != "Bangumi summary 2" || got.Publisher.String != "AniList publisher 1" {
+	if got := web.series(id); textOf(got.Title) != "番组 2" || textOf(got.Summary) != "Bangumi summary 2" || textOf(got.Publisher) != "AniList publisher 1" {
 		t.Fatalf("replaced series %+v", got)
 	}
 	got := web.identification(id)
@@ -266,7 +267,7 @@ func TestReplacingOneSourceKeepsTheOthersIdentification(t *testing.T) {
 	if r := agent.retraction(again.RetractionIDs[0]); r.Identification.Retracted.CandidateID != "anilist:1" || !r.changed("publisher") || r.changed("title") {
 		t.Fatalf("second retraction %+v", r)
 	}
-	if got := web.series(id); got.Title.String != "番组 2" || got.Summary.String != "Bangumi summary 2" || got.Publisher.String != "AniList publisher 2" {
+	if got := web.series(id); textOf(got.Title) != "番组 2" || textOf(got.Summary) != "Bangumi summary 2" || textOf(got.Publisher) != "AniList publisher 2" {
 		t.Fatalf("series after the second replacement %+v", got)
 	}
 }
@@ -310,7 +311,7 @@ func TestAgentCorrectsASourceValueAndCanUndoIt(t *testing.T) {
 	if rated := agent.correct("rating", id, "rating", "8.5", "the source rating counts an anime adaptation"); !rated.Accepted {
 		t.Fatalf("rating correction %+v", rated)
 	}
-	if got := web.series(id); got.Publisher.String != "Right Press" || got.Rating.Float64 != 8.5 || got.Summary.String != "Right summary" {
+	if got := web.series(id); textOf(got.Publisher) != "Right Press" || numberOf(got.Rating) != 8.5 || textOf(got.Summary) != "Right summary" {
 		t.Fatalf("corrected series %+v", got)
 	}
 	r := agent.receipt(corrected.OperationID)
@@ -322,7 +323,7 @@ func TestAgentCorrectsASourceValueAndCanUndoIt(t *testing.T) {
 	if run := web.scan(library.lib.ID, false); run.Status != task.StatusCompleted {
 		t.Fatalf("scan %+v", run)
 	}
-	if got := web.series(id); got.Publisher.String != "Right Press" {
+	if got := web.series(id); textOf(got.Publisher) != "Right Press" {
 		t.Fatalf("a scan washed out the correction: %+v", got)
 	}
 
@@ -332,14 +333,14 @@ func TestAgentCorrectsASourceValueAndCanUndoIt(t *testing.T) {
 	if result := agent.call("library_undo_metadata_operation", map[string]any{"request_key": "undo-publisher", "operation_id": corrected.OperationID}, &undone); result.IsError || undone.Outcome != "changed" {
 		t.Fatalf("undo %+v %s", undone, resultText(result))
 	}
-	if got := web.series(id); got.Publisher.String != "Right publisher" {
+	if got := web.series(id); textOf(got.Publisher) != "Right publisher" {
 		t.Fatalf("publisher after undo %+v", got)
 	}
 	writeComicArchive(t, library.lib.Path+"/Title 1/03.cbz", `<ComicInfo><Publisher>ComicInfo publisher</Publisher></ComicInfo>`)
 	if run := web.scan(library.lib.ID, false); run.Status != task.StatusCompleted {
 		t.Fatalf("scan %+v", run)
 	}
-	if got := web.series(id); got.Publisher.String != "Right publisher" {
+	if got := web.series(id); textOf(got.Publisher) != "Right publisher" {
 		t.Fatalf("a scan washed out the restored source value: %+v", got)
 	}
 	if again := agent.correct("publisher-again", id, "publisher", "Right Press", "the colophon names Right Press"); !again.Accepted {
@@ -393,7 +394,7 @@ func TestAgentMayNotCorrectWhatAPersonOrComicInfoOrALockDecided(t *testing.T) {
 		}
 	}
 	before := web.series(series.ID)
-	if before.Publisher.String != "ComicInfo publisher" || before.Status.String != "completed" || before.Title.String != "Monster" || before.Summary.String != "Source summary" {
+	if textOf(before.Publisher) != "ComicInfo publisher" || textOf(before.Status) != "completed" || textOf(before.Title) != "Monster" || textOf(before.Summary) != "Source summary" {
 		t.Fatalf("refused corrections changed the series: %+v", before)
 	}
 
@@ -410,7 +411,7 @@ func TestAgentMayNotCorrectWhatAPersonOrComicInfoOrALockDecided(t *testing.T) {
 	if got := agent.correct("summary", series.ID, "summary", "A better summary", "the source summary spoils the ending"); !got.Accepted {
 		t.Fatalf("correction of a source value %+v", got)
 	}
-	if got := web.series(series.ID); got.Summary.String != "A better summary" {
+	if got := web.series(series.ID); textOf(got.Summary) != "A better summary" {
 		t.Fatalf("corrected summary %+v", got)
 	}
 }
@@ -524,7 +525,7 @@ func TestAgentDisputesItsOwnIdentificationAndTheOwnerSettlesIt(t *testing.T) {
 		identifyVerdict(ids[1], "the Bangumi title equals the directory", "bangumi:2")) {
 		wantResult(t, r, ids[i], true, "identified")
 	}
-	identified := []database.Series{web.series(ids[0]), web.series(ids[1])}
+	identified := []api.SeriesView{web.series(ids[0]), web.series(ids[1])}
 
 	// The agent questions what it identified itself: the series waits for the owner, its fields as
 	// they are, and the agent may no longer replace that identification.

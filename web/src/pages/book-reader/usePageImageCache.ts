@@ -5,7 +5,8 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { isResamplingFilter } from './readerImageSizing';
-import type { ImageFilter, Page, ReaderBookInfo, ReaderImageFormat } from './types';
+import type { ReaderBook } from './readerBook';
+import type { ImageFilter, Page, ReaderImageFormat } from './types';
 
 interface PageImageRequest {
   promise: Promise<string>;
@@ -14,7 +15,7 @@ interface PageImageRequest {
 
 export interface ReaderBookCache {
   pages?: Page[];
-  bookInfo?: ReaderBookInfo;
+  bookInfo?: ReaderBook;
   nextBookId?: number | null;
   // imagesQuery 是这批 Object URL 当初的取图参数；与当前参数不符即整批作废。
   imagesQuery: string;

@@ -16,19 +16,11 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import type { Series } from './types';
+import { seriesListItem, seriesPage } from '../../test/fixtures';
 import { ApplicationSessionScope } from '../../session/ApplicationSessionProvider';
 import LibraryPage from './index';
 
-const CARD_SERIES: Series = {
-  id: 1,
-  name: '测试系列',
-  volume_count: 1,
-  actual_book_count: 1,
-  read_count: 0,
-  total_pages: { Valid: true, Float64: 10 },
-  is_favorite: false,
-};
+const CARD_SERIES = seriesListItem(1, { name: '测试系列', volume_count: 1, book_count: 1, total_pages: 10 });
 
 // 探针消费真的 useAuth，把「鉴权已落地」变成一条可等待的判据：普通用户那侧全是「找不到」，
 // 不等这一步的话，鉴权还没回来时用例就跑完了，任何实现都能通过。
@@ -45,7 +37,7 @@ async function renderPage(role: 'admin' | 'regular') {
     csrf_token: 'csrf',
     user: { id: 1, username: role, role, display_name: role, must_change_password: false },
   };
-  const page = { items: [CARD_SERIES], total: 1, next_cursor: '' };
+  const page = seriesPage([CARD_SERIES]);
   fetchStub()
     .on('GET', /^\/api\//, [])
     .on('POST', /^\/api\//, {})

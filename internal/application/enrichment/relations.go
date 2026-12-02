@@ -105,7 +105,7 @@ func (s *Service) AddRelation(ctx context.Context, actor delegated.Subject, in R
 		return Operation{}, err
 	}
 	if out.Applied {
-		s.relationChanged()
+		s.relationChanged(out)
 	}
 	return out, nil
 }
@@ -189,16 +189,14 @@ func (s *Service) undoRelation(ctx context.Context, tx *sql.Tx, actor delegated.
 		return Operation{}, err
 	}
 	if out.Applied {
-		s.relationChanged()
+		s.relationChanged(out)
 	}
 	return out, nil
 }
 
-func (s *Service) relationChanged() {
+func (s *Service) relationChanged(out Operation) {
 	if s.relationsChanged != nil {
 		s.relationsChanged()
 	}
-	if s.publish != nil {
-		s.publish()
-	}
+	s.Publish(seriesChanged(out))
 }

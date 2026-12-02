@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"testing"
 	"time"
+	"yomifolio/internal/application/diskjobs"
 
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
@@ -38,13 +39,13 @@ type externalTaskStore struct {
 // 键由生产的启动点自己拼（带着会话 id），身份也在那里显式声明——两样并排放着，反解不出来。
 // 契约上不再有键（ADR 0007），装置的取数因此按身份走，见 task_seed_test.go 的登记表。
 func externalScanKey(libraryID int64, sessionID string) string {
-	key := externalLibraryScanTaskKey(libraryID, sessionID)
+	key := diskjobs.ExternalScanKey(libraryID, sessionID)
 	rememberTaskKey(key, libraryTask("scan_external_library", libraryID, variantSole))
 	return key
 }
 
 func externalTransferKey(libraryID int64, sessionID string) string {
-	key := externalLibraryTransferTaskKey(libraryID, sessionID)
+	key := diskjobs.ExternalTransferKey(libraryID, sessionID)
 	rememberTaskKey(key, libraryTask("transfer_external_library", libraryID, variantSole))
 	return key
 }

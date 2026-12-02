@@ -11,7 +11,9 @@ import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
-import { useSeriesContext } from '../pages/series-detail/hooks/useSeriesContext';
+import { useSeriesContext } from '../features/series-context/useSeriesContext';
+import { readMarkResult, seriesContext } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import type { PropsWithChildren } from 'react';
 class Source {
   static current: Source;
@@ -25,10 +27,9 @@ it('publishes known partial reading commits and retains the retry identity', asy
   vi.stubGlobal('EventSource', Source);
   // 状态探测答不出。
   const stub = fetchStub().on('GET', '/api/auth/status', () => { throw new SyntaxError('no status'); });
-  stub.on('POST', '/api/books/bulk-progress', () => jsonResponse(
-    { committed_book_ids: [7], updated: 1, warnings: 0 },
-    { status: stub.requests('POST', '/api/books/bulk-progress').length === 1 ? 500 : 200 },
-  ));
+  stub.on('POST', '/api/books/bulk-progress', () => (stub.requests('POST', '/api/books/bulk-progress').length === 1
+    ? jsonResponse(refusal('read_marks_incomplete', '标记阅读状态没有全部完成', { committed_book_ids: [7] }), { status: 500 })
+    : readMarkResult([7])));
   const bodies = () => stub.requests('POST', '/api/books/bulk-progress').map(req => req.body);
   const view = renderHook(() => ({ mutation: useReadStateMutation(), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   await act(async () => {
@@ -47,12 +48,12 @@ it('reading commits survive a failed detail refresh without reporting a failed w
   // 状态探测与系列上下文答法相同。
   const getReply = () => {
     if (committed) throw new Error('refresh unavailable');
-    return { series: { id: 8 }, books: [] };
+    return seriesContext(8);
   };
   fetchStub()
     .on('GET', '/api/auth/status', getReply)
     .on('GET', '/api/series/8/context', getReply)
-    .on('POST', '/api/books/bulk-progress', () => { committed = true; return { committed_book_ids: [7], warnings: 0 }; });
+    .on('POST', '/api/books/bulk-progress', () => { committed = true; return readMarkResult([7]); });
   const showToast = vi.fn();
   const view = renderHook(() => {
     const ctx = useSeriesContext({ seriesId: '8' });
@@ -76,7 +77,7 @@ it('late reading completion cannot refresh or notify the newly selected series',
   act(() => { writing = view.result.current.progress.quickToggleBook(7, true); });
   await waitFor(() => expect(stub.requests('POST', '/api/books/bulk-progress')).toHaveLength(1));
   view.rerender({ id: '9' });
-  await act(async () => { write.resolve(jsonResponse({ committed_book_ids: [7] })); await writing; });
+  await act(async () => { write.resolve(jsonResponse(readMarkResult([7]))); await writing; });
   expect(reload).not.toHaveBeenCalled();
   expect(showToast).not.toHaveBeenCalled();
   expect(view.result.current.progress.busy).toBe(false);

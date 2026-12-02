@@ -2,12 +2,13 @@ import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 
-import type { Series } from '../types';
+import type { SeriesListItem } from '../../../api/generated';
+import { SERIES_LISTING_AREAS } from '../../../session/refreshScopes';
 
 
 interface UseLibraryCardActionsParams {
   toggleSelectSeries: (id: number) => void;
-  patchSeries: (id: number, patch: Partial<Series>) => void;
+  patchSeries: (id: number, patch: Partial<SeriesListItem>) => void;
   showError: (key: string) => void;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
@@ -25,14 +26,14 @@ export function useLibraryCardActions({
 
   // 只管多选：进详情由卡片自身的 <Link> 导航，这里再 navigate 一次会把历史栈压成两条。
   const handleCardClick = useCallback(
-    (series: Series) => {
+    (series: SeriesListItem) => {
       toggleSelectSeries(series.id);
     },
     [toggleSelectSeries],
   );
 
   const handleToggleFavorite = useCallback(
-    async (event: React.MouseEvent, series: Series) => {
+    async (event: React.MouseEvent, series: SeriesListItem) => {
       event.preventDefault();
       event.stopPropagation();
       try {
@@ -43,7 +44,7 @@ export function useLibraryCardActions({
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         await throwIfNotOk(res);
-        invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
+        invalidateLibrary({ areas: SERIES_LISTING_AREAS });
         patchSeries(series.id, { is_favorite: !series.is_favorite });
       } catch (err) {
         console.error('Toggle favorite failed', err);
@@ -54,7 +55,7 @@ export function useLibraryCardActions({
   );
 
   const handleRescanSeries = useCallback(
-    async (event: React.MouseEvent, series: Series) => {
+    async (event: React.MouseEvent, series: SeriesListItem) => {
       event.preventDefault();
       event.stopPropagation();
       setRescanningId(series.id);

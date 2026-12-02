@@ -49,7 +49,7 @@ func TestMCPAccountPasswordAndManagementIsolation(t *testing.T) {
 	}
 	session := func(w *httptest.ResponseRecorder) browser {
 		t.Helper()
-		if w.Code != 200 {
+		if w.Code != 200 && w.Code != 201 {
 			t.Fatalf("browser %d %s", w.Code, w.Body)
 		}
 		var body struct {
@@ -62,7 +62,7 @@ func TestMCPAccountPasswordAndManagementIsolation(t *testing.T) {
 	}
 	admin := session(request("POST", "/api/auth/setup", `{"username":"owner","password":"password123"}`, browser{}))
 	create := request("POST", "/api/users", `{"username":"reader","password":"initialpass"}`, admin)
-	if create.Code != 200 {
+	if create.Code != 201 {
 		t.Fatal(create.Body)
 	}
 	var user struct {
@@ -76,7 +76,7 @@ func TestMCPAccountPasswordAndManagementIsolation(t *testing.T) {
 	issue := func() struct{ ID, Token string } {
 		t.Helper()
 		w := request("POST", "/api/mcp/credentials", fmt.Sprintf(`{"user_id":%d,"name":"Reader agent","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","cleanup"]}`, user.ID, lib.ID), admin)
-		if w.Code != 200 {
+		if w.Code != 201 {
 			t.Fatalf("issue %d %s", w.Code, w.Body)
 		}
 		var out struct{ ID, Token string }

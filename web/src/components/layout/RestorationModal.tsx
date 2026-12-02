@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationDetails, RelocationOperation, RelocationPlan, RelocationRestoration, RunLive, RunSnapshot } from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
 import { useRelocationOperation } from './useRelocationOperation';
@@ -27,6 +28,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // error is a message key, or a refusal already in the interface language; t passes the latter through.
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const [history, setHistory] = useState(false);
@@ -36,7 +38,9 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   const [pageError, setPageError] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
   const [retry, setRetry] = useState(0);
-  const generation = useRef(0);
+  // lifetime 属于弹窗正在看的这个资料库与这次检查：换资料库或换检查由 run 取代，重检、放行与取消都 follow 它，
+  // 换了对象之后迟到的写结果因此不会落到新对象上。
+  const lifetime = useLatestRequest();
   const completed = useRef(onCompleted);
   useEffect(() => { completed.current = onCompleted; }, [onCompleted]);
   const resetConsent = () => { setConsent(false); setLossRisk(false); };
@@ -47,60 +51,68 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   const settingsValid = ['none', 'interval', 'watch'].includes(mode) && Number.isInteger(interval) && interval > 0;
 
   useEffect(() => {
-    const token = ++generation.current;
-    const valid = () => generation.current === token;
     setLoading(true); setFacts(null); setPlan(null); setOperation(null); setError(''); setStale(false); setConsent(false); setLossRisk(false); setRun(null); setPage(null); setOffset(0);
-    const load = async () => {
+    void lifetime.run(async (signal) => {
+      const res = await fetch(base, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as RelocationRestoration;
+      if (!planID) return { data, check: data.check };
+      // The protection facts stay on screen even when the exact check fails to load.
       try {
-        const res = await fetch(base, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-        await throwIfNotOk(res);
-        const data = (await res.json()) as RelocationRestoration;
-        if (!valid()) return;
+        const planRes = await fetch(`/api/relocation-plans/${planID}`, { headers: localeHeaders(), signal });
+        await throwIfNotOk(planRes);
+        return { data, check: (await planRes.json()) as RelocationPlan };
+      } catch {
+        return { data, failed: true };
+      }
+    }, {
+      onSuccess: ({ data, check, failed }) => {
         setFacts(data);
         if (data.protection) {
           setMode(data.protection.scan_mode); setInterval(data.protection.scan_interval); setFormats(data.protection.scan_formats);
         }
-        let check = data.check;
-        if (planID) {
-          const planRes = await fetch(`/api/relocation-plans/${planID}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-          await throwIfNotOk(planRes);
-          check = (await planRes.json()) as RelocationPlan;
-        }
-        if (!valid()) return;
+        if (failed) { setError('restoration.loadError'); return; }
         if (check && (check.library_id !== library.id || check.purpose !== 'restoration')) { setError('restoration.invalidCheck'); return; }
         setPlan(check || null);
-      } catch { if (valid()) setError('restoration.loadError'); }
-      finally { if (valid()) setLoading(false); }
-    };
-    void load();
-    return () => { generation.current = token + 1; };
-  }, [base, library.id, planID]);
+      },
+      onError: () => setError('restoration.loadError'),
+      onSettled: () => setLoading(false),
+    });
+  }, [base, library.id, planID, lifetime]);
 
   const checkID = plan?.id;
+  const checkProgressRequest = useLatestRequest();
   useEffect(() => {
-    if (!busy || !checkID) return;
-    let active = true;
+    if (!busy || !checkID) {
+      checkProgressRequest.invalidate();
+      return;
+    }
     let timer: number | undefined;
-    const refresh = async () => {
-      try {
-        const res = await fetch(`/api/relocation-plans/${checkID}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-        await throwIfNotOk(res);
-        const data = (await res.json()) as RelocationPlan;
-        if (active) {
-          if (data.library_id !== library.id || data.purpose !== 'restoration') { setStale(true); setError('restoration.invalidCheck'); return; }
-          setPlan(data);
-          if (data.status !== 'pending' && data.status !== 'checking') setCancelling(false);
-        }
-        const liveRes = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-        await throwIfNotOk(liveRes);
-        const live = (await liveRes.json()) as RunLive;
-        if (active) setRun(live.runs?.find((item) => item.run_id === data.run_id) || null);
-      } catch { if (active) setError('restoration.loadError'); }
-      if (active) timer = window.setTimeout(refresh, 1000);
-    };
-    void refresh();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [busy, checkID, library.id]);
+    const schedule = () => { timer = window.setTimeout(refresh, 1000); };
+    const refresh = () => void checkProgressRequest.run(async (signal) => {
+      const res = await fetch(`/api/relocation-plans/${checkID}`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as RelocationPlan;
+    }, {
+      onSuccess: (data) => {
+        if (data.library_id !== library.id || data.purpose !== 'restoration') { setStale(true); setError('restoration.invalidCheck'); return; }
+        setPlan(data);
+        if (data.status !== 'pending' && data.status !== 'checking') setCancelling(false);
+        void checkProgressRequest.follow(async (signal) => {
+          const liveRes = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal });
+          await throwIfNotOk(liveRes);
+          return (await liveRes.json()) as RunLive;
+        }, {
+          onSuccess: (live) => setRun(live.runs?.find((item) => item.run_id === data.run_id) || null),
+          onError: () => setError('restoration.loadError'),
+          onSettled: schedule,
+        });
+      },
+      onError: () => { setError('restoration.loadError'); schedule(); },
+    });
+    refresh();
+    return () => { checkProgressRequest.invalidate(); window.clearTimeout(timer); };
+  }, [busy, checkID, library.id, checkProgressRequest]);
 
   useRelocationOperation({
     libraryID: library.id,
@@ -117,22 +129,28 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   const detailPlan = history ? facts?.accepted : plan;
   const detailID = detailPlan?.id;
   const detailStatus = detailPlan?.status;
+  const detailsRequest = useLatestRequest();
   useEffect(() => {
-    if (!detailID) return;
-    let active = true;
+    if (!detailID) {
+      detailsRequest.invalidate();
+      return;
+    }
     setPage(null); setPageError(false); setPageLoading(true);
-    fetch(`/api/relocation-plans/${detailID}/details${query({ kind, offset, limit: 50 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RelocationDetails; })
-      .then((data) => { if (active) setPage(data); })
-      .catch(() => { if (active) setPageError(true); })
-      .finally(() => { if (active) setPageLoading(false); });
-    return () => { active = false; };
-  }, [detailID, detailStatus, history, kind, offset, retry]);
+    void detailsRequest.run(async (signal) => {
+      const res = await fetch(`/api/relocation-plans/${detailID}/details${query({ kind, offset, limit: 50 })}`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as RelocationDetails;
+    }, {
+      onSuccess: setPage,
+      onError: () => setPageError(true),
+      onSettled: () => setPageLoading(false),
+    });
+  }, [detailID, detailStatus, history, kind, offset, retry, detailsRequest]);
 
-  const recheck = async () => {
-    const token = generation.current;
+  // The writes below keep their own timeout instead of the follow signal: a sent write is not abandoned midway.
+  const recheck = () => {
     resetConsent(); setSubmitting(true); setError(''); setStale(true); setOperation(null); setPlan(null); setHistory(false); setOffset(0); setRun(null); setCancelling(false);
-    try {
+    void lifetime.follow(async (signal) => {
       const res = await fetch(`${base}/checks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -140,25 +158,27 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as RelocationPlan;
-      if (generation.current !== token) return;
-      if (data.library_id !== library.id || data.purpose !== 'restoration') { setError('restoration.invalidCheck'); return; }
-      const factsRes = await fetch(base, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      const check = (await res.json()) as RelocationPlan;
+      if (check.library_id !== library.id || check.purpose !== 'restoration') return { check };
+      const factsRes = await fetch(base, { headers: localeHeaders(), signal });
       await throwIfNotOk(factsRes);
-      const current = (await factsRes.json()) as RelocationRestoration;
-      if (generation.current !== token) return;
-      if (current.protection && current.protection.operation_id !== facts?.protection?.operation_id) {
-        setMode(current.protection.scan_mode); setInterval(current.protection.scan_interval); setFormats(current.protection.scan_formats);
-      }
-      setFacts(current); setPlan(data); setStale(false);
-    } catch { if (generation.current === token) setError('restoration.checkError'); }
-    finally { if (generation.current === token) setSubmitting(false); }
+      return { check, current: (await factsRes.json()) as RelocationRestoration };
+    }, {
+      onSuccess: ({ check, current }) => {
+        if (!current) { setError('restoration.invalidCheck'); return; }
+        if (current.protection && current.protection.operation_id !== facts?.protection?.operation_id) {
+          setMode(current.protection.scan_mode); setInterval(current.protection.scan_interval); setFormats(current.protection.scan_formats);
+        }
+        setFacts(current); setPlan(check); setStale(false);
+      },
+      onError: (err) => setError(getApiErrorMessage(err, 'restoration.checkError')),
+      onSettled: () => setSubmitting(false),
+    });
   };
-  const release = async () => {
+  const release = () => {
     if (!available || !plan || !consent || !settingsValid || submitting || (plan.anomaly_count > 0 && !lossRisk)) return;
-    const token = generation.current;
     setSubmitting(true); setError('');
-    try {
+    void lifetime.follow(async () => {
       const res = await fetch(`${base}/release`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -169,29 +189,32 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const data = (await res.json()) as RelocationOperation;
-      if (generation.current !== token) return;
-      resetConsent(); setOperation(data);
-      if (data.status === 'completed') completed.current?.();
-    } catch (err) {
-      if (generation.current !== token) return;
-      const code = errorCode(err);
-      resetConsent(); setStale(true); setError(code ? `restoration.error.${code}` : 'restoration.releaseError');
-    } finally { if (generation.current === token) setSubmitting(false); }
+      return (await res.json()) as RelocationOperation;
+    }, {
+      onSuccess: (data) => {
+        resetConsent(); setOperation(data);
+        if (data.status === 'completed') completed.current?.();
+      },
+      onError: (err) => {
+        resetConsent(); setStale(true); setError(getApiErrorMessage(err, 'restoration.releaseError'));
+      },
+      onSettled: () => setSubmitting(false),
+    });
   };
-  const cancel = async () => {
+  const cancel = () => {
     if (!plan?.run_id || run?.can_cancel === false) return;
-    const token = generation.current;
+    const runID = plan.run_id;
     setCancelling(true);
-    try {
-      const res = await fetch(`/api/system/runs/${plan.run_id}/cancel`, {
+    void lifetime.follow(async () => {
+      const res = await fetch(`/api/system/runs/${runID}/cancel`, {
         method: 'POST',
         headers: { ...localeHeaders(), ...csrfHeaders() },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-    }
-    catch { if (generation.current === token) { setError('relocation.cancelError'); setCancelling(false); } }
+    }, {
+      onError: () => { setError('relocation.cancelError'); setCancelling(false); },
+    });
   };
   const control = 'mt-1 w-full rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white';
   return <ModalShell open onClose={onClose} title={t('restoration.title')} description={t('restoration.description')}
@@ -202,7 +225,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     <div className="space-y-5 text-gray-300">
       <p className="font-medium text-white">{library.name}</p>
       {loading && <p role="status">{t('common.loading')}</p>}
-      {error && <p role="alert" className="text-red-300">{t(error, undefined, t('restoration.releaseError'))}</p>}
+      {error && <p role="alert" className="text-red-300">{t(error)}</p>}
       {!loading && !facts?.protection && !operation && <p>{t('restoration.notProtected')}</p>}
       {facts?.protection && <section className={modalSectionClass}>
         {operation?.status !== 'completed' && <p className="font-medium text-amber-200">{t('relocation.protection.active')}</p>}
@@ -217,7 +240,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
         <p className="mt-2 text-sm text-amber-200">{t(stale || (facts?.protection && plan.protection_id !== facts.protection.operation_id) ? 'restoration.stale' : 'restoration.checkOnly')}</p>
         <a href="/ops?tab=tasks" className="mt-2 inline-block text-sm text-komgaPrimary">{t('relocation.taskCenter')}</a>
       </section>}
-      {operation && <section className={modalSectionClass} role="status"><p className="font-medium text-white">{t(operation.status === 'completed' ? 'restoration.completed' : operation.status === 'paths_committed' ? 'restoration.recovering' : `relocation.operation.${operation.status}`)}</p>{operation.code && <p className="mt-2 text-sm text-amber-200">{t(`restoration.error.${operation.code}`, undefined, t('restoration.releaseError'))}</p>}</section>}
+      {operation && <section className={modalSectionClass} role="status"><p className="font-medium text-white">{t(operation.status === 'completed' ? 'restoration.completed' : operation.status === 'paths_committed' ? 'restoration.recovering' : `relocation.operation.${operation.status}`)}</p>{operation.code && <p className="mt-2 text-sm text-amber-200">{t(`restoration.outcome.${operation.code}`, undefined, t('restoration.releaseError'))}</p>}</section>}
       {(plan || facts?.accepted) && <section className={modalSectionClass}>
         <div className="flex gap-3"><button type="button" aria-pressed={!history} className={modalGhostButtonClass} onClick={() => { setHistory(false); setOffset(0); }}>{t('restoration.currentDetails')}</button>{facts?.accepted && <button type="button" aria-pressed={history} className={modalGhostButtonClass} onClick={() => { setHistory(true); setOffset(0); }}>{t('restoration.historicalDetails')}</button>}</div>
         <label className="mt-3 block text-sm">{t('restoration.detailKind')}<select className={control} value={kind} onChange={(event) => { setKind(event.target.value); setOffset(0); }}><option value="anomaly">{t('relocation.anomalies')}</option><option value="blocker">{t('relocation.blockers')}</option></select></label>

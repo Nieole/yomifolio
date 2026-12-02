@@ -36,7 +36,7 @@ func scanRoute(t *testing.T, c *apiFixture) (*httptest.Server, *http.Client, str
 	cl := newAuthClient(t)
 	resp, data := authDo(t, cl, http.MethodPost, srv.URL+"/api/auth/setup", "",
 		map[string]string{"username": "admin", "password": "password1"})
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("建管理员失败: %d %s", resp.StatusCode, data)
 	}
 	var session authSessionResponse
@@ -47,12 +47,12 @@ func scanRoute(t *testing.T, c *apiFixture) (*httptest.Server, *http.Client, str
 }
 
 // postScan 打一次扫描请求，交回状态码与解开的响应体。
-func postScan(t *testing.T, srv *httptest.Server, cl *http.Client, csrf string, lib database.Library, force bool) (int, map[string]string) {
+func postScan(t *testing.T, srv *httptest.Server, cl *http.Client, csrf string, lib database.Library, force bool) (int, map[string]any) {
 	t.Helper()
 	url := srv.URL + "/api/libraries/" + strconv.FormatInt(lib.ID, 10) + "/scan?force=" + strconv.FormatBool(force)
 	resp, data := authDo(t, cl, http.MethodPost, url, csrf, nil)
 
-	var body map[string]string
+	var body map[string]any
 	if err := json.Unmarshal(data, &body); err != nil {
 		t.Fatalf("解析扫描响应失败: %v（原文 %s）", err, data)
 	}
@@ -85,22 +85,22 @@ func TestForcedRescanSaysItWasCoalescedIntoTheQueuedScan(t *testing.T) {
 	}
 	queuedBefore := currentTask(t, controller.taskEngine, key)
 	// First record a lossless launch; neither subsequent forced declaration may disappear.
-	if code, _ := postScan(t, srv, cl, csrf, lib, false); code != http.StatusOK {
+	if code, _ := postScan(t, srv, cl, csrf, lib, false); code != http.StatusAccepted {
 		t.Fatalf("lossless launch status=%d", code)
 	}
 
 	code, body := postScan(t, srv, cl, csrf, lib, true)
-	if code != http.StatusOK {
+	if code != http.StatusAccepted {
 		t.Fatalf("强制重扫返回 %d: %v", code, body)
 	}
-	if body["status"] == "Scan initiated" {
-		t.Fatalf("被合并掉的强制重扫仍回「已发起」：%v —— 用户以为强制在跑，实际跑的是那条普通扫描", body)
+	if body["outcome"] != "coalesced" || body["run_id"] != float64(queuedBefore.RunID) {
+		t.Fatalf("被合并掉的强制重扫没说它并进了排队那条：%v —— 用户以为强制在跑，实际跑的是那条普通扫描", body)
 	}
-	if body["message"] == "" || body["message"] == "library.scan.force_coalesced" {
-		t.Fatalf("回话为 %q —— 要么没回，要么文案词条缺了一侧、apiText 把 key 原样交了出来", body["message"])
+	if message, _ := body["message"].(string); message == "" || message == "library.scan.force_coalesced" {
+		t.Fatalf("回话为 %q —— 要么没回，要么文案词条缺了一侧、apiText 把 key 原样交了出来", message)
 	}
 
-	if code, _ := postScan(t, srv, cl, csrf, lib, true); code != http.StatusOK {
+	if code, _ := postScan(t, srv, cl, csrf, lib, true); code != http.StatusAccepted {
 		t.Fatalf("second forced launch status=%d", code)
 	}
 	events := runEventsOf(t, controller, queuedBefore.RunID)
@@ -142,17 +142,20 @@ func TestForcedRescanKeepsItsForceWhenNothingIsQueued(t *testing.T) {
 	seedTask(t, controller.taskEngine, queuedScanSeed(lib))
 
 	code, body := postScan(t, srv, cl, csrf, lib, true)
-	if code != http.StatusOK {
+	if code != http.StatusAccepted {
 		t.Fatalf("强制重扫返回 %d: %v", code, body)
 	}
-	if body["status"] != "Scan initiated" {
+	if body["outcome"] != "started" {
 		t.Fatalf("没被合并的强制重扫回了 %v, want 照常的「已发起」", body)
 	}
-	if body["message"] != "" {
+	if _, has := body["message"]; has {
 		t.Fatalf("没被合并的强制重扫也回了那句合并的话: %q", body["message"])
 	}
 
 	queued := currentTask(t, controller.taskEngine, key)
+	if body["run_id"] != float64(queued.RunID) {
+		t.Fatalf("回话的 run_id=%v, want 新建的排队运行 %d", body["run_id"], queued.RunID)
+	}
 	if queued.Status != "queued" || queued.CoalescedCount != 0 {
 		t.Fatalf("强制重扫没有新建一条排队运行：status=%q coalesced=%d", queued.Status, queued.CoalescedCount)
 	}

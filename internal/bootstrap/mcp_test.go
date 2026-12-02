@@ -48,7 +48,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		return w
 	}
 	setup := request("POST", "/api/auth/setup", `{"username":"admin","password":"password123"}`)
-	if setup.Code != 200 {
+	if setup.Code != 201 {
 		t.Fatalf("setup %d %s", setup.Code, setup.Body)
 	}
 	cookie = setup.Result().Cookies()[0]
@@ -75,7 +75,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 	}
 	// Issuance is a separate administration action, not a browser session.
 	issued := request("POST", "/api/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"catalogue","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","cleanup"]}`, lib.ID))
-	if issued.Code != 200 {
+	if issued.Code != 201 {
 		t.Fatalf("issue %d %s", issued.Code, issued.Body)
 	}
 	var credential struct {
@@ -129,7 +129,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 	assertImageEvidence(t, session, store, lib.ID, series.ID, lib.Path, config.ThumbnailDir(cfg.Snapshot()), func(book int64) {
 		assertMCPWireBudget(t, httpClient, server.URL+"/mcp", series.ID, book)
 		pages := &mcp.CallToolParams{Name: "library_get_page_thumbnails", Arguments: map[string]any{"series_id": series.ID, "book_id": book, "pages": []int{1}}}
-		assertImageRequestRelease(t, session, process.Application.Engine, cfg.Snapshot(), lib.Path+"/evidence.cbz", lib.ID, pages, server.CloseClientConnections)
+		assertImageRequestRelease(t, session, process.Application.Engine, cfg.Snapshot(), lib.Path+"/evidence.cbz", lib.ID, pages)
 	})
 	allowed, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "library_get_series", Arguments: map[string]any{"series_id": series.ID}})
 	if err != nil || allowed.IsError {
@@ -181,7 +181,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		t.Fatalf("removed image permission: %+v %v", deniedImage, e)
 	}
 	// Cookie catalogue reading remains unaffected by MCP restrictions.
-	if web := request("GET", fmt.Sprintf("/api/series/%d", hidden.ID), ""); web.Code != 200 {
+	if web := request("GET", fmt.Sprintf("/api/series/info/%d", hidden.ID), ""); web.Code != 200 {
 		t.Fatalf("web catalogue changed %d %s", web.Code, web.Body)
 	}
 	revoked := request("DELETE", "/api/mcp/credentials/"+credential.ID, "")

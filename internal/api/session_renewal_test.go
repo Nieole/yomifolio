@@ -45,8 +45,7 @@ func newSlidingSessionFixture(t *testing.T, cookieSecure string) (*apiFixture, d
 	}
 
 	body, _ := json.Marshal(map[string]string{"username": "alice", "password": slidingRenewalPassword})
-	rec := httptest.NewRecorder()
-	c.admin.login(rec, httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(body)))
+	rec := c.serve(httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}

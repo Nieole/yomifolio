@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/database"
 )
 
@@ -114,7 +115,7 @@ func BenchmarkServePageImage_TargetLargerThanSourceJPEG(b *testing.B) {
 	benchmarkReaderPage(b, "001.jpg", readerPageJPEG(b, 1600, 2300), "?w=3072&fit=inside&filter=lanczos3")
 }
 
-func BenchmarkGetPagesByBook_WithManifestCache(b *testing.B) {
+func BenchmarkListPages_WithManifestCache(b *testing.B) {
 	controller, store, _, rootDir := newTestController(b)
 	_, _, book := seedBookFixture(b, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 50)
 	archivePath := filepath.Join(rootDir, "Library A", "Series Alpha", "Alpha 01.cbz")
@@ -141,15 +142,16 @@ func BenchmarkGetPagesByBook_WithManifestCache(b *testing.B) {
 		b.Fatalf("update book archive metadata failed: %v", err)
 	}
 
-	req := requestWithRouteParam(http.MethodGet, "/api/books/page-list/1", nil, "bookId", strconv.FormatInt(book.ID, 10))
-	controller.media.getPagesByBook(httptest.NewRecorder(), req)
+	pageList := chi.NewRouter()
+	pageList.Route("/api", controller.media.mountPageList)
+	path := "/api/pages/" + strconv.FormatInt(book.ID, 10)
+	pageList.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		req := requestWithRouteParam(http.MethodGet, "/api/books/page-list/1", nil, "bookId", strconv.FormatInt(book.ID, 10))
 		rec := httptest.NewRecorder()
-		controller.media.getPagesByBook(rec, req)
+		pageList.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {
 			b.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 		}

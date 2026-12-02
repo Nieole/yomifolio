@@ -82,8 +82,8 @@ func TestAuthSetupFlow(t *testing.T) {
 
 	// 建管理员并自动登录。
 	resp, data = authDo(t, cl, http.MethodPost, srv.URL+"/api/auth/setup", "", map[string]string{"username": "admin", "password": "password1", "display_name": "Boss"})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("setup want 200 got %d: %s", resp.StatusCode, data)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup want 201 got %d: %s", resp.StatusCode, data)
 	}
 	var sr authSessionResponse
 	_ = json.Unmarshal(data, &sr)
@@ -137,56 +137,45 @@ func TestAuthLoginAndChangePassword(t *testing.T) {
 }
 
 func TestAuthUserManagementGuards(t *testing.T) {
-	c, srv := authTestServer(t)
-	admin := newAuthClient(t)
-	_, data := authDo(t, admin, http.MethodPost, srv.URL+"/api/auth/setup", "", map[string]string{"username": "admin", "password": "password1"})
-	var sr authSessionResponse
-	_ = json.Unmarshal(data, &sr)
-	adminID := sr.User.ID
+	c, store, _, _ := newTestController(t)
+	admin := mkTestUser(t, store, "admin", database.RoleAdmin)
+	session := newRouteServer(t, c).signIn("admin")
 
-	// 创建一个普通用户。
-	resp, data := authDo(t, admin, http.MethodPost, srv.URL+"/api/users", sr.CSRFToken, map[string]string{"username": "reader", "password": "password1", "role": "regular"})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("create user want 200 got %d: %s", resp.StatusCode, data)
-	}
 	var created struct {
 		ID                 int64  `json:"id"`
 		Role               string `json:"role"`
 		MustChangePassword bool   `json:"must_change_password"`
 	}
-	_ = json.Unmarshal(data, &created)
+	session.call(http.MethodPost, "/api/users", map[string]string{"username": "reader", "password": "password1", "role": "regular"}, http.StatusCreated, &created)
 	if created.Role != "regular" || !created.MustChangePassword {
 		t.Fatalf("admin-created user should be regular + must_change_password, got %+v", created)
 	}
-
-	// 列表应含 2 人。
-	_, data = authDo(t, admin, http.MethodGet, srv.URL+"/api/users", "", nil)
 	var list []map[string]any
-	_ = json.Unmarshal(data, &list)
+	session.call(http.MethodGet, "/api/users", nil, http.StatusOK, &list)
 	if len(list) != 2 {
 		t.Fatalf("want 2 users got %d", len(list))
 	}
 
-	// 用户名重复 409。
-	if resp, _ := authDo(t, admin, http.MethodPost, srv.URL+"/api/users", sr.CSRFToken, map[string]string{"username": "reader", "password": "password1"}); resp.StatusCode != http.StatusConflict {
-		t.Fatalf("duplicate username should 409 got %d", resp.StatusCode)
+	for _, tc := range []struct {
+		name, method, path string
+		body               any
+		status             int
+		code, zh, en       string
+	}{
+		{"duplicate username", http.MethodPost, "/api/users", map[string]string{"username": "reader", "password": "password1"}, http.StatusConflict, "username_taken", "该用户名已被占用。", "That username is already taken."},
+		{"short password", http.MethodPost, "/api/users", map[string]string{"username": "writer", "password": "short"}, http.StatusBadRequest, "password_too_short", "密码至少需要 8 个字符。", "Password must be at least 8 characters."},
+		{"unknown role", http.MethodPatch, "/api/users/" + itoa(created.ID), map[string]string{"role": "owner"}, http.StatusBadRequest, "role_invalid", "角色无效。", "Invalid role."},
+		{"delete self", http.MethodDelete, "/api/users/" + itoa(admin.ID), nil, http.StatusForbidden, "cannot_delete_self", "不能删除当前登录的账户。", "You cannot delete the account you are signed in with."},
+		{"demote the last administrator", http.MethodPatch, "/api/users/" + itoa(admin.ID), map[string]string{"role": "regular"}, http.StatusForbidden, "last_admin", "不能删除或降级最后一个管理员。", "Cannot delete or demote the last administrator."},
+		{"unknown account", http.MethodDelete, "/api/users/999999", nil, http.StatusNotFound, "user_not_found", "账户不存在。", "User not found."},
+	} {
+		answer := session.refused(tc.method, tc.path, tc.body, tc.status, tc.code)
+		if answer.ZH != tc.zh || answer.EN != tc.en {
+			t.Errorf("%s: %s reads %q / %q", tc.name, tc.code, answer.ZH, answer.EN)
+		}
 	}
 
-	// 不能删除自己。
-	if resp, _ := authDo(t, admin, http.MethodDelete, srv.URL+"/api/users/"+itoa(adminID), sr.CSRFToken, nil); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("delete self should 403 got %d", resp.StatusCode)
-	}
-
-	// 不能降级最后一个管理员。
-	if resp, _ := authDo(t, admin, http.MethodPatch, srv.URL+"/api/users/"+itoa(adminID), sr.CSRFToken, map[string]string{"role": "regular"}); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("demote last admin should 403 got %d", resp.StatusCode)
-	}
-
-	// 删除普通用户成功。
-	if resp, _ := authDo(t, admin, http.MethodDelete, srv.URL+"/api/users/"+itoa(created.ID), sr.CSRFToken, nil); resp.StatusCode != http.StatusOK {
-		t.Fatalf("delete regular user want 200 got %d", resp.StatusCode)
-	}
-	_ = c
+	session.call(http.MethodDelete, "/api/users/"+itoa(created.ID), nil, http.StatusOK, nil)
 }
 
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
