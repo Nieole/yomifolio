@@ -48,15 +48,6 @@ async function createSession(libId: string, externalPath: string, ignoreExtensio
   return (await res.json()) as ExternalSessionStart;
 }
 
-async function deleteSession(libId: string, sessionId: string): Promise<void> {
-  const res = await fetch(sessionPath(libId, sessionId), {
-    method: 'DELETE',
-    headers: { ...localeHeaders(), ...csrfHeaders() },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-}
-
 async function startTransfer(libId: string, sessionId: string, seriesIds: number[]): Promise<ExternalTransferStart> {
   const res = await fetch(`${sessionPath(libId, sessionId)}/transfer`, {
     method: 'POST',
@@ -102,7 +93,7 @@ interface UseExternalLibraryResult {
   setExternalPath: (value: string) => void;
   setExternalIgnoreExtension: (value: boolean) => void;
   startExternalLibraryScan: () => Promise<void>;
-  clearExternalSession: () => Promise<void>;
+  clearExternalSession: () => void;
   openExternalDirectoryBrowser: () => void;
   navigateExternalDirectoryBrowser: (path: string) => void;
   closeExternalDirectoryBrowser: () => void;
@@ -306,8 +297,8 @@ export function useExternalLibrary({
     }
   }, [libId, externalPath, externalIgnoreExtension, saveRecentExternalPath, onError, isCurrent, coverageRequest, sessionRequest]);
 
-  const clearExternalSession = useCallback(async () => {
-    const sessionId = externalSession?.session_id;
+  // 只丢掉这边的会话：服务端的外部库会话到期自己消失，没有删除它的路由。
+  const clearExternalSession = useCallback(() => {
     currentScope.current = { libId };
     sessionRequest.invalidate();
     coverageRequest.invalidate();
@@ -317,13 +308,7 @@ export function useExternalLibrary({
     setExternalTransferTaskKey(null);
     setStartingExternalScan(false);
     setStartingTransfer(false);
-    if (!libId || !sessionId) return;
-    try {
-      await deleteSession(libId, sessionId);
-    } catch (err) {
-      console.warn('Failed to delete external session', err);
-    }
-  }, [libId, externalSession?.session_id, sessionRequest, coverageRequest]);
+  }, [libId, sessionRequest, coverageRequest]);
 
   const browse = useCallback((path?: string) => {
     // 空路径与不给路径一样，从服务端的默认位置列起。
