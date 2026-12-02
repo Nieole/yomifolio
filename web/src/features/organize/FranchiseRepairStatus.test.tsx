@@ -26,7 +26,7 @@ it('keeps old results identified as stale and retries immediately after a failur
  let retried = false;
  const stub = fetchStub()
   .on('GET', '/api/franchise-state', () => franchiseState({ stale: !retried, status: retried ? 'current' : 'failed', desired_version: 2, applied_version: retried ? 2 : 1 }))
-  .on('POST', '/api/system/rebuild-franchises', () => { retried = true; return { status: 'success' }; });
+  .on('POST', '/api/system/rebuild-franchises', () => { retried = true; return franchiseState({ desired_version: 2, applied_version: 2 }); });
  show();
  expect(await screen.findByText(messages['franchise.failedStale'])).toBeTruthy();
  fireEvent.click(screen.getByText(messages['franchise.retry']));

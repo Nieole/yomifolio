@@ -4,8 +4,7 @@ import { csrfHeaders, getApiErrorMessage, localeHeaders, query as queryString, R
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Filter, GitCompareArrows, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
-import type { LibraryView } from '../api/generated';
-import type { MetadataReviewInboxItem, MetadataReviewInboxResponse } from './series-detail/types';
+import type { LibraryView, MetadataReviewBatchResult, MetadataReviewInboxItem, MetadataReviewInboxPage, MetadataReviewMode } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import {
@@ -13,12 +12,10 @@ import {
   bulkToastSeverity,
   emptyBulkOutcome,
   mergeBulkOutcomes,
-  type MetadataBulkResponse,
 } from './metadataReviewBulk';
 import { REVIEWS_REFRESH, SERIES_LISTING_AREAS } from '../session/refreshScopes';
 
 
-type BulkMode = 'fill_empty' | 'all';
 type ReviewMark = 'apply' | 'reject';
 
 
@@ -63,7 +60,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   const [provider, setProvider] = useState('');
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
-  const [mode, setMode] = useState<BulkMode>('fill_empty');
+  const [mode, setMode] = useState<MetadataReviewMode>('fill_empty');
   const listScrollRef = useRef<HTMLUListElement | null>(null);
   const loadMoreRef = useRef<HTMLLIElement | null>(null);
   const itemsLengthRef = useRef(0);
@@ -110,7 +107,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
         const search = queryString({ library_id: libraryId, provider, q: appliedQuery, limit, offset });
         const res = await fetch(`/api/metadata/reviews${search}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as MetadataReviewInboxResponse;
+        return (await res.json()) as MetadataReviewInboxPage;
       },
       {
         onSuccess: (data) => {
@@ -211,12 +208,12 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const outcome = (await res.json()) as MetadataBulkResponse;
+      const outcome = (await res.json()) as MetadataReviewBatchResult;
       totals = accumulateBulkOutcome(totals, outcome);
-      const completed = [...(outcome.applied ?? []), ...(outcome.rejected ?? [])];
+      const completed = [...outcome.applied, ...outcome.rejected];
       completed.forEach(id => completedReviews.current.add(id));
-      if (completed.length > 0 || (outcome.partial?.length ?? 0) > 0) changedReviewBatch.current = true;
-      if ((outcome.applied?.length ?? 0) + (outcome.partial?.length ?? 0) > 0) invalidateLibrary({ areas: SERIES_LISTING_AREAS });
+      if (completed.length > 0 || outcome.partial.length > 0) changedReviewBatch.current = true;
+      if (outcome.applied.length + outcome.partial.length > 0) invalidateLibrary({ areas: SERIES_LISTING_AREAS });
     }
     return totals;
   };
@@ -496,7 +493,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <select value={mode} onChange={(event) => setMode(event.target.value as BulkMode)} className="rounded-xl border border-white/10 bg-black px-3 py-1.5 text-xs text-white focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary">
+            <select value={mode} onChange={(event) => setMode(event.target.value as MetadataReviewMode)} className="rounded-xl border border-white/10 bg-black px-3 py-1.5 text-xs text-white focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary">
               <option value="fill_empty">{t('metadataReviews.mode.fillEmpty')}</option>
               <option value="all">{t('metadataReviews.mode.all')}</option>
             </select>

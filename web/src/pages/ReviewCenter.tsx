@@ -4,7 +4,7 @@ import { GitCompareArrows, Layers3, Loader2, ShieldCheck, UserCheck } from 'luci
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
 import { localeHeaders, query, throwIfNotOk } from '../api/http';
-import type { AwaitingPage } from '../api/generated';
+import type { AwaitingPage, ReviewInboxSummary } from '../api/generated';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 
 const MetadataReviews = lazy(() => import('./MetadataReviews'));
@@ -34,11 +34,11 @@ export default function ReviewCenter() {
     void summaryRequest.run(async (signal) => {
       const res = await fetch('/api/reviews/inbox/summary', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return (await res.json()) as { counts?: { metadata?: number; ai_grouping?: number } } | null;
+      return (await res.json()) as ReviewInboxSummary;
     }, {
       onSuccess: (data) => {
-        setMetadataCount(data?.counts?.metadata ?? 0);
-        setAiGroupingCount(data?.counts?.ai_grouping ?? 0);
+        setMetadataCount(data.counts.metadata);
+        setAiGroupingCount(data.counts.ai_grouping);
       },
     });
     void pendingRequest.run(async (signal) => {

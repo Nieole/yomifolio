@@ -15,6 +15,7 @@ import { messages as zhCN } from '../i18n/locales/zh-CN';
 import AIGroupingReviews from './AIGroupingReviews';
 import MetadataReviews from './MetadataReviews';
 import { fetchStub } from '../test/fetchStub';
+import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
 
 class FakeIntersectionObserver implements IntersectionObserver {
   root: Element | null = null;
@@ -34,53 +35,11 @@ function deferred<T>() {
 }
 
 function metadataItem(id: number, seriesName: string) {
-  return {
-    id,
-    series_id: id,
-    provider: 'anilist',
-    source_url: '',
-    source_id: 0,
-    source_query: '',
-    summary: '',
-    confidence: 0.9,
-    status: 'pending',
-    raw_payload: '',
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    fields: [{ field_name: 'title', label: '标题', current: '旧', proposed: '新', locked: false }],
-    library_id: 1,
-    library_name: '主库',
-    series_name: seriesName,
-    series_title: '',
-    cover_book_id: 0,
-    field_count: 1,
-    locked_field_count: 0,
-  };
+  return metadataReviewInboxItem(id, { provider: 'anilist', series_name: seriesName });
 }
 
 function aiReview(id: number) {
-  return {
-    id,
-    library_id: 1,
-    library_name: '主库',
-    provider: 'ollama',
-    status: 'applied',
-    summary: '',
-    candidate_count: 1,
-    collection_count: 1,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    collections: [{
-      id: id * 100,
-      review_id: id,
-      name: `候选合集 ${id}`,
-      description: '',
-      series_ids: [1],
-      series: [{ id: 1, name: '系列一', title: '' }],
-      series_count: 1,
-      status: 'applied',
-    }],
-  };
+  return aiGroupingReview(id, { status: 'applied', collections: [aiGroupingCollection(id * 100, id, { status: 'applied' })] });
 }
 
 function renderPage(node: React.ReactElement) {
@@ -107,7 +66,7 @@ describe('审阅收件箱换筛选条件后旧请求失败', () => {
     const stale = deferred<never>();
     const stub = fetchStub().on('GET', '/api/metadata/reviews', (req) => {
       if (!req.query.get('q')) return stale.promise;
-      return { items: [metadataItem(9, '新关键词的系列')], total: 1, limit: 30, offset: 0 };
+      return metadataReviewInboxPage([metadataItem(9, '新关键词的系列')]);
     });
 
     renderPage(<MetadataReviews embedded />);
@@ -134,7 +93,7 @@ describe('审阅收件箱换筛选条件后旧请求失败', () => {
     const stale = deferred<never>();
     const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', (req) => {
       if (req.query.get('status') === 'pending') return stale.promise;
-      return { items: [aiReview(9)], total: 1, limit: 20, offset: 0 };
+      return aiGroupingReviewPage([aiReview(9)]);
     });
 
     const { container } = renderPage(<AIGroupingReviews embedded />);

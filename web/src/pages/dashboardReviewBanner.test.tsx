@@ -7,6 +7,7 @@ import { messages } from '../i18n/locales/en-US';
 import { ApplicationSessionProvider } from '../session/ApplicationSessionProvider';
 import { fetchStub, type FetchStub } from '../test/fetchStub';
 import Dashboard from './Dashboard';
+import { reviewInboxSummary } from '../test/fixtures';
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: 1 }, isAdmin: true }) }));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -28,7 +29,7 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   stub = fetchStub()
     .on('GET', /^\/api\//, [])
-    .on('GET', SUMMARY, () => ({ counts: { metadata: pending, ai_grouping: 0, koreader_unmatched: 0, total: pending } }))
+    .on('GET', SUMMARY, () => reviewInboxSummary(pending))
     .on('GET', '/api/stats/dashboard', { total_series: 4, total_books: 17, read_books: 3, total_pages: 230, active_days_7: 2, library_sizes: [] })
     .on('GET', '/api/libraries', [{ id: 1, name: 'Library', series_count: 4, book_count: 17 }]);
 });

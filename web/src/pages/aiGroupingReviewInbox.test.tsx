@@ -12,7 +12,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
-import { fetchStub } from '../test/fetchStub';
+import type { AIGroupingCollectionApplication, AIGroupingCollectionEdit, AIGroupingCollectionView, AIGroupingDecision, AIGroupingReviewPage, AIGroupingReviewView } from '../api/generated';
+import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import AIGroupingReviews from './AIGroupingReviews';
 
 const LIMIT = 20;
@@ -20,59 +23,14 @@ const TOTAL = 40;
 const TARGET = 30;
 const CREATED_COLLECTION_ID = 7;
 
-interface FakeCollection {
-  id: number;
-  review_id: number;
-  name: string;
-  description: string;
-  series_ids: number[];
-  series: { id: number; name: string; title: string }[];
-  series_count: number;
-  status: string;
-  created_collection_id?: number;
-}
-
-interface FakeReview {
-  id: number;
-  library_id: number;
-  library_name: string;
-  provider: string;
-  status: string;
-  summary: string;
-  candidate_count: number;
-  collection_count: number;
-  created_at: string;
-  updated_at: string;
-  collections: FakeCollection[];
-}
-
 // createServer 复刻后端的两条关键行为：处置完最后一条候选合集，审核跟着落定；
 // 落定后的审核就不再出现在「待审核」筛选里——这正是「就地更新」必须扛住的情形。
 function createServer() {
-  const reviews: FakeReview[] = Array.from({ length: TOTAL }, (_, index) => {
+  const reviews: AIGroupingReviewView[] = Array.from({ length: TOTAL }, (_, index) => {
     const id = index + 1;
-    return {
-      id,
-      library_id: 1,
-      library_name: '主库',
-      provider: 'ollama',
-      status: 'pending',
-      summary: '',
-      candidate_count: 1,
-      collection_count: 1,
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
-      collections: [{
-        id: id * 100,
-        review_id: id,
-        name: `候选合集 ${id}`,
-        description: '',
-        series_ids: [1],
-        series: [{ id: 1, name: 'Alpha', title: 'Alpha' }],
-        series_count: 1,
-        status: 'pending',
-      }],
-    };
+    return aiGroupingReview(id, {
+      collections: [aiGroupingCollection(id * 100, id, { name: `候选合集 ${id}`, series: [{ id: 1, name: 'Alpha', title: 'Alpha' }] })],
+    });
   });
 
   const find = (url: string) => {
@@ -84,37 +42,30 @@ function createServer() {
     return { review, collection };
   };
 
-  const finalize = (review: FakeReview) => {
+  const finalize = (review: AIGroupingReviewView) => {
     if (review.collections.some((item) => item.status === 'pending')) return;
     review.status = review.collections.some((item) => item.status === 'applied') ? 'applied' : 'rejected';
   };
 
   return {
-    get: (params: URLSearchParams) => {
+    get: (params: URLSearchParams): AIGroupingReviewPage => {
       const status = params.get('status') ?? '';
       const offset = Number(params.get('offset') ?? 0);
       const limit = Number(params.get('limit') ?? LIMIT);
       const matched = reviews.filter((item) => !status || item.status === status);
-      return {
-        items: structuredClone(matched.slice(offset, offset + limit)),
-        total: matched.length,
-        limit,
-        offset,
-      };
+      return aiGroupingReviewPage(structuredClone(matched.slice(offset, offset + limit)), { total: matched.length, limit, offset });
     },
-    post: (url: string) => {
+    post: (url: string): AIGroupingCollectionApplication | AIGroupingDecision => {
       const { review, collection } = find(url);
-      if (url.endsWith('/apply')) {
-        collection.status = 'applied';
-        collection.created_collection_id = CREATED_COLLECTION_ID;
-      } else {
-        collection.status = 'rejected';
-      }
+      collection.status = url.endsWith('/apply') ? 'applied' : 'rejected';
+      if (url.endsWith('/apply')) collection.created_collection_id = CREATED_COLLECTION_ID;
       finalize(review);
       collection.name = "权威候选结果";
-      return { success: true, created_collection_id: CREATED_COLLECTION_ID, review: structuredClone(review) };
+      return url.endsWith('/apply')
+        ? { created_collection_id: CREATED_COLLECTION_ID, review: structuredClone(review) }
+        : { review: structuredClone(review) };
     },
-    put: (url: string, body: { name: string; description: string; series_ids: number[] }) => {
+    put: (url: string, body: AIGroupingCollectionEdit): AIGroupingCollectionView => {
       const { collection } = find(url);
       collection.name = body.name;
       collection.description = body.description;
@@ -191,7 +142,7 @@ async function setup() {
   fetchStub()
     .on('GET', '/api/ai-grouping/reviews', (req) => server.get(req.query))
     .on('POST', /^\/api\/ai-grouping\/reviews\/\d+\/collections\/\d+\/(apply|reject)$/, (req) => server.post(req.path))
-    .on('PUT', /^\/api\/ai-grouping\/reviews\/\d+\/collections\/\d+$/, (req) => server.put(req.path, req.body as { name: string; description: string; series_ids: number[] }));
+    .on('PUT', /^\/api\/ai-grouping\/reviews\/\d+\/collections\/\d+$/, (req) => server.put(req.path, req.body as AIGroupingCollectionEdit));
 
   const view = render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
@@ -257,4 +208,24 @@ describe('AI 分组审阅：处置单个候选合集', () => {
     await screen.findByText('权威候选结果');
   });
 
+  it('裁决被拒时提示服务端说明的原因，候选合集原样留着', async () => {
+    const stub = fetchStub()
+      .on('GET', '/api/ai-grouping/reviews', aiGroupingReviewPage([aiGroupingReview(1)]))
+      .on('POST', /^\/api\/ai-grouping\/reviews\/1\/collections\/100\/apply$/, jsonResponse(refusal('ai_grouping_name_taken', '已经有同名合集了，先给这条候选改个名再应用。'), { status: 409 }));
+    render(
+      <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+        <ToastProvider>
+          <MemoryRouter>
+            <AIGroupingReviews embedded />
+          </MemoryRouter>
+        </ToastProvider>
+      </LocaleProvider>,
+    );
+
+    fireEvent.click(await screen.findByText('应用此合集'));
+
+    await screen.findByText('已经有同名合集了，先给这条候选改个名再应用。');
+    expect(stub.requests('POST', /\/apply$/)).toHaveLength(1);
+    expect(screen.getByText('应用此合集')).toBeTruthy();
+  });
 });

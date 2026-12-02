@@ -4,15 +4,24 @@
  */
 
 import type {
+  AIGroupingCollectionView,
+  AIGroupingReviewPage,
+  AIGroupingReviewView,
   BookView,
   FranchiseRelation,
   FranchiseState,
   KOReaderAccountResponse,
   KOReaderDeviceDiagnosticsResponse,
   KOReaderSystemResponse,
+  MetadataReviewApplication,
+  MetadataReviewBatchResult,
+  MetadataReviewInboxItem,
+  MetadataReviewInboxPage,
+  MetadataReviewOutcome,
   ReadingListItemView,
   ReadingListSummary,
   ReadMarkResult,
+  ReviewInboxSummary,
   RunSnapshot,
   SearchHit,
   SearchHitFields,
@@ -21,6 +30,7 @@ import type {
   SeriesListItem,
   SeriesPage,
   SeriesRelation,
+  SeriesSelectionEdit,
   SeriesView,
   SeriesVolumeSummary,
 } from '../api/generated';
@@ -279,4 +289,102 @@ export function koreaderDiagnostics(fields: Partial<KOReaderDeviceDiagnosticsRes
     conflicts: [],
     ...fields,
   };
+}
+
+/** aiGroupingCollection 是审核 reviewId 里一条待裁决的候选合集，只提了系列 1。 */
+export function aiGroupingCollection(id: number, reviewId: number, fields: Partial<AIGroupingCollectionView> = {}): AIGroupingCollectionView {
+  return {
+    id,
+    review_id: reviewId,
+    name: `候选合集 ${id}`,
+    description: '',
+    series_ids: [1],
+    series: [{ id: 1, name: '系列一', title: '' }],
+    series_count: 1,
+    status: 'pending',
+    created_collection_id: null,
+    ...fields,
+  };
+}
+
+/** aiGroupingReview 是资料库 1（主库）里一条待裁决的 AI 分组审核，带一条候选合集。 */
+export function aiGroupingReview(id: number, fields: Partial<AIGroupingReviewView> = {}): AIGroupingReviewView {
+  return {
+    id,
+    library_id: 1,
+    library_name: '主库',
+    provider: 'ollama',
+    status: 'pending',
+    summary: '',
+    candidate_count: 1,
+    collection_count: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    applied_at: null,
+    rejected_at: null,
+    collections: [aiGroupingCollection(id * 100, id)],
+    ...fields,
+  };
+}
+
+/** aiGroupingReviewPage 是从第一条起、一页 20 条的审核列表，总数就是 items 的条数。 */
+export function aiGroupingReviewPage(items: AIGroupingReviewView[], fields: Partial<AIGroupingReviewPage> = {}): AIGroupingReviewPage {
+  return { items, total: items.length, limit: 20, offset: 0, ...fields };
+}
+
+/** metadataReviewInboxItem 是系列 id 上一条待裁决、只提了标题、没有锁定字段的元数据提案。 */
+export function metadataReviewInboxItem(id: number, fields: Partial<MetadataReviewInboxItem> = {}): MetadataReviewInboxItem {
+  return {
+    id,
+    series_id: id,
+    provider: 'bangumi',
+    source_url: '',
+    source_id: id,
+    source_query: '',
+    summary: '',
+    confidence: 0.8,
+    status: 'pending',
+    raw_payload: '',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    applied_at: null,
+    rejected_at: null,
+    fields: [{ name: 'title', label: 'Title', current: '', proposed: `提案标题 ${id}`, confidence: 0.8, locked: false, source: 'bangumi', source_url: '' }],
+    library_id: 1,
+    library_name: '主库',
+    series_name: `系列${id}`,
+    series_title: '',
+    cover_book_id: 0,
+    field_count: 1,
+    locked_field_count: 0,
+    ...fields,
+  };
+}
+
+/** metadataReviewInboxPage 是从第一条起、一页 30 条的提案收件箱，总数就是 items 的条数。 */
+export function metadataReviewInboxPage(items: MetadataReviewInboxItem[], fields: Partial<MetadataReviewInboxPage> = {}): MetadataReviewInboxPage {
+  return { items, total: items.length, limit: 30, offset: 0, ...fields };
+}
+
+/** metadataReviewApplication 是应用提案 reviewId 的结果：写了的字段写进了标题，没有剩下的。 */
+export function metadataReviewApplication(reviewId: number, outcome: MetadataReviewOutcome = 'applied', fields: Partial<MetadataReviewApplication> = {}): MetadataReviewApplication {
+  const wrote = outcome === 'applied' || outcome === 'partial';
+  return { review_id: reviewId, outcome, applied_fields: wrote ? ['title'] : [], remaining_fields: outcome === 'partial' ? ['summary'] : [], ...fields };
+}
+
+/** metadataReviewBatch 是一次批量裁决的结果，没写的桶为空；total 是各桶条数之和。 */
+export function metadataReviewBatch(fields: Partial<MetadataReviewBatchResult> = {}): MetadataReviewBatchResult {
+  const buckets = { applied: [], partial: [], rejected: [], skipped: [], conflict: [], failed: [], ...fields };
+  const total = buckets.applied.length + buckets.partial.length + buckets.rejected.length + buckets.skipped.length + buckets.conflict.length + buckets.failed.length;
+  return { mode: 'all', total, ...buckets };
+}
+
+/** reviewInboxSummary 是各审核队列的待办数，total 只加元数据提案与 AI 分组两类。 */
+export function reviewInboxSummary(metadata: number, aiGrouping = 0, koreaderUnmatched = 0): ReviewInboxSummary {
+  return { counts: { metadata, ai_grouping: aiGrouping, koreader_unmatched: koreaderUnmatched, total: metadata + aiGrouping } };
+}
+
+/** seriesSelectionEdit 是一次提交了的批量编辑：committed 里的系列都存在，统计都刷新了。 */
+export function seriesSelectionEdit(committed: number[], fields: Partial<SeriesSelectionEdit> = {}): SeriesSelectionEdit {
+  return { updated: committed.length, committed: true, committed_series_ids: committed, refresh_failed_series_ids: [], ...fields };
 }

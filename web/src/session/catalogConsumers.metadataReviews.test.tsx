@@ -9,6 +9,8 @@ import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import MetadataReviews from '../pages/MetadataReviews';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { metadataReviewBatch, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
 import type { PropsWithChildren } from 'react';
 class Source {
@@ -23,16 +25,16 @@ it('refreshes known committed review work even when a later operation fails', as
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
   let applied = false;
-  const item = (id: number) => ({ id, series_id: id, provider: 'anilist', library_id: 1, library_name: 'Library', series_name: `Review series ${id}`, fields: [{ id, field_name: 'title', current: 'old', proposed: 'new' }], confidence: 0.9, field_count: 1, locked_field_count: 0 });
+  const item = (id: number) => metadataReviewInboxItem(id, { provider: 'anilist', series_name: `Review series ${id}` });
   const status = { authenticated: true, setup_required: false, user: { id: 1, role: 'admin' } };
   fetchStub()
     .on('GET', '/api/auth/status', status)
-    .on('GET', '/api/metadata/reviews', () => ({ items: applied ? [item(2)] : [item(1), item(2)], total: applied ? 1 : 2, limit: 30, offset: 0 }))
+    .on('GET', '/api/metadata/reviews', () => metadataReviewInboxPage(applied ? [item(2)] : [item(1), item(2)]))
     .on('POST', '/api/metadata/reviews/bulk-apply', () => {
       applied = true;
-      return { applied: [1] };
+      return metadataReviewBatch({ mode: 'fill_empty', applied: [1] });
     })
-    .on('POST', '/api/metadata/reviews/bulk-reject', jsonResponse({ error: 'later write failed' }, { status: 500 }));
+    .on('POST', '/api/metadata/reviews/bulk-reject', jsonResponse(refusal('internal'), { status: 500 }));
   function Projection() { return <output data-testid="catalog">{useLibraryRefresh()}</output>; }
   render(<><Projection /><MetadataReviews embedded /></>, { wrapper });
   await screen.findAllByText('Review series 1');

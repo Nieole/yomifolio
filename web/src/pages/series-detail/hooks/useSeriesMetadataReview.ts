@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import { SERIES_AND_READING_LIST_AREAS } from '../../../session/refreshScopes';
+import type { MetadataReviewApplication } from '../../../api/generated';
 
 interface UseSeriesMetadataReviewParams {
   seriesId: string | undefined;
@@ -34,7 +35,9 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         await throwIfNotOk(res);
-        const { applied } = (await res.json()) as { applied?: boolean };
+        const { outcome } = (await res.json()) as MetadataReviewApplication;
+        // locked_skipped 与 no_changes 一个字段也没写，提案仍待裁决。
+        const applied = outcome === 'applied' || outcome === 'partial';
         try {
           if (activeScope.current !== scope) return;
           try {
