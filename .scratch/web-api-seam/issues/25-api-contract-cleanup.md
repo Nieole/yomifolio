@@ -15,7 +15,7 @@
 - [x] `internal/api/SPEC.md`（mm-api）与 `web/SPEC.md`（mm-web）按当前事实更新契约描述与核对入口。
 - [x] CHANGELOG 汇总给写 `/api` 脚本的人的破坏性改动：空值改为 `null`；书视图字段裁剪；删除的路由与字段；错误统一带 `code`；意外错误不带 `error`；进度、刮削应用、资料库删除的结果改为枚举或 `code`；刷新帧格式。
 - [x] mm-adr-0019、mm-adr-0020 的状态不在本票改动，由用户审阅后决定。
-- [ ] 门禁通过：`scripts/check.sh --full`。
+- [x] 门禁通过：`scripts/check.sh --full`。
 - 2026-12-01 主会话定（15 交接）：`authGate` 自己回的 401/403（`login_required`、`csrf_invalid`、`admin_required`、`password_change_required`）目前只有 `error`，由本票补上稳定的 `code`。依据是用户故事 30；只在答复体里加字段，鉴权模型与状态码不变，前端「会话过期」判断不受影响。
 
 ## Comments
