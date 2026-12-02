@@ -42,9 +42,7 @@ func TestKOReaderConflictIDsAreNotBareProgressPrimaryKeys(t *testing.T) {
 		t.Fatalf("播种事件: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	controller.admin.getKOReaderDeviceDiagnostics(rec,
-		httptest.NewRequest(http.MethodGet, "/api/system/koreader/devices", nil))
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/koreader/devices", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
 	}

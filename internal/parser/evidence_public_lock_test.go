@@ -98,7 +98,7 @@ func publicClueOwnedSession(t *testing.T, binary string, stdio bool) {
 	issue.Header.Set("X-CSRF-Token", auth.CSRF)
 	issued := httptest.NewRecorder()
 	router.ServeHTTP(issued, issue)
-	if issued.Code != 200 {
+	if issued.Code != 201 {
 		t.Fatalf("issue: %d %s", issued.Code, issued.Body)
 	}
 	var credential struct {

@@ -40,6 +40,17 @@ func parseQueryInt(r *http.Request, name string, fallback int) (int, error) {
 	return value, nil
 }
 
+// requiredQueryInt64 reads the query parameter name as an integer the request must carry. A missing
+// or unreadable value is errInvalidQuery, which a typed route answers as the invalid_query refusal.
+func requiredQueryInt64(r *http.Request, name string) (int64, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %s %q", errInvalidQuery, name, raw)
+	}
+	return value, nil
+}
+
 // 分页与列表规模的统一上界。
 //
 // 所有分页/列表端点必须复用这套钳制，不得各自实现：limit 不设上限会让端点被要求

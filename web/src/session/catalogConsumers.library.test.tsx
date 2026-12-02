@@ -6,6 +6,7 @@ import { useLibrarySeries } from '../pages/library/hooks/useLibrarySeries';
 import { useLibrarySelection } from '../pages/library/hooks/useLibrarySelection';
 import { EMPTY_ADVANCED_FILTERS } from '../pages/library/hooks/libraryFilterParams';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { seriesListItem, seriesPage } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -26,7 +27,7 @@ const SIGNED_OUT = { setup_required: false, authenticated: false };
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 it('library query retries and projection patches preserve filters and selection without write effects', async () => {
   vi.stubGlobal('EventSource', Source);
-  const page = { items: [{ id: 8, name: 'Filtered series' }], total: 1 };
+  const page = seriesPage([seriesListItem(8, { name: 'Filtered series' })]);
   const stub = fetchStub().on('GET', '/api/series/search', page).on('GET', '/api/auth/status', SIGNED_OUT);
   const view = renderHook(() => {
     const list = useLibrarySeries({ libId: '1', page: 1, pageSize: 30, activeTag: 'chosen', activeAuthor: null, activeStatus: null, activeLetter: null, advanced: EMPTY_ADVANCED_FILTERS, sortByField: 'name', sortDir: 'asc', enabled: true });

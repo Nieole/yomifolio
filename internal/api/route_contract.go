@@ -37,12 +37,7 @@ type BrowserContract struct {
 // unmigratedRefusalCodes are the refusal codes handlers outside the adapter still write by hand, so
 // the frontend may branch on them. A family that migrates moves its codes into its refusal table;
 // the list ends empty.
-var unmigratedRefusalCodes = []string{
-	"external_root_overlap", "external_root_unresolvable",
-	"invalid_search_cursor",
-	"relocation_anomalies_require_confirmation", "relocation_check_queued", "relocation_conflict",
-	"relocation_persistence_failed", "relocation_plan_not_ready", "relocation_stale_plan",
-}
+var unmigratedRefusalCodes = []string{}
 
 // Contract reads the browser contract off the typed routes, without any dependency.
 func Contract() BrowserContract {
@@ -84,11 +79,17 @@ func mountTypedFamilies(r chi.Router) {
 	r.Route("/api", func(r chi.Router) {
 		(*administrationHTTP)(nil).mountIdentification(r)
 		(*libraryHTTP)(nil).mountLibraries(r)
+		(*relocationHTTP)(nil).mountRelocation(r)
+		(*diskHTTP)(nil).mountExternalLibraries(r)
 		(*administrationHTTP)(nil).mountSession(r)
 		(*administrationHTTP)(nil).mountAccounts(r)
 		(*administrationHTTP)(nil).mountSettings(r)
-		// Families share the /series and /books subrouters as Host.SetupRoutes shares them: chi mounts a
-		// prefix once.
+		(*administrationHTTP)(nil).mountKOReader(r)
+		(*administrationHTTP)(nil).mountMCPAdministration(r)
+		(*ReaderHTTP)(nil).mountSearch(r)
+		(*ReaderHTTP)(nil).mountBookInfoViews(r)
+		// Families share the /series, /books and /tags subrouters as Host.SetupRoutes shares them: chi
+		// mounts a prefix once.
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)
 			(*organizationHTTP)(nil).mountSeriesRelations(r)
@@ -96,10 +97,16 @@ func mountTypedFamilies(r chi.Router) {
 		r.Route("/books", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountBookViews(r)
 		})
+		r.Route("/tags", func(r chi.Router) {
+			(*ReaderHTTP)(nil).mountTagViews(r)
+		})
+		r.Route("/authors", (*ReaderHTTP)(nil).mountAuthorViews)
 		(*ReaderHTTP)(nil).mountInsights(r)
 		(*runsHTTP)(nil).mountRuns(r)
 		(*maintenanceHTTP)(nil).mountRebuilds(r)
+		(*maintenanceHTTP)(nil).mountKOReaderRuns(r)
 		(*contentHTTP)(nil).mountPageCache(r)
+		(*contentHTTP)(nil).mountPageList(r)
 		(*storageHTTP)(nil).mountStorageIO(r)
 		(*organizationHTTP)(nil).mountRelations(r)
 		(*organizationHTTP)(nil).mountReadingLists(r)

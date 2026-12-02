@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import { Check, GitMerge, Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
+import type { TagUsageView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -15,23 +16,17 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SettingsPageIntro, sectionClassName, inputClassName } from './shared';
 import { isImeComposing } from '../../utils/keyboard';
 
-interface TagRow {
-  id: number;
-  name: string;
-  series_count: number;
-}
-
 export function SettingsTagsPage() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const [tags, setTags] = useState<TagRow[]>([]);
+  const [tags, setTags] = useState<TagUsageView[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState('');
   const [mergingId, setMergingId] = useState<number | null>(null);
   const [mergeTarget, setMergeTarget] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState<TagRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TagUsageView | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   // 列表只认最新一次读取；改名、合并、删除只 follow，离开页面之后迟到的结果不提示。写请求不接 follow 的 signal。
@@ -43,7 +38,7 @@ export function SettingsTagsPage() {
     void list.run(async (signal) => {
       const res = await fetch('/api/tags/all', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return ((await res.json()) as TagRow[] | null) || [];
+      return (await res.json()) as TagUsageView[];
     }, {
       onSuccess: setTags,
       onError: (err) => showToast(getApiErrorMessage(err, t('settingsTags.loadFailed')), 'error'),
@@ -58,13 +53,13 @@ export function SettingsTagsPage() {
     return [...list].sort((a, b) => b.series_count - a.series_count || a.name.localeCompare(b.name));
   }, [tags, query]);
 
-  const startRename = (tag: TagRow) => {
+  const startRename = (tag: TagUsageView) => {
     setMergingId(null);
     setEditingId(tag.id);
     setEditName(tag.name);
   };
 
-  const submitRename = (tag: TagRow) => {
+  const submitRename = (tag: TagUsageView) => {
     const name = editName.trim();
     if (!name || name === tag.name) {
       setEditingId(null);
@@ -90,7 +85,7 @@ export function SettingsTagsPage() {
     });
   };
 
-  const submitMerge = (tag: TagRow) => {
+  const submitMerge = (tag: TagUsageView) => {
     const target = tags.find((x) => x.name === mergeTarget && x.id !== tag.id);
     if (!target) {
       showToast(t('settingsTags.mergePickTarget'), 'error');

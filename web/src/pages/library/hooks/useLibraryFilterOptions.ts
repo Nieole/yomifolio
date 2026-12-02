@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import type { AuthorView, TagView } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 
 import type { NamedOption } from '../types';
 
-// searchOptions 取标签或作者的候选；不是数组的应答按没有候选处理。
+// searchOptions 取标签或作者的候选。
 async function searchOptions(kind: 'tags' | 'authors', limit: number, q?: string, signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<NamedOption[]> {
   const res = await fetch(`/api/${kind}/search${query({ limit, q })}`, {
     headers: localeHeaders(),
     signal,
   });
   await throwIfNotOk(res);
-  const data: unknown = await res.json();
-  return Array.isArray(data) ? (data as NamedOption[]) : [];
+  return (await res.json()) as TagView[] | AuthorView[];
 }
 
 function includeActiveOption(options: NamedOption[], value: string | null) {

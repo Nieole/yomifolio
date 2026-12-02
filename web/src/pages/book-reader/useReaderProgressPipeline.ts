@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { ReaderBookCache } from './usePageImageCache';
-import type { Page, ReaderBookInfo, ReadMode } from './types';
+import type { ReaderBook } from './readerBook';
+import type { Page, ReadMode } from './types';
 import { reportedProgressPage } from './readerProgress';
 
 function isIgnoredImageLoadError(err: unknown) {
@@ -24,7 +25,7 @@ interface UseReaderProgressPipelineOptions {
   getImageUrlForBook: (bookId: string, pageNumber: number) => string;
   ensurePageImageLoaded: (bookId: string, pageNumber: number) => Promise<string>;
   fetchPagesForBook: (bookId: string) => Promise<Page[]>;
-  fetchBookInfoForBook: (bookId: string) => Promise<ReaderBookInfo>;
+  fetchBookInfoForBook: (bookId: string) => Promise<ReaderBook>;
   retainBookCaches: (bookIds: Array<string | null | undefined>) => void;
   updateProgress: (pageNumber: number) => void;
 }

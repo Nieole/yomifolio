@@ -8,13 +8,13 @@
 
 **Status:** ready-for-agent
 
-- [ ] KOReader 管理路由（账号、设置、相关任务）与 MCP 管理路由（操作、凭据、清理）经 adapter 登记，移出未迁移名单。创建类路由声明 201，入队类路由声明 202。
-- [ ] KOReader 设置的读写改用 adapter 的 `ETag`/`If-Match`。
-- [ ] 凭据等按功能写的错误翻译改为拒绝表，带中英文案键。
-- [ ] KOReader 设备端点（`/koreader/*`）与 MCP 协议端点保持原样，有测试证明。
-- [ ] 前端 KOReader 设置、MCP 设置页消费处改用生成类型，`features/koreader-settings` 里手写的类型删除。
-- [ ] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] KOReader 管理路由（账号、设置、相关任务）与 MCP 管理路由（操作、凭据、清理）经 adapter 登记，移出未迁移名单。创建类路由声明 201，入队类路由声明 202。
+- [x] KOReader 设置的读写改用 adapter 的 `ETag`/`If-Match`。
+- [x] 凭据等按功能写的错误翻译改为拒绝表，带中英文案键。
+- [x] KOReader 设备端点（`/koreader/*`）与 MCP 协议端点保持原样，有测试证明。
+- [x] 前端 KOReader 设置、MCP 设置页消费处改用生成类型，`features/koreader-settings` 里手写的类型删除。
+- [x] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 

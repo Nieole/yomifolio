@@ -119,6 +119,8 @@ type httpFamilies struct {
 	runs        *runsHTTP
 }
 
+// bindHTTPFamilies is only the legacy construction adapter. Host binds once from
+// composition-root inputs and never consults these compatibility feature fields.
 func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snapshot func() config.Config, projection *taskEngine, databasePath func() string, invalidate func(string)) httpFamilies {
 	return httpFamilies{
 		removal:     &removalHTTP{store: d.Removal, engine: d.Runs.Engine, databasePath: databasePath, invalidateDashboardStatsCache: invalidate},
@@ -129,12 +131,6 @@ func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snaps
 		storage:     &storageHTTP{store: d.Queries, currentConfig: snapshot, taskEngine: projection},
 		runs:        &runsHTTP{taskEngine: projection, currentConfig: snapshot},
 	}
-}
-
-// httpFamilies is only the legacy construction adapter. Host binds once from
-// composition-root inputs and never consults these compatibility feature fields.
-func (c *diskHTTP) guardLibraryRead(w http.ResponseWriter, libraryID int64) (func(), bool) {
-	return guardLibraryRead(w, libraryID, c.engine)
 }
 
 func guardLibraryRead(w http.ResponseWriter, libraryID int64, engine *task.Engine) (func(), bool) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -279,8 +280,7 @@ func awaitPolicyOperation(t *testing.T, c *apiFixture, id int64) RelocationOpera
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {
-		rec := httptest.NewRecorder()
-		c.families.relocation.getRelocationOperation(rec, requestWithRouteParam(http.MethodGet, "/operation", nil, "operationId", strconv.FormatInt(id, 10)))
+		rec := asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-operations/%d", id), nil)
 		var op RelocationOperation
 		if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("operation: %d %v", rec.Code, err)

@@ -1,14 +1,15 @@
 import { useCallback, useRef, useState } from 'react';
 
-import type { ExternalSeriesStatus, ExternalSession, SeriesTransferFacts, TransferSummary } from './types';
+import type { ExternalSeriesCoverage, ExternalSession } from '../../api/generated';
+import type { SeriesTransferFacts, TransferSummary } from './types';
 
 interface UseLibraryTransferParams {
   externalSession: ExternalSession | null;
-  externalSeriesMap: Record<number, ExternalSeriesStatus>;
+  externalSeriesMap: Record<number, ExternalSeriesCoverage>;
   allSeries: SeriesTransferFacts[];
   selectedSeries: number[];
   /** 按 id 补查外部库覆盖；问不到时必须抛错，不能拿空结果冒充「外部库里没有」。 */
-  queryExternalSeriesStatus: (ids: number[]) => Promise<ExternalSeriesStatus[]>;
+  queryExternalSeriesStatus: (ids: number[]) => Promise<ExternalSeriesCoverage[]>;
   startExternalTransfer: (seriesIds: number[], onSuccess: () => void) => Promise<void>;
   clearSelection: () => void;
   showError: (key: string) => void;
@@ -69,7 +70,7 @@ export function useLibraryTransfer({
     const summary = selectedSeries.reduce<TransferSummary>(
       (acc, seriesId) => {
         const status = coverage[seriesId];
-        const total = status?.external_total_count ?? allSeries.find((item) => item.id === seriesId)?.actual_book_count ?? 0;
+        const total = status?.external_total_count ?? allSeries.find((item) => item.id === seriesId)?.book_count ?? 0;
         const matched = status?.external_match_count ?? 0;
         acc.total += total;
         acc.matched += matched;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { csrfHeaders, errorCode, HttpError, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationSourceRoots, RelocationOperation, RelocationDetail, RelocationDetails, RelocationPlan, RelocationPolicy, RunLive, RunSnapshot } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
@@ -58,6 +58,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
   const [operation, setOperation] = useState<RelocationOperation | null>(null);
   const [commitRun, setCommitRun] = useState<RunSnapshot | null>(null);
   const [run, setRun] = useState<RunSnapshot | null>(null);
+  // error is a message key, or a refusal already in the interface language; t passes the latter through.
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -110,7 +111,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
         if (!initialTarget) setTarget(previousRoot ? library.path : data.target_root);
       },
       onError: (err) => {
-        if (planID || !(err instanceof HttpError && err.status === 404)) setError('relocation.loadError');
+        if (planID || errorCode(err) !== 'relocation_not_found') setError('relocation.loadError');
       },
       onSettled: () => setLoading(false),
     });
@@ -189,9 +190,9 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
       setOperation(data);
       if (data.status === 'completed') onCompleted?.();
     } catch (err: unknown) {
-      const code = errorCode(err);
-      setNeedsRecheck(Boolean(code));
-      setError(code ? `relocation.commitError.${code}` : 'relocation.commitError.generic');
+      // Any refusal, the server's own failures included, leaves this plan behind: only a new check can be confirmed.
+      setNeedsRecheck(Boolean(errorCode(err)));
+      setError(getApiErrorMessage(err, 'relocation.commitFailed'));
     } finally { setSubmitting(false); }
   };
 
@@ -207,7 +208,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
       await throwIfNotOk(res);
       const data = (await res.json()) as RelocationPlan;
       setPlan(data); setOperation(null); setNeedsRecheck(false); setOffset(0); setPage(null); setRun(null);
-    } catch { setError('relocation.checkError'); }
+    } catch (err) { setError(getApiErrorMessage(err, 'relocation.checkError')); }
     finally { setSubmitting(false); }
   };
   const cancel = async () => {
@@ -278,7 +279,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
           onChooseCurrent={() => { changeTarget(browser.browseCurrent); browser.setBrowsing(false); }} /></fieldset>
         <p className="mt-3 text-xs text-gray-400">{t('relocation.scopeHint')}</p>
       </div>
-      {error && <p role="alert" className="text-red-300">{t(error, undefined, t('relocation.commitError.generic'))}</p>}
+      {error && <p role="alert" className="text-red-300">{t(error)}</p>}
       {error === 'restoration.useRestoration' && <a className="text-komgaPrimary" href={`/library/${library.id}?restoration_plan=${planID}`}>{t('restoration.open')}</a>}
       {plan && <>
         {(plan.protection || operation?.protected) && <section className={modalSectionClass} role="status">
@@ -302,7 +303,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
           <p className="font-medium text-white">{t(`relocation.operation.${operation.status}`)}</p>
           <p className="mt-2 text-sm">{t('relocation.operationCounts', { series: operation.series_count, books: operation.book_count })}</p>
           {commitRun && committing && <p className="mt-2 text-sm">{t(`settings.maintenance.taskPhase.${commitRun.phase || 'revalidate'}`)} · {commitRun.current}/{commitRun.total}</p>}
-          {operation.code && <p className="mt-2 text-amber-200">{t(`relocation.commitError.${operation.code}`, undefined, t('relocation.commitError.generic'))}</p>}
+          {operation.code && <p className="mt-2 text-amber-200">{t(`relocation.outcome.${operation.code}`, undefined, t('relocation.commitFailed'))}</p>}
           {committing && !commitRun?.can_cancel && <p className="mt-2 text-sm">{t('relocation.noCancelCommit')}</p>}
           {operation.status === 'completed' && <p className="mt-2 text-sm">{t(operation.protected ? 'relocation.protection.completedHint' : 'relocation.completedHint')}</p>}
         </section>}

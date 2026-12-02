@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { csrfHeaders, errorBody, getApiErrorMessage, HttpError, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
-import type { AuthorView, SeriesLinkView, SeriesView, TagView } from '../../api/generated';
+import type { AuthorView, SeriesLinkView, SeriesView, TagUsageView, TagView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 import { SERIES_AND_READING_LIST_AREAS } from '../../session/refreshScopes';
@@ -69,7 +69,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
     });
   }, [series, tags, authors, links, metadataVersion, isEditing]);
 
-  // 进入编辑时再加载全量 tags / authors；哪一份取不到或形状不对就当空列表，另一份照常可选。
+  // 进入编辑时再加载全量 tags / authors；哪一份取不到就当空列表，另一份照常可选。
   // 退出编辑就中止还在途的读取，迟到的候选不落地。
   const candidates = useLatestRequest();
   useEffect(() => {
@@ -77,13 +77,16 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       candidates.invalidate();
       return;
     }
-    const readList = (path: string, signal: AbortSignal) => fetch(path, { headers: localeHeaders(), signal })
-      .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as unknown; })
-      .catch(() => null);
-    void candidates.run((signal) => Promise.all([readList('/api/tags/all', signal), readList('/api/authors/all', signal)]), {
+    const readList = <T,>(path: string, signal: AbortSignal) => fetch(path, { headers: localeHeaders(), signal })
+      .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as T[]; })
+      .catch((): T[] => []);
+    void candidates.run((signal) => Promise.all([
+      readList<TagUsageView>('/api/tags/all', signal),
+      readList<AuthorView>('/api/authors/all', signal),
+    ]), {
       onSuccess: ([tagList, authorList]) => {
-        setAllTags(Array.isArray(tagList) ? (tagList as TagView[]) : []);
-        setAllAuthors(Array.isArray(authorList) ? (authorList as AuthorView[]) : []);
+        setAllTags(tagList);
+        setAllAuthors(authorList);
       },
     });
   }, [isEditing, candidates]);

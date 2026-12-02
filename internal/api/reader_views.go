@@ -213,10 +213,3 @@ func nullableFloat(v sql.NullFloat64) *float64 {
 	}
 	return &v.Float64
 }
-
-func nullableTime(v sql.NullTime) *time.Time {
-	if !v.Valid {
-		return nil
-	}
-	return &v.Time
-}

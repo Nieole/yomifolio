@@ -9,12 +9,20 @@ import type {
   DashboardStats,
   FranchiseRelation,
   FranchiseState,
+  KOReaderAccountResponse,
+  KOReaderDeviceDiagnosticsResponse,
+  KOReaderSystemResponse,
   ReadingBookmark,
   ReadingListItemView,
   ReadingListSummary,
   ReadMarkResult,
   RunSnapshot,
+  SearchHit,
+  SearchHitFields,
+  SearchResult,
   SeriesContextResponse,
+  SeriesListItem,
+  SeriesPage,
   SeriesRelation,
   SeriesView,
   SeriesVolumeSummary,
@@ -59,6 +67,34 @@ export function seriesView(id: number, fields: Partial<SeriesView> = {}): Series
     total_pages: 0,
     ...fields,
   };
+}
+
+/** seriesListItem 是书架上的系列 id：资料库 1 里一个没有元数据、没有封面、这位读者没读过的系列。 */
+export function seriesListItem(id: number, fields: Partial<SeriesListItem> = {}): SeriesListItem {
+  return {
+    ...seriesView(id),
+    cover_path: null,
+    read_pages: 0,
+    last_read_at: null,
+    last_read_book_id: null,
+    last_read_page: null,
+    ...fields,
+  };
+}
+
+/** seriesPage 是装着 items 的第 1 页：没有更多，总数就是 items 的条数。 */
+export function seriesPage(items: SeriesListItem[], fields: Partial<SeriesPage> = {}): SeriesPage {
+  return { items, total: items.length, page: 1, limit: 30, next_cursor: '', has_more: false, ...fields };
+}
+
+/** searchHit 是全局搜索的一条命中；id 以 s_ 开头是系列，否则是书。 */
+export function searchHit(id: string, title: string, fields: Partial<SearchHitFields> = {}): SearchHit {
+  return { id, score: 0.5, fields: { id, title, series_name: '', type: id.startsWith('s_') ? 'series' : 'book', cover_path: '', ...fields } };
+}
+
+/** searchResult 是装着 hits 的一批搜索结果。 */
+export function searchResult(hits: SearchHit[], fields: Partial<SearchResult> = {}): SearchResult {
+  return { hits, total_hits: hits.length, max_score: hits.length ? 0.5 : 0, has_more: false, next_cursor: '', ...fields };
 }
 
 /** volumeSummary 是由 books 按给定顺序组成的一卷，页数与封面从这几本书算出。 */
@@ -226,4 +262,55 @@ export function franchiseRelation(id: number, sourceSeriesId: number, targetSeri
 /** franchiseState 是一份与关联同步、已经建好过的作品群投影。 */
 export function franchiseState(fields: Partial<FranchiseState> = {}): FranchiseState {
   return { desired_version: 1, applied_version: 1, available: true, stale: false, status: 'current', ...fields };
+}
+
+/** koreaderSystem 是同步关闭、没有账号、从未同步过的 KOReader 设置。 */
+export function koreaderSystem(fields: Partial<KOReaderSystemResponse> = {}): KOReaderSystemResponse {
+  return {
+    enabled: false,
+    base_path: '/koreader',
+    allow_registration: false,
+    match_mode: 'binary_hash',
+    path_ignore_extension: false,
+    path_match_depth: 2,
+    account_count: 0,
+    enabled_account_count: 0,
+    stats: {
+      configured: false,
+      has_password: false,
+      has_valid_sync_key: false,
+      username: '',
+      account_count: 0,
+      enabled_account_count: 0,
+      total_books: 0,
+      hashed_books: 0,
+      unmatched_progress_count: 0,
+      matched_progress_count: 0,
+      latest_sync_at: null,
+    },
+    ...fields,
+  };
+}
+
+/** koreaderAccount 是一个启用中、从未用过的设备账号。 */
+export function koreaderAccount(id: number, fields: Partial<KOReaderAccountResponse> = {}): KOReaderAccountResponse {
+  return {
+    id,
+    username: `reader${id}`,
+    sync_key: `key${id}`,
+    enabled: true,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...fields,
+  };
+}
+
+/** koreaderDiagnostics 是还没有设备同步过的诊断。 */
+export function koreaderDiagnostics(fields: Partial<KOReaderDeviceDiagnosticsResponse> = {}): KOReaderDeviceDiagnosticsResponse {
+  return {
+    summary: { device_count: 0, healthy_devices: 0, attention_devices: 0, total_records: 0, matched_records: 0, unmatched_records: 0, conflict_count: 0, error_conflict_count: 0 },
+    devices: [],
+    conflicts: [],
+    ...fields,
+  };
 }

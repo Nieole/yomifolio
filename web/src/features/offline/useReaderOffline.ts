@@ -8,13 +8,13 @@ import {
   supportsOfflineReaderCache,
   syncQueuedOfflineProgress,
   type OfflineBookStatus,
-  type OfflinePage,
 } from './offlineReader';
+import type { PageView } from '../../api/generated';
 
 interface UseReaderOfflineOptions {
   bookId?: string;
   bookTitle: string;
-  pages: OfflinePage[];
+  pages: PageView[];
   imageFilter: string;
   autoCrop: boolean;
   readerImageFormat: 'original' | 'webp' | 'jpeg';

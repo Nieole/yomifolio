@@ -1,12 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { errorBody, errorCode, getApiErrorMessage, HttpError, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
+import { errorBody, errorCode, getApiErrorMessage, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type { ConfigRejection, FieldEffect, Publication, SystemConfigResponse, SystemConfigSaved, ValidationResult } from '../../api/generated';
+import type { ConfigRejection, FieldEffect, KOReaderSystemResponse, Publication, SystemConfigResponse, SystemConfigSaved, ValidationResult } from '../../api/generated';
 import type { Capabilities, Config } from './types';
 import { applySectionSnapshot, type ConfigSectionKey, type EditorSectionKey } from './sections';
-import type { KOReaderForm, KOReaderStatus } from '../koreader-settings/types';
 import { EditSession } from './EditSession';
 
 export type SettingsSectionKey = EditorSectionKey | 'overview' | 'appearance' | 'tags' | 'users' | 'mcp' | 'metadata-operations' | 'maintenance';
@@ -30,11 +29,11 @@ interface EditorValue {
   discardSection: (section: EditorSectionKey) => Promise<void>;
   showToast: (text: string, type?: 'success' | 'error') => void;
   koreaderReloadVersion: number;
-  koreaderForm: KOReaderForm | null;
-  setKOReaderForm: React.Dispatch<React.SetStateAction<KOReaderForm | null>>;
+  koreaderForm: Config['koreader'] | null;
+  setKOReaderForm: React.Dispatch<React.SetStateAction<Config['koreader'] | null>>;
   koreaderValidation: ValidationResult;
   koreaderFieldErrors: (field: string) => string[];
-  saveKOReader: () => Promise<{ committed: boolean; requiresMaintenance: boolean; status?: KOReaderStatus }>;
+  saveKOReader: () => Promise<{ committed: boolean; requiresMaintenance: boolean; status?: KOReaderSystemResponse }>;
 }
 
 const EditorContext = createContext<EditorValue | null>(null);
@@ -189,7 +188,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const status = await saves.follow(async () => {
       const res = await fetch('/api/system/koreader', saveInit(request.sent.koreader, request.version));
       await throwIfNotOk(res);
-      return { status: (await res.json()) as KOReaderStatus, etag: res.headers.get('etag') };
+      return { status: (await res.json()) as KOReaderSystemResponse, etag: res.headers.get('etag') };
     }, {
       onSuccess: ({ status, etag }) => {
         const saved: Config = { ...request.payload, koreader: {
@@ -203,13 +202,14 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
       },
       onError: (error) => {
         console.error(error);
-        if (error instanceof HttpError && error.status === 409) {
+        const code = errorCode(error);
+        if (code === 'version_changed') {
           session.reject('koreader');
-          showToast(t('settings.toast.configChanged'), 'error');
-        } else if (error instanceof HttpError && error.status === 422) {
+          showToast(getApiErrorMessage(error, t('settings.toast.configChanged')), 'error');
+        } else if (code === 'config_invalid') {
           const rejected = rejectedValidation(error);
           if (rejected) setKOReaderValidation(rejected);
-          showToast(t('settings.toast.koreaderInvalid'), 'error');
+          showToast(getApiErrorMessage(error, t('settings.toast.koreaderInvalid')), 'error');
         } else showToast(t('settings.toast.koreaderSaveFailed'), 'error');
       },
     }).then((saved) => saved?.status);

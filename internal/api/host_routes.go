@@ -13,26 +13,15 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		// 首次建管理员前，其余管理端点也必须拒绝访问。
 		r.Use(admin.authGate)
 		admin.mount(r)
+		c.reader.mountSearch(r)
 		c.reader.setupRootRoutes(r)
 		c.reader.setupMihonRoutes(r)
 		c.organizationHTTP.setupRootRoutes(r)
 
 		r.Get("/events", c.events.serveEvents)
 		f.library.mountLibraries(r)
-		r.Post("/libraries/{libraryId}/relocation-plans", f.relocation.createRelocationPlan)
-		r.Get("/libraries/{libraryId}/relocation-restoration", f.relocation.getRelocationRestoration)
-		r.Post("/libraries/{libraryId}/relocation-restoration/checks", f.relocation.createRestorationCheck)
-		r.Post("/libraries/{libraryId}/relocation-restoration/release", f.relocation.releaseRelocationProtection)
-		r.Get("/libraries/{libraryId}/relocation-source-roots", f.relocation.relocationSourceRoots)
-		r.Get("/libraries/{libraryId}/relocation-plans/latest", f.relocation.latestRelocationPlan)
-		r.Get("/relocation-plans/{planId}", f.relocation.getRelocationPlan)
-		r.Get("/relocation-plans/{planId}/details", f.relocation.relocationDetails)
-		r.Post("/relocation-plans/{planId}/commit", f.relocation.commitRelocationPlan)
-		r.Get("/relocation-operations/{operationId}", f.relocation.getRelocationOperation)
-		r.Post("/libraries/{libraryId}/external-libraries/session", f.disk.createExternalLibrarySession)
-		r.Get("/libraries/{libraryId}/external-libraries/session/{sessionId}", f.disk.getExternalLibrarySession)
-		r.Get("/libraries/{libraryId}/external-libraries/session/{sessionId}/series", f.disk.getExternalLibrarySeries)
-		r.Post("/libraries/{libraryId}/external-libraries/session/{sessionId}/transfer", f.disk.transferToExternalLibrary)
+		f.relocation.mountRelocation(r)
+		f.disk.mountExternalLibraries(r)
 		r.Post("/libraries/{libraryId}/ai-grouping", f.maintenance.aiGroupingLibrary)
 		r.Get("/metadata/search", c.providers.searchMetadata)
 		r.Get("/metadata/providers", c.providers.listProviders)
@@ -67,30 +56,23 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		})
 
 		r.Route("/tags", func(r chi.Router) {
-			c.reader.setupTagsRoutes(r)
+			c.reader.mountTagViews(r)
 
 			r.Patch("/{tagId}", c.catalogue.renameTag)
 			r.Post("/{tagId}/merge", c.catalogue.mergeTag)
 			r.Delete("/{tagId}", c.catalogue.deleteTag)
 		})
 
-		r.Route("/authors", func(r chi.Router) {
-			c.reader.setupAuthorsRoutes(r)
-
-		})
+		r.Route("/authors", c.reader.mountAuthorViews)
 
 		f.storage.mountStorageIO(r)
 		c.content.mountPageCache(r)
 		f.runs.mountRuns(r)
-		r.Post("/system/koreader/apply-matching", f.maintenance.applyKOReaderMatching)
-		r.Post("/system/koreader/rebuild-hashes", f.maintenance.rebuildKOReaderHashes)
-		r.Post("/system/koreader/reconcile", f.maintenance.reconcileKOReaderProgress)
+		f.maintenance.mountKOReaderRuns(r)
 		f.maintenance.mountRebuilds(r)
 
-		r.Route("/pages", func(r chi.Router) {
-			r.Get("/{bookId}", c.content.getPagesByBook)
-			r.Get("/{bookId}/{pageNumber}", c.content.servePageImage)
-		})
+		c.content.mountPageList(r)
+		r.Get("/pages/{bookId}/{pageNumber}", c.content.servePageImage)
 
 		r.Route("/covers", func(r chi.Router) {
 			r.Get("/{bookId}", c.content.serveCoverImage)

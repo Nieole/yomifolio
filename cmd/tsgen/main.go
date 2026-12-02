@@ -15,8 +15,7 @@ import (
 
 	"yomifolio/internal/api"
 	"yomifolio/internal/application"
-	"yomifolio/internal/application/delegated"
-	"yomifolio/internal/application/enrichment"
+	"yomifolio/internal/external"
 	"yomifolio/internal/organize"
 	"yomifolio/internal/reading"
 )
@@ -31,18 +30,7 @@ var pushContracts = []reflect.Type{
 // unmigratedTargets are the views of routes that still answer through jsonResponse by hand. A family
 // that migrates its routes to the adapter drops its views here; tsgen then reads them off the route
 // table. The list ends empty.
-var unmigratedTargets = []reflect.Type{
-	reflect.TypeOf(enrichment.CleanupResult{}),
-	reflect.TypeOf(enrichment.Page{}),
-	reflect.TypeOf(delegated.Restrictions{}),
-	reflect.TypeOf(delegated.Credential{}),
-	reflect.TypeOf(delegated.IssuedCredential{}),
-	reflect.TypeOf(api.SearchResult{}),
-	reflect.TypeOf(api.RelocationSourceRoots{}),
-	reflect.TypeOf(api.RelocationDetails{}),
-	reflect.TypeOf(api.RelocationOperation{}),
-	reflect.TypeOf(api.RelocationRestoration{}),
-}
+var unmigratedTargets = []reflect.Type{}
 
 // unions 是登记为字符串字面量联合的具名字符串类型。联合的取值就是该类型在自己包里声明的全部常量，
 // 不另列清单；结构体字段用到登记过的类型时，生成的字段类型是这个联合而不是 string。
@@ -50,6 +38,8 @@ var unions = []reflect.Type{
 	reflect.TypeOf(api.ServerEventName("")),
 	reflect.TypeOf(application.RefreshArea("")),
 	reflect.TypeOf(api.LibraryRunOutcome("")),
+	reflect.TypeOf(api.ExternalTransferOutcome("")),
+	reflect.TypeOf(external.CoverageStatus("")),
 	reflect.TypeOf(api.AccountRole("")),
 	reflect.TypeOf(api.ProgressOutcome("")),
 	reflect.TypeOf(reading.SyncStatus("")),

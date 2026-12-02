@@ -1,19 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLatestRequest, type LatestRequest, type Load } from '../../hooks/useLatestRequest';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../api/http';
 import { getClientLocale, translateInLocale, useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { copyFailureKey } from '../../utils/clipboard';
 import { useKOReaderEditor } from '../settings-editor/SettingsEditorProvider';
-import type { KOReaderStatus, KOReaderAccount, KOReaderAccountForm, KOReaderUnmatchedItem, KOReaderDeviceDiagnostics } from './types';
+import type { CreateKOReaderAccountRequest, KOReaderAccountResponse, KOReaderDeviceDiagnosticsResponse, KOReaderSystemResponse, KOReaderUnmatchedItem, MaintenanceNotice } from '../../api/generated';
 
 interface KOReaderContextValue {
-  koreaderStatus: KOReaderStatus | null;
-  koreaderAccounts: KOReaderAccount[];
-  koreaderAccountForm: KOReaderAccountForm;
-  setKOReaderAccountForm: React.Dispatch<React.SetStateAction<KOReaderAccountForm>>;
+  koreaderStatus: KOReaderSystemResponse | null;
+  koreaderAccounts: KOReaderAccountResponse[];
+  koreaderAccountForm: CreateKOReaderAccountRequest;
+  setKOReaderAccountForm: React.Dispatch<React.SetStateAction<CreateKOReaderAccountRequest>>;
   unmatchedItems: KOReaderUnmatchedItem[];
-  koreaderDevices: KOReaderDeviceDiagnostics | null;
+  koreaderDevices: KOReaderDeviceDiagnosticsResponse | null;
   creatingAccount: boolean;
   accountActionId: number | null;
   applyingMatching: boolean;
@@ -23,11 +23,11 @@ interface KOReaderContextValue {
   fetchKOReaderDevices: () => Promise<void>;
   handleApplyMatchingChanges: () => Promise<void>;
   handleCreateKOReaderAccount: () => Promise<void>;
-  handleCopySyncKey: (account: KOReaderAccount) => Promise<void>;
-  handleRotateKOReaderAccount: (account: KOReaderAccount) => Promise<void>;
-  handleToggleKOReaderAccount: (account: KOReaderAccount) => Promise<void>;
-  handleDeleteKOReaderAccount: (account: KOReaderAccount) => Promise<void>;
-  formatKOReaderLatestSync: (value?: { Time: string; Valid: boolean } | null) => string;
+  handleCopySyncKey: (account: KOReaderAccountResponse) => Promise<void>;
+  handleRotateKOReaderAccount: (account: KOReaderAccountResponse) => Promise<void>;
+  handleToggleKOReaderAccount: (account: KOReaderAccountResponse) => Promise<void>;
+  handleDeleteKOReaderAccount: (account: KOReaderAccountResponse) => Promise<void>;
+  formatKOReaderLatestSync: (value?: string | null) => string;
   formatKOReaderIndexLabel: (matchMode: string, pathIgnoreExtension: boolean) => string;
 }
 
@@ -35,10 +35,10 @@ type EditingValue = Omit<ReturnType<typeof useKOReaderEditor>, 'saveKOReader'> &
 const EditingContext = createContext<EditingValue | null>(null);
 const KOReaderContext = createContext<KOReaderContextValue | null>(null);
 
-export function formatKOReaderLatestSync(value?: { Time: string; Valid: boolean } | null): string {
+export function formatKOReaderLatestSync(value?: string | null): string {
   const locale = getClientLocale();
-  if (!value?.Valid || !value.Time) return translateInLocale(locale, 'settings.koreader.noSyncRecord');
-  const date = new Date(value.Time);
+  if (!value) return translateInLocale(locale, 'settings.koreader.noSyncRecord');
+  const date = new Date(value);
   if (Number.isNaN(date.getTime())) return translateInLocale(locale, 'settings.koreader.noSyncRecord');
   return new Intl.DateTimeFormat(locale, {
     year: 'numeric',
@@ -78,11 +78,11 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
   const devicesRequest = useLatestRequest();
   // 保存与账号操作只 follow，彼此不取代；卸载或会话结束后迟到的结果不再提示，也不再重取。
   const actions = useLatestRequest();
-  const [koreaderStatus, setKOReaderStatus] = useState<KOReaderStatus | null>(null);
-  const [koreaderAccounts, setKOReaderAccounts] = useState<KOReaderAccount[]>([]);
-  const [koreaderAccountForm, setKOReaderAccountForm] = useState<KOReaderAccountForm>({ username: '' });
+  const [koreaderStatus, setKOReaderStatus] = useState<KOReaderSystemResponse | null>(null);
+  const [koreaderAccounts, setKOReaderAccounts] = useState<KOReaderAccountResponse[]>([]);
+  const [koreaderAccountForm, setKOReaderAccountForm] = useState<CreateKOReaderAccountRequest>({ username: '' });
   const [unmatchedItems, setUnmatchedItems] = useState<KOReaderUnmatchedItem[]>([]);
-  const [koreaderDevices, setKOReaderDevices] = useState<KOReaderDeviceDiagnostics | null>(null);
+  const [koreaderDevices, setKOReaderDevices] = useState<KOReaderDeviceDiagnosticsResponse | null>(null);
   const [applyingMatching, setApplyingMatching] = useState(false);
   const [needsMatchingMaintenance, setNeedsMatchingMaintenance] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
@@ -90,25 +90,25 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
   const fetchKOReader = useCallback(() => latestOrThrow(statusRequest, async (signal) => {
     const res = await fetch('/api/system/koreader', { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
-    return (await res.json()) as KOReaderStatus;
+    return (await res.json()) as KOReaderSystemResponse;
   }, setKOReaderStatus), [statusRequest]);
 
   const fetchKOReaderAccounts = useCallback(() => latestOrThrow(accountsRequest, async (signal) => {
     const res = await fetch('/api/system/koreader/accounts', { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
-    return (await res.json()) as KOReaderAccount[] | null;
-  }, (accounts) => setKOReaderAccounts(Array.isArray(accounts) ? accounts : [])), [accountsRequest]);
+    return (await res.json()) as KOReaderAccountResponse[];
+  }, setKOReaderAccounts), [accountsRequest]);
 
   const fetchKOReaderUnmatched = useCallback(() => latestOrThrow(unmatchedRequest, async (signal) => {
     const res = await fetch(`/api/system/koreader/unmatched${query({ limit: 12 })}`, { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
-    return (await res.json()) as KOReaderUnmatchedItem[] | null;
-  }, (items) => setUnmatchedItems(Array.isArray(items) ? items : [])), [unmatchedRequest]);
+    return (await res.json()) as KOReaderUnmatchedItem[];
+  }, setUnmatchedItems), [unmatchedRequest]);
 
   const fetchKOReaderDevices = useCallback(() => latestOrThrow(devicesRequest, async (signal) => {
     const res = await fetch(`/api/system/koreader/devices${query({ limit: 20 })}`, { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
-    return (await res.json()) as KOReaderDeviceDiagnostics;
+    return (await res.json()) as KOReaderDeviceDiagnosticsResponse;
   }, setKOReaderDevices), [devicesRequest]);
 
   useEffect(() => {
@@ -149,7 +149,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
       onSuccess: success,
       onError: (error) => {
         console.error(error);
-        showToast(failureMessage, 'error');
+        showToast(getApiErrorMessage(error, failureMessage), 'error');
       },
     }).then((res) => res !== undefined), [actions, showToast]);
 
@@ -162,7 +162,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      return ((await res.json()) as { message?: string } | null)?.message || t('settings.toast.koreaderApplyMatchingStarted');
+      return ((await res.json()) as MaintenanceNotice).message || t('settings.toast.koreaderApplyMatchingStarted');
     }, {
       onSuccess: (started) => {
         showToast(started, 'success');
@@ -170,7 +170,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
       },
       onError: (error) => {
         console.error(error);
-        showToast(t('settings.toast.koreaderApplyMatchingFailed'), 'error');
+        showToast(getApiErrorMessage(error, t('settings.toast.koreaderApplyMatchingFailed')), 'error');
       },
     });
     if (message !== undefined) await refreshAfterAction(fetchKOReader);
@@ -189,7 +189,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      return (await res.json()) as KOReaderAccount;
+      return (await res.json()) as KOReaderAccountResponse;
     }, {
       onSuccess: (account) => {
         showToast(t('settings.toast.koreaderAccountCreated', { username: account.username }), 'success');
@@ -197,14 +197,14 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
       },
       onError: (error) => {
         console.error(error);
-        showToast(t('settings.toast.koreaderAccountCreateFailed'), 'error');
+        showToast(getApiErrorMessage(error, t('settings.toast.koreaderAccountCreateFailed')), 'error');
       },
     });
     if (created) await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderDevices()]));
     setCreatingAccount(false);
   }, [actions, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderDevices, koreaderAccountForm.username, showToast, t]);
 
-  const handleCopySyncKey = useCallback(async (account: KOReaderAccount) => {
+  const handleCopySyncKey = useCallback(async (account: KOReaderAccountResponse) => {
     await actions.follow(() => navigator.clipboard.writeText(account.sync_key), {
       onSuccess: () => showToast(t('settings.toast.koreaderSyncKeyCopied', { username: account.username }), 'success'),
       onError: (error) => {
@@ -214,7 +214,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
     });
   }, [actions, showToast, t]);
 
-  const handleRotateKOReaderAccount = useCallback(async (account: KOReaderAccount) => {
+  const handleRotateKOReaderAccount = useCallback(async (account: KOReaderAccountResponse) => {
     setAccountActionId(account.id);
     const done = await accountAction(`/api/system/koreader/accounts/${account.id}/rotate-key`, {
       method: 'POST',
@@ -225,7 +225,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
     setAccountActionId((current) => current === account.id ? null : current);
   }, [accountAction, refreshAfterAction, fetchKOReaderAccounts, fetchKOReaderDevices, showToast, t]);
 
-  const handleToggleKOReaderAccount = useCallback(async (account: KOReaderAccount) => {
+  const handleToggleKOReaderAccount = useCallback(async (account: KOReaderAccountResponse) => {
     setAccountActionId(account.id);
     const done = await accountAction(`/api/system/koreader/accounts/${account.id}/toggle`, {
       method: 'POST',
@@ -242,7 +242,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
     setAccountActionId((current) => current === account.id ? null : current);
   }, [accountAction, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderDevices, showToast, t]);
 
-  const handleDeleteKOReaderAccount = useCallback(async (account: KOReaderAccount) => {
+  const handleDeleteKOReaderAccount = useCallback(async (account: KOReaderAccountResponse) => {
     setAccountActionId(account.id);
     const done = await accountAction(`/api/system/koreader/accounts/${account.id}`, {
       method: 'DELETE',

@@ -9,7 +9,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { fetchStub, hang, jsonResponse } from '../../../test/fetchStub';
 import type { SeriesRelation } from '../../../api/generated';
-import { seriesRelation } from '../../../test/fixtures';
+import { seriesListItem, seriesPage, seriesRelation } from '../../../test/fixtures';
 import { refusal } from '../../../test/libraryFixtures';
 import { useSeriesRelations } from './useSeriesRelations';
 
@@ -30,9 +30,9 @@ afterEach(() => {
 
 describe('useSeriesRelations', () => {
   it('searches candidates in this library and leaves out the series itself and existing relations', async () => {
-    const stub = fetchStub().on('GET', '/api/series/search', {
-      items: [{ id: 1, name: '自己' }, { id: 2, name: '续作' }, { id: 7, name: '外传' }],
-    });
+    const stub = fetchStub().on('GET', '/api/series/search', seriesPage([
+      seriesListItem(1, { name: '自己' }), seriesListItem(2, { name: '续作' }), seriesListItem(7, { name: '外传' }),
+    ]));
     const { result } = setup();
 
     act(() => result.current.onSearchChange(' 外传 '));
@@ -45,7 +45,7 @@ describe('useSeriesRelations', () => {
 
   it('abandons the previous candidate search once the query changes', async () => {
     const stub = fetchStub().on('GET', '/api/series/search', (req) =>
-      req.query.get('q') === '外' ? hang()() : { items: [{ id: 7, name: '外传' }] });
+      req.query.get('q') === '外' ? hang()() : seriesPage([seriesListItem(7, { name: '外传' })]));
     const { result } = setup();
 
     act(() => result.current.onSearchChange('外'));
@@ -81,10 +81,22 @@ describe('useSeriesRelations', () => {
     expect(result.current.relationCandidates).toEqual([]);
   });
 
+  it('fills the search box with the picked candidate\'s display name', async () => {
+    fetchStub().on('GET', '/api/series/search', seriesPage([seriesListItem(7, { name: 'gaiden-folder', title: '外传' })]));
+    const { result } = setup();
+    act(() => result.current.onSearchChange('外传'));
+    await waitFor(() => expect(result.current.relationCandidates).toHaveLength(1));
+
+    act(() => result.current.onSelectTarget(7));
+
+    expect(result.current.relationSearch).toBe('外传');
+    expect(result.current.selectedTargetId).toBe(7);
+  });
+
   it('adds the selected relation, then rereads the relation list', async () => {
     const reread = [EXISTING, seriesRelation(6, 7, { target_series_name: '外传', relation_type: 'spinoff' })];
     const stub = fetchStub()
-      .on('GET', '/api/series/search', { items: [{ id: 7, name: '外传' }] })
+      .on('GET', '/api/series/search', seriesPage([seriesListItem(7, { name: '外传' })]))
       .on('POST', '/api/series/1/relations', jsonResponse({ outcome: 'created', id: 6 }, { status: 201 }))
       .on('GET', '/api/series/1/relations', reread);
     const { result, setRelations, showToast } = setup();
@@ -105,7 +117,7 @@ describe('useSeriesRelations', () => {
 
   it('reports the server reason when adding is refused and keeps the selection', async () => {
     const stub = fetchStub()
-      .on('GET', '/api/series/search', { items: [{ id: 7, name: '外传' }] })
+      .on('GET', '/api/series/search', seriesPage([seriesListItem(7, { name: '外传' })]))
       .on('POST', '/api/series/1/relations', jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }));
     const { result, setRelations, showToast } = setup();
     act(() => result.current.onSearchChange('外传'));

@@ -2,10 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessionQueryScope } from '../../../session/ApplicationSessionProvider';
 import { getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
-import {
-  type Series,
-  type SeriesSearchResponse,
-} from '../types';
+import type { SeriesListItem, SeriesPage } from '../../../api/generated';
 import { supportsCursorPagination, type AdvancedFilters } from './useLibraryFilters';
 
 interface UseLibrarySeriesParams {
@@ -29,7 +26,7 @@ interface UseLibrarySeriesParams {
 }
 
 interface UseLibrarySeriesResult {
-  allSeries: Series[];
+  allSeries: SeriesListItem[];
   totalSeries: number;
   loading: boolean;
   // error 为最近一次取列表失败的可读消息（成功后清空）；供页面渲染错误条 + 重试入口。
@@ -40,13 +37,13 @@ interface UseLibrarySeriesResult {
   // 数据变更后的静默重取，覆盖范围与屏幕上显示的范围一致：无限滚动是已累积的全部页，分页模式是当前页。
   refreshLoadedSeries: () => void;
   retry: () => void;
-  patchSeries: (id: number, partial: Partial<Series>) => void;
+  patchSeries: (id: number, partial: Partial<SeriesListItem>) => void;
 }
 
 // 同一应用会话里相同的搜索在途时只发一次。在途表存的是解析后的数据：Response 的 body 只能读一次，
 // 共享它的话后到的那一方读不出东西。一份在途请求可以有几个等待方，各自带着取数原语给的 signal。
 interface InflightSearch {
-  readonly promise: Promise<SeriesSearchResponse>;
+  readonly promise: Promise<SeriesPage>;
   readonly controller: AbortController;
   waiters: number;
 }
@@ -54,14 +51,14 @@ const inflightSeriesSearchRequests = new WeakMap<object, Map<string, InflightSea
 
 const NO_CURSORS: Record<number, string> = {};
 
-async function fetchSeriesSearch(search: string, signal: AbortSignal): Promise<SeriesSearchResponse> {
+async function fetchSeriesSearch(search: string, signal: AbortSignal): Promise<SeriesPage> {
   const res = await fetch(`/api/series/search${search}`, { headers: localeHeaders(), signal });
   await throwIfNotOk(res);
-  return (await res.json()) as SeriesSearchResponse;
+  return (await res.json()) as SeriesPage;
 }
 
 // requestSeriesSearch 发起或接上同一搜索的在途请求；fresh 时另发一份新的，取代表里那份。
-function requestSeriesSearch(scope: object, search: string, signal: AbortSignal, fresh = false): Promise<SeriesSearchResponse> {
+function requestSeriesSearch(scope: object, search: string, signal: AbortSignal, fresh = false): Promise<SeriesPage> {
   let requests = inflightSeriesSearchRequests.get(scope);
   if (!requests) {
     requests = new Map();
@@ -86,7 +83,7 @@ function requestSeriesSearch(scope: object, search: string, signal: AbortSignal,
 
 // awaitInflight 让一个等待方跟着在途请求：自己的 signal 中止就带着中止原因退出。最后一个等待方退出时
 // 请求从表里摘掉并真正中止，之后的同一搜索另发一份，不会接上一个注定以中止收场的请求。
-function awaitInflight(cache: Map<string, InflightSearch>, search: string, entry: InflightSearch, signal: AbortSignal): Promise<SeriesSearchResponse> {
+function awaitInflight(cache: Map<string, InflightSearch>, search: string, entry: InflightSearch, signal: AbortSignal): Promise<SeriesPage> {
   return new Promise((resolve, reject) => {
     let done = false;
     const leave = () => {
@@ -138,7 +135,7 @@ export function useLibrarySeries({
   appendMode = false,
 }: UseLibrarySeriesParams): UseLibrarySeriesResult {
   const queryScope = useSessionQueryScope();
-  const [allSeries, setAllSeries] = useState<Series[]>([]);
+  const [allSeries, setAllSeries] = useState<SeriesListItem[]>([]);
   const [totalSeries, setTotalSeries] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -211,8 +208,8 @@ export function useLibrarySeries({
       void request.run((signal) => requestSeriesSearch(queryScope, buildSearchQuery(pageNumber, cursor || ''), signal, silent), {
         onSuccess: (data) => {
           if (active.current !== scope) return;
-          const items = data.items || [];
-          const total = data.total || 0;
+          const items = data.items;
+          const total = data.total;
           // 无限滚动往前滚（page>1）时按 id 合并：更新已存在项的最新数据、追加新增项，
           // 顺序保持不变，于是滚动加载会累积而不是整屏替换。
           // 筛选/排序变化会把 page 重置为 1，届时走替换分支，自然清空累积列表。
@@ -280,9 +277,9 @@ export function useLibrarySeries({
         {
           onSuccess: (responses) => {
             if (active.current !== scope) return;
-            const incoming = new Map<number, Series>();
+            const incoming = new Map<number, SeriesListItem>();
             for (const data of responses) {
-              for (const item of data.items || []) incoming.set(item.id, item);
+              for (const item of data.items) incoming.set(item.id, item);
             }
             setAllSeries((prev) => prev.map((s) => incoming.get(s.id) ?? s));
             // 第 1 页是 offset 请求，带真实 total。
@@ -326,7 +323,7 @@ export function useLibrarySeries({
     if (libId) fetchPage(page);
   }, [libId, page, fetchPage]);
 
-  const patchSeries = useCallback((id: number, partial: Partial<Series>) => {
+  const patchSeries = useCallback((id: number, partial: Partial<SeriesListItem>) => {
     if (active.current !== scope) return;
     setAllSeries((prev) => prev.map((s) => (s.id === id ? { ...s, ...partial } : s)));
   }, [scope]);

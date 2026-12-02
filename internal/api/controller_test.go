@@ -137,22 +137,15 @@ func (s *countingStore) GetDashboardVolatileStats(ctx context.Context) (*databas
 	return s.Store.GetDashboardVolatileStats(ctx)
 }
 
+// createTestKOReaderAccount creates a KOReader account that no site account owns, as accounts made
+// before accounts had owners are: a device's progress then projects onto the books themselves.
 func createTestKOReaderAccount(t *testing.T, controller *apiFixture, username string) KOReaderAccountResponse {
 	t.Helper()
-
-	reqBody := []byte(`{"username":"` + username + `"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader/accounts", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
-	controller.admin.createKOReaderAccount(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("expected account create 201, got %d body=%s", rec.Code, rec.Body.String())
+	account, err := controller.koreader.CreateAccount(context.Background(), username)
+	if err != nil {
+		t.Fatalf("create KOReader account %s: %v", username, err)
 	}
-
-	var resp KOReaderAccountResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode KOReader account response failed: %v", err)
-	}
-	return resp
+	return mapKOReaderAccountResponse(account)
 }
 
 func seedBookFixture(t testing.TB, store database.Store, rootDir, libName, seriesName, bookName string, pageCount int64) (database.Library, database.Series, database.Book) {
@@ -305,51 +298,6 @@ func TestGetAndUpdateSystemConfig(t *testing.T) {
 	}
 }
 
-func TestUpdateKOReaderSettings(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	t.Cleanup(func() { _ = store.Close() })
-
-	reqBody := []byte(`{
-		"enabled": true,
-		"base_path": "/koreader",
-		"allow_registration": false,
-		"match_mode": "file_path",
-		"path_ignore_extension": true
-	}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
-	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var resp KOReaderSystemResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode response failed: %v", err)
-	}
-	if !resp.Enabled || resp.AccountCount != 0 || resp.MatchMode != config.KOReaderMatchModeFilePath || !resp.PathIgnoreExtension {
-		t.Fatalf("unexpected KOReader response: %+v", resp)
-	}
-	accounts, err := store.ListKOReaderAccounts(context.Background())
-	if err != nil {
-		t.Fatalf("ListKOReaderAccounts failed: %v", err)
-	}
-	if len(accounts) != 0 {
-		t.Fatalf("expected no KOReader accounts yet, got %d", len(accounts))
-	}
-}
-
-func TestCreateKOReaderAccount(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	account := createTestKOReaderAccount(t, controller, "reader")
-	if account.Username != "reader" || account.SyncKey == "" || !account.Enabled {
-		t.Fatalf("unexpected account payload: %+v", account)
-	}
-}
-
 func TestGeneratedKOReaderAccountCanAuthenticateThroughClientHashedHeader(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
@@ -360,9 +308,8 @@ func TestGeneratedKOReaderAccountCanAuthenticateThroughClientHashedHeader(t *tes
 		"match_mode": "binary_hash",
 		"path_ignore_extension": false
 	}`)))
-	settingsRec := httptest.NewRecorder()
 	settingsReq.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(settingsRec, settingsReq)
+	settingsRec := controller.serveAsAdmin(t, settingsReq)
 	if settingsRec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", settingsRec.Code, settingsRec.Body.String())
 	}
@@ -378,52 +325,6 @@ func TestGeneratedKOReaderAccountCanAuthenticateThroughClientHashedHeader(t *tes
 	}
 }
 
-func TestRotateAndToggleKOReaderAccount(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	account := createTestKOReaderAccount(t, controller, "reader")
-
-	toggleReq := requestWithRouteParam(http.MethodPost, "/api/system/koreader/accounts/1/toggle", []byte(`{"enabled":false}`), "accountId", strconv.FormatInt(account.ID, 10))
-	toggleRec := httptest.NewRecorder()
-	controller.admin.toggleKOReaderAccount(toggleRec, toggleReq)
-	if toggleRec.Code != http.StatusOK {
-		t.Fatalf("expected toggle 200, got %d body=%s", toggleRec.Code, toggleRec.Body.String())
-	}
-
-	rotateReq := requestWithRouteParam(http.MethodPost, "/api/system/koreader/accounts/1/rotate-key", nil, "accountId", strconv.FormatInt(account.ID, 10))
-	rotateRec := httptest.NewRecorder()
-	controller.admin.rotateKOReaderAccountKey(rotateRec, rotateReq)
-	if rotateRec.Code != http.StatusOK {
-		t.Fatalf("expected rotate 200, got %d body=%s", rotateRec.Code, rotateRec.Body.String())
-	}
-
-	var rotated KOReaderAccountResponse
-	if err := json.NewDecoder(rotateRec.Body).Decode(&rotated); err != nil {
-		t.Fatalf("decode rotated account failed: %v", err)
-	}
-	if rotated.SyncKey == "" || rotated.SyncKey == account.SyncKey {
-		t.Fatalf("expected rotated sync key, got %+v", rotated)
-	}
-
-	listReq := httptest.NewRequest(http.MethodGet, "/api/system/koreader/accounts", nil)
-	listRec := httptest.NewRecorder()
-	controller.admin.listKOReaderAccounts(listRec, listReq)
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected account list 200, got %d body=%s", listRec.Code, listRec.Body.String())
-	}
-
-	var accounts []KOReaderAccountResponse
-	if err := json.NewDecoder(listRec.Body).Decode(&accounts); err != nil {
-		t.Fatalf("decode account list failed: %v", err)
-	}
-	if len(accounts) != 1 {
-		t.Fatalf("expected 1 account, got %d", len(accounts))
-	}
-	if accounts[0].LatestError != "" {
-		t.Fatalf("expected no latest error after rotate/toggle system events, got %+v", accounts[0])
-	}
-}
-
 func TestKOReaderAuthAndProgressSyncBinaryHash(t *testing.T) {
 	controller, store, _, _ := newTestController(t)
 
@@ -435,9 +336,8 @@ func TestKOReaderAuthAndProgressSyncBinaryHash(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d", rec.Code)
 	}
@@ -528,9 +428,8 @@ func TestKOReaderAuthSupportsVendorJSON(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -569,9 +468,8 @@ func TestKOReaderAuthAndProgressSyncFilePath(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -632,9 +530,8 @@ func TestKOReaderFilePathIgnoreExtension(t *testing.T) {
 		"path_ignore_extension": true
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -695,9 +592,8 @@ func TestKOReaderUnmatchedListAndApplyMatching(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -718,9 +614,7 @@ func TestKOReaderUnmatchedListAndApplyMatching(t *testing.T) {
 		t.Fatalf("UpsertKOReaderProgress failed: %v", err)
 	}
 
-	listReq := httptest.NewRequest(http.MethodGet, "/api/system/koreader/unmatched?limit=10", nil)
-	listRec := httptest.NewRecorder()
-	controller.admin.listKOReaderUnmatched(listRec, listReq)
+	listRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/koreader/unmatched?limit=10", nil))
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("expected unmatched list 200, got %d body=%s", listRec.Code, listRec.Body.String())
 	}
@@ -736,9 +630,7 @@ func TestKOReaderUnmatchedListAndApplyMatching(t *testing.T) {
 		t.Fatalf("expected normalized key in unmatched item: %+v", items[0])
 	}
 
-	applyReq := httptest.NewRequest(http.MethodPost, "/api/system/koreader/apply-matching", nil)
-	applyRec := httptest.NewRecorder()
-	controller.families.maintenance.applyKOReaderMatching(applyRec, applyReq)
+	applyRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/system/koreader/apply-matching", nil))
 	if applyRec.Code != http.StatusAccepted {
 		t.Fatalf("expected apply matching 202, got %d body=%s", applyRec.Code, applyRec.Body.String())
 	}
@@ -795,8 +687,7 @@ func TestKOReaderDeviceDiagnostics(t *testing.T) {
 		t.Fatalf("ListKOReaderDeviceConflicts failed: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	controller.admin.getKOReaderDeviceDiagnostics(rec, httptest.NewRequest(http.MethodGet, "/api/system/koreader/devices?limit=10", nil))
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/koreader/devices?limit=10", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected device diagnostics 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -996,8 +887,7 @@ func TestSearchBooksHandler(t *testing.T) {
 		_, _, book := seedBookFixture(t, store, rootDir, "Library A", "Alpha", "Alpha Volume 01.cbz", 10)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/search?q=Alpha&target=book", nil)
-		rec := httptest.NewRecorder()
-		controller.reader.searchBooks(rec, req)
+		rec := serveReaderViews(controller, req)
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200, got %d", rec.Code)
@@ -1037,8 +927,7 @@ func TestSearchKeepsFixedTierScores(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/search?q=Naruto&target=book", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.searchBooks(rec, req)
+	rec := serveReaderViews(controller, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -1091,8 +980,7 @@ func TestSearchHydratesCoversFromDB(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/search?q=Beta&target=all", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.searchBooks(rec, req)
+	rec := serveReaderViews(controller, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -1225,8 +1113,7 @@ func TestRebuildIndexKeepsSearchUsable(t *testing.T) {
 	}
 
 	searchReq := httptest.NewRequest(http.MethodGet, "/api/search?q=Reindexed&target=book", nil)
-	searchRec := httptest.NewRecorder()
-	controller.reader.searchBooks(searchRec, searchReq)
+	searchRec := serveReaderViews(controller, searchReq)
 
 	if searchRec.Code != http.StatusOK {
 		t.Fatalf("expected search to keep working, got %d", searchRec.Code)
@@ -1235,7 +1122,7 @@ func TestRebuildIndexKeepsSearchUsable(t *testing.T) {
 
 func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
-	_, series, book := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
 
 	archivePath := filepath.Join(rootDir, "Library A", "Series Alpha", "Alpha 01.cbz")
 	if err := writeTestCBZ(archivePath, map[string][]byte{
@@ -1272,33 +1159,30 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		t.Fatalf("expected update series 200, got %d", updateRec.Code)
 	}
 
-	infoRec := httptest.NewRecorder()
-	controller.reader.getSeriesInfo(infoRec, requestWithRouteParam(http.MethodGet, "/api/series/1", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-
+	seriesPath := "/api/series/" + strconv.FormatInt(series.ID, 10)
+	infoRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/info/"+strconv.FormatInt(series.ID, 10), nil))
 	if infoRec.Code != http.StatusOK {
 		t.Fatalf("expected get series info 200, got %d", infoRec.Code)
 	}
-
-	var info database.Series
+	var info SeriesView
 	if err := json.NewDecoder(infoRec.Body).Decode(&info); err != nil {
 		t.Fatalf("decode series info failed: %v", err)
 	}
-	if !info.Title.Valid || info.Title.String != "Alpha Display" {
-		t.Fatalf("expected updated title, got %+v", info.Title)
+	if info.Title == nil || *info.Title != "Alpha Display" {
+		t.Fatalf("expected updated title, got %v", info.Title)
 	}
-	if !info.Summary.Valid || info.Summary.String != "Updated summary" {
-		t.Fatalf("expected updated summary, got %+v", info.Summary)
+	if info.Summary == nil || *info.Summary != "Updated summary" {
+		t.Fatalf("expected updated summary, got %v", info.Summary)
 	}
-	if !info.Publisher.Valid || info.Publisher.String != "Test Publisher" {
-		t.Fatalf("expected updated publisher, got %+v", info.Publisher)
+	if info.Publisher == nil || *info.Publisher != "Test Publisher" {
+		t.Fatalf("expected updated publisher, got %v", info.Publisher)
 	}
 
-	tagsRec := httptest.NewRecorder()
-	controller.reader.getSeriesTags(tagsRec, requestWithRouteParam(http.MethodGet, "/api/series/1/tags", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	tagsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, seriesPath+"/tags", nil))
 	if tagsRec.Code != http.StatusOK {
 		t.Fatalf("expected get series tags 200, got %d", tagsRec.Code)
 	}
-	var tags []database.Tag
+	var tags []TagView
 	if err := json.NewDecoder(tagsRec.Body).Decode(&tags); err != nil {
 		t.Fatalf("decode series tags failed: %v", err)
 	}
@@ -1306,12 +1190,11 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		t.Fatalf("expected 2 tags, got %d", len(tags))
 	}
 
-	authorsRec := httptest.NewRecorder()
-	controller.reader.getSeriesAuthors(authorsRec, requestWithRouteParam(http.MethodGet, "/api/series/1/authors", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	authorsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, seriesPath+"/authors", nil))
 	if authorsRec.Code != http.StatusOK {
 		t.Fatalf("expected get series authors 200, got %d", authorsRec.Code)
 	}
-	var authors []database.Author
+	var authors []AuthorView
 	if err := json.NewDecoder(authorsRec.Body).Decode(&authors); err != nil {
 		t.Fatalf("decode series authors failed: %v", err)
 	}
@@ -1319,30 +1202,16 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 		t.Fatalf("expected 2 authors, got %d", len(authors))
 	}
 
-	linksRec := httptest.NewRecorder()
-	controller.reader.getSeriesLinks(linksRec, requestWithRouteParam(http.MethodGet, "/api/series/1/links", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	linksRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, seriesPath+"/links", nil))
 	if linksRec.Code != http.StatusOK {
 		t.Fatalf("expected get series links 200, got %d", linksRec.Code)
 	}
-	var links []database.SeriesLink
+	var links []SeriesLinkView
 	if err := json.NewDecoder(linksRec.Body).Decode(&links); err != nil {
 		t.Fatalf("decode series links failed: %v", err)
 	}
 	if len(links) != 1 || links[0].Name != "Bangumi" {
 		t.Fatalf("unexpected series links: %+v", links)
-	}
-
-	booksRec := httptest.NewRecorder()
-	controller.reader.getBooksBySeries(booksRec, requestWithRouteParam(http.MethodGet, "/api/series/1/books", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if booksRec.Code != http.StatusOK {
-		t.Fatalf("expected get books by series 200, got %d", booksRec.Code)
-	}
-	var books []database.Book
-	if err := json.NewDecoder(booksRec.Body).Decode(&books); err != nil {
-		t.Fatalf("decode books by series failed: %v", err)
-	}
-	if len(books) != 1 || books[0].ID != book.ID {
-		t.Fatalf("unexpected books response: %+v", books)
 	}
 
 	volumeBook, err := store.CreateBook(context.Background(), database.CreateBookParams{
@@ -1380,7 +1249,11 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 
 	// 本用例先前经 updateSeriesInfo 锁了 title/summary，而锁定字段不入队（入队了也会在
 	// apply 时被丢弃）。补一个未锁定的 publisher 提案，「系列上下文带出待审记录」才有东西可断言。
-	if _, err := controller.proposals.Queue(context.Background(), info, &metadata.SeriesMetadata{
+	stored, err := store.GetSeries(context.Background(), series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := controller.proposals.Queue(context.Background(), stored, &metadata.SeriesMetadata{
 		Provider:   "bangumi",
 		Title:      "Alpha Metadata",
 		Summary:    "Reviewed summary",
@@ -1516,50 +1389,6 @@ func TestOpenSeriesDirectory(t *testing.T) {
 	}
 }
 
-func TestLibraryAndSeriesReadEndpoints(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-
-	seriesRec := httptest.NewRecorder()
-	controller.reader.getSeriesByLibrary(seriesRec, requestWithRouteParam(http.MethodGet, "/api/libraries/1/series", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-	if seriesRec.Code != http.StatusOK {
-		t.Fatalf("expected get series by library 200, got %d", seriesRec.Code)
-	}
-	var seriesRows []database.ListSeriesByLibraryRow
-	if err := json.NewDecoder(seriesRec.Body).Decode(&seriesRows); err != nil {
-		t.Fatalf("decode series by library failed: %v", err)
-	}
-	if len(seriesRows) != 1 || seriesRows[0].ID != series.ID {
-		t.Fatalf("unexpected series rows: %+v", seriesRows)
-	}
-
-	searchReq := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=5&page=1", nil)
-	searchRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(searchRec, searchReq)
-	if searchRec.Code != http.StatusOK {
-		t.Fatalf("expected search series paged 200, got %d", searchRec.Code)
-	}
-	var searchResp struct {
-		Items []database.SearchSeriesPagedRow `json:"items"`
-		Total int                             `json:"total"`
-		Page  int                             `json:"page"`
-		Limit int                             `json:"limit"`
-	}
-	if err := json.NewDecoder(searchRec.Body).Decode(&searchResp); err != nil {
-		t.Fatalf("decode search series response failed: %v", err)
-	}
-	if searchResp.Total != 1 || len(searchResp.Items) != 1 || searchResp.Items[0].ID != series.ID {
-		t.Fatalf("unexpected search response: %+v", searchResp)
-	}
-
-	invalidReq := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId=bad", nil)
-	invalidRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(invalidRec, invalidReq)
-	if invalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid library id 400, got %d", invalidRec.Code)
-	}
-}
-
 func TestSearchSeriesPagedFiltersChineseInitials(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	lib, _, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
@@ -1583,17 +1412,16 @@ func TestSearchSeriesPagedFiltersChineseInitials(t *testing.T) {
 	oSeries := createSeries("folder-o", "— One Piece")
 	hashSeries := createSeries("folder-hash", "12345...")
 
-	requestSearch := func(letter string) []database.SearchSeriesPagedRow {
+	requestSearch := func(letter string) []SeriesListItem {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10&page=1&letter="+letter, nil)
-		rec := httptest.NewRecorder()
-		controller.reader.searchSeriesPaged(rec, req)
+		rec := serveReaderViews(controller, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected search %s 200, got %d body=%s", letter, rec.Code, rec.Body.String())
 		}
 		var resp struct {
-			Items []database.SearchSeriesPagedRow `json:"items"`
-			Total int                             `json:"total"`
+			Items []SeriesListItem `json:"items"`
+			Total int              `json:"total"`
 		}
 		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 			t.Fatalf("decode search %s failed: %v", letter, err)
@@ -1617,28 +1445,9 @@ func TestSearchSeriesPagedFiltersChineseInitials(t *testing.T) {
 	assertOnly("#", hashSeries.ID)
 }
 
-func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
+func TestGlobalMetadataEndpoints(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
-	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-
-	secondBook, err := store.CreateBook(context.Background(), database.CreateBookParams{
-		SeriesID:       series.ID,
-		LibraryID:      lib.ID,
-		Name:           "Alpha 02.cbz",
-		Path:           filepath.Join(rootDir, "Library A", "Series Alpha", "Alpha 02.cbz"),
-		Size:           2048,
-		FileModifiedAt: time.Now(),
-		Volume:         "",
-		Title:          sql.NullString{String: "Second Book", Valid: true},
-		SortNumber:     sql.NullFloat64{Float64: 2, Valid: true},
-		PageCount:      20,
-	})
-	if err != nil {
-		t.Fatalf("CreateBook second failed: %v", err)
-	}
-	if _, err := controller.store.(*database.SqlStore).DB().Exec(`UPDATE books SET sort_number = ? WHERE id = ?`, 1, firstBook.ID); err != nil {
-		t.Fatalf("update first book sort number failed: %v", err)
-	}
+	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
 
 	updatePayload := []byte(`{
 		"title":"Alpha Display",
@@ -1653,12 +1462,11 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("expected update series 200, got %d", updateRec.Code)
 	}
 
-	allTagsRec := httptest.NewRecorder()
-	controller.reader.getAllTags(allTagsRec, httptest.NewRequest(http.MethodGet, "/api/tags", nil))
+	allTagsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/tags/all", nil))
 	if allTagsRec.Code != http.StatusOK {
 		t.Fatalf("expected get all tags 200, got %d", allTagsRec.Code)
 	}
-	var tags []database.Tag
+	var tags []TagUsageView
 	if err := json.NewDecoder(allTagsRec.Body).Decode(&tags); err != nil {
 		t.Fatalf("decode all tags failed: %v", err)
 	}
@@ -1666,12 +1474,11 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("expected 2 tags, got %d", len(tags))
 	}
 
-	allAuthorsRec := httptest.NewRecorder()
-	controller.reader.getAllAuthors(allAuthorsRec, httptest.NewRequest(http.MethodGet, "/api/authors", nil))
+	allAuthorsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/authors/all", nil))
 	if allAuthorsRec.Code != http.StatusOK {
 		t.Fatalf("expected get all authors 200, got %d", allAuthorsRec.Code)
 	}
-	var authors []database.Author
+	var authors []AuthorView
 	if err := json.NewDecoder(allAuthorsRec.Body).Decode(&authors); err != nil {
 		t.Fatalf("decode all authors failed: %v", err)
 	}
@@ -1679,12 +1486,11 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("unexpected authors payload: %+v", authors)
 	}
 
-	searchTagsRec := httptest.NewRecorder()
-	controller.reader.searchTags(searchTagsRec, httptest.NewRequest(http.MethodGet, "/api/tags/search?q=mys&limit=5", nil))
+	searchTagsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/tags/search?q=mys&limit=5", nil))
 	if searchTagsRec.Code != http.StatusOK {
 		t.Fatalf("expected search tags 200, got %d", searchTagsRec.Code)
 	}
-	var searchedTags []database.Tag
+	var searchedTags []TagView
 	if err := json.NewDecoder(searchTagsRec.Body).Decode(&searchedTags); err != nil {
 		t.Fatalf("decode searched tags failed: %v", err)
 	}
@@ -1692,113 +1498,16 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 		t.Fatalf("unexpected searched tags payload: %+v", searchedTags)
 	}
 
-	searchAuthorsRec := httptest.NewRecorder()
-	controller.reader.searchAuthors(searchAuthorsRec, httptest.NewRequest(http.MethodGet, "/api/authors/search?q=writer&limit=5", nil))
+	searchAuthorsRec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/authors/search?q=writer&limit=5", nil))
 	if searchAuthorsRec.Code != http.StatusOK {
 		t.Fatalf("expected search authors 200, got %d", searchAuthorsRec.Code)
 	}
-	var searchedAuthors []database.Author
+	var searchedAuthors []AuthorView
 	if err := json.NewDecoder(searchAuthorsRec.Body).Decode(&searchedAuthors); err != nil {
 		t.Fatalf("decode searched authors failed: %v", err)
 	}
 	if len(searchedAuthors) != 1 || searchedAuthors[0].Name != "Writer A" {
 		t.Fatalf("unexpected searched authors payload: %+v", searchedAuthors)
-	}
-
-	bookInfoRec := httptest.NewRecorder()
-	controller.reader.getBookInfo(bookInfoRec, requestWithRouteParam(http.MethodGet, "/api/books/1", nil, "bookId", strconv.FormatInt(firstBook.ID, 10)))
-	if bookInfoRec.Code != http.StatusOK {
-		t.Fatalf("expected get book info 200, got %d", bookInfoRec.Code)
-	}
-	var gotBook database.Book
-	if err := json.NewDecoder(bookInfoRec.Body).Decode(&gotBook); err != nil {
-		t.Fatalf("decode book info failed: %v", err)
-	}
-	if gotBook.ID != firstBook.ID {
-		t.Fatalf("unexpected book info payload: %+v", gotBook)
-	}
-
-	nextRec := httptest.NewRecorder()
-	controller.reader.getNextBook(nextRec, requestWithRouteParam(http.MethodGet, "/api/books/1/next", nil, "bookId", strconv.FormatInt(firstBook.ID, 10)))
-	if nextRec.Code != http.StatusOK {
-		t.Fatalf("expected get next book 200, got %d", nextRec.Code)
-	}
-	var nextBook database.Book
-	if err := json.NewDecoder(nextRec.Body).Decode(&nextBook); err != nil {
-		t.Fatalf("decode next book failed: %v", err)
-	}
-	if nextBook.ID != secondBook.ID {
-		t.Fatalf("expected second book as next, got %+v", nextBook)
-	}
-
-	notFoundNextRec := httptest.NewRecorder()
-	controller.reader.getNextBook(notFoundNextRec, requestWithRouteParam(http.MethodGet, "/api/books/2/next", nil, "bookId", strconv.FormatInt(secondBook.ID, 10)))
-	if notFoundNextRec.Code != http.StatusNotFound {
-		t.Fatalf("expected no next book 404, got %d", notFoundNextRec.Code)
-	}
-}
-
-func TestGetNextBookUsesChineseChapterOrder(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-
-	_, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series Chinese", "第一话.cbz", 10)
-	if _, err := controller.store.(*database.SqlStore).DB().Exec(`UPDATE books SET sort_number = ? WHERE id = ?`, 0, firstBook.ID); err != nil {
-		t.Fatalf("update first sort failed: %v", err)
-	}
-	createBook := func(name string) database.Book {
-		t.Helper()
-		book, err := store.CreateBook(context.Background(), database.CreateBookParams{
-			SeriesID:       series.ID,
-			LibraryID:      firstBook.LibraryID,
-			Name:           name,
-			Path:           filepath.Join(rootDir, "Library A", "Series Chinese", name),
-			Size:           1024,
-			FileModifiedAt: time.Now(),
-			Volume:         "",
-			Title:          sql.NullString{String: name, Valid: true},
-			SortNumber:     sql.NullFloat64{Float64: 0, Valid: true},
-			PageCount:      10,
-		})
-		if err != nil {
-			t.Fatalf("CreateBook %s failed: %v", name, err)
-		}
-		return book
-	}
-	secondBook := createBook("第二话.cbz")
-	tenthBook := createBook("第十话.cbz")
-	eleventhBook := createBook("第十一话.cbz")
-
-	listRec := httptest.NewRecorder()
-	controller.reader.getBooksBySeries(listRec, requestWithRouteParam(http.MethodGet, "/api/series/1/books", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected get books 200, got %d", listRec.Code)
-	}
-	var books []database.Book
-	if err := json.NewDecoder(listRec.Body).Decode(&books); err != nil {
-		t.Fatalf("decode books failed: %v", err)
-	}
-	if len(books) != 4 {
-		t.Fatalf("expected 4 books, got %+v", books)
-	}
-	gotOrder := []int64{books[0].ID, books[1].ID, books[2].ID, books[3].ID}
-	wantOrder := []int64{firstBook.ID, secondBook.ID, tenthBook.ID, eleventhBook.ID}
-	for i := range wantOrder {
-		if gotOrder[i] != wantOrder[i] {
-			t.Fatalf("unexpected Chinese chapter order: got %+v want %+v", gotOrder, wantOrder)
-		}
-	}
-
-	nextRec := httptest.NewRecorder()
-	controller.reader.getNextBook(nextRec, requestWithRouteParam(http.MethodGet, "/api/books/10/next", nil, "bookId", strconv.FormatInt(tenthBook.ID, 10)))
-	if nextRec.Code != http.StatusOK {
-		t.Fatalf("expected get next book 200, got %d body=%s", nextRec.Code, nextRec.Body.String())
-	}
-	var nextBook database.Book
-	if err := json.NewDecoder(nextRec.Body).Decode(&nextBook); err != nil {
-		t.Fatalf("decode next book failed: %v", err)
-	}
-	if nextBook.ID != eleventhBook.ID {
-		t.Fatalf("expected eleventh book as next, got %+v", nextBook)
 	}
 }
 
@@ -1856,14 +1565,13 @@ func TestSearchSeriesPagedSupportsAdditionalSortFields(t *testing.T) {
 	assertFirst := func(sortBy string, expectedID int64) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10&page=1&sortBy="+sortBy, nil)
-		rec := httptest.NewRecorder()
-		controller.reader.searchSeriesPaged(rec, req)
+		rec := serveReaderViews(controller, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for sort %s, got %d body=%s", sortBy, rec.Code, rec.Body.String())
 		}
 
 		var resp struct {
-			Items []database.SearchSeriesPagedRow `json:"items"`
+			Items []SeriesListItem `json:"items"`
 		}
 		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 			t.Fatalf("decode search response for %s failed: %v", sortBy, err)
@@ -1902,16 +1610,15 @@ func TestSearchSeriesPagedReturnsAndAcceptsCursor(t *testing.T) {
 	}
 
 	firstReq := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=1&page=1&sortBy=name_asc", nil)
-	firstRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(firstRec, firstReq)
+	firstRec := serveReaderViews(controller, firstReq)
 	if firstRec.Code != http.StatusOK {
 		t.Fatalf("expected first page 200, got %d body=%s", firstRec.Code, firstRec.Body.String())
 	}
 	var firstResp struct {
-		Items      []database.SearchSeriesPagedRow `json:"items"`
-		Total      int                             `json:"total"`
-		NextCursor string                          `json:"next_cursor"`
-		HasMore    bool                            `json:"has_more"`
+		Items      []SeriesListItem `json:"items"`
+		Total      int              `json:"total"`
+		NextCursor string           `json:"next_cursor"`
+		HasMore    bool             `json:"has_more"`
 	}
 	if err := json.NewDecoder(firstRec.Body).Decode(&firstResp); err != nil {
 		t.Fatalf("decode first response failed: %v", err)
@@ -1922,16 +1629,15 @@ func TestSearchSeriesPagedReturnsAndAcceptsCursor(t *testing.T) {
 
 	secondURL := "/api/series/search?libraryId=" + strconv.FormatInt(lib.ID, 10) + "&limit=1&page=2&sortBy=name_asc&cursor=" + url.QueryEscape(firstResp.NextCursor)
 	secondReq := httptest.NewRequest(http.MethodGet, secondURL, nil)
-	secondRec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(secondRec, secondReq)
+	secondRec := serveReaderViews(controller, secondReq)
 	if secondRec.Code != http.StatusOK {
 		t.Fatalf("expected cursor page 200, got %d body=%s", secondRec.Code, secondRec.Body.String())
 	}
 	var secondResp struct {
-		Items      []database.SearchSeriesPagedRow `json:"items"`
-		Total      int                             `json:"total"`
-		NextCursor string                          `json:"next_cursor"`
-		HasMore    bool                            `json:"has_more"`
+		Items      []SeriesListItem `json:"items"`
+		Total      int              `json:"total"`
+		NextCursor string           `json:"next_cursor"`
+		HasMore    bool             `json:"has_more"`
 	}
 	if err := json.NewDecoder(secondRec.Body).Decode(&secondResp); err != nil {
 		t.Fatalf("decode second response failed: %v", err)
@@ -1955,14 +1661,13 @@ func TestSearchSeriesPagedCapsLimit(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=1000000&page=1&sortBy=name_asc", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.searchSeriesPaged(rec, req)
+	rec := serveReaderViews(controller, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		Items []database.SearchSeriesPagedRow `json:"items"`
-		Limit int                             `json:"limit"`
+		Items []SeriesListItem `json:"items"`
+		Limit int              `json:"limit"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode failed: %v", err)
@@ -1975,9 +1680,9 @@ func TestSearchSeriesPagedCapsLimit(t *testing.T) {
 	}
 }
 
-func TestBulkUpdateSeriesAndGetPagesByBook(t *testing.T) {
+func TestBulkUpdateSeries(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
-	_, series, book := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
 
 	favorite := true
 	bulkReq := httptest.NewRequest(http.MethodPost, "/api/series/bulk", bytes.NewBufferString(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_favorite":true}`))
@@ -1998,53 +1703,6 @@ func TestBulkUpdateSeriesAndGetPagesByBook(t *testing.T) {
 	controller.catalogue.bulkUpdateSeries(noopRec, httptest.NewRequest(http.MethodPost, "/api/series/bulk", bytes.NewBufferString(`{"series_ids":[]}`)))
 	if noopRec.Code != http.StatusOK {
 		t.Fatalf("expected empty bulk update 200, got %d", noopRec.Code)
-	}
-
-	pagesInvalidRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesInvalidRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/bad", nil, "bookId", "bad"))
-	if pagesInvalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid book id 400, got %d", pagesInvalidRec.Code)
-	}
-
-	pagesMissingRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesMissingRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/999", nil, "bookId", "999"))
-	if pagesMissingRec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing book 404, got %d", pagesMissingRec.Code)
-	}
-
-	// 这本书的归档还没落盘、而资料库根目录在，属于「单文件缺失」而非服务器内部错误。
-	// 分类与状态码的完整契约在 storage_diagnosis_test.go。
-	pagesErrorRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesErrorRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/1", nil, "bookId", strconv.FormatInt(book.ID, 10)))
-	if pagesErrorRec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing archive 404, got %d", pagesErrorRec.Code)
-	}
-
-	archivePath := filepath.Join(rootDir, "Library A", "Series Alpha", "Alpha 01.cbz")
-	if err := writeTestCBZ(archivePath, map[string][]byte{
-		"001.png": png1x1,
-		"002.png": png1x1,
-	}); err != nil {
-		t.Fatalf("write test cbz failed: %v", err)
-	}
-	if _, err := controller.store.(*database.SqlStore).DB().Exec(`UPDATE books SET path = ? WHERE id = ?`, archivePath, book.ID); err != nil {
-		t.Fatalf("update book archive path failed: %v", err)
-	}
-
-	pagesRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/1", nil, "bookId", strconv.FormatInt(book.ID, 10)))
-	if pagesRec.Code != http.StatusOK {
-		t.Fatalf("expected get pages 200, got %d", pagesRec.Code)
-	}
-	var pages []struct {
-		Number int64  `json:"number"`
-		URL    string `json:"url"`
-	}
-	if err := json.NewDecoder(pagesRec.Body).Decode(&pages); err != nil {
-		t.Fatalf("decode pages response failed: %v", err)
-	}
-	if len(pages) != 2 || pages[0].Number != 1 || pages[0].URL == "" {
-		t.Fatalf("unexpected pages payload: %+v", pages)
 	}
 }
 
@@ -2163,11 +1821,7 @@ func TestExternalLibraryScanAndTransferFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal create external session payload failed: %v", err)
 	}
-	createReq := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session", createPayload, map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-	})
-	createRec := httptest.NewRecorder()
-	controller.families.disk.createExternalLibrarySession(createRec, createReq)
+	createRec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session", lib.ID), createPayload)
 	if createRec.Code != http.StatusAccepted {
 		t.Fatalf("expected create external session 202, got %d body=%s", createRec.Code, createRec.Body.String())
 	}
@@ -2197,12 +1851,7 @@ func TestExternalLibraryScanAndTransferFlow(t *testing.T) {
 		t.Fatalf("expected session ready, got %+v", session)
 	}
 
-	seriesReq := requestWithRouteParams(http.MethodGet, "/api/libraries/1/external-libraries/session/s/series?ids="+strconv.FormatInt(series.ID, 10), nil, map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-		"sessionId": session.SessionID,
-	})
-	seriesRec := httptest.NewRecorder()
-	controller.families.disk.getExternalLibrarySeries(seriesRec, seriesReq)
+	seriesRec := asAdmin(t, controller, http.MethodGet, fmt.Sprintf("/api/libraries/%d/external-libraries/session/%s/series?ids=%d", lib.ID, session.SessionID, series.ID), nil)
 	if seriesRec.Code != http.StatusOK {
 		t.Fatalf("expected series coverage 200, got %d body=%s", seriesRec.Code, seriesRec.Body.String())
 	}
@@ -2215,23 +1864,16 @@ func TestExternalLibraryScanAndTransferFlow(t *testing.T) {
 		t.Fatalf("unexpected coverage: %+v", coverage)
 	}
 
-	transferReq := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session/s/transfer", []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`), map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-		"sessionId": session.SessionID,
-	})
-	transferRec := httptest.NewRecorder()
-	controller.families.disk.transferToExternalLibrary(transferRec, transferReq)
+	transferRec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session/%s/transfer", lib.ID, session.SessionID), []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`))
 	if transferRec.Code != http.StatusAccepted {
 		t.Fatalf("expected transfer queued 202, got %d body=%s", transferRec.Code, transferRec.Body.String())
 	}
-	var transferResp struct {
-		TaskKey string `json:"task_key"`
-	}
+	var transferResp ExternalTransferStart
 	if err := json.NewDecoder(transferRec.Body).Decode(&transferResp); err != nil {
 		t.Fatalf("decode transfer response failed: %v", err)
 	}
-	if transferResp.TaskKey == "" {
-		t.Fatal("expected task_key in transfer response")
+	if transferResp.Outcome != ExternalTransferQueued || transferResp.TaskKey == "" || transferResp.MissingBooks != 1 || transferResp.ExistingBooks != 1 {
+		t.Fatalf("transfer answered %+v, want queued with a task key", transferResp)
 	}
 
 	// A committed file can precede the session coverage refresh. Await the admitted
@@ -2284,11 +1926,7 @@ func TestExternalLibraryScanIgnoreExtensionOption(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal create external session payload failed: %v", err)
 		}
-		req := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session", body, map[string]string{
-			"libraryId": strconv.FormatInt(lib.ID, 10),
-		})
-		rec := httptest.NewRecorder()
-		controller.families.disk.createExternalLibrarySession(rec, req)
+		rec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session", lib.ID), body)
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("expected create external session 202, got %d body=%s", rec.Code, rec.Body.String())
 		}
@@ -2337,40 +1975,24 @@ func TestExternalLibraryScanIgnoreExtensionOption(t *testing.T) {
 		t.Fatalf("unexpected ignore-extension coverage: %+v", ignoreCoverage)
 	}
 
-	transferReq := requestWithRouteParams(http.MethodPost, "/api/libraries/1/external-libraries/session/s/transfer", []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`), map[string]string{
-		"libraryId": strconv.FormatInt(lib.ID, 10),
-		"sessionId": ignoreSession.SessionID,
-	})
-	transferRec := httptest.NewRecorder()
-	controller.families.disk.transferToExternalLibrary(transferRec, transferReq)
-	if transferRec.Code != http.StatusOK {
-		t.Fatalf("expected transfer to be skipped with 200, got %d body=%s", transferRec.Code, transferRec.Body.String())
+	transferRec := asAdmin(t, controller, http.MethodPost, fmt.Sprintf("/api/libraries/%d/external-libraries/session/%s/transfer", lib.ID, ignoreSession.SessionID), []byte(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`]}`))
+	if transferRec.Code != http.StatusAccepted {
+		t.Fatalf("expected the transfer answered 202 like any start, got %d body=%s", transferRec.Code, transferRec.Body.String())
 	}
-	var transferResp struct {
-		MissingBooks int `json:"missing_books"`
-	}
+	var transferResp map[string]any
 	if err := json.NewDecoder(transferRec.Body).Decode(&transferResp); err != nil {
 		t.Fatalf("decode transfer response failed: %v", err)
 	}
-	if transferResp.MissingBooks != 0 {
-		t.Fatalf("expected no missing books when ignoring extension, got %+v", transferResp)
+	if transferResp["outcome"] != "already_present" || transferResp["missing_books"] != float64(0) || transferResp["existing_books"] != float64(1) {
+		t.Fatalf("expected nothing to copy when ignoring extension, got %+v", transferResp)
+	}
+	if _, queued := transferResp["task_key"]; queued {
+		t.Fatalf("a transfer with nothing to copy names a run: %+v", transferResp)
 	}
 }
 
-func TestRecentReadValidationAndBrowseDirs(t *testing.T) {
+func TestBrowseDirs(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
-
-	missingLibraryRec := httptest.NewRecorder()
-	controller.reader.getRecentReadSeries(missingLibraryRec, httptest.NewRequest(http.MethodGet, "/api/series/recent", nil))
-	if missingLibraryRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected missing libraryId 400, got %d", missingLibraryRec.Code)
-	}
-
-	invalidLibraryRec := httptest.NewRecorder()
-	controller.reader.getRecentReadSeries(invalidLibraryRec, httptest.NewRequest(http.MethodGet, "/api/series/recent?libraryId=bad", nil))
-	if invalidLibraryRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid libraryId 400, got %d", invalidLibraryRec.Code)
-	}
 
 	rootDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(rootDir, "Beta"), 0o755); err != nil {
@@ -3004,8 +2626,7 @@ func TestRecentReadHandlersReturnUpdatedBooks(t *testing.T) {
 	reportPageAs(t, controller, nil, book.ID, 5)
 
 	recentSeriesReq := httptest.NewRequest(http.MethodGet, "/api/series/recent-read?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=10", nil)
-	recentSeriesRec := httptest.NewRecorder()
-	controller.reader.getRecentReadSeries(recentSeriesRec, recentSeriesReq)
+	recentSeriesRec := serveReaderViews(controller, recentSeriesReq)
 	if recentSeriesRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 from recent series, got %d", recentSeriesRec.Code)
 	}
@@ -3418,61 +3039,6 @@ func seedBookInSeries(t testing.TB, store database.Store, series database.Series
 	return book
 }
 
-func TestGetPrevBookReturnsPriorEntry(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series", "01.cbz", 10)
-	secondBook := seedBookInSeries(t, store, series, lib.ID, "02.cbz", 10)
-	thirdBook := seedBookInSeries(t, store, series, lib.ID, "03.cbz", 10)
-
-	prevRec := httptest.NewRecorder()
-	controller.reader.getPrevBook(prevRec, requestWithRouteParam(http.MethodGet, "/api/book-prev/2", nil, "bookId", strconv.FormatInt(secondBook.ID, 10)))
-	if prevRec.Code != http.StatusOK {
-		t.Fatalf("expected prev 200, got %d body=%s", prevRec.Code, prevRec.Body.String())
-	}
-	var prev database.Book
-	if err := json.NewDecoder(prevRec.Body).Decode(&prev); err != nil {
-		t.Fatalf("decode prev: %v", err)
-	}
-	if prev.ID != firstBook.ID {
-		t.Fatalf("expected first book as prev of second, got %d", prev.ID)
-	}
-
-	// 第一本无前一本
-	prevFirst := httptest.NewRecorder()
-	controller.reader.getPrevBook(prevFirst, requestWithRouteParam(http.MethodGet, "/api/book-prev/1", nil, "bookId", strconv.FormatInt(firstBook.ID, 10)))
-	if prevFirst.Code != http.StatusNotFound {
-		t.Fatalf("expected first book to have no prev (404), got %d", prevFirst.Code)
-	}
-
-	// 末尾本前一本是中间本
-	prevLast := httptest.NewRecorder()
-	controller.reader.getPrevBook(prevLast, requestWithRouteParam(http.MethodGet, "/api/book-prev/3", nil, "bookId", strconv.FormatInt(thirdBook.ID, 10)))
-	if prevLast.Code != http.StatusOK {
-		t.Fatalf("expected prev of third 200, got %d", prevLast.Code)
-	}
-	var prevOfLast database.Book
-	if err := json.NewDecoder(prevLast.Body).Decode(&prevOfLast); err != nil {
-		t.Fatalf("decode prev: %v", err)
-	}
-	if prevOfLast.ID != secondBook.ID {
-		t.Fatalf("expected second book as prev of third, got %d", prevOfLast.ID)
-	}
-
-	// 非法 ID
-	bad := httptest.NewRecorder()
-	controller.reader.getPrevBook(bad, requestWithRouteParam(http.MethodGet, "/api/book-prev/bad", nil, "bookId", "bad"))
-	if bad.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid id, got %d", bad.Code)
-	}
-
-	// 不存在 ID
-	missing := httptest.NewRecorder()
-	controller.reader.getPrevBook(missing, requestWithRouteParam(http.MethodGet, "/api/book-prev/9999", nil, "bookId", "9999"))
-	if missing.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for missing book, got %d", missing.Code)
-	}
-}
-
 func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series", "01.cbz", 10)
@@ -3480,8 +3046,7 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	thirdBook := seedBookInSeries(t, store, series, lib.ID, "03.cbz", 10)
 
 	// 全部未读：next_unread = first；read_books = 0；last_read_* 为零
-	rec := httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/continue", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	rec := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/continue", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected continue 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -3515,8 +3080,7 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update second progress: %v", err)
 	}
-	rec = httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/continue", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	rec = serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/continue", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
@@ -3558,8 +3122,7 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update third progress: %v", err)
 	}
-	rec = httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/continue", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
+	rec = serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/continue", nil))
 	var c3 SeriesContinue
 	if err := json.NewDecoder(rec.Body).Decode(&c3); err != nil {
 		t.Fatalf("decode continue: %v", err)
@@ -3575,15 +3138,13 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	}
 
 	// 非法 ID
-	bad := httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(bad, requestWithRouteParam(http.MethodGet, "/api/series/bad/continue", nil, "seriesId", "bad"))
+	bad := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/bad/continue", nil))
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for invalid id, got %d", bad.Code)
 	}
 
 	// 不存在的系列
-	missing := httptest.NewRecorder()
-	controller.reader.getSeriesContinueEndpoint(missing, requestWithRouteParam(http.MethodGet, "/api/series/9999/continue", nil, "seriesId", "9999"))
+	missing := serveReaderViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/9999/continue", nil))
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for missing series, got %d", missing.Code)
 	}
@@ -3622,8 +3183,7 @@ func TestKOReaderSelfRegistrationCreatesAuthenticatableAccount(t *testing.T) {
 		"match_mode": "binary_hash",
 		"path_ignore_extension": false
 	}`)
-	settingsRec := httptest.NewRecorder()
-	controller.admin.updateKOReaderSettings(settingsRec, versionedConfigRequest(controller, settingsBody, "/api/system/koreader"))
+	settingsRec := controller.serveAsAdmin(t, versionedConfigRequest(controller, settingsBody, "/api/system/koreader"))
 	if settingsRec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", settingsRec.Code, settingsRec.Body.String())
 	}
@@ -3670,8 +3230,7 @@ func TestKOReaderSelfRegistrationCreatesAuthenticatableAccount(t *testing.T) {
 		"match_mode": "binary_hash",
 		"path_ignore_extension": false
 	}`)
-	closedSettingsRec := httptest.NewRecorder()
-	controller.admin.updateKOReaderSettings(closedSettingsRec, versionedConfigRequest(controller, closedBody, "/api/system/koreader"))
+	closedSettingsRec := controller.serveAsAdmin(t, versionedConfigRequest(controller, closedBody, "/api/system/koreader"))
 	if closedSettingsRec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d", closedSettingsRec.Code)
 	}

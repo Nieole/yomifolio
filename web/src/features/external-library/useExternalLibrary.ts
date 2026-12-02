@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { csrfHeaders, errorCode, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { listDirectory } from '../libraries/useDirectoryBrowser';
 import type { BrowseDirEntry, BrowseDrive } from '../../components/layout/types';
-import {
-  type ExternalSession,
-  type ExternalSessionCreateResponse,
-  type ExternalSeriesStatus,
-  type ExternalTransferResponse,
-} from './types';
 
 import { useLibraryInvalidation, useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
 import { isTerminalRunStatus } from '../../utils/runStatus';
-import type { RunSnapshot } from '../../api/generated';
+import type { ExternalSeriesCoverage, ExternalSession, ExternalSessionStart, ExternalTransferStart, RunSnapshot } from '../../api/generated';
 
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 import { SERIES_LISTING_AREAS } from '../../session/refreshScopes';
@@ -34,16 +28,16 @@ async function fetchSession(libId: string, sessionId: string, signal: AbortSigna
   return (await res.json()) as ExternalSession;
 }
 
-async function fetchSeriesStatus(libId: string, sessionId: string, ids: number[], signal: AbortSignal): Promise<ExternalSeriesStatus[] | null> {
+async function fetchSeriesStatus(libId: string, sessionId: string, ids: number[], signal: AbortSignal): Promise<ExternalSeriesCoverage[]> {
   const res = await fetch(`${sessionPath(libId, sessionId)}/series${query({ ids: ids.join(','), _ts: Date.now() })}`, {
     headers: localeHeaders(),
     signal,
   });
   await throwIfNotOk(res);
-  return (await res.json()) as ExternalSeriesStatus[] | null;
+  return (await res.json()) as ExternalSeriesCoverage[];
 }
 
-async function createSession(libId: string, externalPath: string, ignoreExtension: boolean): Promise<ExternalSessionCreateResponse> {
+async function createSession(libId: string, externalPath: string, ignoreExtension: boolean): Promise<ExternalSessionStart> {
   const res = await fetch(`/api/libraries/${libId}/external-libraries/session`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -51,7 +45,7 @@ async function createSession(libId: string, externalPath: string, ignoreExtensio
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   await throwIfNotOk(res);
-  return (await res.json()) as ExternalSessionCreateResponse;
+  return (await res.json()) as ExternalSessionStart;
 }
 
 async function deleteSession(libId: string, sessionId: string): Promise<void> {
@@ -63,7 +57,7 @@ async function deleteSession(libId: string, sessionId: string): Promise<void> {
   await throwIfNotOk(res);
 }
 
-async function startTransfer(libId: string, sessionId: string, seriesIds: number[]): Promise<ExternalTransferResponse> {
+async function startTransfer(libId: string, sessionId: string, seriesIds: number[]): Promise<ExternalTransferStart> {
   const res = await fetch(`${sessionPath(libId, sessionId)}/transfer`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -71,7 +65,7 @@ async function startTransfer(libId: string, sessionId: string, seriesIds: number
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   await throwIfNotOk(res);
-  return (await res.json()) as ExternalTransferResponse;
+  return (await res.json()) as ExternalTransferStart;
 }
 
 async function fetchTransferRuns(libId: string, signal: AbortSignal): Promise<RunSnapshot[] | null> {
@@ -86,12 +80,13 @@ async function fetchTransferRuns(libId: string, signal: AbortSignal): Promise<Ru
 interface UseExternalLibraryParams {
   libId: string | undefined;
   allSeriesIds: number[];
+  /** onError gets a message key, or a refusal already in the interface language. */
   onError: (msg: string) => void;
 }
 
 interface UseExternalLibraryResult {
   externalSession: ExternalSession | null;
-  externalSeriesMap: Record<number, ExternalSeriesStatus>;
+  externalSeriesMap: Record<number, ExternalSeriesCoverage>;
   externalPath: string;
   externalIgnoreExtension: boolean;
   recentExternalPaths: string[];
@@ -113,7 +108,7 @@ interface UseExternalLibraryResult {
   closeExternalDirectoryBrowser: () => void;
   chooseCurrentExternalDirectory: () => void;
   fetchExternalSeriesStatus: (sessionId?: string, ids?: number[]) => Promise<void>;
-  queryExternalSeriesStatus: (ids: number[]) => Promise<ExternalSeriesStatus[]>;
+  queryExternalSeriesStatus: (ids: number[]) => Promise<ExternalSeriesCoverage[]>;
   startExternalTransfer: (
     seriesIds: number[],
     onSuccess: () => void,
@@ -134,7 +129,7 @@ export function useExternalLibrary({
   const [externalSession, setExternalSession] = useState<ExternalSession | null>(null);
   const activeSessionId = useRef(externalSession?.session_id);
   activeSessionId.current = externalSession?.session_id;
-  const [externalSeriesMap, setExternalSeriesMap] = useState<Record<number, ExternalSeriesStatus>>({});
+  const [externalSeriesMap, setExternalSeriesMap] = useState<Record<number, ExternalSeriesCoverage>>({});
   const [externalPath, setExternalPath] = useState('');
   const [externalIgnoreExtension, setExternalIgnoreExtensionState] = useState(false);
   const [recentExternalPaths, setRecentExternalPaths] = useState<string[]>([]);
@@ -242,8 +237,8 @@ export function useExternalLibrary({
   );
 
   const requestSeriesStatus = useCallback(
-    async (sessionId: string, ids: number[], signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<ExternalSeriesStatus[]> =>
-      (await fetchSeriesStatus(libId ?? '', sessionId, ids, signal)) || [],
+    async (sessionId: string, ids: number[], signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<ExternalSeriesCoverage[]> =>
+      fetchSeriesStatus(libId ?? '', sessionId, ids, signal),
     [libId],
   );
 
@@ -257,7 +252,7 @@ export function useExternalLibrary({
       await coverageRequest.run((signal) => requestSeriesStatus(sid, ids, signal), {
         onSuccess: (items) => {
           if (!isCurrent()) return;
-          const next: Record<number, ExternalSeriesStatus> = {};
+          const next: Record<number, ExternalSeriesCoverage> = {};
           items.forEach((item) => {
             next[item.series_id] = item;
           });
@@ -277,7 +272,7 @@ export function useExternalLibrary({
   // 掺进别的页的系列会让「当前页外部命中情况」这条汇总算错。会话不可用时抛错，
   // 调用方必须区分「问不到」与「问到了、结果是没有」。
   const queryExternalSeriesStatus = useCallback(
-    async (ids: number[]): Promise<ExternalSeriesStatus[]> => {
+    async (ids: number[]): Promise<ExternalSeriesCoverage[]> => {
       const sid = externalSession?.session_id;
       if (!libId || !sid) throw new Error('external library session unavailable');
       if (ids.length === 0) return [];
@@ -305,8 +300,7 @@ export function useExternalLibrary({
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Failed to start external scan', err);
-      const code = errorCode(err);
-      onError(code === 'external_root_overlap' ? 'home.external.rootOverlap' : code === 'external_root_unresolvable' ? 'home.external.rootUnresolvable' : 'home.external.scanStartFailed');
+      onError(getApiErrorMessage(err, 'home.external.scanStartFailed'));
     } finally {
       if (isCurrent()) setStartingExternalScan(false);
     }
@@ -372,7 +366,7 @@ export function useExternalLibrary({
       } catch (err) {
         if (!isCurrent()) return;
         console.error('Failed to start external transfer', err);
-        onError('home.external.transferFailed');
+        onError(getApiErrorMessage(err, 'home.external.transferFailed'));
       } finally {
         if (isCurrent()) setStartingTransfer(false);
       }

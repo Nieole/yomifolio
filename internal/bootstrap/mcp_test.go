@@ -75,7 +75,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 	}
 	// Issuance is a separate administration action, not a browser session.
 	issued := request("POST", "/api/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"catalogue","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","cleanup"]}`, lib.ID))
-	if issued.Code != 200 {
+	if issued.Code != 201 {
 		t.Fatalf("issue %d %s", issued.Code, issued.Body)
 	}
 	var credential struct {
@@ -181,7 +181,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		t.Fatalf("removed image permission: %+v %v", deniedImage, e)
 	}
 	// Cookie catalogue reading remains unaffected by MCP restrictions.
-	if web := request("GET", fmt.Sprintf("/api/series/%d", hidden.ID), ""); web.Code != 200 {
+	if web := request("GET", fmt.Sprintf("/api/series/info/%d", hidden.ID), ""); web.Code != 200 {
 		t.Fatalf("web catalogue changed %d %s", web.Code, web.Body)
 	}
 	revoked := request("DELETE", "/api/mcp/credentials/"+credential.ID, "")

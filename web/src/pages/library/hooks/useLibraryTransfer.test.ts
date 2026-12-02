@@ -9,7 +9,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ExternalSeriesStatus, ExternalSession, Series } from '../types';
+import type { SeriesListItem } from '../../../api/generated';
+import { seriesListItem } from '../../../test/fixtures';
+import type { ExternalSeriesCoverage, ExternalSession } from '../types';
 import { useLibraryTransfer } from '../../../features/external-library/useLibraryTransfer';
 
 // 库内该系列有几本书 / 其中几本已经在外部库里，两者共同决定覆盖状态与「需复制」的数量。
@@ -34,7 +36,7 @@ const READY_SESSION: ExternalSession = {
 };
 
 /** 复刻后端 GetSeriesCoverage：问到的每个 id 都回一条，会话里没有的记 0/0。 */
-function statusOf(seriesId: number): ExternalSeriesStatus {
+function statusOf(seriesId: number): ExternalSeriesCoverage {
   const total = BOOK_COUNT[seriesId] ?? 0;
   const matched = EXTERNAL_MATCHED[seriesId] ?? 0;
   return {
@@ -45,16 +47,8 @@ function statusOf(seriesId: number): ExternalSeriesStatus {
   };
 }
 
-function cardOf(seriesId: number): Series {
-  return {
-    id: seriesId,
-    name: `系列${seriesId}`,
-    volume_count: BOOK_COUNT[seriesId],
-    actual_book_count: BOOK_COUNT[seriesId],
-    read_count: 0,
-    total_pages: { Float64: 0, Valid: false },
-    is_favorite: false,
-  };
+function cardOf(seriesId: number): SeriesListItem {
+  return seriesListItem(seriesId, { volume_count: BOOK_COUNT[seriesId], book_count: BOOK_COUNT[seriesId] });
 }
 
 function setup(selectedSeries: number[], options: { queryFails?: boolean; queryReturnsNothing?: boolean } = {}) {
@@ -65,10 +59,10 @@ function setup(selectedSeries: number[], options: { queryFails?: boolean; queryR
   });
   const queryExternalSeriesStatus = vi.fn(async (ids: number[]) => {
     if (options.queryFails) throw new Error('external session gone');
-    if (options.queryReturnsNothing) return [] as ExternalSeriesStatus[];
+    if (options.queryReturnsNothing) return [] as ExternalSeriesCoverage[];
     return ids.map(statusOf);
   });
-  const externalSeriesMap: Record<number, ExternalSeriesStatus> = {};
+  const externalSeriesMap: Record<number, ExternalSeriesCoverage> = {};
   CURRENT_PAGE.forEach((id) => {
     externalSeriesMap[id] = statusOf(id);
   });
