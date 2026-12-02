@@ -1,5 +1,5 @@
-// The browser contract's structure, read off the real route table: every /api JSON route is typed or
-// still waits for its family to migrate, and every refusal code means one thing across the package.
+// The browser contract's structure, read off the real route table: every /api JSON route is typed,
+// and every refusal code means one thing across the package.
 
 package api
 
@@ -25,15 +25,6 @@ var outsideBrowserContract = map[string]bool{
 	"GET /api/thumbnails/*":                    true,
 }
 
-// unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
-// shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 0
-
-// unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
-// that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
-// empty.
-var unmigratedRoutes = map[string]bool{}
-
 func routeKey(method, pattern string) string { return method + " " + pattern }
 
 func servedRoutes(t *testing.T) chi.Routes {
@@ -44,38 +35,21 @@ func servedRoutes(t *testing.T) chi.Routes {
 	return r
 }
 
-func TestEveryBrowserJSONRouteIsTypedOrWaitsToMigrate(t *testing.T) {
-	routes := servedRoutes(t)
-	waiting := map[string]bool{}
-	err := chi.Walk(routes, func(method, pattern string, handler http.Handler, _ ...func(http.Handler) http.Handler) error {
+func TestEveryBrowserJSONRouteIsTyped(t *testing.T) {
+	err := chi.Walk(servedRoutes(t), func(method, pattern string, handler http.Handler, _ ...func(http.Handler) http.Handler) error {
 		key := routeKey(method, pattern)
 		typed, isTyped := handler.(*typedRoute)
 		switch {
 		case !strings.HasPrefix(pattern, "/api/"), strings.HasPrefix(pattern, "/api/mihon/"), outsideBrowserContract[key]:
-		case isTyped:
-			if unmigratedRoutes[key] {
-				t.Errorf("%s is typed: take it off unmigratedRoutes", key)
-			}
-			if typed.status != http.StatusOK && typed.status != http.StatusCreated && typed.status != http.StatusAccepted {
-				t.Errorf("%s answers %d; a typed route answers 200, 201 for a creation or 202 for a launch", key, typed.status)
-			}
-		case unmigratedRoutes[key]:
-			waiting[key] = true
-		default:
+		case !isTyped:
 			t.Errorf("%s answers JSON without registering through jsonRoute or jsonBodyRoute", key)
+		case typed.status != http.StatusOK && typed.status != http.StatusCreated && typed.status != http.StatusAccepted:
+			t.Errorf("%s answers %d; a typed route answers 200, 201 for a creation or 202 for a launch", key, typed.status)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	for key := range unmigratedRoutes {
-		if !waiting[key] {
-			t.Errorf("unmigratedRoutes lists %s, which is not an untyped route any more", key)
-		}
-	}
-	if len(unmigratedRoutes) > unmigratedCeiling {
-		t.Errorf("unmigratedRoutes grew to %d past %d; register new routes through the adapter", len(unmigratedRoutes), unmigratedCeiling)
 	}
 }
 
@@ -132,11 +106,6 @@ func TestEachRefusalCodeMeansOneThing(t *testing.T) {
 			if detail != nil {
 				checkDetailType(t, row.code, detail)
 			}
-		}
-	}
-	for _, code := range unmigratedRefusalCodes {
-		if _, typed := meanings[code]; typed {
-			t.Errorf("code %q is answered by a refusal table: take it off unmigratedRefusalCodes", code)
 		}
 	}
 }

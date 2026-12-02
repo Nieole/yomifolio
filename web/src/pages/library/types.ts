@@ -1,10 +1,3 @@
-export interface AIRecommendation {
-  series_id: number;
-  reason: string;
-  title: string;
-  cover_path: string;
-}
-
 export interface NamedOption {
   name: string;
 }

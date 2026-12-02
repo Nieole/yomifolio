@@ -15,3 +15,6 @@ const (
 	ToneCool    Tone = "cool"
 	ToneNeutral Tone = "neutral"
 )
+
+// Caption is a named string type with no constants of its own: it stays a string.
+type Caption string
