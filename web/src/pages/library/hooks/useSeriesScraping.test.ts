@@ -9,10 +9,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { fetchStub, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
+import { refusal } from '../../../test/libraryFixtures';
 import type { ScrapeCandidates, SeriesListItem, SeriesMetadata, SeriesView, TagView } from '../../../api/generated';
 import { scrapeCandidates, scrapeResult, seriesListItem, seriesMetadata, seriesView } from '../../../test/fixtures';
 import { useSeriesScraping } from './useSeriesScraping';
+
+// 提示文案按键名原样交回，好断言拼出来的那句话。
+vi.mock('../../../i18n/LocaleProvider', () => {
+  const t = (key: string) => key;
+  return { useI18n: () => ({ t }) };
+});
 
 function makeCard(id: number): SeriesListItem {
   return seriesListItem(id);
@@ -254,6 +261,42 @@ describe('useSeriesScraping 应用的结局', () => {
     expect(onApplied).toHaveBeenLastCalledWith(2, scrapeResult('rejected_before'));
     expect(onError).not.toHaveBeenCalled();
     expect(result.current.showScrapeModal).toBe(false);
+  });
+});
+
+describe('useSeriesScraping 失败的原因', () => {
+  it('取候选失败时说出服务端给的原因，与系列页一样', async () => {
+    onSeriesReads((req) => req.path.endsWith('/scrape-search')
+      ? jsonResponse(refusal('metadata_source_auth_failed', '元数据来源拒绝了密钥。'), { status: 500 })
+      : bodyFor(req.path));
+    const { result, onError } = renderScraping();
+
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+
+    expect(onError).toHaveBeenCalledWith('series.toast.scrapeFailed: 元数据来源拒绝了密钥。');
+    expect(result.current.showScrapeModal).toBe(false);
+  });
+
+  it('应用失败时说出服务端给的原因；服务端没给原因时只说哪项操作失败', async () => {
+    onSeriesReads((req) => bodyFor(req.path));
+    const { result, onError } = renderScraping();
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+
+    stub.on('POST', SCRAPE_APPLY, jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onError).toHaveBeenLastCalledWith('series.toast.applyMetadataFailed: 系列不存在。');
+
+    stub.on('POST', SCRAPE_APPLY, jsonResponse(refusal('internal'), { status: 500 }));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onError).toHaveBeenLastCalledWith('series.toast.applyMetadataFailed');
   });
 });
 

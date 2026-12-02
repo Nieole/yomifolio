@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { localeHeaders, throwIfNotOk } from '../../../api/http';
+import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../../api/http';
+import { useI18n } from '../../../i18n/LocaleProvider';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import type { OwnerIdentification, ScrapeResult, SeriesIdentification, SeriesListItem, SeriesMetadata, SeriesView, TagView } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification } from '../../../features/identification/ownerPick';
@@ -23,7 +24,8 @@ async function fetchSeriesTags(seriesId: number, signal: AbortSignal): Promise<T
 interface UseSeriesScrapingParams {
   /** 挑中的条目交去审核之后（来源不能记为识别时）服务端的结局，书架按 scrapeNotice 提示。 */
   onApplied: (seriesId: number, result: ScrapeResult) => void;
-  onError: (msg: string) => void;
+  /** 失败时要提示的话：哪项操作失败，加上服务端给的原因（给了的话）。 */
+  onError: (message: string) => void;
   /** 挑中的目录来源条目已记为人工确认的识别；参数是服务端的权威结果。 */
   onIdentified: (seriesId: number, result: OwnerIdentification) => void;
 }
@@ -57,6 +59,12 @@ interface UseSeriesScrapingResult {
 
 export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSeriesScrapingParams): UseSeriesScrapingResult {
   const invalidateLibrary = useLibraryInvalidation();
+  const { t } = useI18n();
+  // 与系列页一样说出服务端按界面语言给的原因；断网、超时或意外错误没有原因，只说哪项操作失败。
+  const failed = useCallback((key: string, err: unknown) => {
+    const reason = getApiErrorMessage(err, '');
+    onError(reason ? `${t(key)}: ${reason}` : t(key));
+  }, [onError, t]);
   const [scrapeProvider, setScrapeProvider] = useState('');
   const [scrapeModalSearchQuery, setScrapeModalSearchQuery] = useState('');
   const [showScrapeModal, setShowScrapeModal] = useState(false);
@@ -114,13 +122,13 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
           },
           onError: (err) => {
             console.error('Failed to start scrape', err);
-            onError('series.toast.scrapeFailed');
+            failed('series.toast.scrapeFailed', err);
           },
           onSettled: () => setIsScraping(false),
         },
       );
     },
-    [candidatesRequest, onError],
+    [candidatesRequest, failed],
   );
 
   const reSearch = useCallback(
@@ -137,13 +145,13 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
           },
           onError: (err) => {
             console.error('Re-search failed', err);
-            onError('series.toast.scrapeFailed');
+            failed('series.toast.scrapeFailed', err);
           },
           onSettled: () => setIsScraping(false),
         },
       );
     },
-    [candidatesRequest, scrapingSeries, scrapeProvider, scrapeModalSearchQuery, onError],
+    [candidatesRequest, scrapingSeries, scrapeProvider, scrapeModalSearchQuery, failed],
   );
 
   const applyScrape = useCallback(
@@ -158,7 +166,7 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
           closeScrapeModal();
         } catch (err) {
           console.error('Owner identification failed', err);
-          onError('identification.pick.failed');
+          failed('identification.pick.failed', err);
         } finally {
           setIsScraping(false);
         }
@@ -171,12 +179,12 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
         closeScrapeModal();
       } catch (err) {
         console.error('Apply scrape failed', err);
-        onError('series.toast.applyMetadataFailed');
+        failed('series.toast.applyMetadataFailed', err);
       } finally {
         setIsScraping(false);
       }
     },
-    [scrapingSeries, scrapeProvider, onApplied, onIdentified, closeScrapeModal, onError, invalidateLibrary],
+    [scrapingSeries, scrapeProvider, onApplied, onIdentified, closeScrapeModal, failed, invalidateLibrary],
   );
 
   const scrapeSubject: SeriesSearchSubject | null = scrapeSeriesDetail ?? scrapingSeries;
