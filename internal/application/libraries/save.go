@@ -40,7 +40,7 @@ func (s *Service) Update(ctx context.Context, id int64, update UpdateInput) (Sav
 		return SaveResult{}, err
 	}
 	defer release()
-	current, err := s.store.GetLibrary(ctx, id)
+	current, err := database.LibraryFound(s.store.GetLibrary(ctx, id))
 	if err != nil {
 		return SaveResult{}, err
 	}

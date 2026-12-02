@@ -180,7 +180,7 @@ func NewManager(store Store, ttl time.Duration) *Manager {
 }
 
 func (m *Manager) CreateSession(ctx context.Context, libraryID int64, externalPath string, ignoreExtension bool) (SessionSnapshot, error) {
-	lib, err := m.store.GetLibrary(ctx, libraryID)
+	lib, err := database.LibraryFound(m.store.GetLibrary(ctx, libraryID))
 	if err != nil {
 		return SessionSnapshot{}, err
 	}

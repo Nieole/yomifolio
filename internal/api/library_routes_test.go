@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -256,4 +257,25 @@ func TestLibrarySaveRefusesRootChangesThatNeedRelocation(t *testing.T) {
 	}
 
 	admin.refused(http.MethodPut, "/api/libraries/999", watched, http.StatusNotFound, "library_not_found")
+}
+
+// Only a missing library answers library_not_found: another lookup that finds no row, under the same
+// routes, is an unexpected failure and answers internal.
+func TestOnlyAMissingLibraryAnswersLibraryNotFound(t *testing.T) {
+	for name, table := range map[string]refusalTable{"library": libraryRefusals, "library deletion": libraryDeleteRefusals, "external library": externalRefusals} {
+		t.Run(name, func(t *testing.T) {
+			var failure error
+			server := newProbeServer(t, func(r chi.Router) {
+				jsonRoute(r, http.MethodGet, "/api/probe/library", http.StatusOK, table, func(*http.Request) (probeView, error) {
+					return probeView{}, failure
+				})
+			})
+			admin := server.signIn("admin")
+
+			failure = fmt.Errorf("load the library: %w", database.ErrLibraryNotFound)
+			admin.refused(http.MethodGet, "/api/probe/library", nil, http.StatusNotFound, "library_not_found")
+			failure = fmt.Errorf("load the series: %w", sql.ErrNoRows)
+			admin.refused(http.MethodGet, "/api/probe/library", nil, http.StatusInternalServerError, "internal")
+		})
+	}
 }

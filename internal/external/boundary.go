@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"yomifolio/internal/database"
 )
 
 // ErrPathUnresolvable means the physical boundary cannot safely be established.
@@ -83,7 +85,7 @@ func (m *Manager) ValidateSession(ctx context.Context, libraryID int64, sessionI
 	}
 	snapshot := *s
 	m.mu.RUnlock()
-	lib, err := m.store.GetLibrary(ctx, libraryID)
+	lib, err := database.LibraryFound(m.store.GetLibrary(ctx, libraryID))
 	if err == nil && lib.Path != snapshot.LibraryPath {
 		err = ErrSessionNotFound
 	}

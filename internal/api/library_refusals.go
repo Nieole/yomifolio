@@ -2,8 +2,9 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
+
+	"yomifolio/internal/database"
 
 	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/task"
@@ -13,7 +14,7 @@ import (
 // shared refusals. A busy library answers the shared library_unavailable, so a save names the work
 // holding it and the page asks to retry.
 var libraryRefusals = refusalTable{
-	{err: sql.ErrNoRows, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
+	{err: database.ErrLibraryNotFound, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
 	{status: http.StatusUnprocessableEntity, code: "library_invalid", message: "library.invalid", detail: localizedDetailOf(libraryIssues)},
 	{err: libraries.ErrRelocationRequired, status: http.StatusConflict, code: "relocation_required", message: "library.relocation_required"},
 	{err: libraries.ErrRelocationProtected, status: http.StatusConflict, code: "relocation_protected", message: "relocation.protected"},
@@ -26,7 +27,7 @@ var libraryDeleteRefusals = refusalTable{
 	{err: task.ErrLibraryUnavailable, status: http.StatusConflict, code: "library_busy", message: "library.busy", detail: detailOf(deletionFacts)},
 	{err: context.Canceled, status: http.StatusRequestTimeout, code: "library_delete_cancelled", message: "library.delete_cancelled", detail: detailOf(deletionFacts)},
 	{err: context.DeadlineExceeded, status: http.StatusRequestTimeout, code: "library_delete_cancelled", message: "library.delete_cancelled", detail: detailOf(deletionFacts)},
-	{err: sql.ErrNoRows, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
+	{err: database.ErrLibraryNotFound, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
 	{status: http.StatusInternalServerError, code: "library_delete_failed", message: "library.delete_failed", detail: detailOf(deletionFacts)},
 }
 
