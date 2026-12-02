@@ -4,6 +4,7 @@
 package api
 
 import (
+	"math"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -62,22 +63,23 @@ func (c *administrationHTTP) operationActor(r *http.Request) delegated.Subject {
 	return delegated.Subject{UserID: c.currentUserID(r)}
 }
 
-// listMetadataOperations pages the operation history newest first; series_id narrows it to one
-// series and before continues from a page's next_before.
+// listMetadataOperations pages the operation history newest first, limit (1 to
+// enrichment.MaxPage, 20 when left out) at a time; series_id narrows it to one series and before
+// continues from a page's next_before.
 func (c *administrationHTTP) listMetadataOperations(r *http.Request) (enrichment.Page, error) {
-	series, err := parseQueryInt(r, "series_id", 0)
+	series, err := parseQueryInt(r, "series_id", int64(0), 1, math.MaxInt64)
 	if err != nil {
 		return enrichment.Page{}, err
 	}
-	before, err := parseQueryInt(r, "before", 0)
+	before, err := parseQueryInt(r, "before", int64(0), 1, math.MaxInt64)
 	if err != nil {
 		return enrichment.Page{}, err
 	}
-	limit, err := parseQueryInt(r, "limit", 20)
+	limit, err := parseQueryInt(r, "limit", 20, 1, enrichment.MaxPage)
 	if err != nil {
 		return enrichment.Page{}, err
 	}
-	return c.enrichment.List(r.Context(), c.operationActor(r), int64(series), int64(before), limit)
+	return c.enrichment.List(r.Context(), c.operationActor(r), series, before, limit)
 }
 
 func (c *administrationHTTP) getMetadataOperation(r *http.Request) (enrichment.Operation, error) {
@@ -122,12 +124,12 @@ var mcpAdministrationMessages = map[string]map[string]string{
 		"mcp.credential_denied":  "找不到这张凭据，或当前账号无权管理凭据。",
 		"mcp.credential_invalid": "凭据设置无效：名称必填且不超过 100 个字符，账号与资料库必须存在；收窄只能去掉资料库或能力，不能新增，也不能改账号或名称。",
 		"mcp.operation_denied":   "找不到这条操作记录，或当前账号无权查看或处理它。",
-		"mcp.operation_invalid":  "这次请求无法处理：分页参数超出范围，或请求键无效、已用于别的操作。",
+		"mcp.operation_invalid":  "这次请求无法处理：请求键无效，或已用于别的操作。",
 	},
 	"en-US": {
 		"mcp.credential_denied":  "The credential was not found, or this account may not manage credentials.",
 		"mcp.credential_invalid": "Invalid credential settings: a name of up to 100 characters is required and the account and libraries must exist; narrowing may only remove libraries or capabilities, never add them or change the account or name.",
 		"mcp.operation_denied":   "The operation was not found, or this account may not view or act on it.",
-		"mcp.operation_invalid":  "The request cannot be handled: the page parameters are out of range, or the request key is invalid or already used for another operation.",
+		"mcp.operation_invalid":  "The request cannot be handled: the request key is invalid or already used for another operation.",
 	},
 }

@@ -84,11 +84,10 @@ func TestMetadataOperationHistoryAnswersViewsAndRefusals(t *testing.T) {
 	}
 
 	web.refused("GET", "/api/mcp/operations?limit=many", "", http.StatusBadRequest, "invalid_query")
-	const invalidZH = "这次请求无法处理：分页参数超出范围，或请求键无效、已用于别的操作。"
-	const invalidEN = "The request cannot be handled: the page parameters are out of range, or the request key is invalid or already used for another operation."
-	zh, en := web.refused("GET", "/api/mcp/operations?limit=51", "", http.StatusBadRequest, "metadata_operation_invalid")
-	wantMessages(t, zh, en, invalidZH, invalidEN)
-	zh, en = web.refused("POST", "/api/mcp/operations/unknown/undo", `{"request_key":""}`, http.StatusBadRequest, "metadata_operation_invalid")
+	web.refused("GET", "/api/mcp/operations?limit=51", "", http.StatusBadRequest, "invalid_query")
+	const invalidZH = "这次请求无法处理：请求键无效，或已用于别的操作。"
+	const invalidEN = "The request cannot be handled: the request key is invalid or already used for another operation."
+	zh, en := web.refused("POST", "/api/mcp/operations/unknown/undo", `{"request_key":""}`, http.StatusBadRequest, "metadata_operation_invalid")
 	wantMessages(t, zh, en, invalidZH, invalidEN)
 
 	const deniedZH = "找不到这条操作记录，或当前账号无权查看或处理它。"

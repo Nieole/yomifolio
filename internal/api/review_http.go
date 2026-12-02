@@ -1,7 +1,7 @@
 package api
 
 import (
-	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -42,32 +42,15 @@ const (
 // reviewLibraryFilter reads the library a review listing keeps; 0, or no library_id, keeps every
 // library.
 func reviewLibraryFilter(r *http.Request) (int64, error) {
-	libraryID, err := parseQueryInt(r, "library_id", 0)
-	if err != nil {
-		return 0, err
-	}
-	if libraryID < 0 {
-		return 0, fmt.Errorf("%w: library_id %d", errInvalidQuery, libraryID)
-	}
-	return int64(libraryID), nil
+	return parseQueryInt(r, "library_id", int64(0), 0, math.MaxInt64)
 }
 
 // reviewPage reads a review listing's limit (1 to maxReviewPage, defaultReviewPage when left out)
 // and offset (0 or more).
 func reviewPage(r *http.Request) (limit, offset int64, err error) {
-	rawLimit, err := parseQueryInt(r, "limit", defaultReviewPage)
-	if err != nil {
+	if limit, err = parseQueryInt(r, "limit", int64(defaultReviewPage), 1, maxReviewPage); err != nil {
 		return 0, 0, err
 	}
-	if rawLimit < 1 || rawLimit > maxReviewPage {
-		return 0, 0, fmt.Errorf("%w: limit %d", errInvalidQuery, rawLimit)
-	}
-	rawOffset, err := parseQueryInt(r, "offset", 0)
-	if err != nil {
-		return 0, 0, err
-	}
-	if rawOffset < 0 {
-		return 0, 0, fmt.Errorf("%w: offset %d", errInvalidQuery, rawOffset)
-	}
-	return int64(rawLimit), int64(rawOffset), nil
+	offset, err = parseQueryInt(r, "offset", int64(0), 0, math.MaxInt64)
+	return limit, offset, err
 }

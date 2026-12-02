@@ -1561,39 +1561,6 @@ func TestSearchSeriesPagedReturnsAndAcceptsCursor(t *testing.T) {
 	}
 }
 
-// TestSearchSeriesPagedCapsLimit 验证超大 limit 被压到 maxSeriesPageLimit，
-// 否则一个 limit=1000000 就能让单请求物化并 JSON 编码整库。
-func TestSearchSeriesPagedCapsLimit(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, _, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 10)
-	for _, name := range []string{"Series Beta", "Series Gamma"} {
-		if _, err := store.CreateSeries(context.Background(), database.CreateSeriesParams{
-			LibraryID: lib.ID, Name: name, Path: filepath.Join(rootDir, "Library A", name), NameInitial: database.SeriesInitial("", name),
-		}); err != nil {
-			t.Fatalf("CreateSeries %s failed: %v", name, err)
-		}
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/series/search?libraryId="+strconv.FormatInt(lib.ID, 10)+"&limit=1000000&page=1&sortBy=name_asc", nil)
-	rec := serveReaderViews(controller, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	var resp struct {
-		Items []SeriesListItem `json:"items"`
-		Limit int              `json:"limit"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode failed: %v", err)
-	}
-	if resp.Limit != 200 {
-		t.Fatalf("expected limit capped to 200, got %d", resp.Limit)
-	}
-	if len(resp.Items) > 200 {
-		t.Fatalf("expected at most 200 items, got %d", len(resp.Items))
-	}
-}
-
 func TestBulkUpdateSeries(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)

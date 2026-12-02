@@ -193,10 +193,11 @@ func TestScrapeCandidatesSearchTheSeriesTitleUnlessAskedOtherwise(t *testing.T) 
 		t.Fatalf("candidates=%+v query=%q", candidates, source.query)
 	}
 
-	// Past the caps the source is asked for at most a page of 50 from offset 1000, as answered.
-	admin.call(http.MethodGet, seriesPath(series.ID, "/scrape-search?q=Other&limit=999&offset=5000"), nil, http.StatusOK, &candidates)
+	// At the caps the source is asked for a page of 50 from offset 1000, as answered; past them the
+	// search is refused (TestQueryParametersGivenButUnreadableAreRefused).
+	admin.call(http.MethodGet, seriesPath(series.ID, "/scrape-search?q=Other&limit=50&offset=1000"), nil, http.StatusOK, &candidates)
 	if source.query != "Other" || source.limit != 50 || source.offset != 1000 || candidates.Limit != 50 || candidates.Offset != 1000 {
-		t.Fatalf("capped=%+v source limit=%d offset=%d", candidates, source.limit, source.offset)
+		t.Fatalf("at the caps=%+v source limit=%d offset=%d", candidates, source.limit, source.offset)
 	}
 
 	source.results = nil

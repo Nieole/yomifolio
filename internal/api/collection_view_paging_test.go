@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -111,11 +112,11 @@ func TestSmartCollectionSeriesPagesBeyondConfiguredPageSize(t *testing.T) {
 		}
 	})
 
-	t.Run("limit 超过端点硬上限时夹到上限，不会被要求一次全灌", func(t *testing.T) {
+	t.Run("limit 取到端点硬上限为止", func(t *testing.T) {
 		controller, filterID := seedTaggedSmartCollection(t, total, 2)
-		payload := fetchSmartCollectionPage(t, smartShelfReader(t, controller), filterID, "?limit=100000")
+		payload := fetchSmartCollectionPage(t, smartShelfReader(t, controller), filterID, fmt.Sprintf("?limit=%d", maxSmartCollectionPageLimit))
 		if payload.Limit != maxSmartCollectionPageLimit {
-			t.Fatalf("expected limit clamped to %d, got %d", maxSmartCollectionPageLimit, payload.Limit)
+			t.Fatalf("expected limit %d honored, got %d", maxSmartCollectionPageLimit, payload.Limit)
 		}
 	})
 

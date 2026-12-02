@@ -1,6 +1,6 @@
-// 本文件是业务回归测试，属于后端 HTTP API 层，验证分页与列表规模参数的边界钳制。
-// 它锁住「无上界分页导致 offset 溢出 / int32 截断」与「limit 无上限物化整库」两类缺陷。
-// 维护时应保证任何新增的分页端点都复用 params.go 的助手，并在此补上对应断言。
+// 本文件是业务回归测试，属于后端 HTTP API 层，验证协议端点分页参数的边界钳制与请求体闸门。
+// 它锁住「无上界分页导致 offset 溢出 / int32 截断」一类缺陷；浏览器路由的查询参数校验见
+// query_params_routes_test.go。
 
 package api
 
@@ -9,45 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 )
-
-func TestClampLimit(t *testing.T) {
-	cases := []struct {
-		name     string
-		raw      string
-		def, max int
-		want     int
-	}{
-		{"empty falls back to default", "", 30, 100, 30},
-		{"garbage falls back to default", "abc", 30, 100, 30},
-		{"zero falls back to default", "0", 30, 100, 30},
-		{"negative falls back to default", "-5", 30, 100, 30},
-		{"in range passes through", "42", 30, 100, 42},
-		{"above max is truncated", "1000000", 30, 100, 100},
-		{"max<=0 falls back to global cap", "1000000", 30, 0, maxListLimit},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := clampLimit(tc.raw, tc.def, tc.max); got != tc.want {
-				t.Fatalf("clampLimit(%q, %d, %d) = %d, want %d", tc.raw, tc.def, tc.max, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestClampPage(t *testing.T) {
-	if got := clampPage(""); got != 1 {
-		t.Fatalf("empty page should default to 1, got %d", got)
-	}
-	if got := clampPage("-3"); got != 1 {
-		t.Fatalf("negative page should clamp to 1, got %d", got)
-	}
-	if got := clampPage(strconv.Itoa(maxPageNumber * 10)); got != maxPageNumber {
-		t.Fatalf("huge page should clamp to %d, got %d", maxPageNumber, got)
-	}
-}
 
 // TestPageOffsetNeverOverflows 锁住 offset 计算的安全性：
 // (page-1)*limit 的乘法不得落在 int 里完成，否则超大 page 会溢出成负数——

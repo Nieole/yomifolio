@@ -198,11 +198,14 @@ func (c *libraryHTTP) scanLibrary(r *http.Request) (LibraryRunStart, error) {
 	if err != nil {
 		return LibraryRunStart{}, err
 	}
+	isForce, err := parseQueryBool(r, "force")
+	if err != nil {
+		return LibraryRunStart{}, err
+	}
 	lib, err := c.store.GetLibrary(r.Context(), libID)
 	if err != nil {
 		return LibraryRunStart{}, err
 	}
-	isForce := r.URL.Query().Get("force") == "true"
 	launched, err := c.startLibraryScanRun(lib, isForce, task.TriggerManual)
 	if err != nil {
 		return LibraryRunStart{}, err

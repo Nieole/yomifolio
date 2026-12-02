@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { fetchStub } from '../../test/fetchStub';
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { refusal } from '../../test/libraryFixtures';
 import { seriesListItem, smartCollectionPage, smartCollectionView, smartFilter } from '../../test/fixtures';
 import { useCollectionSeries } from './useCollectionSeries';
 const SHELF = smartFilter(1, { name: 'Smart shelf', pageSize: 2 });
@@ -28,4 +29,26 @@ it('refreshes the loaded smart shelf without changing its continuation page size
   act(() => view.result.current.loadMore());
   await waitFor(() => expect(view.result.current.items).toHaveLength(5));
   expect(requests().at(-1)).toEqual({ limit: '2', offset: '4' });
+});
+
+it('refreshes at most the page the server takes when more than that is loaded', async () => {
+  const shelf = smartFilter(1, { name: 'Big shelf', pageSize: 60 });
+  const stub = fetchStub().on('GET', '/api/collection-views/smart/1/series', req => {
+    const limit = Number(req.query.get('limit') ?? 60); const offset = Number(req.query.get('offset') ?? 0);
+    if (limit > 100) return jsonResponse(refusal('invalid_query'), { status: 400 });
+    const items = Array.from({ length: 150 }, (_, index) => seriesListItem(index + 1, { book_count: 1 })).slice(offset, offset + limit);
+    return smartCollectionPage(shelf, items, { total: 150, limit, offset });
+  });
+  const collection = smartCollectionView(shelf, { series_count: 150 });
+  const view = renderHook(() => useCollectionSeries(() => {}));
+  act(() => view.result.current.open(collection));
+  await waitFor(() => expect(view.result.current.items).toHaveLength(60));
+  act(() => view.result.current.loadMore());
+  await waitFor(() => expect(view.result.current.items).toHaveLength(120));
+
+  act(() => view.result.current.refresh(collection));
+  await waitFor(() => expect(view.result.current.loading).toBe(false));
+
+  expect(stub.requests('GET', '/api/collection-views/smart/1/series').at(-1)?.query.get('limit')).toBe('100');
+  expect(view.result.current.items).toHaveLength(100);
 });

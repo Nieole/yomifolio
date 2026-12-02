@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -168,26 +168,20 @@ func (c *organizationHTTP) getSmartFilterByID(r *http.Request, id int64) (SmartF
 	return c.shelves.Get(r.Context(), id)
 }
 
-// getSmartCollectionSeries pages a smart collection's members. Without limit the page is the shelf's
-// own page size; a limit past the endpoint's cap is held to it.
+// getSmartCollectionSeries pages a smart collection's members: limit 1 to
+// organize.MaxSmartCollectionPageLimit, the shelf's own page size when left out.
 func (c *organizationHTTP) getSmartCollectionSeries(r *http.Request) (SmartCollectionSeriesResponse, error) {
 	id, err := parseID(r, "filterId")
 	if err != nil {
 		return SmartCollectionSeriesResponse{}, err
 	}
-	limit, err := optionalPositiveQueryInt(r, "limit")
+	limit, err := parseQueryInt(r, "limit", 0, 1, organize.MaxSmartCollectionPageLimit)
 	if err != nil {
 		return SmartCollectionSeriesResponse{}, err
 	}
-	if limit > 0 {
-		limit = organize.SmartCollectionPageLimit(limit)
-	}
-	offset, err := parseQueryInt(r, "offset", 0)
+	offset, err := parseQueryInt(r, "offset", 0, 0, math.MaxInt32)
 	if err != nil {
 		return SmartCollectionSeriesResponse{}, err
-	}
-	if offset < 0 {
-		return SmartCollectionSeriesResponse{}, fmt.Errorf("%w: offset %d", errInvalidQuery, offset)
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
@@ -204,17 +198,18 @@ func (c *organizationHTTP) getSmartCollectionSeries(r *http.Request) (SmartColle
 }
 
 // previewSmartCollectionSnapshot previews a snapshot named by ?name= and ?description=, copying at most
-// ?limit= members, with its first ?preview_limit= members.
+// ?limit= members (1 to organize.MaxCollectionBatchSize, that many when left out), with its first
+// ?preview_limit= members (1 to 50, 12 when left out).
 func (c *organizationHTTP) previewSmartCollectionSnapshot(r *http.Request) (SmartCollectionSnapshotPreview, error) {
 	id, err := parseID(r, "filterId")
 	if err != nil {
 		return SmartCollectionSnapshotPreview{}, err
 	}
-	snapshotLimit, err := optionalPositiveQueryInt(r, "limit")
+	snapshotLimit, err := parseQueryInt(r, "limit", 0, 1, organize.MaxCollectionBatchSize)
 	if err != nil {
 		return SmartCollectionSnapshotPreview{}, err
 	}
-	previewLimit, err := optionalPositiveQueryInt(r, "preview_limit")
+	previewLimit, err := parseQueryInt(r, "preview_limit", 0, 1, organize.MaxSnapshotPreview)
 	if err != nil {
 		return SmartCollectionSnapshotPreview{}, err
 	}

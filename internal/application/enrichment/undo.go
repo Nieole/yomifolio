@@ -41,13 +41,16 @@ func (s *Service) Get(ctx context.Context, actor delegated.Subject, id string) (
 	return out, err
 }
 
+// MaxPage is how many operations a page of the history lists at most.
+const MaxPage = 50
+
 // List uses descending persistent sequence pages. Only web administrators may omit
 // the series; delegated callers must select a currently authorized actual series.
 func (s *Service) List(ctx context.Context, actor delegated.Subject, series, before int64, limit int) (Page, error) {
 	if limit == 0 {
 		limit = 20
 	}
-	if limit < 1 || limit > 50 || before < 0 || series < 0 {
+	if limit < 1 || limit > MaxPage || before < 0 || series < 0 {
 		return Page{}, delegated.ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

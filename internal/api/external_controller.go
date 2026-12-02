@@ -134,7 +134,7 @@ func externalSeriesIDs(raw string) ([]int64, error) {
 			continue
 		}
 		id, err := strconv.ParseInt(part, 10, 64)
-		if err != nil {
+		if err != nil || id <= 0 {
 			return nil, fmt.Errorf("%w: ids %q", errInvalidQuery, raw)
 		}
 		ids = append(ids, id)

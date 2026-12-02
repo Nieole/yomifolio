@@ -6,8 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -63,31 +63,40 @@ func runDomainIdentity(run RunSnapshot) task.Identity {
 	return id
 }
 
-// taskFiltersFromQuery parses the shared run/task query filters.
-func taskFiltersFromQuery(r *http.Request) taskFilters {
+// runStatuses and taskScopes are the values the status and scope filters take.
+var (
+	runStatuses = []string{string(task.StatusQueued), string(task.StatusRunning), string(task.StatusPaused), string(task.StatusCancelling),
+		string(task.StatusCompleted), string(task.StatusCancelled), string(task.StatusFailed), string(task.StatusInterrupted)}
+	taskScopes = []string{string(task.ScopeSystem), string(task.ScopeLibrary), string(task.ScopeSeries)}
+)
+
+// taskFiltersFromQuery parses the shared run/task query filters: status a run status, scope a task
+// scope, scope_id and task_id positive IDs, limit 1 to maxListLimit (every match when left out).
+func taskFiltersFromQuery(r *http.Request) (taskFilters, error) {
 	query := r.URL.Query()
 	filters := taskFilters{
-		Status: strings.TrimSpace(query.Get("status")),
-		Scope:  strings.TrimSpace(query.Get("scope")),
-		Type:   strings.TrimSpace(query.Get("type")),
-		Query:  strings.ToLower(strings.TrimSpace(query.Get("q"))),
+		Type:  strings.TrimSpace(query.Get("type")),
+		Query: strings.ToLower(strings.TrimSpace(query.Get("q"))),
 	}
-	if raw := strings.TrimSpace(query.Get("scope_id")); raw != "" {
-		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil {
-			filters.ScopeID = &parsed
-		}
+	var err error
+	if filters.Status, err = parseQueryChoice(r, "status", runStatuses...); err != nil {
+		return filters, err
 	}
-	if raw := strings.TrimSpace(query.Get("task_id")); raw != "" {
-		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
-			filters.TaskID = parsed
-		}
+	if filters.Scope, err = parseQueryChoice(r, "scope", taskScopes...); err != nil {
+		return filters, err
 	}
-	if raw := query.Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			filters.Limit = parsed
-		}
+	scopeID, err := parseQueryInt(r, "scope_id", int64(0), 1, math.MaxInt64)
+	if err != nil {
+		return filters, err
 	}
-	return filters
+	if scopeID > 0 {
+		filters.ScopeID = &scopeID
+	}
+	if filters.TaskID, err = parseQueryInt(r, "task_id", int64(0), 1, math.MaxInt64); err != nil {
+		return filters, err
+	}
+	filters.Limit, err = parseQueryInt(r, "limit", 0, 1, maxListLimit)
+	return filters, err
 }
 
 // mountRuns serves the task center: the run and task listings, controls on a run (by run id) and on
@@ -145,12 +154,20 @@ type RunControl struct {
 
 // listTasks 取一页**运行**。任务中心展开某一行时带上 task_id，取回的就是那个任务的历次运行。
 func (c *runsHTTP) listTasks(r *http.Request) ([]RunSnapshot, error) {
-	return c.taskEngine.listRunSnapshots(r.Context(), taskFiltersFromQuery(r))
+	filters, err := taskFiltersFromQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	return c.taskEngine.listRunSnapshots(r.Context(), filters)
 }
 
 // listTaskSummaries 取**任务清单**：一个任务一行，带它最近一次运行，不带历次运行。
 func (c *runsHTTP) listTaskSummaries(r *http.Request) ([]TaskSummary, error) {
-	return c.taskEngine.listTaskSummaries(r.Context(), taskFiltersFromQuery(r))
+	filters, err := taskFiltersFromQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	return c.taskEngine.listTaskSummaries(r.Context(), filters)
 }
 
 // getTaskCenterLive 取**实况区**那一帧：仍会变化的运行与它们的汇总。它不看筛选参数，理由见 RunLive。
@@ -161,7 +178,11 @@ func (c *runsHTTP) getTaskCenterLive(r *http.Request) (RunLive, error) {
 // clearTasks 按筛选删掉已收尾的运行。关键词与条数由引擎自己丢掉（它们只用于列表展示，用来做删除
 // 条件会让「删了什么」不可预期）：判据只留一处，别的调用方绕不过去。
 func (c *runsHTTP) clearTasks(r *http.Request) (RunsCleared, error) {
-	removed, err := c.taskEngine.clear(r.Context(), taskFiltersFromQuery(r))
+	filters, err := taskFiltersFromQuery(r)
+	if err != nil {
+		return RunsCleared{}, err
+	}
+	removed, err := c.taskEngine.clear(r.Context(), filters)
 	return RunsCleared{Removed: removed}, err
 }
 
