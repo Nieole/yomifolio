@@ -25,6 +25,7 @@
 - 书架、系列短评与标签管理页读取失败时，提示随界面语言显示，不再附带「Failed to fetch series」这类英文原文；保存短评时评分越界的提示同样随界面语言。
 - KOReader 设置页与 MCP 设置页（凭据、操作记录）的错误提示随界面语言显示，并说明原因：新建 KOReader 账号时提示用户名不能为空或已存在，账号操作失败时提示账号已不存在；另一个标签页先保存了 KOReader 设置时提示「设置已在别处保存过」，改动留在页面上；MCP 凭据设置无效、凭据已不存在或操作记录找不到时各自说明，不再是英文句子。
 - 资料库路径迁移、恢复自动处理与外部库的每种失败都有随界面语言的说明，不再落到通用的「操作失败」：确认迁移或恢复被拒时说明原因（如检查后文件、记录或设置已变化，需先接受文件异常，相关读取或工作尚未退出，检查尚未完成），发起检查被拒时说明原因（如这个资料库已经排着一次检查、资料库暂时不可用）；外部库扫描或传输失败时说明原因（如目录不存在、不是绝对路径、与资料库重叠、会话已失效、仍在扫描）。服务端出了意料之外的错，提示说的是哪项操作失败。
+- 元数据提案审核、AI 分组审核与批量编辑的错误提示随界面语言显示并说明原因：提案已在别处处理过或已随系列删除，AI 分组候选撞上已有的合集名、候选里的系列都已删除、编辑时名称为空、没留系列或选了提案之外的系列；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文。资料库的「AI 智能分组」发起被拒时提示原因（如同样的任务已在运行），不再只说「提交失败」。书架批量收藏写入出错时提示失败，此前出错也报成功。
 
 **`/api` 脚本**
 
@@ -62,6 +63,15 @@
 - 建外部库会话时，目录与资料库重叠（`external_root_overlap`）或目录边界无法安全解析（`external_root_unresolvable`）由 `400` 改为 `409`，与传输相同。
 - 外部库传输（`POST /api/libraries/{id}/external-libraries/session/{sessionId}/transfer`）不论有没有书要复制都回 `202`，此前所选系列已全部在外部库时回 `200`。响应体去掉英文 `message`，改用 `outcome` 区分：`queued`（带 `task_key`）或 `already_present`（不带 `task_key`）。
 - 迁移保护（`GET /api/libraries/{id}/relocation-restoration` 的 `protection`，以及计划里的 `protection`）不再带 `facts_digest`。
+- 审核与批量编辑接口（`/api/metadata/reviews…`、`/api/ai-grouping/reviews…`、`/api/reviews/inbox/summary`、`/api/series/{id}/metadata-review`、`/api/series/bulk-edit`、`/api/series/bulk-update`、`/api/system/rebuild-franchises`、`/api/libraries/{id}/ai-grouping`）的错误一律带 `code`，`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`：`metadata_review_not_found`、`ai_grouping_not_found`（404）、`metadata_review_not_pending`、`ai_grouping_not_pending`、`ai_grouping_series_gone`、`ai_grouping_name_taken`（409）、`metadata_review_batch_too_large`、`ai_grouping_name_required`、`ai_grouping_series_required`、`ai_grouping_series_foreign`（400），以及 `invalid_id`、`invalid_body`、`invalid_query`。AI 分组候选的路径 ID 不合法回 400 `invalid_id`，此前回 404。列表的 `library_id`（负数或非整数）、`limit`（须为 1–100）、`offset`（负数）与 AI 分组的 `status`（只认 `pending`、`applied`、`rejected` 或空）不合法回 400 `invalid_query`，此前按默认值处理。批量裁决的 `mode` 不认得或没有提案 ID 回 400 `invalid_body`。成功状态码都不变。响应体变化：
+  - 应用一条提案回 `{review_id, outcome, applied_fields, remaining_fields}`，`outcome` 为 `applied`、`partial`、`locked_skipped`、`no_changes`；去掉 `success`、`applied`、`review` 与系列行 `series`。拒绝一条提案回 `{review_id}`，去掉 `success`、`review`。
+  - 批量应用、拒绝的 `applied`、`partial`、`rejected`、`skipped`、`conflict`、`failed` 总是数组，去掉 `success`。
+  - AI 分组的裁决都带操作后的整条审核 `review`：应用一条候选回 `{review, created_collection_id}`，应用整条回 `{review, applied, skipped}`（`collections` 改名 `applied`），驳回回 `{review}`；去掉 `success`、`review_id`、`collection_id`。审核与候选的 `status` 只会是 `pending`、`applied`、`rejected`。
+  - 审核与候选的 `applied_at`、`rejected_at`、`created_collection_id`，以及提案（`/api/metadata/reviews`、`/api/series/{id}/metadata-review`、系列上下文的 `metadata_review`）的 `applied_at`、`rejected_at`，没有值时为 `null`，不再缺席。
+  - 发起 AI 分组回 `{run_id, outcome}`，与资料库扫描相同，去掉英文 `message`；同样的任务已在运行回 409 `task_already_running`，此前 409 没有 `code`。
+  - 手动重建作品群回重建后的作品群状态（与 `GET /api/franchise-state` 相同），取代 `{"status":"success"}`；重建失败只回 500 `{"code":"internal"}`，不再带内部错误原文。
+  - 批量编辑失败时什么都没提交，只回 500 `{"code":"internal"}`，不再带 `updated`、`committed` 等字段；成功的结果去掉 `error`。
+  - 批量收藏回 `{updated}`，取代英文 `message`；写入出错回 500 `{"code":"internal"}`，此前照样回成功。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

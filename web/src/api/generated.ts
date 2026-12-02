@@ -4,6 +4,70 @@
  * 重新生成：`go run ./cmd/tsgen`；CI 会校验其与源一致。
  */
 
+export interface AIGroupingCollectionApplication {
+  review: AIGroupingReviewView;
+  created_collection_id: number;
+}
+
+export interface AIGroupingCollectionEdit {
+  name: string;
+  description: string;
+  series_ids: number[];
+}
+
+export interface AIGroupingCollectionView {
+  id: number;
+  review_id: number;
+  name: string;
+  description: string;
+  series_ids: number[];
+  series: AIGroupingSeriesView[];
+  series_count: number;
+  status: AIGroupingStatus;
+  created_collection_id: number | null;
+}
+
+export interface AIGroupingDecision {
+  review: AIGroupingReviewView;
+}
+
+export interface AIGroupingReviewApplication {
+  review: AIGroupingReviewView;
+  applied: number;
+  skipped: number;
+}
+
+export interface AIGroupingReviewPage {
+  items: AIGroupingReviewView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AIGroupingReviewView {
+  id: number;
+  library_id: number;
+  library_name: string;
+  provider: string;
+  status: AIGroupingStatus;
+  summary: string;
+  candidate_count: number;
+  collection_count: number;
+  created_at: string;
+  updated_at: string;
+  applied_at: string | null;
+  rejected_at: string | null;
+  collections: AIGroupingCollectionView[];
+}
+
+export interface AIGroupingSeriesView {
+  id: number;
+  name: string;
+  title: string;
+}
+
+export type AIGroupingStatus = "pending" | "applied" | "rejected";
+
 export interface Account {
   id: number;
   username: string;
@@ -103,6 +167,14 @@ export interface BrowserSession {
   csrf_token: string;
 }
 
+export interface BulkEditSeriesRequest {
+  series_ids: number[];
+  add_tags: string[];
+  remove_tags: string[];
+  status: string | null;
+  publisher: string | null;
+}
+
 export interface BulkSyncProgressItem {
   book_id: number;
   page: number;
@@ -137,6 +209,11 @@ export interface BulkUpdateSeriesProgressRequest {
   is_read: boolean;
   occurred_at?: string;
   operation_id?: string;
+}
+
+export interface BulkUpdateSeriesRequest {
+  series_ids: number[];
+  is_favorite: boolean | null;
 }
 
 export interface CandidateExclusionRequest {
@@ -915,6 +992,29 @@ export interface MetadataProvenanceView {
   updated_at: string;
 }
 
+export interface MetadataReviewApplication {
+  review_id: number;
+  outcome: MetadataReviewOutcome;
+  applied_fields: string[];
+  remaining_fields: string[];
+}
+
+export interface MetadataReviewBatch {
+  review_ids: number[];
+  mode: MetadataReviewMode;
+}
+
+export interface MetadataReviewBatchResult {
+  mode: MetadataReviewMode;
+  total: number;
+  applied: number[];
+  partial: number[];
+  rejected: number[];
+  skipped: number[];
+  conflict: number[];
+  failed: number[];
+}
+
 export interface MetadataReviewFieldView {
   name: string;
   label: string;
@@ -924,6 +1024,46 @@ export interface MetadataReviewFieldView {
   locked: boolean;
   source: string;
   source_url: string;
+}
+
+export interface MetadataReviewInboxItem {
+  id: number;
+  series_id: number;
+  provider: string;
+  source_url: string;
+  source_id: number;
+  source_query: string;
+  summary: string;
+  confidence: number;
+  status: string;
+  raw_payload: string;
+  created_at: string;
+  updated_at: string;
+  applied_at: string | null;
+  rejected_at: string | null;
+  fields: MetadataReviewFieldView[];
+  library_id: number;
+  library_name: string;
+  series_name: string;
+  series_title: string;
+  cover_book_id: number;
+  field_count: number;
+  locked_field_count: number;
+}
+
+export interface MetadataReviewInboxPage {
+  items: MetadataReviewInboxItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export type MetadataReviewMode = "all" | "fill_empty";
+
+export type MetadataReviewOutcome = "applied" | "partial" | "locked_skipped" | "no_changes";
+
+export interface MetadataReviewRejection {
+  review_id: number;
 }
 
 export interface MetadataReviewResponse {
@@ -944,8 +1084,8 @@ export interface MetadataReviewView {
   raw_payload: string;
   created_at: string;
   updated_at: string;
-  applied_at?: string;
-  rejected_at?: string;
+  applied_at: string | null;
+  rejected_at: string | null;
   fields: MetadataReviewFieldView[];
 }
 
@@ -1185,7 +1325,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "credential_denied" | "credential_invalid" | "external_path_invalid" | "external_path_missing" | "external_path_required" | "external_path_unreadable" | "external_root_overlap" | "external_root_unresolvable" | "external_series_required" | "external_session_not_found" | "external_session_not_ready" | "external_too_many_series" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "koreader_account_not_found" | "koreader_progress_not_found" | "koreader_username_required" | "koreader_username_taken" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "metadata_operation_denied" | "metadata_operation_invalid" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_not_found" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "relocation_target_required" | "restoration_check_not_found" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "ai_grouping_name_required" | "ai_grouping_name_taken" | "ai_grouping_not_found" | "ai_grouping_not_pending" | "ai_grouping_series_foreign" | "ai_grouping_series_gone" | "ai_grouping_series_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "credential_denied" | "credential_invalid" | "external_path_invalid" | "external_path_missing" | "external_path_required" | "external_path_unreadable" | "external_root_overlap" | "external_root_unresolvable" | "external_series_required" | "external_session_not_found" | "external_session_not_ready" | "external_too_many_series" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "koreader_account_not_found" | "koreader_progress_not_found" | "koreader_username_required" | "koreader_username_taken" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "metadata_operation_denied" | "metadata_operation_invalid" | "metadata_review_batch_too_large" | "metadata_review_not_found" | "metadata_review_not_pending" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_not_found" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "relocation_target_required" | "restoration_check_not_found" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;
@@ -1360,6 +1500,17 @@ export interface Restrictions {
   name: string;
   library_ids: number[];
   capabilities: string[];
+}
+
+export interface ReviewInboxCounts {
+  metadata: number;
+  ai_grouping: number;
+  koreader_unmatched: number;
+  total: number;
+}
+
+export interface ReviewInboxSummary {
+  counts: ReviewInboxCounts;
 }
 
 export interface RunControl {
@@ -1559,6 +1710,10 @@ export interface SeriesFailedTaskSummary {
   latest_at?: string;
 }
 
+export interface SeriesFavoriteUpdate {
+  updated: number;
+}
+
 export interface SeriesIdentification {
   series_id: number;
   library_id: number;
@@ -1667,6 +1822,13 @@ export interface SeriesReviewView {
   rating: number | null;
   review: string;
   updated_at: string | null;
+}
+
+export interface SeriesSelectionEdit {
+  updated: number;
+  committed: boolean;
+  committed_series_ids: number[];
+  refresh_failed_series_ids: number[];
 }
 
 export interface SeriesView {

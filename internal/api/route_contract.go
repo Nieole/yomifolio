@@ -93,6 +93,8 @@ func mountTypedFamilies(r chi.Router) {
 		r.Route("/series", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountSeriesViews(r)
 			(*organizationHTTP)(nil).mountSeriesRelations(r)
+			(*organizationHTTP)(nil).mountSeriesReviews(r)
+			(*catalogMaintenanceHTTP)(nil).mountSeriesFavorites(r)
 		})
 		r.Route("/books", func(r chi.Router) {
 			(*ReaderHTTP)(nil).mountBookViews(r)
@@ -109,6 +111,8 @@ func mountTypedFamilies(r chi.Router) {
 		(*storageHTTP)(nil).mountStorageIO(r)
 		(*organizationHTTP)(nil).mountRelations(r)
 		(*organizationHTTP)(nil).mountReadingLists(r)
+		(*organizationHTTP)(nil).mountReviews(r)
+		(*maintenanceHTTP)(nil).mountAIGrouping(r)
 	})
 }
 

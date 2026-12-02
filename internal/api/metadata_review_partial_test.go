@@ -6,12 +6,9 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -63,17 +60,7 @@ func TestBulkApplyReportsPartialBucket(t *testing.T) {
 	controller, store, _, _ := newTestController(t)
 	_, review := seedPartialApplyFixture(t, controller, store, "Alpha")
 
-	body := []byte(`{"review_ids":[` + strconv.FormatInt(review.ID, 10) + `],"mode":"fill_empty"}`)
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.bulkApplyMetadataReviews(rec,
-		httptest.NewRequest(http.MethodPost, "/api/metadata/reviews/bulk-apply", bytes.NewReader(body)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
-	}
-	var resp metadataReviewBulkResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("解析响应: %v", err)
-	}
+	resp := decideReviews(t, controller, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: []int64{review.ID}, Mode: MetadataReviewFillEmpty})
 	if len(resp.Partial) != 1 || len(resp.Applied) != 0 || len(resp.Failed) != 0 {
 		t.Errorf("响应 = %+v，期望只落 Partial 桶 —— 报成 Applied 会让用户以为已经处理完了", resp)
 	}
@@ -87,23 +74,15 @@ func TestSingleApplyReportsPartialOutcome(t *testing.T) {
 	// 入队之后锁住 summary：它不会被写入，因此提案不能关单。
 	lockSeriesFields(t, store, review.SeriesID, "summary")
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.applyMetadataReview(rec, requestWithRouteParam(http.MethodPost, "/x", nil,
-		"reviewId", strconv.FormatInt(review.ID, 10)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
+	var resp MetadataReviewApplication
+	adminRoutesOf(t, controller).call(http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", review.ID), http.StatusOK, &resp)
+	if resp.Outcome != MetadataReviewPartial {
+		t.Errorf("outcome = %q，期望 partial", resp.Outcome)
 	}
-	var resp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("解析响应: %v", err)
+	if len(resp.AppliedFields) == 0 {
+		t.Error("applied_fields 为空，但确实写进去了一部分")
 	}
-	if outcome, _ := resp["outcome"].(string); outcome != "partial" {
-		t.Errorf("outcome = %q，期望 partial", outcome)
-	}
-	if applied, _ := resp["applied"].(bool); !applied {
-		t.Error("响应称 applied=false，但确实写进去了一部分")
-	}
-	if remaining, _ := resp["remaining_fields"].([]any); len(remaining) == 0 {
+	if len(resp.RemainingFields) == 0 {
 		t.Error("remaining_fields 为空 —— 前端据此提示还有几个字段没处理")
 	}
 }

@@ -9,19 +9,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
+	"strings"
 	"testing"
 
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
 )
-
-type applyAIGroupingReviewResponse struct {
-	Success     bool  `json:"success"`
-	ReviewID    int64 `json:"review_id"`
-	Collections int64 `json:"collections"`
-	Skipped     int64 `json:"skipped"`
-}
 
 // seedAIGroupingReviewWithGroups 按给定分组建一条待应用的审核，两个系列都算候选。
 func seedAIGroupingReviewWithGroups(t *testing.T, controller *apiFixture, store database.Store, lib database.Library, seriesA, seriesB database.Series, groups ...metadata.AIGroupCollection) (database.AiGroupingReview, []database.AiGroupingReviewCollection) {
@@ -63,18 +56,14 @@ func collectionMemberIDs(t *testing.T, store database.Store, collectionID int64)
 	return ids
 }
 
-func applyCollectionRequest(controller *apiFixture, review database.AiGroupingReview, collection database.AiGroupingReviewCollection) *httptest.ResponseRecorder {
-	req := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-	req = withRouteParam(req, "collectionId", strconv.FormatInt(collection.ID, 10))
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.applyAIGroupingReviewCollection(rec, req)
-	return rec
+func applyCollectionRequest(t *testing.T, controller *apiFixture, review database.AiGroupingReview, collection database.AiGroupingReviewCollection) *httptest.ResponseRecorder {
+	t.Helper()
+	return adminRoutesOf(t, controller).serve(http.MethodPost, candidatePath(review.ID, collection.ID, "/apply"))
 }
 
-func applyReviewRequest(controller *apiFixture, review database.AiGroupingReview) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.applyAIGroupingReview(rec, requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10)))
-	return rec
+func applyReviewRequest(t *testing.T, controller *apiFixture, review database.AiGroupingReview) *httptest.ResponseRecorder {
+	t.Helper()
+	return adminRoutesOf(t, controller).serve(http.MethodPost, reviewPath(review.ID, "/apply"))
 }
 
 // TestApplyAIGroupingReviewSkipsDeletedSeries 守单条候选合集的应用：还剩系列就照建，
@@ -88,11 +77,11 @@ func TestApplyAIGroupingReviewSkipsDeletedSeries(t *testing.T) {
 		t.Fatalf("DeleteSeries: %v", err)
 	}
 
-	rec := applyCollectionRequest(controller, review, collections[0])
+	rec := applyCollectionRequest(t, controller, review, collections[0])
 	if rec.Code != http.StatusOK {
 		t.Fatalf("状态码 = %d，期望 200 body=%s", rec.Code, rec.Body.String())
 	}
-	var res applyAIGroupingCollectionResponse
+	var res AIGroupingCollectionApplication
 	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
 		t.Fatalf("解析响应: %v", err)
 	}
@@ -112,9 +101,9 @@ func TestApplyAIGroupingReviewCollectionAllSeriesDeleted(t *testing.T) {
 		t.Fatalf("DeleteSeries: %v", err)
 	}
 
-	rec := applyCollectionRequest(controller, review, collections[0])
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("状态码 = %d，期望 409 body=%s", rec.Code, rec.Body.String())
+	rec := applyCollectionRequest(t, controller, review, collections[0])
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"ai_grouping_series_gone"`) {
+		t.Fatalf("状态码 = %d，期望 409 ai_grouping_series_gone body=%s", rec.Code, rec.Body.String())
 	}
 	if got := countCollectionsNamed(t, store, "GoneOnly"); got != 0 {
 		t.Errorf("名为 GoneOnly 的合集数 = %d，期望 0 —— 不该建出一个没有成员的合集", got)
@@ -140,16 +129,19 @@ func TestApplyAIGroupingReviewDoesNotPunishSiblings(t *testing.T) {
 		t.Fatalf("DeleteSeries: %v", err)
 	}
 
-	rec := applyReviewRequest(controller, review)
+	rec := applyReviewRequest(t, controller, review)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("状态码 = %d，期望 200 body=%s", rec.Code, rec.Body.String())
 	}
-	var res applyAIGroupingReviewResponse
+	var res AIGroupingReviewApplication
 	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
 		t.Fatalf("解析响应: %v", err)
 	}
-	if res.Collections != 1 || res.Skipped != 1 {
-		t.Errorf("应用 %d 条、跳过 %d 条，期望 1/1", res.Collections, res.Skipped)
+	if res.Applied != 1 || res.Skipped != 1 {
+		t.Errorf("应用 %d 条、跳过 %d 条，期望 1/1", res.Applied, res.Skipped)
+	}
+	if res.Review.Status != AIGroupingPending || len(res.Review.Collections) != 2 {
+		t.Errorf("权威审核 = %+v，期望仍待处理、两条候选都在", res.Review)
 	}
 	if got := countCollectionsNamed(t, store, "Healthy"); got != 1 {
 		t.Errorf("名为 Healthy 的合集数 = %d，期望 1 —— 好的候选被同批的坏候选连累了", got)
@@ -174,7 +166,7 @@ func TestApplyAIGroupingReviewAllCandidatesGone(t *testing.T) {
 		t.Fatalf("DeleteSeries: %v", err)
 	}
 
-	rec := applyReviewRequest(controller, review)
+	rec := applyReviewRequest(t, controller, review)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("状态码 = %d，期望 409 body=%s", rec.Code, rec.Body.String())
 	}
@@ -199,15 +191,8 @@ func TestAIGroupingReviewViewHidesDeletedSeries(t *testing.T) {
 		t.Fatalf("DeleteSeries: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listAIGroupingReviews(rec, httptest.NewRequest(http.MethodGet, "/api/ai-grouping/reviews?status=pending", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("状态码 = %d body=%s", rec.Code, rec.Body.String())
-	}
-	var payload aiGroupingReviewsResponse
-	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-		t.Fatalf("解析响应: %v", err)
-	}
+	var payload AIGroupingReviewPage
+	adminRoutesOf(t, controller).call(http.MethodGet, "/api/ai-grouping/reviews?status=pending", http.StatusOK, &payload)
 	if len(payload.Items) != 1 || len(payload.Items[0].Collections) != 1 {
 		t.Fatalf("响应形状不对: %+v", payload)
 	}

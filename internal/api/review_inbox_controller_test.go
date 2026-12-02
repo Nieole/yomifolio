@@ -6,9 +6,8 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"yomifolio/internal/metadata"
@@ -26,15 +25,8 @@ func TestReviewInboxSummaryAggregatesCounts(t *testing.T) {
 		t.Fatalf("createAIGroupingReview failed: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.getReviewInboxSummary(rec, httptest.NewRequest(http.MethodGet, "/api/reviews/inbox/summary", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	var resp reviewInboxSummaryResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode summary failed: %v", err)
-	}
+	var resp ReviewInboxSummary
+	adminRoutesOf(t, controller).call(http.MethodGet, "/api/reviews/inbox/summary", http.StatusOK, &resp)
 	if resp.Counts.AIGrouping != 1 {
 		t.Fatalf("expected ai_grouping count 1, got %+v", resp.Counts)
 	}
@@ -55,35 +47,20 @@ func TestReviewInboxDispatchesByType(t *testing.T) {
 		t.Fatalf("createAIGroupingReview failed: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listReviewInbox(rec, httptest.NewRequest(http.MethodGet, "/api/reviews/inbox?type=ai-grouping&status=pending", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	var aiList aiGroupingReviewsResponse
-	if err := json.NewDecoder(rec.Body).Decode(&aiList); err != nil {
-		t.Fatalf("decode ai inbox failed: %v", err)
-	}
+	admin := adminRoutesOf(t, controller)
+	var aiList AIGroupingReviewPage
+	admin.call(http.MethodGet, "/api/reviews/inbox?type=ai-grouping&status=pending", http.StatusOK, &aiList)
 	if aiList.Total != 1 || len(aiList.Items) != 1 {
 		t.Fatalf("expected 1 ai grouping review, got %+v", aiList)
 	}
 
-	rec = httptest.NewRecorder()
-	controller.organizationHTTP.listReviewInbox(rec, httptest.NewRequest(http.MethodGet, "/api/reviews/inbox?type=metadata", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for metadata inbox, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	var metaList metadataReviewInboxResponse
-	if err := json.NewDecoder(rec.Body).Decode(&metaList); err != nil {
-		t.Fatalf("decode metadata inbox failed: %v", err)
-	}
+	var metaList MetadataReviewInboxPage
+	admin.call(http.MethodGet, "/api/reviews/inbox?type=metadata", http.StatusOK, &metaList)
 	if metaList.Total != 0 {
 		t.Fatalf("expected 0 metadata reviews, got %+v", metaList)
 	}
 
-	rec = httptest.NewRecorder()
-	controller.organizationHTTP.listReviewInbox(rec, httptest.NewRequest(http.MethodGet, "/api/reviews/inbox?type=bogus", nil))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for unsupported type, got %d", rec.Code)
+	if rec := admin.serve(http.MethodGet, "/api/reviews/inbox?type=bogus"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid_query"`) {
+		t.Fatalf("expected 400 invalid_query for unsupported type, got %d %s", rec.Code, rec.Body.String())
 	}
 }

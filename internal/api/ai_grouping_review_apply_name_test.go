@@ -6,8 +6,7 @@ package api
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
+	"strings"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -23,11 +22,9 @@ func TestApplyAIGroupingReviewRejectsDuplicateCollectionName(t *testing.T) {
 			t.Fatalf("预置同名合集失败: %v", err)
 		}
 
-		req := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-		rec := httptest.NewRecorder()
-		controller.organizationHTTP.applyAIGroupingReview(rec, req)
-		if rec.Code != http.StatusConflict {
-			t.Fatalf("状态码 = %d，期望 %d body=%s", rec.Code, http.StatusConflict, rec.Body.String())
+		rec := adminRoutesOf(t, controller).serve(http.MethodPost, reviewPath(review.ID, "/apply"))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"ai_grouping_name_taken"`) {
+			t.Fatalf("状态码 = %d，期望 %d ai_grouping_name_taken body=%s", rec.Code, http.StatusConflict, rec.Body.String())
 		}
 		if got := countCollectionsNamed(t, store, "G1"); got != 0 {
 			t.Errorf("名为 G1 的合集数 = %d，期望 0 —— 撞名的候选合集仍然落库了", got)
@@ -44,11 +41,9 @@ func TestApplyAIGroupingReviewRejectsDuplicateCollectionName(t *testing.T) {
 	t.Run("同一批里两条同名候选也被挡下", func(t *testing.T) {
 		controller, store, review, _ := seedAIGroupingReviewWithCollections(t, "Dup", "Dup")
 
-		req := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-		rec := httptest.NewRecorder()
-		controller.organizationHTTP.applyAIGroupingReview(rec, req)
-		if rec.Code != http.StatusConflict {
-			t.Fatalf("状态码 = %d，期望 %d body=%s", rec.Code, http.StatusConflict, rec.Body.String())
+		rec := adminRoutesOf(t, controller).serve(http.MethodPost, reviewPath(review.ID, "/apply"))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"ai_grouping_name_taken"`) {
+			t.Fatalf("状态码 = %d，期望 %d ai_grouping_name_taken body=%s", rec.Code, http.StatusConflict, rec.Body.String())
 		}
 		if got := countCollectionsNamed(t, store, "Dup"); got != 0 {
 			t.Errorf("名为 Dup 的合集数 = %d，期望 0 —— 整批应当回滚", got)
@@ -63,10 +58,8 @@ func TestApplyAIGroupingReviewRejectsDuplicateCollectionName(t *testing.T) {
 			t.Fatalf("预置同名合集失败: %v", err)
 		}
 
-		conflictReq := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-		conflictReq = withRouteParam(conflictReq, "collectionId", strconv.FormatInt(collections[0].ID, 10))
-		conflictRec := httptest.NewRecorder()
-		controller.organizationHTTP.applyAIGroupingReviewCollection(conflictRec, conflictReq)
+		admin := adminRoutesOf(t, controller)
+		conflictRec := admin.serve(http.MethodPost, candidatePath(review.ID, collections[0].ID, "/apply"))
 		if conflictRec.Code != http.StatusConflict {
 			t.Fatalf("状态码 = %d，期望 %d body=%s", conflictRec.Code, http.StatusConflict, conflictRec.Body.String())
 		}
@@ -75,10 +68,7 @@ func TestApplyAIGroupingReviewRejectsDuplicateCollectionName(t *testing.T) {
 		}
 
 		// 反向判据：不撞名的那条照样应用得了，撞名不该把整条审核卡死。
-		okReq := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/2/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-		okReq = withRouteParam(okReq, "collectionId", strconv.FormatInt(collections[1].ID, 10))
-		okRec := httptest.NewRecorder()
-		controller.organizationHTTP.applyAIGroupingReviewCollection(okRec, okReq)
+		okRec := admin.serve(http.MethodPost, candidatePath(review.ID, collections[1].ID, "/apply"))
 		if okRec.Code != http.StatusOK {
 			t.Fatalf("不撞名的候选状态码 = %d，期望 200 body=%s", okRec.Code, okRec.Body.String())
 		}

@@ -7,11 +7,9 @@ package api
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -66,15 +64,9 @@ func TestCreateAIGroupingReviewDoesNotCreateCollectionsUntilApply(t *testing.T) 
 		t.Fatalf("expected no collections before apply, got %d", collectionCount)
 	}
 
-	listRec := httptest.NewRecorder()
-	controller.organizationHTTP.listAIGroupingReviews(listRec, httptest.NewRequest(http.MethodGet, "/api/ai-grouping/reviews?status=pending", nil))
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected list reviews 200, got %d body=%s", listRec.Code, listRec.Body.String())
-	}
-	var list aiGroupingReviewsResponse
-	if err := json.NewDecoder(listRec.Body).Decode(&list); err != nil {
-		t.Fatalf("decode list response failed: %v", err)
-	}
+	admin := adminRoutesOf(t, controller)
+	var list AIGroupingReviewPage
+	admin.call(http.MethodGet, "/api/ai-grouping/reviews?status=pending", http.StatusOK, &list)
 	if list.Total != 1 || len(list.Items) != 1 || len(list.Items[0].Collections) != 1 {
 		t.Fatalf("unexpected list response: %+v", list)
 	}
@@ -86,11 +78,7 @@ func TestCreateAIGroupingReviewDoesNotCreateCollectionsUntilApply(t *testing.T) 
 		t.Fatalf("expected series names resolved, got %+v", list.Items[0].Collections[0].Series)
 	}
 
-	applyRec := httptest.NewRecorder()
-	controller.organizationHTTP.applyAIGroupingReview(applyRec, requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10)))
-	if applyRec.Code != http.StatusOK {
-		t.Fatalf("expected apply review 200, got %d body=%s", applyRec.Code, applyRec.Body.String())
-	}
+	admin.call(http.MethodPost, reviewPath(review.ID, "/apply"), http.StatusOK, nil)
 
 	row = controller.store.(*database.SqlStore).DB().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM collections`)
 	if err := row.Scan(&collectionCount); err != nil {
@@ -130,11 +118,7 @@ func TestRejectAIGroupingReviewDoesNotCreateCollections(t *testing.T) {
 		t.Fatalf("createAIGroupingReview failed: %v", err)
 	}
 
-	rejectRec := httptest.NewRecorder()
-	controller.organizationHTTP.rejectAIGroupingReview(rejectRec, requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/reject", nil, "reviewId", strconv.FormatInt(review.ID, 10)))
-	if rejectRec.Code != http.StatusOK {
-		t.Fatalf("expected reject review 200, got %d body=%s", rejectRec.Code, rejectRec.Body.String())
-	}
+	adminRoutesOf(t, controller).call(http.MethodPost, reviewPath(review.ID, "/reject"), http.StatusOK, nil)
 
 	var collectionCount int
 	row := controller.store.(*database.SqlStore).DB().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM collections`)
@@ -176,30 +160,13 @@ func TestAIGroupingReviewCollectionEditAndPartialActions(t *testing.T) {
 		t.Fatalf("expected 2 review collections, got %d", len(collections))
 	}
 
-	updateBody := []byte(`{"name":"Edited","description":"curated","series_ids":[` + strconv.FormatInt(seriesA.ID, 10) + `]}`)
-	updateReq := requestWithRouteParam(http.MethodPut, "/api/ai-grouping/reviews/1/collections/1", updateBody, "reviewId", strconv.FormatInt(review.ID, 10))
-	updateReq = withRouteParam(updateReq, "collectionId", strconv.FormatInt(collections[0].ID, 10))
-	updateRec := httptest.NewRecorder()
-	controller.organizationHTTP.updateAIGroupingReviewCollection(updateRec, updateReq)
-	if updateRec.Code != http.StatusOK {
-		t.Fatalf("expected update review collection 200, got %d body=%s", updateRec.Code, updateRec.Body.String())
+	admin := adminRoutesOf(t, controller)
+	edit := fmt.Sprintf(`{"name":"Edited","description":"curated","series_ids":[%d]}`, seriesA.ID)
+	if rec := admin.do(http.MethodPut, candidatePath(review.ID, collections[0].ID, ""), "", edit); rec.Code != http.StatusOK {
+		t.Fatalf("expected update review collection 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
-
-	applyReq := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-	applyReq = withRouteParam(applyReq, "collectionId", strconv.FormatInt(collections[0].ID, 10))
-	applyRec := httptest.NewRecorder()
-	controller.organizationHTTP.applyAIGroupingReviewCollection(applyRec, applyReq)
-	if applyRec.Code != http.StatusOK {
-		t.Fatalf("expected apply review collection 200, got %d body=%s", applyRec.Code, applyRec.Body.String())
-	}
-
-	rejectReq := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/2/reject", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-	rejectReq = withRouteParam(rejectReq, "collectionId", strconv.FormatInt(collections[1].ID, 10))
-	rejectRec := httptest.NewRecorder()
-	controller.organizationHTTP.rejectAIGroupingReviewCollection(rejectRec, rejectReq)
-	if rejectRec.Code != http.StatusOK {
-		t.Fatalf("expected reject review collection 200, got %d body=%s", rejectRec.Code, rejectRec.Body.String())
-	}
+	admin.call(http.MethodPost, candidatePath(review.ID, collections[0].ID, "/apply"), http.StatusOK, nil)
+	admin.call(http.MethodPost, candidatePath(review.ID, collections[1].ID, "/reject"), http.StatusOK, nil)
 
 	updatedReview, err := store.GetAIGroupingReview(context.Background(), review.ID)
 	if err != nil {

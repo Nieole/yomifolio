@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -56,12 +55,10 @@ func TestFranchiseStateHTTPSeparatesUnavailableStaleFailedAndRepaired(t *testing
 	if _, err := store.DB().Exec(`DROP TRIGGER reject_member`); err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.rebuildFranchiseCollectionsHandler(rec, httptest.NewRequest(http.MethodPost, "/api/system/rebuild-franchises", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("retry HTTP%d: %s", rec.Code, rec.Body.String())
-	}
-	if repaired := read(); repaired.Stale || repaired.Status != "current" || !repaired.Available {
-		t.Fatalf("retry=%+v", repaired)
+	// The manual rebuild answers the state it left, which the next read agrees with.
+	var answered organize.FranchiseState
+	adminRoutesOf(t, controller).call(http.MethodPost, "/api/system/rebuild-franchises", http.StatusOK, &answered)
+	if repaired := read(); repaired.Stale || repaired.Status != "current" || !repaired.Available || answered != repaired {
+		t.Fatalf("retry=%+v answered=%+v", repaired, answered)
 	}
 }

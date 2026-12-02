@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -85,8 +84,7 @@ func TestSeriesMetadataSourcesComposeWithoutChangingIdentity(t *testing.T) {
 	}
 	assertContent("Manual", "Manual summary", "", []string{"Manual", "Shared"}, []string{"Manual Author"})
 	assertChanged()
-	rec := httptest.NewRecorder()
-	c.organizationHTTP.bulkEditSeries(rec, httptest.NewRequest(http.MethodPost, "/api/series/bulk-edit", bytes.NewBufferString(fmt.Sprintf(`{"series_ids":[%d],"add_tags":["Bulk"],"remove_tags":["Shared"],"status":"completed"}`, series.ID))))
+	rec := adminRoutesOf(t, c).do(http.MethodPost, "/api/series/bulk-edit", "", fmt.Sprintf(`{"series_ids":[%d],"add_tags":["Bulk"],"remove_tags":["Shared"],"status":"completed"}`, series.ID))
 	if rec.Code != 200 {
 		t.Fatalf("bulk: %d %s", rec.Code, rec.Body.String())
 	}

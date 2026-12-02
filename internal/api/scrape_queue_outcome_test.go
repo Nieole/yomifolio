@@ -58,15 +58,10 @@ func postScrapeApply(t *testing.T, controller *apiFixture, seriesID int64, resul
 	return out
 }
 
-// rejectReview 走 HTTP handler 把提案拒掉。
+// rejectReview 走 HTTP 路由把提案拒掉。
 func rejectReview(t *testing.T, controller *apiFixture, reviewID int64) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.rejectMetadataReview(rec, requestWithRouteParam(http.MethodPost, "/x", nil,
-		"reviewId", strconv.FormatInt(reviewID, 10)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("reject 失败：%d %s", rec.Code, rec.Body.String())
-	}
+	adminRoutesOf(t, controller).call(http.MethodPost, "/api/metadata/reviews/"+strconv.FormatInt(reviewID, 10)+"/reject", http.StatusOK, nil)
 }
 
 func TestScrapeApplyTranslatesQueueOutcomes(t *testing.T) {

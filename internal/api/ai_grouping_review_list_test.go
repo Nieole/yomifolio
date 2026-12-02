@@ -6,10 +6,9 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -66,16 +65,8 @@ func TestListAIGroupingReviewsBatchesDetailQueries(t *testing.T) {
 	counting := &aiGroupingCountingStore{Store: store}
 	controller.organizationHTTP.groupingQueries = counting
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listAIGroupingReviews(rec, httptest.NewRequest(http.MethodGet, "/api/ai-grouping/reviews", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
-	}
-
-	var payload aiGroupingReviewsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("解析响应: %v", err)
-	}
+	var payload AIGroupingReviewPage
+	adminRoutesOf(t, controller).call(http.MethodGet, "/api/ai-grouping/reviews", http.StatusOK, &payload)
 	if len(payload.Items) != reviewCount {
 		t.Fatalf("返回 %d 条审核，期望 %d", len(payload.Items), reviewCount)
 	}
@@ -107,13 +98,12 @@ func TestListAIGroupingReviewsPropagatesDetailErrors(t *testing.T) {
 
 	controller.organizationHTTP.groupingQueries = &aiGroupingCountingStore{Store: store, failSeriesNames: true}
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listAIGroupingReviews(rec, httptest.NewRequest(http.MethodGet, "/api/ai-grouping/reviews", nil))
+	rec := adminRoutesOf(t, controller).serve(http.MethodGet, "/api/ai-grouping/reviews")
 	if rec.Code == http.StatusOK {
 		t.Fatalf("明细查询失败却返回了 200：%s —— 候选合集静默显示为空，"+
 			"用户会以为 AI 一个分组都没分出来，而不是加载出错", rec.Body.String())
 	}
-	if rec.Code != http.StatusInternalServerError {
-		t.Errorf("HTTP %d，期望 500", rec.Code)
+	if rec.Code != http.StatusInternalServerError || strings.TrimSpace(rec.Body.String()) != `{"code":"internal"}` {
+		t.Errorf("HTTP %d %s，期望 500 internal，不带内部原文", rec.Code, rec.Body.String())
 	}
 }

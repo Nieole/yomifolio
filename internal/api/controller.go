@@ -157,8 +157,3 @@ func jsonResponse(w http.ResponseWriter, status int, data interface{}) {
 func jsonError(w http.ResponseWriter, status int, message string) {
 	jsonResponse(w, status, map[string]string{"error": message})
 }
-
-type BulkUpdateSeriesRequest struct {
-	SeriesIDs  []int64 `json:"series_ids"`
-	IsFavorite *bool   `json:"is_favorite"`
-}

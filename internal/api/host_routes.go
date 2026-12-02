@@ -22,13 +22,13 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		f.library.mountLibraries(r)
 		f.relocation.mountRelocation(r)
 		f.disk.mountExternalLibraries(r)
-		r.Post("/libraries/{libraryId}/ai-grouping", f.maintenance.aiGroupingLibrary)
+		f.maintenance.mountAIGrouping(r)
 		r.Get("/metadata/search", c.providers.searchMetadata)
 		r.Get("/metadata/providers", c.providers.listProviders)
 
 		r.Route("/series", func(r chi.Router) {
 			c.reader.setupSeriesRoutes(r)
-			r.Post("/bulk-update", c.catalogue.bulkUpdateSeries)
+			c.catalogue.mountSeriesFavorites(r)
 			c.organizationHTTP.setupSeriesRoutes(r)
 			r.Post("/{seriesId}/open-dir", c.catalogue.openSeriesDirectory)
 			r.Post("/{seriesId}/rescan", f.library.scanSeries)

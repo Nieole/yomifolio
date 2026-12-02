@@ -1684,26 +1684,27 @@ func TestSearchSeriesPagedCapsLimit(t *testing.T) {
 func TestBulkUpdateSeries(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	admin := adminRoutesOf(t, controller)
 
-	favorite := true
-	bulkReq := httptest.NewRequest(http.MethodPost, "/api/series/bulk", bytes.NewBufferString(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_favorite":true}`))
-	bulkRec := httptest.NewRecorder()
-	controller.catalogue.bulkUpdateSeries(bulkRec, bulkReq)
-	if bulkRec.Code != http.StatusOK {
-		t.Fatalf("expected bulk update series 200, got %d", bulkRec.Code)
+	var marked SeriesFavoriteUpdate
+	if rec := admin.do(http.MethodPost, "/api/series/bulk-update", "", `{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_favorite":true}`); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &marked) != nil || marked.Updated != 1 {
+		t.Fatalf("bulk update series: %d %s", rec.Code, rec.Body.String())
 	}
 	updatedSeries, err := store.GetSeries(context.Background(), series.ID)
 	if err != nil {
 		t.Fatalf("GetSeries after bulk update failed: %v", err)
 	}
-	if updatedSeries.IsFavorite != favorite {
+	if !updatedSeries.IsFavorite {
 		t.Fatalf("expected favorite=true after bulk update, got %v", updatedSeries.IsFavorite)
 	}
 
-	noopRec := httptest.NewRecorder()
-	controller.catalogue.bulkUpdateSeries(noopRec, httptest.NewRequest(http.MethodPost, "/api/series/bulk", bytes.NewBufferString(`{"series_ids":[]}`)))
-	if noopRec.Code != http.StatusOK {
-		t.Fatalf("expected empty bulk update 200, got %d", noopRec.Code)
+	for _, body := range []string{`{"series_ids":[]}`, `{"series_ids":[` + strconv.FormatInt(series.ID, 10) + `]}`} {
+		if rec := admin.do(http.MethodPost, "/api/series/bulk-update", "", body); rec.Code != http.StatusOK || string(bytes.TrimSpace(rec.Body.Bytes())) != `{"updated":0}` {
+			t.Fatalf("%s changes nothing, answered %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := admin.do(http.MethodPost, "/api/series/bulk-update", "", "{"); rec.Code != http.StatusBadRequest || !bytes.Contains(rec.Body.Bytes(), []byte(`"code":"invalid_body"`)) {
+		t.Fatalf("malformed bulk update: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -2982,36 +2983,15 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 		t.Fatalf("expected scraped metadata not to overwrite before review, got title=%+v publisher=%+v", updated.Title, updated.Publisher)
 	}
 
-	listRec := httptest.NewRecorder()
-	controller.organizationHTTP.listSeriesMetadataReview(listRec, requestWithRouteParam(
-		http.MethodGet,
-		"/api/series/1/metadata-review",
-		nil,
-		"seriesId",
-		strconv.FormatInt(series.ID, 10),
-	))
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected metadata review list 200, got %d body=%s", listRec.Code, listRec.Body.String())
-	}
+	admin := adminRoutesOf(t, controller)
+	reviewsOf := fmt.Sprintf("/api/series/%d/metadata-review", series.ID)
 	var listPayload MetadataReviewResponse
-	if err := json.NewDecoder(listRec.Body).Decode(&listPayload); err != nil {
-		t.Fatalf("decode review list failed: %v", err)
-	}
+	admin.call(http.MethodGet, reviewsOf, http.StatusOK, &listPayload)
 	if len(listPayload.Reviews) != 1 || len(listPayload.Reviews[0].Fields) == 0 {
 		t.Fatalf("expected pending review fields, got %+v", listPayload)
 	}
 
-	applyRec := httptest.NewRecorder()
-	controller.organizationHTTP.applyMetadataReview(applyRec, requestWithRouteParam(
-		http.MethodPost,
-		"/api/metadata/reviews/1/apply",
-		nil,
-		"reviewId",
-		strconv.FormatInt(queued.ReviewID, 10),
-	))
-	if applyRec.Code != http.StatusOK {
-		t.Fatalf("expected metadata review apply 200, got %d body=%s", applyRec.Code, applyRec.Body.String())
-	}
+	admin.call(http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", queued.ReviewID), http.StatusOK, nil)
 
 	updated, err = store.GetSeries(context.Background(), series.ID)
 	if err != nil {
@@ -3045,21 +3025,8 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 
 	// 应用之后这条提案必须离开待裁决队列：留在里面，用户会看到一条已经写进系列的提案
 	// 还在等自己裁决，再点一次只会拿到 409。
-	afterRec := httptest.NewRecorder()
-	controller.organizationHTTP.listSeriesMetadataReview(afterRec, requestWithRouteParam(
-		http.MethodGet,
-		"/api/series/1/metadata-review",
-		nil,
-		"seriesId",
-		strconv.FormatInt(series.ID, 10),
-	))
-	if afterRec.Code != http.StatusOK {
-		t.Fatalf("expected metadata review list 200 after apply, got %d body=%s", afterRec.Code, afterRec.Body.String())
-	}
 	var afterPayload MetadataReviewResponse
-	if err := json.NewDecoder(afterRec.Body).Decode(&afterPayload); err != nil {
-		t.Fatalf("decode review list after apply failed: %v", err)
-	}
+	admin.call(http.MethodGet, reviewsOf, http.StatusOK, &afterPayload)
 	if len(afterPayload.Reviews) != 0 {
 		t.Fatalf("expected the applied review to leave the pending queue, got %+v", afterPayload.Reviews)
 	}
@@ -3123,29 +3090,12 @@ func TestMetadataReviewInboxBulkApplyAndReject(t *testing.T) {
 	}
 	reviewB := queuedB.Proposal
 
-	listRec := httptest.NewRecorder()
-	controller.organizationHTTP.listMetadataReviewInbox(listRec, httptest.NewRequest(http.MethodGet, "/api/metadata/reviews?limit=10", nil))
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected inbox list 200, got %d body=%s", listRec.Code, listRec.Body.String())
-	}
-	var inbox metadataReviewInboxResponse
-	if err := json.NewDecoder(listRec.Body).Decode(&inbox); err != nil {
-		t.Fatalf("decode inbox failed: %v", err)
-	}
+	inbox := listInbox(t, controller)
 	if inbox.Total != 2 || len(inbox.Items) != 2 {
 		t.Fatalf("expected two inbox items, got %+v", inbox)
 	}
 
-	applyBody := []byte(`{"review_ids":[` + strconv.FormatInt(reviewA.ID, 10) + `],"mode":"fill_empty"}`)
-	applyRec := httptest.NewRecorder()
-	controller.organizationHTTP.bulkApplyMetadataReviews(applyRec, httptest.NewRequest(http.MethodPost, "/api/metadata/reviews/bulk-apply", bytes.NewReader(applyBody)))
-	if applyRec.Code != http.StatusOK {
-		t.Fatalf("expected bulk apply 200, got %d body=%s", applyRec.Code, applyRec.Body.String())
-	}
-	var applyResp metadataReviewBulkResponse
-	if err := json.NewDecoder(applyRec.Body).Decode(&applyResp); err != nil {
-		t.Fatalf("decode bulk apply failed: %v", err)
-	}
+	applyResp := decideReviews(t, controller, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: []int64{reviewA.ID}, Mode: MetadataReviewFillEmpty})
 	// fill_empty 只写「当前值为空」的字段，title 被筛掉了。整条 review 因此**不能**关单
 	// ——收件箱只查 pending，关单等于把没应用的 title 提案永久抹掉。落 Partial 桶：
 	// 它还留在收件箱里等着处理，报成 Applied 会让用户以为已经处理完了。
@@ -3176,16 +3126,7 @@ func TestMetadataReviewInboxBulkApplyAndReject(t *testing.T) {
 		}
 	}
 
-	rejectBody := []byte(`{"review_ids":[` + strconv.FormatInt(reviewB.ID, 10) + `],"mode":"all"}`)
-	rejectRec := httptest.NewRecorder()
-	controller.organizationHTTP.bulkRejectMetadataReviews(rejectRec, httptest.NewRequest(http.MethodPost, "/api/metadata/reviews/bulk-reject", bytes.NewReader(rejectBody)))
-	if rejectRec.Code != http.StatusOK {
-		t.Fatalf("expected bulk reject 200, got %d body=%s", rejectRec.Code, rejectRec.Body.String())
-	}
-	var rejectResp metadataReviewBulkResponse
-	if err := json.NewDecoder(rejectRec.Body).Decode(&rejectResp); err != nil {
-		t.Fatalf("decode bulk reject failed: %v", err)
-	}
+	rejectResp := decideReviews(t, controller, "/api/metadata/reviews/bulk-reject", MetadataReviewBatch{ReviewIDs: []int64{reviewB.ID}, Mode: MetadataReviewAllFields})
 	if len(rejectResp.Rejected) != 1 || rejectResp.Rejected[0] != reviewB.ID || len(rejectResp.Failed) != 0 {
 		t.Fatalf("unexpected bulk reject response: %+v", rejectResp)
 	}
@@ -3198,15 +3139,7 @@ func TestMetadataReviewInboxBulkApplyAndReject(t *testing.T) {
 	if updatedB.Title.Valid || updatedB.Publisher.Valid {
 		t.Fatalf("expected reject not to write metadata, got title=%+v publisher=%+v", updatedB.Title, updatedB.Publisher)
 	}
-	afterRec := httptest.NewRecorder()
-	controller.organizationHTTP.listMetadataReviewInbox(afterRec, httptest.NewRequest(http.MethodGet, "/api/metadata/reviews?limit=10", nil))
-	if afterRec.Code != http.StatusOK {
-		t.Fatalf("expected inbox list 200 after bulk actions, got %d body=%s", afterRec.Code, afterRec.Body.String())
-	}
-	var afterInbox metadataReviewInboxResponse
-	if err := json.NewDecoder(afterRec.Body).Decode(&afterInbox); err != nil {
-		t.Fatalf("decode inbox after bulk actions failed: %v", err)
-	}
+	afterInbox := listInbox(t, controller)
 	// 只剩 A：它是部分应用，仍待处理；B 已被拒绝。
 	if afterInbox.Total != 1 || len(afterInbox.Items) != 1 || afterInbox.Items[0].ID != reviewA.ID {
 		t.Fatalf("expected only the partially applied review to remain pending, got %+v", afterInbox)

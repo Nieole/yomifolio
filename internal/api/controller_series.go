@@ -205,30 +205,3 @@ func parseFacetSearchLimit(r *http.Request) int {
 	}
 	return limit
 }
-
-func (c *catalogMaintenanceHTTP) bulkUpdateSeries(w http.ResponseWriter, r *http.Request) {
-	var req BulkUpdateSeriesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
-	if len(req.SeriesIDs) == 0 {
-		jsonResponse(w, http.StatusOK, map[string]string{"message": "No series updated"})
-		return
-	}
-
-	ctx := r.Context()
-	for _, id := range req.SeriesIDs {
-		if req.IsFavorite != nil {
-			err := c.store.UpdateSeriesFavorite(ctx, database.UpdateSeriesFavoriteParams{
-				IsFavorite: *req.IsFavorite,
-				ID:         id,
-			})
-			if err != nil {
-				slog.Error("Failed to bulk update series favorite", "series_id", id, "error", err)
-			}
-		}
-	}
-
-	jsonResponse(w, http.StatusOK, map[string]string{"message": "Bulk update completed"})
-}
