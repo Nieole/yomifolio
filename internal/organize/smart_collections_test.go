@@ -2,7 +2,6 @@ package organize_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 	"yomifolio/internal/database"
@@ -188,7 +187,7 @@ func TestSmartShelfValidationAndDelete(t *testing.T) {
 	if err := service.Delete(ctx, filter.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Get(ctx, filter.ID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := service.Get(ctx, filter.ID); !errors.Is(err, organize.ErrSmartFilterNotFound) {
 		t.Fatalf("deleted=%v", err)
 	}
 }

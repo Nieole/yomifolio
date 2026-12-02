@@ -2,13 +2,12 @@ package api
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/database"
 	"yomifolio/internal/organize"
 	"yomifolio/internal/reading"
@@ -18,35 +17,52 @@ import (
 // 两者的差异全部收在 SmartFilter 里：它只在智能书架上出现，手工合集的 JSON 一个筛选字段都不多带。
 type CollectionView = organize.CollectionView
 
-type snapshotSmartCollectionRequest struct {
+// SmartCollectionSeriesResponse is one page of a smart collection's members, in its saved order.
+type SmartCollectionSeriesResponse struct {
+	Items []SeriesListItem `json:"items"`
+	// Total counts every member; Items is the page at Offset of at most Limit of them.
+	Total    int                         `json:"total"`
+	Limit    int                         `json:"limit"`
+	Offset   int                         `json:"offset"`
+	Filter   SmartFilter                 `json:"filter"`
+	Kind     organize.CollectionViewKind `json:"kind"`
+	ViewID   string                      `json:"view_id"`
+	ViewName string                      `json:"view_name"`
+}
+
+// SmartCollectionSnapshotPreview is what a snapshot of a smart collection would hold now: its first
+// members, how many it would copy, and whether its name is already taken. A snapshot checks again
+// when it is made.
+type SmartCollectionSnapshotPreview struct {
+	FilterID      int64            `json:"filter_id"`
+	Name          string           `json:"name"`
+	Description   string           `json:"description"`
+	Items         []SeriesListItem `json:"items"`
+	Total         int              `json:"total"`
+	PreviewLimit  int              `json:"preview_limit"`
+	SnapshotLimit int              `json:"snapshot_limit"`
+	SnapshotCount int              `json:"snapshot_count"`
+	Truncated     bool             `json:"truncated"`
+	NameConflict  bool             `json:"name_conflict"`
+	Filter        SmartFilter      `json:"filter"`
+}
+
+// SmartCollectionSnapshotRequest names the collection a snapshot makes (the shelf's name when blank)
+// and caps how many members it copies (1000 when 0).
+type SmartCollectionSnapshotRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Limit       int    `json:"limit"`
 }
 
-type SmartCollectionSnapshotPreviewResponse struct {
-	FilterID      int64                           `json:"filter_id"`
-	Name          string                          `json:"name"`
-	Description   string                          `json:"description"`
-	Items         []database.SearchSeriesPagedRow `json:"items"`
-	Total         int                             `json:"total"`
-	PreviewLimit  int                             `json:"preview_limit"`
-	SnapshotLimit int                             `json:"snapshot_limit"`
-	SnapshotCount int                             `json:"snapshot_count"`
-	Truncated     bool                            `json:"truncated"`
-	NameConflict  bool                            `json:"name_conflict"`
-	Filter        SmartFilter                     `json:"filter"`
-}
-
-type SmartCollectionSeriesResponse struct {
-	Items    []database.SearchSeriesPagedRow `json:"items"`
-	Total    int                             `json:"total"`
-	Limit    int                             `json:"limit"`
-	Offset   int                             `json:"offset"`
-	Filter   SmartFilter                     `json:"filter"`
-	Kind     string                          `json:"kind"`
-	ViewID   string                          `json:"view_id"`
-	ViewName string                          `json:"view_name"`
+// SmartCollectionSnapshot is the hand-made collection a snapshot made: series_count members copied
+// of total, truncated when the cap left some out.
+type SmartCollectionSnapshot struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	SeriesCount int    `json:"series_count"`
+	Total       int    `json:"total"`
+	Truncated   bool   `json:"truncated"`
 }
 
 type collectionSeriesListItem struct {
@@ -65,18 +81,22 @@ type collectionSeriesListItem struct {
 const defaultSmartCollectionPageLimit = organize.DefaultSmartCollectionPageLimit
 const maxSmartCollectionPageLimit = organize.MaxSmartCollectionPageLimit
 
-func (c *organizationHTTP) listCollectionViews(w http.ResponseWriter, r *http.Request) {
+// mountCollectionViews serves the collection page's left column and its smart collections. Reading
+// them is open to every signed-in reader; authGate keeps snapshots to administrators.
+func (c *organizationHTTP) mountCollectionViews(r chi.Router) {
+	refusals := smartCollectionRefusals
+	jsonRoute(r, http.MethodGet, "/collection-views", http.StatusOK, refusals, c.listCollectionViews)
+	jsonRoute(r, http.MethodGet, "/collection-views/smart/{filterId}/series", http.StatusOK, refusals, c.getSmartCollectionSeries)
+	jsonRoute(r, http.MethodGet, "/collection-views/smart/{filterId}/snapshot-preview", http.StatusOK, refusals, c.previewSmartCollectionSnapshot)
+	jsonBodyRoute(r, http.MethodPost, "/collection-views/smart/{filterId}/snapshot", http.StatusCreated, refusals, c.snapshotSmartCollection, optionalBody)
+}
+
+func (c *organizationHTTP) listCollectionViews(r *http.Request) ([]CollectionView, error) {
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return nil, err
 	}
-	items, err := c.loadCollectionViews(r.Context(), subject)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to list collection views")
-		return
-	}
-	jsonResponse(w, http.StatusOK, items)
+	return c.loadCollectionViews(r.Context(), subject)
 }
 
 func (c *organizationHTTP) loadCollectionViews(ctx context.Context, subject reading.Subject) ([]CollectionView, error) {
@@ -89,7 +109,7 @@ func (c *organizationHTTP) loadStaticCollectionSeries(ctx context.Context, colle
 		return CollectionView{}, nil, 0, err
 	}
 	view := CollectionView{
-		Kind:        row.Kind,
+		Kind:        organize.CollectionViewKind(row.Kind),
 		NumericID:   row.ID,
 		Name:        row.Name,
 		Description: row.Description.String,
@@ -147,87 +167,96 @@ func (c *organizationHTTP) loadSmartCollectionSeries(ctx context.Context, filter
 func (c *organizationHTTP) getSmartFilterByID(r *http.Request, id int64) (SmartFilter, error) {
 	return c.shelves.Get(r.Context(), id)
 }
-func queryInt(r *http.Request, key string) int {
-	value, _ := strconv.Atoi(r.URL.Query().Get(key))
-	return value
-}
-func smartCollectionError(w http.ResponseWriter, err error, fallback string) {
-	if errors.Is(err, sql.ErrNoRows) {
-		jsonError(w, http.StatusNotFound, "Smart collection not found")
-		return
-	}
-	if errors.Is(err, organize.ErrSmartSnapshotEmpty) {
-		jsonError(w, http.StatusConflict, err.Error())
-		return
-	}
-	collectionUseCaseError(w, err, fallback)
-}
-func (c *organizationHTTP) getSmartCollectionSeries(w http.ResponseWriter, r *http.Request) {
+
+// getSmartCollectionSeries pages a smart collection's members. Without limit the page is the shelf's
+// own page size; a limit past the endpoint's cap is held to it.
+func (c *organizationHTTP) getSmartCollectionSeries(r *http.Request) (SmartCollectionSeriesResponse, error) {
 	id, err := parseID(r, "filterId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid smart collection ID")
-		return
+		return SmartCollectionSeriesResponse{}, err
 	}
-	limit := queryInt(r, "limit")
+	limit, err := optionalPositiveQueryInt(r, "limit")
+	if err != nil {
+		return SmartCollectionSeriesResponse{}, err
+	}
 	if limit > 0 {
 		limit = organize.SmartCollectionPageLimit(limit)
 	}
+	offset, err := parseQueryInt(r, "offset", 0)
+	if err != nil {
+		return SmartCollectionSeriesResponse{}, err
+	}
+	if offset < 0 {
+		return SmartCollectionSeriesResponse{}, fmt.Errorf("%w: offset %d", errInvalidQuery, offset)
+	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return SmartCollectionSeriesResponse{}, err
 	}
-	page, err := c.shelves.Members(r.Context(), id, subject, limit, queryInt(r, "offset"))
+	page, err := c.shelves.Members(r.Context(), id, subject, limit, offset)
 	if err != nil {
-		smartCollectionError(w, err, "Failed to load smart collection series")
-		return
+		return SmartCollectionSeriesResponse{}, err
 	}
-	if page.Items == nil {
-		page.Items = []database.SearchSeriesPagedRow{}
-	}
-	jsonResponse(w, http.StatusOK, SmartCollectionSeriesResponse{Items: page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset, Filter: page.Filter, Kind: "smart", ViewID: "smart:" + strconv.FormatInt(id, 10), ViewName: page.Filter.Name})
+	return SmartCollectionSeriesResponse{
+		Items: seriesListItems(page.Items), Total: page.Total, Limit: page.Limit, Offset: page.Offset, Filter: page.Filter,
+		Kind: organize.CollectionViewSmart, ViewID: "smart:" + strconv.FormatInt(id, 10), ViewName: page.Filter.Name,
+	}, nil
 }
-func (c *organizationHTTP) previewSmartCollectionSnapshot(w http.ResponseWriter, r *http.Request) {
+
+// previewSmartCollectionSnapshot previews a snapshot named by ?name= and ?description=, copying at most
+// ?limit= members, with its first ?preview_limit= members.
+func (c *organizationHTTP) previewSmartCollectionSnapshot(r *http.Request) (SmartCollectionSnapshotPreview, error) {
 	id, err := parseID(r, "filterId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid smart collection ID")
-		return
+		return SmartCollectionSnapshotPreview{}, err
 	}
-	req := organize.SmartSnapshotRequest{Name: r.URL.Query().Get("name"), Description: r.URL.Query().Get("description"), Limit: queryInt(r, "limit")}
+	snapshotLimit, err := optionalPositiveQueryInt(r, "limit")
+	if err != nil {
+		return SmartCollectionSnapshotPreview{}, err
+	}
+	previewLimit, err := optionalPositiveQueryInt(r, "preview_limit")
+	if err != nil {
+		return SmartCollectionSnapshotPreview{}, err
+	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return SmartCollectionSnapshotPreview{}, err
 	}
-	preview, err := c.shelves.PreviewSnapshot(r.Context(), id, subject, req, queryInt(r, "preview_limit"))
+	query := r.URL.Query()
+	req := organize.SmartSnapshotRequest{Name: query.Get("name"), Description: query.Get("description"), Limit: snapshotLimit}
+	preview, err := c.shelves.PreviewSnapshot(r.Context(), id, subject, req, previewLimit)
 	if err != nil {
-		smartCollectionError(w, err, "Failed to preview smart collection members")
-		return
+		return SmartCollectionSnapshotPreview{}, err
 	}
-	if preview.Items == nil {
-		preview.Items = []database.SearchSeriesPagedRow{}
-	}
-	jsonResponse(w, http.StatusOK, SmartCollectionSnapshotPreviewResponse{FilterID: preview.FilterID, Name: preview.Name, Description: preview.Description, Items: preview.Items, Total: preview.Total, PreviewLimit: preview.PreviewLimit, SnapshotLimit: preview.SnapshotLimit, SnapshotCount: preview.SnapshotCount, Truncated: preview.Truncated, NameConflict: preview.NameConflict, Filter: preview.Filter})
+	return SmartCollectionSnapshotPreview{
+		FilterID: preview.FilterID, Name: preview.Name, Description: preview.Description, Items: seriesListItems(preview.Items),
+		Total: preview.Total, PreviewLimit: preview.PreviewLimit, SnapshotLimit: preview.SnapshotLimit, SnapshotCount: preview.SnapshotCount,
+		Truncated: preview.Truncated, NameConflict: preview.NameConflict, Filter: preview.Filter,
+	}, nil
 }
-func (c *organizationHTTP) snapshotSmartCollection(w http.ResponseWriter, r *http.Request) {
+
+// snapshotSmartCollection copies a smart collection's members, as this reader sees them now, into a
+// new hand-made collection that never follows the shelf again.
+func (c *organizationHTTP) snapshotSmartCollection(r *http.Request, in SmartCollectionSnapshotRequest) (SmartCollectionSnapshot, error) {
 	id, err := parseID(r, "filterId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid smart collection ID")
-		return
-	}
-	var req snapshotSmartCollectionRequest
-	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		return SmartCollectionSnapshot{}, err
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return SmartCollectionSnapshot{}, err
 	}
-	result, err := c.shelves.Snapshot(r.Context(), id, subject, organize.SmartSnapshotRequest{Name: req.Name, Description: req.Description, Limit: req.Limit})
+	result, err := c.shelves.Snapshot(r.Context(), id, subject, organize.SmartSnapshotRequest{Name: in.Name, Description: in.Description, Limit: in.Limit})
 	if err != nil {
-		smartCollectionError(w, err, "Failed to snapshot smart collection")
-		return
+		return SmartCollectionSnapshot{}, err
 	}
-	jsonResponse(w, http.StatusCreated, map[string]any{"id": result.ID, "name": result.Name, "series_count": result.SeriesCount, "total": result.Total, "truncated": result.Truncated})
+	return SmartCollectionSnapshot{ID: result.ID, Name: result.Name, SeriesCount: result.SeriesCount, Total: result.Total, Truncated: result.Truncated}, nil
+}
+
+func seriesListItems(rows []database.SearchSeriesPagedRow) []SeriesListItem {
+	out := make([]SeriesListItem, len(rows))
+	for i, row := range rows {
+		out[i] = seriesListItemOf(row)
+	}
+	return out
 }

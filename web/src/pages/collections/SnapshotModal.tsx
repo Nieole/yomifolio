@@ -7,7 +7,8 @@
 import { Camera, BookOpen, AlertTriangle } from 'lucide-react';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { modalGhostButtonClass, modalInputClass, modalPrimaryButtonClass, modalTextareaClass } from '../../components/ui/modalStyles';
-import type { SmartCollectionSnapshotPreview, TFunc } from './types';
+import type { SmartCollectionSnapshotPreview } from '../../api/generated';
+import type { TFunc } from './types';
 
 interface SnapshotModalProps {
   open: boolean;
@@ -81,8 +82,8 @@ export function SnapshotModal({ open, onClose, onSubmit, name, onNameChange, des
             <p className="text-[11px] text-gray-500">{previewLoading ? t('common.loading') : t('common.seriesCount', { count: preview?.items.length ?? 0 })}</p>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {(preview?.items || []).map((item) => {
-              const coverUrl = item.cover_path?.Valid ? `/api/thumbnails/${item.cover_path.String}` : '';
+            {(preview?.items ?? []).map((item) => {
+              const coverUrl = item.cover_path ? `/api/thumbnails/${item.cover_path}` : '';
               return (
                 <div key={item.id} className="min-w-0 rounded-xl border border-gray-800 bg-gray-950/40 p-2">
                   <div className="aspect-2/3 overflow-hidden rounded-lg bg-gray-900">
@@ -92,7 +93,7 @@ export function SnapshotModal({ open, onClose, onSubmit, name, onNameChange, des
                       <div className="flex h-full w-full items-center justify-center text-gray-700"><BookOpen className="h-6 w-6" /></div>
                     )}
                   </div>
-                  <p className="mt-2 truncate text-xs text-gray-300">{item.title?.Valid ? item.title.String : item.name}</p>
+                  <p className="mt-2 truncate text-xs text-gray-300">{item.title || item.name}</p>
                 </div>
               );
             })}

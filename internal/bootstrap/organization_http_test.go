@@ -68,7 +68,7 @@ func TestOrganizationHTTPThroughProductionHost(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &collection); err != nil {
 		t.Fatal(err)
 	}
-	request(http.MethodPost, fmt.Sprintf("/collections/%d/series", collection.ID), fmt.Sprintf(`{"series_ids":[%d]}`, series.ID), http.StatusOK)
+	request(http.MethodPost, fmt.Sprintf("/collections/%d/series", collection.ID), fmt.Sprintf(`{"series_ids":[%d]}`, series.ID), http.StatusCreated)
 	listed := request(http.MethodGet, "/collections/", "", http.StatusOK)
 	if !strings.Contains(listed.Body.String(), `"series_count":1`) {
 		t.Fatalf("missing committed member: %s", listed.Body.String())

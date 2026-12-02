@@ -5,44 +5,36 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
+import type { CollectionSeriesItem, CollectionView, SeriesListItem, SmartCollectionSeriesResponse, SmartFilter } from '../../api/generated';
 import { localeHeaders, query, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type {
-  Collection,
-  CollectionSeriesItem,
-  SmartCollectionSeriesItem,
-  SmartCollectionSeriesResponse,
-  SmartFilter,
-} from './types';
 
 // 智能书架没回显每页条数时的兜底，与后端 defaultSmartCollectionPageLimit 一致。
 const FALLBACK_PAGE_SIZE = 30;
 
-function toSeriesItem(item: SmartCollectionSeriesItem): CollectionSeriesItem {
-  return {
-    series_id: item.id,
-    series_name: item.title?.Valid ? item.title.String : item.name,
-    cover_path: item.cover_path || { String: '', Valid: false },
-    book_count: item.actual_book_count ?? item.book_count ?? 0,
-  };
+/** CollectionMember 是右栏的一张成员卡：手工合集的成员与智能书架的书架项都收成这个形状。 */
+export type CollectionMember = Pick<CollectionSeriesItem, 'series_id' | 'series_name' | 'cover_path' | 'book_count'>;
+
+function memberOf(item: SeriesListItem): CollectionMember {
+  return { series_id: item.id, series_name: item.title || item.name, cover_path: item.cover_path, book_count: item.book_count };
 }
 
 // 追加页按 series_id 合并：翻页期间成员集合可能已变，重复项只保留一份。
-function mergeByID(prev: CollectionSeriesItem[], page: CollectionSeriesItem[]): CollectionSeriesItem[] {
+function mergeByID(prev: CollectionMember[], page: CollectionMember[]): CollectionMember[] {
   if (prev.length === 0) return page;
   const seen = new Set(prev.map((item) => item.series_id));
   return prev.concat(page.filter((item) => !seen.has(item.series_id)));
 }
 
 export interface UseCollectionSeriesResult {
-  items: CollectionSeriesItem[];
+  items: CollectionMember[];
   // 命中总数：智能书架取响应里的 total，手工合集就是取回的条数。
   total: number;
   hasMore: boolean;
   loading: boolean;
-  open: (c: Collection) => void;
+  open: (c: CollectionView) => void;
   loadMore: () => void;
-  refresh: (c: Collection) => void;
+  refresh: (c: CollectionView) => void;
   clear: () => void;
   removeSeries: (seriesID: number) => void;
 }
@@ -54,22 +46,22 @@ export interface UseCollectionSeriesResult {
 export function useCollectionSeries(
   onSmartFilterLoaded: (viewID: string, filter: SmartFilter) => void,
 ): UseCollectionSeriesResult {
-  const [items, setItems] = useState<CollectionSeriesItem[]>([]);
+  const [items, setItems] = useState<CollectionMember[]>([]);
   const [total, setTotal] = useState(0);
   const [paged, setPaged] = useState(false);
   const [loading, setLoading] = useState(false);
-  const itemsRef = useRef<CollectionSeriesItem[]>([]);
+  const itemsRef = useRef<CollectionMember[]>([]);
   // 慢网下先发的响应后到，不能盖掉用户已经切过去的合集：成员、翻页与清空共用这一条最新者胜。
   const request = useLatestRequest();
   // 下一页的起点跟着响应走，而不是跟着渲染闭包，连点两次也不会重取同一页。
-  const cursorRef = useRef<{ collection: Collection; nextOffset: number; pageSize: number } | null>(null);
+  const cursorRef = useRef<{ collection: CollectionView; nextOffset: number; pageSize: number } | null>(null);
 
-  const applyItems = useCallback((next: CollectionSeriesItem[]) => {
+  const applyItems = useCallback((next: CollectionMember[]) => {
     itemsRef.current = next;
     setItems(next);
   }, []);
 
-  const requestSmartPage = useCallback((c: Collection, offset: number, pageSize: number, refreshLoaded = false) => {
+  const requestSmartPage = useCallback((c: CollectionView, offset: number, pageSize: number, refreshLoaded = false) => {
     const continuationSize = cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE;
     setLoading(true);
     // 第一页不指定 limit，交给后端用这个书架配置的每页大小；往后翻沿用它回显的值。
@@ -82,14 +74,14 @@ export function useCollectionSeries(
       },
       {
         onSuccess: (payload) => {
-          const page = (payload.items || []).map(toSeriesItem);
+          const page = payload.items.map(memberOf);
           const merged = offset > 0 ? mergeByID(itemsRef.current, page) : page;
           applyItems(merged);
           // 追加请求一条新成员都没带回来时，把总数收敛到实际条数，免得「加载更多」永远消不掉。
-          setTotal(offset > 0 && page.length === 0 ? merged.length : payload.total ?? merged.length);
-          const effectivePageSize = refreshLoaded ? continuationSize : payload.limit && payload.limit > 0 ? payload.limit : pageSize;
+          setTotal(offset > 0 && page.length === 0 ? merged.length : payload.total);
+          const effectivePageSize = refreshLoaded ? continuationSize : payload.limit > 0 ? payload.limit : pageSize;
           cursorRef.current = { collection: c, nextOffset: offset + page.length, pageSize: effectivePageSize };
-          if (payload.filter) onSmartFilterLoaded(c.view_id, payload.filter);
+          onSmartFilterLoaded(c.view_id, payload.filter);
         },
         onError: () => {
           cursorRef.current = { collection: c, nextOffset: offset, pageSize };
@@ -99,17 +91,16 @@ export function useCollectionSeries(
     );
   }, [applyItems, onSmartFilterLoaded, request]);
 
-  const requestManualSeries = useCallback((c: Collection) => {
+  const requestManualSeries = useCallback((c: CollectionView) => {
     setLoading(true);
     void request.run(
       async (signal) => {
         const res = await fetch(`/api/collections/${c.numeric_id}/series`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as CollectionSeriesItem[] | null;
+        return (await res.json()) as CollectionSeriesItem[];
       },
       {
-        onSuccess: (data) => {
-          const rows = data || [];
+        onSuccess: (rows) => {
           applyItems(rows);
           setTotal(rows.length);
         },
@@ -118,18 +109,18 @@ export function useCollectionSeries(
     );
   }, [applyItems, request]);
 
-  const open = useCallback((c: Collection) => {
+  const open = useCallback((c: CollectionView) => {
     const smart = c.kind === 'smart';
     applyItems([]);
     // 先用左栏那个准确的计数占位，第一页回来前右栏也不会报错数。
-    setTotal(c.series_count ?? 0);
+    setTotal(c.series_count);
     setPaged(smart);
     cursorRef.current = null;
     if (smart) requestSmartPage(c, 0, FALLBACK_PAGE_SIZE);
     else requestManualSeries(c);
   }, [applyItems, requestSmartPage, requestManualSeries]);
 
-  const refresh = useCallback((c: Collection) => {
+  const refresh = useCallback((c: CollectionView) => {
     if (c.kind === 'smart') requestSmartPage(c, 0, Math.max(itemsRef.current.length, cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE), true);
     else requestManualSeries(c);
   }, [requestSmartPage, requestManualSeries]);

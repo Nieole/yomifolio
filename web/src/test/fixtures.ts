@@ -5,6 +5,11 @@
 
 import type {
   BookView,
+  CollectionSeriesItem,
+  CollectionSummary,
+  CollectionView,
+  ContinueReadingItem,
+  DashboardStats,
   DuplicateBook,
   DuplicateGroup,
   FranchiseRelation,
@@ -12,6 +17,7 @@ import type {
   KOReaderAccountResponse,
   KOReaderDeviceDiagnosticsResponse,
   KOReaderSystemResponse,
+  ReadingBookmark,
   ReadingListItemView,
   ReadingListSummary,
   ReadMarkResult,
@@ -29,6 +35,9 @@ import type {
   SeriesRelation,
   SeriesView,
   SeriesVolumeSummary,
+  SmartCollectionSeriesResponse,
+  SmartCollectionSnapshotPreview,
+  SmartFilter,
 } from '../api/generated';
 
 /** bookView 是系列 1 里一本 10 页、没读过、没有封面的书。 */
@@ -116,6 +125,37 @@ export function volumeSummary(name: string, books: BookView[]): SeriesVolumeSumm
 /** readMarkResult 是一次标记阅读状态写进了 committed 这几本书、没有活动记录失败的答复。 */
 export function readMarkResult(committed: number[] = [], fields: Partial<ReadMarkResult> = {}): ReadMarkResult {
   return { updated: committed.length, committed_book_ids: committed, warnings: 0, ...fields };
+}
+
+/** dashboardStats 是一个空书库、这位读者什么都没读过的概览。 */
+export function dashboardStats(fields: Partial<DashboardStats> = {}): DashboardStats {
+  return { total_series: 0, total_books: 0, read_books: 0, total_pages: 0, active_days_7: 0, library_sizes: [], ...fields };
+}
+
+/** continueReading 是「继续阅读」里系列 1 的书 bookId：10 页、没有标题、还没读过一页。 */
+export function continueReading(bookId: number, fields: Partial<ContinueReadingItem> = {}): ContinueReadingItem {
+  return {
+    series_id: 1,
+    series_name: '系列1',
+    book_id: bookId,
+    book_name: `书${bookId}`,
+    book_title: null,
+    cover_path: '',
+    last_read_page: null,
+    last_read_at: null,
+    page_count: 10,
+    ...fields,
+  };
+}
+
+/** sequelSuggestion 是「继续阅读」里接在读完的系列 1 之后的续作系列 seriesId，没有书。 */
+export function sequelSuggestion(seriesId: number, fields: Partial<ContinueReadingItem> = {}): ContinueReadingItem {
+  return continueReading(0, { series_id: seriesId, series_name: `系列${seriesId}`, book_name: '', page_count: 0, is_sequel_suggestion: true, relation_type: 'sequel', source_series_name: '系列1', ...fields });
+}
+
+/** readingBookmark 是书 1 第 page 页上没有笔记的书签。 */
+export function readingBookmark(id: number, page: number, fields: Partial<ReadingBookmark> = {}): ReadingBookmark {
+  return { id, book_id: 1, page, note: '', created_at: '2026-10-20T00:00:00Z', updated_at: '2026-10-20T00:00:00Z', ...fields };
 }
 
 /** runSnapshot 是系列 1 上一次失败了的扫描运行。 */
@@ -207,6 +247,115 @@ export function readingListItem(id: number, seriesId: number, fields: Partial<Re
     read_books: 0,
     completed_books: 0,
     total_books: 1,
+    ...fields,
+  };
+}
+
+/** smartFilter 是资料库 1 里一个没有任何筛选条件、按名称正序、每页 30 条的智能书架。 */
+export function smartFilter(id: number, fields: Partial<SmartFilter> = {}): SmartFilter {
+  return {
+    id,
+    library_id: 1,
+    name: `书架${id}`,
+    activeTag: null,
+    activeAuthor: null,
+    activeStatus: null,
+    activeLetter: null,
+    readState: null,
+    minRating: null,
+    maxRating: null,
+    minProgress: null,
+    maxProgress: null,
+    addedWithinDays: null,
+    sortByField: 'name',
+    sortDir: 'asc',
+    pageSize: 30,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...fields,
+  };
+}
+
+/** collectionView 是合集页左栏里一个空的手工合集 id。 */
+export function collectionView(id: number, fields: Partial<CollectionView> = {}): CollectionView {
+  return {
+    view_id: `collection:${id}`,
+    numeric_id: id,
+    kind: 'collection',
+    name: `合集${id}`,
+    description: '',
+    series_count: 0,
+    source_type: 'manual',
+    sort_order: 0,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...fields,
+  };
+}
+
+/** smartCollectionView 是合集页左栏里资料库 1 的智能书架 filter，成员数为 0。 */
+export function smartCollectionView(filter: SmartFilter, fields: Partial<CollectionView> = {}): CollectionView {
+  return collectionView(filter.id, {
+    view_id: `smart:${filter.id}`,
+    kind: 'smart',
+    name: filter.name,
+    library_id: filter.library_id,
+    source_type: 'smart_filter',
+    smart_filter: filter,
+    ...fields,
+  });
+}
+
+/** collectionSummary 是「加入合集」里一个空的手工合集 id。 */
+export function collectionSummary(id: number, fields: Partial<CollectionSummary> = {}): CollectionSummary {
+  return {
+    id,
+    name: `合集${id}`,
+    description: '',
+    cover_url: '',
+    sort_order: 0,
+    series_count: 0,
+    source_type: 'manual',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...fields,
+  };
+}
+
+/** collectionSeriesItem 是手工合集里一本书、没有封面的系列 seriesId。 */
+export function collectionSeriesItem(seriesId: number, fields: Partial<CollectionSeriesItem> = {}): CollectionSeriesItem {
+  return { series_id: seriesId, series_name: `系列${seriesId}`, cover_path: null, book_count: 1, added_at: '2026-01-01T00:00:00Z', ...fields };
+}
+
+/** smartCollectionPage 是智能书架 filter 从第一项起的一页成员 items，总数就是 items 的条数。 */
+export function smartCollectionPage(filter: SmartFilter, items: SeriesListItem[], fields: Partial<SmartCollectionSeriesResponse> = {}): SmartCollectionSeriesResponse {
+  return {
+    items,
+    total: items.length,
+    limit: filter.pageSize,
+    offset: 0,
+    filter,
+    kind: 'smart',
+    view_id: `smart:${filter.id}`,
+    view_name: filter.name,
+    ...fields,
+  };
+}
+
+/** snapshotPreview 是把智能书架 filter 的成员 items 全数固化、名字不撞的预览。 */
+export function snapshotPreview(filter: SmartFilter, items: SeriesListItem[], fields: Partial<SmartCollectionSnapshotPreview> = {}): SmartCollectionSnapshotPreview {
+  return {
+    filter_id: filter.id,
+    name: filter.name,
+    description: '',
+    items,
+    total: items.length,
+    preview_limit: 12,
+    snapshot_limit: 1000,
+    snapshot_count: items.length,
+    truncated: false,
+    name_conflict: false,
+    filter,
     ...fields,
   };
 }
