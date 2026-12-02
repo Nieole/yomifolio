@@ -129,7 +129,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 	assertImageEvidence(t, session, store, lib.ID, series.ID, lib.Path, config.ThumbnailDir(cfg.Snapshot()), func(book int64) {
 		assertMCPWireBudget(t, httpClient, server.URL+"/mcp", series.ID, book)
 		pages := &mcp.CallToolParams{Name: "library_get_page_thumbnails", Arguments: map[string]any{"series_id": series.ID, "book_id": book, "pages": []int{1}}}
-		assertImageRequestRelease(t, session, process.Application.Engine, cfg.Snapshot(), lib.Path+"/evidence.cbz", lib.ID, pages, server.CloseClientConnections)
+		assertImageRequestRelease(t, session, process.Application.Engine, cfg.Snapshot(), lib.Path+"/evidence.cbz", lib.ID, pages)
 	})
 	allowed, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "library_get_series", Arguments: map[string]any{"series_id": series.ID}})
 	if err != nil || allowed.IsError {
