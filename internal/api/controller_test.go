@@ -138,22 +138,15 @@ func (s *countingStore) GetDashboardVolatileStats(ctx context.Context) (*databas
 	return s.Store.GetDashboardVolatileStats(ctx)
 }
 
+// createTestKOReaderAccount creates a KOReader account that no site account owns, as accounts made
+// before accounts had owners are: a device's progress then projects onto the books themselves.
 func createTestKOReaderAccount(t *testing.T, controller *apiFixture, username string) KOReaderAccountResponse {
 	t.Helper()
-
-	reqBody := []byte(`{"username":"` + username + `"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader/accounts", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
-	controller.admin.createKOReaderAccount(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("expected account create 201, got %d body=%s", rec.Code, rec.Body.String())
+	account, err := controller.koreader.CreateAccount(context.Background(), username)
+	if err != nil {
+		t.Fatalf("create KOReader account %s: %v", username, err)
 	}
-
-	var resp KOReaderAccountResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode KOReader account response failed: %v", err)
-	}
-	return resp
+	return mapKOReaderAccountResponse(account)
 }
 
 func seedBookFixture(t testing.TB, store database.Store, rootDir, libName, seriesName, bookName string, pageCount int64) (database.Library, database.Series, database.Book) {
@@ -306,51 +299,6 @@ func TestGetAndUpdateSystemConfig(t *testing.T) {
 	}
 }
 
-func TestUpdateKOReaderSettings(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	t.Cleanup(func() { _ = store.Close() })
-
-	reqBody := []byte(`{
-		"enabled": true,
-		"base_path": "/koreader",
-		"allow_registration": false,
-		"match_mode": "file_path",
-		"path_ignore_extension": true
-	}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
-	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var resp KOReaderSystemResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode response failed: %v", err)
-	}
-	if !resp.Enabled || resp.AccountCount != 0 || resp.MatchMode != config.KOReaderMatchModeFilePath || !resp.PathIgnoreExtension {
-		t.Fatalf("unexpected KOReader response: %+v", resp)
-	}
-	accounts, err := store.ListKOReaderAccounts(context.Background())
-	if err != nil {
-		t.Fatalf("ListKOReaderAccounts failed: %v", err)
-	}
-	if len(accounts) != 0 {
-		t.Fatalf("expected no KOReader accounts yet, got %d", len(accounts))
-	}
-}
-
-func TestCreateKOReaderAccount(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	account := createTestKOReaderAccount(t, controller, "reader")
-	if account.Username != "reader" || account.SyncKey == "" || !account.Enabled {
-		t.Fatalf("unexpected account payload: %+v", account)
-	}
-}
-
 func TestGeneratedKOReaderAccountCanAuthenticateThroughClientHashedHeader(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
@@ -361,9 +309,8 @@ func TestGeneratedKOReaderAccountCanAuthenticateThroughClientHashedHeader(t *tes
 		"match_mode": "binary_hash",
 		"path_ignore_extension": false
 	}`)))
-	settingsRec := httptest.NewRecorder()
 	settingsReq.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(settingsRec, settingsReq)
+	settingsRec := controller.serveAsAdmin(t, settingsReq)
 	if settingsRec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", settingsRec.Code, settingsRec.Body.String())
 	}
@@ -379,52 +326,6 @@ func TestGeneratedKOReaderAccountCanAuthenticateThroughClientHashedHeader(t *tes
 	}
 }
 
-func TestRotateAndToggleKOReaderAccount(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	account := createTestKOReaderAccount(t, controller, "reader")
-
-	toggleReq := requestWithRouteParam(http.MethodPost, "/api/system/koreader/accounts/1/toggle", []byte(`{"enabled":false}`), "accountId", strconv.FormatInt(account.ID, 10))
-	toggleRec := httptest.NewRecorder()
-	controller.admin.toggleKOReaderAccount(toggleRec, toggleReq)
-	if toggleRec.Code != http.StatusOK {
-		t.Fatalf("expected toggle 200, got %d body=%s", toggleRec.Code, toggleRec.Body.String())
-	}
-
-	rotateReq := requestWithRouteParam(http.MethodPost, "/api/system/koreader/accounts/1/rotate-key", nil, "accountId", strconv.FormatInt(account.ID, 10))
-	rotateRec := httptest.NewRecorder()
-	controller.admin.rotateKOReaderAccountKey(rotateRec, rotateReq)
-	if rotateRec.Code != http.StatusOK {
-		t.Fatalf("expected rotate 200, got %d body=%s", rotateRec.Code, rotateRec.Body.String())
-	}
-
-	var rotated KOReaderAccountResponse
-	if err := json.NewDecoder(rotateRec.Body).Decode(&rotated); err != nil {
-		t.Fatalf("decode rotated account failed: %v", err)
-	}
-	if rotated.SyncKey == "" || rotated.SyncKey == account.SyncKey {
-		t.Fatalf("expected rotated sync key, got %+v", rotated)
-	}
-
-	listReq := httptest.NewRequest(http.MethodGet, "/api/system/koreader/accounts", nil)
-	listRec := httptest.NewRecorder()
-	controller.admin.listKOReaderAccounts(listRec, listReq)
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected account list 200, got %d body=%s", listRec.Code, listRec.Body.String())
-	}
-
-	var accounts []KOReaderAccountResponse
-	if err := json.NewDecoder(listRec.Body).Decode(&accounts); err != nil {
-		t.Fatalf("decode account list failed: %v", err)
-	}
-	if len(accounts) != 1 {
-		t.Fatalf("expected 1 account, got %d", len(accounts))
-	}
-	if accounts[0].LatestError != "" {
-		t.Fatalf("expected no latest error after rotate/toggle system events, got %+v", accounts[0])
-	}
-}
-
 func TestKOReaderAuthAndProgressSyncBinaryHash(t *testing.T) {
 	controller, store, _, _ := newTestController(t)
 
@@ -436,9 +337,8 @@ func TestKOReaderAuthAndProgressSyncBinaryHash(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d", rec.Code)
 	}
@@ -529,9 +429,8 @@ func TestKOReaderAuthSupportsVendorJSON(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -570,9 +469,8 @@ func TestKOReaderAuthAndProgressSyncFilePath(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -633,9 +531,8 @@ func TestKOReaderFilePathIgnoreExtension(t *testing.T) {
 		"path_ignore_extension": true
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -696,9 +593,8 @@ func TestKOReaderUnmatchedListAndApplyMatching(t *testing.T) {
 		"path_ignore_extension": false
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/system/koreader", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
 	req.Header.Set("If-Match", controller.config.Version(controller.currentConfig()))
-	controller.admin.updateKOReaderSettings(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -719,9 +615,7 @@ func TestKOReaderUnmatchedListAndApplyMatching(t *testing.T) {
 		t.Fatalf("UpsertKOReaderProgress failed: %v", err)
 	}
 
-	listReq := httptest.NewRequest(http.MethodGet, "/api/system/koreader/unmatched?limit=10", nil)
-	listRec := httptest.NewRecorder()
-	controller.admin.listKOReaderUnmatched(listRec, listReq)
+	listRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/koreader/unmatched?limit=10", nil))
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("expected unmatched list 200, got %d body=%s", listRec.Code, listRec.Body.String())
 	}
@@ -737,9 +631,7 @@ func TestKOReaderUnmatchedListAndApplyMatching(t *testing.T) {
 		t.Fatalf("expected normalized key in unmatched item: %+v", items[0])
 	}
 
-	applyReq := httptest.NewRequest(http.MethodPost, "/api/system/koreader/apply-matching", nil)
-	applyRec := httptest.NewRecorder()
-	controller.families.maintenance.applyKOReaderMatching(applyRec, applyReq)
+	applyRec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/system/koreader/apply-matching", nil))
 	if applyRec.Code != http.StatusAccepted {
 		t.Fatalf("expected apply matching 202, got %d body=%s", applyRec.Code, applyRec.Body.String())
 	}
@@ -796,8 +688,7 @@ func TestKOReaderDeviceDiagnostics(t *testing.T) {
 		t.Fatalf("ListKOReaderDeviceConflicts failed: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	controller.admin.getKOReaderDeviceDiagnostics(rec, httptest.NewRequest(http.MethodGet, "/api/system/koreader/devices?limit=10", nil))
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/koreader/devices?limit=10", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected device diagnostics 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -3581,8 +3472,7 @@ func TestKOReaderSelfRegistrationCreatesAuthenticatableAccount(t *testing.T) {
 		"match_mode": "binary_hash",
 		"path_ignore_extension": false
 	}`)
-	settingsRec := httptest.NewRecorder()
-	controller.admin.updateKOReaderSettings(settingsRec, versionedConfigRequest(controller, settingsBody, "/api/system/koreader"))
+	settingsRec := controller.serveAsAdmin(t, versionedConfigRequest(controller, settingsBody, "/api/system/koreader"))
 	if settingsRec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d body=%s", settingsRec.Code, settingsRec.Body.String())
 	}
@@ -3629,8 +3519,7 @@ func TestKOReaderSelfRegistrationCreatesAuthenticatableAccount(t *testing.T) {
 		"match_mode": "binary_hash",
 		"path_ignore_extension": false
 	}`)
-	closedSettingsRec := httptest.NewRecorder()
-	controller.admin.updateKOReaderSettings(closedSettingsRec, versionedConfigRequest(controller, closedBody, "/api/system/koreader"))
+	closedSettingsRec := controller.serveAsAdmin(t, versionedConfigRequest(controller, closedBody, "/api/system/koreader"))
 	if closedSettingsRec.Code != http.StatusOK {
 		t.Fatalf("expected settings save 200, got %d", closedSettingsRec.Code)
 	}

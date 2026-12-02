@@ -13,16 +13,6 @@ var apiMessages = map[string]map[string]string{
 		"library.validation.path_in_use":   "这个目录已经被其他资源库使用。",
 		"library.scan.force_coalesced":     "这个库已经排着一次扫描，本次强制重扫并入了那一次——而那一次不是强制的。想要强制重扫，请等它跑完之后再点一次。",
 
-		"koreader.validation.username_required": "用户名不能为空。",
-		"koreader.validation.base_path_slash":   "同步路径必须以 / 开头。",
-		"koreader.validation.match_mode":        "匹配模式必须是 binary_hash 或 file_path。",
-		"koreader.account.username_taken":       "KOReader 用户名已存在",
-		"koreader.account.deleted":              "KOReader 账号已删除",
-		"koreader.progress.reset":               "KOReader 进度记录已重置",
-		"koreader.task.index_rebuild_started":   "KOReader 索引重建已启动",
-		"koreader.task.match_apply_started":     "KOReader 匹配规则应用任务已启动",
-		"koreader.task.reconcile_started":       "未匹配同步记录重关联已启动",
-
 		"maintenance.initials_rebuilt":              "首字母索引重建完成",
 		"maintenance.search_index_rebuilt":          "搜索索引已在线重建，并已触发全库重新建立索引。",
 		"maintenance.thumbnails_rebuilding":         "当前的所有缩略图缓存已彻底撕毁，后台已发起全量静默遍历来重制封面。",
@@ -59,16 +49,6 @@ var apiMessages = map[string]map[string]string{
 		"library.validation.path_in_use":   "This directory is already used by another library.",
 		"library.scan.force_coalesced":     "This library already has a scan queued, so the forced rescan was merged into it — and that one is not a forced scan. To force a rescan, wait for it to finish and trigger one again.",
 
-		"koreader.validation.username_required": "Username cannot be empty.",
-		"koreader.validation.base_path_slash":   "The sync path must start with /.",
-		"koreader.validation.match_mode":        "Match mode must be binary_hash or file_path.",
-		"koreader.account.username_taken":       "KOReader username already exists",
-		"koreader.account.deleted":              "KOReader account deleted",
-		"koreader.progress.reset":               "KOReader progress record reset",
-		"koreader.task.index_rebuild_started":   "KOReader index rebuild started",
-		"koreader.task.match_apply_started":     "KOReader match-rule apply task started",
-		"koreader.task.reconcile_started":       "Reconcile of unmatched sync records started",
-
 		"maintenance.initials_rebuilt":              "Rebuilt initial letters successfully",
 		"maintenance.search_index_rebuilt":          "Search index rebuilt online; a full re-index has been triggered.",
 		"maintenance.thumbnails_rebuilding":         "All thumbnail caches were cleared; a full background sweep is regenerating covers.",
@@ -98,7 +78,7 @@ var apiMessages = map[string]map[string]string{
 
 // messageTables are every message table apiText reads. A family whose refusals have their own texts
 // keeps them in its own table beside its refusal table and adds it here; a key lives in one table.
-var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages, relationMessages, readingListMessages}
+var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages, relationMessages, readingListMessages, koreaderMessages, mcpAdministrationMessages}
 
 // apiText 返回给定 locale 的 API 响应文案；未知 locale/key 回退 zh-CN，再回退 key 本身。
 // 语义与 opdsText 一致。

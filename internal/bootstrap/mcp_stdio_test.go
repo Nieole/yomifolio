@@ -57,7 +57,7 @@ func TestMCPStdioProductionProxy(t *testing.T) {
 		r.Header.Set("X-CSRF-Token", auth.CSRF)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
-		if w.Code != 200 {
+		if w.Code != http.StatusOK && w.Code != http.StatusCreated {
 			t.Fatalf("admin %d %s", w.Code, w.Body)
 		}
 		return w

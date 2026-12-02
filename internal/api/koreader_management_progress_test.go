@@ -44,8 +44,7 @@ func TestKOReaderManagementEndpointsWithStoredProgress(t *testing.T) {
 	}
 
 	t.Run("设置页 KOReader 面板返回可用的最近同步时间", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		controller.admin.getKOReaderSettings(rec, httptest.NewRequest(http.MethodGet, "/api/system/koreader", nil))
+		rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/koreader", nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected koreader settings 200, got %d body=%s", rec.Code, rec.Body.String())
 		}
@@ -57,15 +56,18 @@ func TestKOReaderManagementEndpointsWithStoredProgress(t *testing.T) {
 		if resp.Stats.MatchedProgressCount+resp.Stats.UnmatchedProgressCount != 1 {
 			t.Fatalf("expected 1 progress row in stats, got %+v", resp.Stats)
 		}
-		if !resp.Stats.LatestSyncAt.Valid {
+		if resp.Stats.LatestSyncAt == nil {
 			t.Fatalf("latest_sync_at 应带回真实时间，实际是空值：%+v", resp.Stats)
 		}
-		assertFresh(t, "latest_sync_at", resp.Stats.LatestSyncAt.Time)
+		latestSyncAt, err := time.Parse(time.RFC3339, *resp.Stats.LatestSyncAt)
+		if err != nil {
+			t.Fatalf("latest_sync_at 不是 RFC3339：%q (%v)", *resp.Stats.LatestSyncAt, err)
+		}
+		assertFresh(t, "latest_sync_at", latestSyncAt)
 	})
 
 	t.Run("账号列表返回可用的最近使用时间", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		controller.admin.listKOReaderAccounts(rec, httptest.NewRequest(http.MethodGet, "/api/system/koreader/accounts", nil))
+		rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/koreader/accounts", nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected koreader accounts 200, got %d body=%s", rec.Code, rec.Body.String())
 		}

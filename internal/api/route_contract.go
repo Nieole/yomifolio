@@ -86,6 +86,8 @@ func mountTypedFamilies(r chi.Router) {
 		(*administrationHTTP)(nil).mountSession(r)
 		(*administrationHTTP)(nil).mountAccounts(r)
 		(*administrationHTTP)(nil).mountSettings(r)
+		(*administrationHTTP)(nil).mountKOReader(r)
+		(*administrationHTTP)(nil).mountMCPAdministration(r)
 		(*ReaderHTTP)(nil).mountSearch(r)
 		(*ReaderHTTP)(nil).mountBookInfoViews(r)
 		// Families share the /series, /books and /tags subrouters as Host.SetupRoutes shares them: chi
@@ -103,6 +105,7 @@ func mountTypedFamilies(r chi.Router) {
 		r.Route("/authors", (*ReaderHTTP)(nil).mountAuthorViews)
 		(*runsHTTP)(nil).mountRuns(r)
 		(*maintenanceHTTP)(nil).mountRebuilds(r)
+		(*maintenanceHTTP)(nil).mountKOReaderRuns(r)
 		(*contentHTTP)(nil).mountPageCache(r)
 		(*contentHTTP)(nil).mountPageList(r)
 		(*storageHTTP)(nil).mountStorageIO(r)

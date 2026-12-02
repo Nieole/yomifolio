@@ -73,7 +73,7 @@ func (s *surface) issue(name string, capabilities ...string) (id, token string) 
 	s.t.Helper()
 	body, _ := json.Marshal(map[string]any{"user_id": 1, "name": name, "library_ids": []int64{s.library}, "capabilities": capabilities})
 	var issued struct{ ID, Token string }
-	if err := json.Unmarshal(s.web("POST", "/mcp/credentials", string(body), http.StatusOK).Body.Bytes(), &issued); err != nil {
+	if err := json.Unmarshal(s.web("POST", "/mcp/credentials", string(body), http.StatusCreated).Body.Bytes(), &issued); err != nil {
 		s.t.Fatal(err)
 	}
 	return issued.ID, issued.Token

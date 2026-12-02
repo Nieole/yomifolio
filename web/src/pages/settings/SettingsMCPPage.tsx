@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
-import type { Credential, IssuedCredential, Restrictions } from '../../api/generated';
+import type { Account, Credential, IssuedCredential, LibraryView, Restrictions } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -43,14 +43,14 @@ function CredentialManager() {
       fetch('/api/mcp/credentials', { headers: localeHeaders(), signal })
         .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Credential[]; }),
       fetch('/api/users', { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as { id: number; username: string }[]; }),
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Account[]; }),
       fetch('/api/libraries', { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Choice[]; }),
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as LibraryView[]; }),
     ]), {
       onSuccess: ([credentials, accounts, libs]) => {
         setRows(credentials);
         setUsers(accounts.map((u) => ({ id: u.id, name: u.username })));
-        setLibraries(libs);
+        setLibraries(libs.map((lib) => ({ id: lib.id, name: lib.name })));
         setForm((current) => ({ ...current, user_id: accounts[0]?.id || 0 }));
       },
       onError: (err) => setError(getApiErrorMessage(err, t('mcp.failed'))),

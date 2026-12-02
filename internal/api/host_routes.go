@@ -80,9 +80,7 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		f.storage.mountStorageIO(r)
 		c.content.mountPageCache(r)
 		f.runs.mountRuns(r)
-		r.Post("/system/koreader/apply-matching", f.maintenance.applyKOReaderMatching)
-		r.Post("/system/koreader/rebuild-hashes", f.maintenance.rebuildKOReaderHashes)
-		r.Post("/system/koreader/reconcile", f.maintenance.reconcileKOReaderProgress)
+		f.maintenance.mountKOReaderRuns(r)
 		f.maintenance.mountRebuilds(r)
 
 		c.content.mountPageList(r)

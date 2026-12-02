@@ -75,7 +75,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 	}
 	// Issuance is a separate administration action, not a browser session.
 	issued := request("POST", "/api/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"catalogue","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","cleanup"]}`, lib.ID))
-	if issued.Code != 200 {
+	if issued.Code != 201 {
 		t.Fatalf("issue %d %s", issued.Code, issued.Body)
 	}
 	var credential struct {

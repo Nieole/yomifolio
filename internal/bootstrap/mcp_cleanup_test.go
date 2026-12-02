@@ -93,7 +93,7 @@ func TestCoverReceiptCleanupKeepsItsBoundaries(t *testing.T) {
 	_ = json.Unmarshal(web("POST", "/auth/setup", map[string]string{"username": "owner", "password": "correct horse battery staple"}, 201), &login)
 	csrf = login.CSRF
 	var issued struct{ ID, Token string }
-	_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": 1, "name": "covers", "library_ids": []int64{lib.ID}, "capabilities": []string{"read", "metadata_write"}}, 200), &issued)
+	_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": 1, "name": "covers", "library_ids": []int64{lib.ID}, "capabilities": []string{"read", "metadata_write"}}, 201), &issued)
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "cleanup-acceptance", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp", HTTPClient: &http.Client{Transport: &bearerTransport{base: server.Client().Transport, token: issued.Token}}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func verifyCoverCleanup(t *testing.T, store database.Store, cfg *config.Manager,
 	t.Helper()
 	ctx := t.Context()
 	var credential struct{ ID, Token string }
-	_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": 1, "name": "cleanup-only", "library_ids": []any{original["library_id"]}, "capabilities": []string{"cleanup"}}, 200), &credential)
+	_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": 1, "name": "cleanup-only", "library_ids": []any{original["library_id"]}, "capabilities": []string{"cleanup"}}, 201), &credential)
 	server := httptest.NewServer(router)
 	defer server.Close()
 	previous := cfg.Snapshot()
@@ -416,7 +416,7 @@ func verifyCoverCleanup(t *testing.T, store database.Store, cfg *config.Manager,
 	// complete reversal or explicit unavailability, never a missing restored file.
 	raceOp := makeCover("cleanup13-race-source")
 	var both struct{ Token string }
-	_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": 1, "name": "cleanup-race-writer", "library_ids": []int64{library}, "capabilities": []string{"read", "metadata_write", "cleanup"}}, 200), &both)
+	_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": 1, "name": "cleanup-race-writer", "library_ids": []int64{library}, "capabilities": []string{"read", "metadata_write", "cleanup"}}, 201), &both)
 	bothClient, e := mcp.NewClient(&mcp.Implementation{Name: "cleanup-race", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp", HTTPClient: &http.Client{Transport: &bearerTransport{base: http.DefaultTransport, token: both.Token}}}, nil)
 	if e != nil {
 		t.Fatal(e)
@@ -478,7 +478,7 @@ func verifyCoverCleanup(t *testing.T, store database.Store, cfg *config.Manager,
 			t.Fatal(err)
 		}
 		var runningCredential struct{ ID, Token string }
-		_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": operator.ID, "name": "running-" + mode, "library_ids": []any{original["library_id"]}, "capabilities": []string{"cleanup"}}, 200), &runningCredential)
+		_ = json.Unmarshal(web("POST", "/mcp/credentials", map[string]any{"user_id": operator.ID, "name": "running-" + mode, "library_ids": []any{original["library_id"]}, "capabilities": []string{"cleanup"}}, 201), &runningCredential)
 		mixed, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "library_start_metadata_cleanup", Arguments: map[string]any{"library_id": original["library_id"], "operations": []any{
 			map[string]any{"request_key": "cleanup13-mixed-" + mode, "operation_id": first["id"]},
 			map[string]any{"request_key": "cleanup13-mixed-foreign-" + mode, "operation_id": "cleanup13-foreign-fixture"},

@@ -147,6 +147,11 @@ export interface CandidatePickRequest {
   candidate_ids: string[];
 }
 
+export interface CleanupInput {
+  request_key: string;
+  operation_id: string;
+}
+
 export interface CleanupResult {
   retry_request_key?: string;
   id: string;
@@ -341,6 +346,10 @@ export interface CoverState {
   automatic: boolean;
 }
 
+export interface CreateKOReaderAccountRequest {
+  username: string;
+}
+
 export interface CreateReadingListRequest {
   name: string;
   description: string;
@@ -357,6 +366,10 @@ export interface Credential {
   name: string;
   library_ids: number[];
   capabilities: string[];
+  revoked: boolean;
+}
+
+export interface CredentialRevoked {
   revoked: boolean;
 }
 
@@ -558,6 +571,125 @@ export interface IssuedCredential {
   capabilities: string[];
   revoked: boolean;
   token: string;
+}
+
+export interface KOReaderAccountDeleted {
+  message: string;
+}
+
+export interface KOReaderAccountResponse {
+  id: number;
+  username: string;
+  sync_key: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  last_used_at?: string;
+  latest_error?: string;
+}
+
+export interface KOReaderDeviceConflictItem {
+  id: string;
+  source_table: string;
+  progress_id?: number;
+  type: string;
+  severity: string;
+  username: string;
+  device: string;
+  device_id: string;
+  document: string;
+  normalized_key: string;
+  book_id?: number;
+  matched_by: string;
+  status: string;
+  message: string;
+  percentage: number;
+  updated_at: string;
+  suggestion: string;
+}
+
+export interface KOReaderDeviceDiagnosticsResponse {
+  summary: KOReaderDeviceDiagnosticsSummary;
+  devices: KOReaderDeviceItem[];
+  conflicts: KOReaderDeviceConflictItem[];
+}
+
+export interface KOReaderDeviceDiagnosticsSummary {
+  device_count: number;
+  healthy_devices: number;
+  attention_devices: number;
+  total_records: number;
+  matched_records: number;
+  unmatched_records: number;
+  conflict_count: number;
+  error_conflict_count: number;
+}
+
+export interface KOReaderDeviceItem {
+  key: string;
+  username: string;
+  device: string;
+  device_id: string;
+  health: string;
+  total_records: number;
+  matched_records: number;
+  unmatched_records: number;
+  latest_sync_at?: string;
+  latest_document: string;
+  latest_matched_by: string;
+  latest_error?: string;
+  match_methods: KOReaderMatchMethodItem[];
+  suggestion: string;
+}
+
+export interface KOReaderMatchMethodItem {
+  method: string;
+  count: number;
+}
+
+export interface KOReaderProgressReset {
+  message: string;
+  id: number;
+  username: string;
+  document: string;
+}
+
+export interface KOReaderSyncStats {
+  configured: boolean;
+  has_password: boolean;
+  has_valid_sync_key: boolean;
+  username: string;
+  account_count: number;
+  enabled_account_count: number;
+  total_books: number;
+  hashed_books: number;
+  unmatched_progress_count: number;
+  matched_progress_count: number;
+  latest_sync_at: string | null;
+}
+
+export interface KOReaderSystemResponse {
+  enabled: boolean;
+  base_path: string;
+  allow_registration: boolean;
+  match_mode: string;
+  path_ignore_extension: boolean;
+  path_match_depth: number;
+  account_count: number;
+  enabled_account_count: number;
+  latest_error?: string;
+  stats: KOReaderSyncStats;
+}
+
+export interface KOReaderUnmatchedItem {
+  id: number;
+  document: string;
+  normalized_key: string;
+  device: string;
+  device_id: string;
+  percentage: number;
+  updated_at: string;
+  suggestion: string;
 }
 
 export interface LLMTestRequest {
@@ -1005,7 +1137,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "credential_denied" | "credential_invalid" | "external_root_overlap" | "external_root_unresolvable" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "koreader_account_not_found" | "koreader_progress_not_found" | "koreader_username_required" | "koreader_username_taken" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "metadata_operation_denied" | "metadata_operation_invalid" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_persistence_failed" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;
@@ -1757,6 +1889,23 @@ export interface TaskSummary {
   backoff_until?: string;
   stall_reason?: string;
   last_run?: RunSnapshot;
+}
+
+export interface ToggleKOReaderAccountRequest {
+  enabled: boolean;
+}
+
+export interface UndoInput {
+  request_key: string;
+  operation_id: string;
+}
+
+export interface UpdateKOReaderSettingsRequest {
+  enabled: boolean;
+  base_path: string;
+  allow_registration: boolean;
+  match_mode: string;
+  path_ignore_extension: boolean;
 }
 
 export interface UpdateProgressRequest {

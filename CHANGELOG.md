@@ -23,6 +23,7 @@
 - 阅读清单新建、改名、删除失败或清单列表取不到时会提示原因，不再点了没反应；新建与改名的弹窗留着，输入不丢。系列关联与阅读清单的错误提示随界面语言显示，服务端出了意料之外的错时说的是哪项操作失败，不再显示服务端的内部错误原文。
 - 从资料库书架对系列发起刮削时，弹窗按这个系列锁定的字段处理，锁定的字段不再被当成可改；此前书架读错了系列详情，锁定在书架发起的刮削里不生效。
 - 书架、系列短评与标签管理页读取失败时，提示随界面语言显示，不再附带「Failed to fetch series」这类英文原文；保存短评时评分越界的提示同样随界面语言。
+- KOReader 设置页与 MCP 设置页（凭据、操作记录）的错误提示随界面语言显示，并说明原因：新建 KOReader 账号时提示用户名不能为空或已存在，账号操作失败时提示账号已不存在；另一个标签页先保存了 KOReader 设置时提示「设置已在别处保存过」，改动留在页面上；MCP 凭据设置无效、凭据已不存在或操作记录找不到时各自说明，不再是英文句子。
 
 **`/api` 脚本**
 
@@ -44,6 +45,10 @@
 - 保存系统配置（`POST /api/system/config`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
 - 首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
 - `GET /api/system/logs` 在还没有日志文件时也回 `{items: [], summary}`，此前回空数组 `[]`。
+- KOReader 管理接口（`/api/system/koreader…`）与 MCP 管理接口（`/api/mcp/credentials…`、`/api/mcp/operations…`、`/api/mcp/cleanups/…`）的错误一律带 `code`：`koreader_username_required`（422，不再带 `validation`）、`koreader_username_taken`（409）、`koreader_account_not_found` 与 `koreader_progress_not_found`（404）、`credential_denied`（403）、`credential_invalid`（400）、`metadata_operation_denied`（403）、`metadata_operation_invalid`（400）；`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。请求体格式不对回 400 `invalid_body`，MCP 管理接口的请求体写了没声明的字段也回它；操作记录的 `series_id`、`before`、`limit` 不是整数回 400 `invalid_query`。`rebuild-hashes`、`apply-matching`、`reconcile` 遇同类任务已在运行回 409 `task_already_running`。KOReader 设备端点（`/koreader/…`）与 `/mcp` 不变。
+- 保存 KOReader 设置（`POST /api/system/koreader`）缺 `If-Match` 回 428 `version_required`，不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
+- 签发 MCP 凭据（`POST /api/mcp/credentials`）成功时由 `200` 改为 `201`，响应体不变。
+- `GET /api/system/koreader` 的 `stats.latest_sync_at` 由 `{Time, Valid}` 改为时间字符串或 `null`。
 - 阅读进度上报 `POST /api/books/{id}/progress` 成功时回 `{outcome}`，`outcome` 为 `updated` 或 `unchanged`，取代 `{"status":"Progress updated"}` 与 `{"status":"Progress unchanged"}` 这两句英文；Mihon 的 `/api/mihon/v1/books/{id}/progress` 照旧回 `status` 与 `outcome`。离线补传 `POST /api/books/bulk-progress/sync` 每条结果去掉英文 `message`，`status` 照旧。标记阅读状态（`POST /api/books/bulk-progress`、`POST /api/series/bulk-progress`）成功时回 `{updated, committed_book_ids, warnings}`，没选书时也是这个形状，不再带英文 `message`；后面的批次失败、前面已写进去时回 500 `read_marks_incomplete`，`committed_book_ids` 列出已写进去的书，不再带 `updated`、`warnings`、`message`；一次标记超过上限回 400 `read_marks_over_limit`。书不存在回 404 `book_not_found`，ID 或请求体不合法回 400 `invalid_id`、`invalid_body`，意外错误只回 500 `{"code":"internal"}`；`error` 随界面语言。这几条成功时仍回 `200`。
 - 系列关联、作品群与阅读清单接口（`/api/series/{id}/relations`、`/api/series/{id}/franchise`、`/api/relations/{id}`、`/api/libraries/{id}/franchise`、`/api/franchise-state`、`/api/reading-lists…`）的错误一律带 `code`：`relation_self`（422）、`relation_not_found`、`reading_list_not_found`、`reading_list_item_not_found`、`series_not_found`（404）、`relation_type_required`、`reading_list_name_required`、`invalid_reading_list_order`、`invalid_body`、`invalid_id`（400），意外错误只回 500 `{"code":"internal"}`；缺 `target_series_id` 或 `series_id` 改答 `invalid_body`。状态码变化：建关联不论新建还是两部系列早已关联，一律回 `201`，响应体由 `{"status":"created"}` / `{"status":"exists","id"}` 改为 `{outcome, id}`（`outcome` 为 `created` 或 `exists`，两种情况都带 `id`）；往阅读清单加系列由 `200` 改为 `201`。响应体不再是 `{"status": …}`：改关联、删关联回 `{id}`，删清单、重排条目回清单的 `{id}`，移除条目回条目的 `{id}`。
 - 系列列表与详情的空值由 `{"String": …, "Valid": …}` 这类对象改为 `null`，错误一律带 `code`，`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。涉及 `GET /api/series/search`、`/api/series/recent-read`、`/api/series/info/{id}`、`/api/series/{id}/tags|authors|links|custom-fields|continue|review`、`/api/search`、`/api/tags/all|search`、`/api/authors/all|search`，成功状态码都不变：

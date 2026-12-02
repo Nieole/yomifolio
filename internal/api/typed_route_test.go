@@ -167,6 +167,7 @@ func probeEcho(r chi.Router) {
 	echo := func(_ *http.Request, in probeInput) (probeInput, error) { return in, nil }
 	jsonBodyRoute(r, http.MethodPost, "/api/probe/echo", http.StatusCreated, nil, echo, bodyLimit(64))
 	jsonBodyRoute(r, http.MethodPost, "/api/probe/echo-optional", http.StatusAccepted, nil, echo, optionalBody)
+	jsonBodyRoute(r, http.MethodPost, "/api/probe/echo-strict", http.StatusOK, nil, echo, knownFieldsOnly)
 }
 
 func TestTypedRouteRefusesBodiesThatDoNotDecode(t *testing.T) {
@@ -194,6 +195,18 @@ func TestTypedRouteWithOptionalBodyReadsAnEmptyOneAsTheZeroInput(t *testing.T) {
 		t.Fatalf("echoed %+v", echoed)
 	}
 	session.refused(http.MethodPost, "/api/probe/echo-optional", `{"name":`, http.StatusBadRequest, "invalid_body")
+}
+
+func TestTypedRouteWithKnownFieldsOnlyRefusesABodyNamingAnyOther(t *testing.T) {
+	session := newProbeServer(t, probeEcho).signIn("admin")
+
+	var echoed probeInput
+	session.call(http.MethodPost, "/api/probe/echo-strict", `{"name":"Sierra"}`, http.StatusOK, &echoed)
+	if echoed.Name != "Sierra" {
+		t.Fatalf("echoed %+v", echoed)
+	}
+	session.refused(http.MethodPost, "/api/probe/echo-strict", `{"name":"Sierra","nmae":"typo"}`, http.StatusBadRequest, "invalid_body")
+	session.call(http.MethodPost, "/api/probe/echo", `{"name":"Sierra","nmae":"typo"}`, http.StatusCreated, &echoed)
 }
 
 func TestTypedRouteRefusesPathIDsThatAreNotPositive(t *testing.T) {

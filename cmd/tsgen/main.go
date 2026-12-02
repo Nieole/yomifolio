@@ -15,8 +15,6 @@ import (
 
 	"yomifolio/internal/api"
 	"yomifolio/internal/application"
-	"yomifolio/internal/application/delegated"
-	"yomifolio/internal/application/enrichment"
 	"yomifolio/internal/organize"
 	"yomifolio/internal/reading"
 )
@@ -32,11 +30,6 @@ var pushContracts = []reflect.Type{
 // that migrates its routes to the adapter drops its views here; tsgen then reads them off the route
 // table. The list ends empty.
 var unmigratedTargets = []reflect.Type{
-	reflect.TypeOf(enrichment.CleanupResult{}),
-	reflect.TypeOf(enrichment.Page{}),
-	reflect.TypeOf(delegated.Restrictions{}),
-	reflect.TypeOf(delegated.Credential{}),
-	reflect.TypeOf(delegated.IssuedCredential{}),
 	reflect.TypeOf(api.RelocationSourceRoots{}),
 	reflect.TypeOf(api.RelocationDetails{}),
 	reflect.TypeOf(api.RelocationOperation{}),

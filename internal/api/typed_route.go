@@ -56,12 +56,17 @@ type versioned interface{ version() string }
 type routeOption func(*bodyRules)
 
 type bodyRules struct {
-	optional bool
-	limit    int64
+	optional    bool
+	knownFields bool
+	limit       int64
 }
 
 // optionalBody lets an empty request body stand for the zero input instead of being refused.
 func optionalBody(rules *bodyRules) { rules.optional = true }
+
+// knownFieldsOnly refuses a body naming a field the input does not declare as invalid_body, so a
+// misspelt field of a grant is refused rather than read as left out.
+func knownFieldsOnly(rules *bodyRules) { rules.knownFields = true }
 
 // bodyLimit caps the route's request body below the server-wide limit; a longer body is refused
 // as invalid_body.
@@ -112,7 +117,11 @@ func decodeBody[In any](w http.ResponseWriter, r *http.Request, rules bodyRules)
 	if rules.limit > 0 {
 		body = http.MaxBytesReader(w, body, rules.limit)
 	}
-	err := json.NewDecoder(body).Decode(&in)
+	decoder := json.NewDecoder(body)
+	if rules.knownFields {
+		decoder.DisallowUnknownFields()
+	}
+	err := decoder.Decode(&in)
 	switch {
 	case err == nil:
 		return in, nil
