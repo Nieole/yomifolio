@@ -142,7 +142,7 @@ func newSSEAudienceRig(t *testing.T) *sseAudienceRig {
 		{"boss", database.RoleAdmin},
 		{"member", database.RoleRegular},
 	} {
-		hash, err := hashPassword("password1")
+		hash, err := testPasswordHash("password1")
 		if err != nil {
 			t.Fatalf("hashPassword: %v", err)
 		}

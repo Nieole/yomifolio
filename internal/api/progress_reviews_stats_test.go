@@ -29,7 +29,7 @@ func withUserContext(req *http.Request, user database.User) *http.Request {
 // mkTestUser 建一个站点账户（密码固定 password1），返回其 User 供上下文注入与断言。
 func mkTestUser(t *testing.T, store database.Store, username, role string) database.User {
 	t.Helper()
-	hash, err := hashPassword("password1")
+	hash, err := testPasswordHash("password1")
 	if err != nil {
 		t.Fatalf("hashPassword: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestOPDSProtocolBasicAuth(t *testing.T) {
 	}
 
 	// 建账户后锁定。
-	hash, _ := hashPassword("password1")
+	hash, _ := testPasswordHash("password1")
 	if _, err := store.CreateUser(ctx, database.CreateUserParams{Username: "reader", PasswordHash: hash, Role: database.RoleRegular}); err != nil {
 		t.Fatalf("create user: %v", err)
 	}

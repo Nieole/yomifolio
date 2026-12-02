@@ -32,7 +32,7 @@ func newUsernameCaseFixture(t *testing.T) func(t *testing.T, ip, username, passw
 		{"alice", "password1"},
 		{"Alice", "password2"},
 	} {
-		hash, err := hashPassword(account.password)
+		hash, err := testPasswordHash(account.password)
 		if err != nil {
 			t.Fatalf("hashPassword: %v", err)
 		}

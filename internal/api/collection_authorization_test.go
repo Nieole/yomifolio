@@ -11,7 +11,7 @@ import (
 
 func TestRegularUserCanReadButCannotMutateManualCollections(t *testing.T) {
 	controller, srv := authTestServer(t)
-	hash, err := hashPassword("password1")
+	hash, err := testPasswordHash("password1")
 	if err != nil {
 		t.Fatal(err)
 	}

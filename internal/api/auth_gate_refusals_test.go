@@ -15,7 +15,7 @@ func TestSessionGateRefusalsCarryACode(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	server := newRouteServer(t, c)
 	mkTestUser(t, store, "gate-reader", database.RoleRegular)
-	hash, err := hashPassword("password1")
+	hash, err := testPasswordHash("password1")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -72,7 +72,7 @@ func TestAttemptLimiterLockoutAndReset(t *testing.T) {
 // 且锁定期内即便凭据正确也被拦截（证明是真正的锁定而非仅凭错误凭据判定）。
 func TestLoginRateLimiting(t *testing.T) {
 	c, store, _, _ := newTestController(t)
-	adminHash, _ := hashPassword("password1")
+	adminHash, _ := testPasswordHash("password1")
 	if _, err := store.CreateUser(context.Background(), database.CreateUserParams{Username: "admin", PasswordHash: adminHash, Role: database.RoleAdmin}); err != nil {
 		t.Fatalf("create admin: %v", err)
 	}

@@ -62,7 +62,7 @@ func TestProtocolWholeBookRangeAndAuthentication(t *testing.T) {
 	cfg := c.currentConfig()
 	cfg.Protocols.OPDS.Enabled, cfg.Protocols.Mihon.Enabled = true, true
 	c.config.Replace(&cfg)
-	hash, err := hashPassword("password1")
+	hash, err := testPasswordHash("password1")
 	if err != nil {
 		t.Fatal(err)
 	}
