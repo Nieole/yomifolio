@@ -86,8 +86,15 @@ type PasswordChangeRequest struct {
 }
 
 var (
-	// errLoginRequired is a session route reached without a signed-in account.
+	// errLoginRequired is a request that needs a signed-in account and carries none.
 	errLoginRequired = errors.New("login required")
+	// errCSRFInvalid is a write whose X-CSRF-Token is not its session's.
+	errCSRFInvalid = errors.New("csrf token invalid")
+	// errAdminRequired is a request only an administrator may make.
+	errAdminRequired = errors.New("administrator required")
+	// errPasswordChangeRequired is a request from an account that must change its initial password
+	// first.
+	errPasswordChangeRequired = errors.New("password change required")
 	// errInvalidCredentials is a login whose username and password match no account.
 	errInvalidCredentials = errors.New("invalid credentials")
 	// errLoginLocked is a login refused because too many failed ones came from its address or for

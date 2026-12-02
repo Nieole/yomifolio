@@ -88,11 +88,15 @@ var (
 )
 
 // sharedRefusals answers what every typed route can be refused for, after the route's own table:
-// malformed requests, a save of a versioned view without the current version, the library states any
+// what authGate refuses before any route runs, malformed requests, a save of a versioned view without the current version, the library states any
 // use case that touches a library can run into, a run that cannot start because the same work is
 // already running, and a book whose bytes cannot be read (storage_diagnosis.go), which the binary
 // routes answer the same way.
 var sharedRefusals = refusalTable{
+	{err: errLoginRequired, status: http.StatusUnauthorized, code: "login_required", message: "auth.login_required"},
+	{err: errCSRFInvalid, status: http.StatusForbidden, code: "csrf_invalid", message: "auth.csrf_invalid"},
+	{err: errAdminRequired, status: http.StatusForbidden, code: "admin_required", message: "auth.admin_required"},
+	{err: errPasswordChangeRequired, status: http.StatusForbidden, code: "password_change_required", message: "auth.password_change_required"},
 	{err: errInvalidID, status: http.StatusBadRequest, code: "invalid_id", message: "request.invalid_id"},
 	{err: errInvalidBody, status: http.StatusBadRequest, code: "invalid_body", message: "request.invalid_body"},
 	{err: errInvalidQuery, status: http.StatusBadRequest, code: "invalid_query", message: "request.invalid_query"},
