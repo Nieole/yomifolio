@@ -47,6 +47,9 @@ func StartedStatuses() []RunStatus { return append([]RunStatus(nil), startedStat
 // （见 taskEngine.snapshotForRetry）。
 func TerminalStatuses() []RunStatus { return append([]RunStatus(nil), terminalStatuses...) }
 
+// RunStatuses 返回全部取值：仍会变化的与**终态**的，供按状态筛选的入口校验取值。
+func RunStatuses() []RunStatus { return append(LiveStatuses(), terminalStatuses...) }
+
 // LiveStatuses 返回仍会变化的四种取值（**活动态**加**排队中**），供重启时的批量转**中断**
 // 与保留裁剪的排除集合使用。
 func LiveStatuses() []RunStatus { return append([]RunStatus(nil), liveStatuses...) }

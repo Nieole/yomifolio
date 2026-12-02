@@ -44,7 +44,7 @@ func TestReadingTimeBeaconNeedsASessionButNoCSRFToken(t *testing.T) {
 		t.Fatalf("a report without a session answered %d %s, want 401", resp.StatusCode, body)
 	}
 	answer := answerOf(t, beacon.call(http.MethodPost, readingTimePath(book.ID), map[string]int{"seconds": 45}, http.StatusOK, nil))
-	if want := map[string]any{"status": "ok"}; !reflect.DeepEqual(answer, want) {
+	if want := map[string]any{}; !reflect.DeepEqual(answer, want) {
 		t.Fatalf("the beacon answered %v, want %v", answer, want)
 	}
 	if got := readingSecondsOf(t, session); got != 45 {

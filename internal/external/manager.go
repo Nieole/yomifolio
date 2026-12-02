@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -89,18 +90,38 @@ func pathsOverlapLiteral(a, b string) bool {
 }
 
 type SessionSnapshot struct {
-	SessionID       string    `json:"session_id"`
-	LibraryID       int64     `json:"library_id"`
-	ExternalPath    string    `json:"external_path"`
-	IgnoreExtension bool      `json:"ignore_extension"`
-	Status          string    `json:"status"`
-	Error           string    `json:"error,omitempty"`
-	ScannedFiles    int       `json:"scanned_files"`
-	MatchedBooks    int       `json:"matched_books"`
-	UnmatchedFiles  int       `json:"unmatched_files"`
-	TotalBooks      int       `json:"total_books"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	SessionID       string `json:"session_id"`
+	LibraryID       int64  `json:"library_id"`
+	ExternalPath    string `json:"external_path"`
+	IgnoreExtension bool   `json:"ignore_extension"`
+	Status          string `json:"status"`
+	// Failure says why a failed scan failed; null unless Status is failed.
+	Failure        *ScanFailure `json:"failure"`
+	ScannedFiles   int          `json:"scanned_files"`
+	MatchedBooks   int          `json:"matched_books"`
+	UnmatchedFiles int          `json:"unmatched_files"`
+	TotalBooks     int          `json:"total_books"`
+	CreatedAt      time.Time    `json:"created_at"`
+	UpdatedAt      time.Time    `json:"updated_at"`
+}
+
+// ScanFailure is why a session's scan failed. The error itself goes to the server log only: it can
+// name server paths and queries.
+type ScanFailure string
+
+const (
+	// ScanCanceled is a scan stopped before it finished; scanning again starts it over.
+	ScanCanceled ScanFailure = "canceled"
+	// ScanFailed is a scan that could not finish for any other reason.
+	ScanFailed ScanFailure = "failed"
+)
+
+// scanFailureOf sorts a scan's error into the failure the session shows.
+func scanFailureOf(err error) ScanFailure {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return ScanCanceled
+	}
+	return ScanFailed
 }
 
 // CoverageStatus says how much of a series an external library holds.
@@ -153,7 +174,7 @@ type session struct {
 	ExternalPath     string
 	IgnoreExtension  bool
 	Status           string
-	Error            string
+	Failure          ScanFailure
 	ScannedFiles     int
 	MatchedBooks     int
 	UnmatchedFiles   int
@@ -336,7 +357,7 @@ func (m *Manager) ScanSession(ctx context.Context, sessionID string, task TaskHa
 		return SessionSnapshot{}, ErrSessionNotFound
 	}
 	s.Status = "scanning"
-	s.Error = ""
+	s.Failure = ""
 	s.ScannedFiles = 0
 	s.MatchedBooks = 0
 	s.UnmatchedFiles = 0
@@ -355,7 +376,7 @@ func (m *Manager) ScanSession(ctx context.Context, sessionID string, task TaskHa
 	}
 	books, err := m.store.ListExternalLibraryBooksByLibrary(ctx, libraryID)
 	if err != nil {
-		m.setFailure(sessionID, err)
+		m.setFailure(ctx, sessionID, err)
 		return SessionSnapshot{}, err
 	}
 
@@ -399,7 +420,7 @@ func (m *Manager) ScanSession(ctx context.Context, sessionID string, task TaskHa
 		return nil
 	})
 	if err != nil {
-		m.setFailure(sessionID, err)
+		m.setFailure(ctx, sessionID, err)
 		return SessionSnapshot{}, err
 	}
 
@@ -409,7 +430,7 @@ func (m *Manager) ScanSession(ctx context.Context, sessionID string, task TaskHa
 	total := len(paths)
 	for index, path := range paths {
 		if ctxErr := taskcontrol.Wait(ctx); ctxErr != nil {
-			m.setFailure(sessionID, ctxErr) // 响应取消：中止匹配循环
+			m.setFailure(ctx, sessionID, ctxErr) // 响应取消：中止匹配循环
 			return SessionSnapshot{}, ctxErr
 		}
 		key, _, keyErr := relativePathKeys(externalPath, path, ignoreExtension)
@@ -444,7 +465,7 @@ func (m *Manager) ScanSession(ctx context.Context, sessionID string, task TaskHa
 		return SessionSnapshot{}, ErrSessionNotFound
 	}
 	current.Status = "ready"
-	current.Error = ""
+	current.Failure = ""
 	current.ScannedFiles = total
 	current.TotalBooks = len(books)
 	current.MatchedBooks = len(matchedBookIDs)
@@ -554,12 +575,19 @@ func (m *Manager) ClearSession(libraryID int64, sessionID string) {
 	}
 }
 
-func (m *Manager) setFailure(sessionID string, err error) {
+// setFailure marks the session's scan failed for err's cause, and logs err itself.
+func (m *Manager) setFailure(ctx context.Context, sessionID string, err error) {
+	failure := scanFailureOf(err)
+	if failure == ScanCanceled {
+		slog.InfoContext(ctx, "External library scan stopped", "session_id", sessionID, "error", err)
+	} else {
+		slog.ErrorContext(ctx, "External library scan failed", "session_id", sessionID, "error", err)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s, ok := m.sessions[sessionID]; ok {
 		s.Status = "failed"
-		s.Error = err.Error()
+		s.Failure = failure
 		s.UpdatedAt = time.Now()
 	}
 }
@@ -573,13 +601,12 @@ func (m *Manager) pruneLocked(now time.Time) {
 }
 
 func snapshotFromSession(s *session) SessionSnapshot {
-	return SessionSnapshot{
+	snapshot := SessionSnapshot{
 		SessionID:       s.ID,
 		LibraryID:       s.LibraryID,
 		ExternalPath:    s.ExternalPath,
 		IgnoreExtension: s.IgnoreExtension,
 		Status:          s.Status,
-		Error:           s.Error,
 		ScannedFiles:    s.ScannedFiles,
 		MatchedBooks:    s.MatchedBooks,
 		UnmatchedFiles:  s.UnmatchedFiles,
@@ -587,6 +614,11 @@ func snapshotFromSession(s *session) SessionSnapshot {
 		CreatedAt:       s.CreatedAt,
 		UpdatedAt:       s.UpdatedAt,
 	}
+	if s.Failure != "" {
+		failure := s.Failure
+		snapshot.Failure = &failure
+	}
+	return snapshot
 }
 
 func relativePathKeys(root, fullPath string, ignoreExtension bool) (matchKey string, displayRel string, err error) {

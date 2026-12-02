@@ -80,10 +80,8 @@ type ReadingTimeRequest struct {
 	Seconds int64 `json:"seconds"`
 }
 
-// ReadingTimeRecorded answers a reading time report.
-type ReadingTimeRecorded struct {
-	Status string `json:"status"`
-}
+// ReadingTimeRecorded answers a reading time report with an empty body.
+type ReadingTimeRecorded struct{}
 
 // addBookReadingTime adds the reported seconds to the reader's time in the book. The reader sends it
 // with navigator.sendBeacon, which cannot carry the CSRF header, so the route is CSRF exempt
@@ -100,7 +98,7 @@ func (c *ReaderHTTP) addBookReadingTime(r *http.Request, req ReadingTimeRequest)
 	if err := c.positions.RecordTime(r.Context(), reading.TimeReport{Subject: subject, BookID: bookID, Seconds: req.Seconds}); err != nil {
 		return ReadingTimeRecorded{}, err
 	}
-	return ReadingTimeRecorded{Status: "ok"}, nil
+	return ReadingTimeRecorded{}, nil
 }
 
 type BulkSyncProgressItem struct {

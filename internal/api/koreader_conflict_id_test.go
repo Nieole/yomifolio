@@ -70,7 +70,7 @@ func TestKOReaderConflictIDsAreNotBareProgressPrimaryKeys(t *testing.T) {
 	}
 
 	// 判据二：事件那一行不该带上同号进度的 progress_id。
-	// docB 上没有任何进度记录，所以它的 progress_id 必须缺失。
+	// docB 上没有任何进度记录，所以它的 progress_id 必须是 null。
 	var eventItem map[string]any
 	for _, item := range payload.Conflicts {
 		if item["type"] == "sync_error" {
@@ -80,9 +80,9 @@ func TestKOReaderConflictIDsAreNotBareProgressPrimaryKeys(t *testing.T) {
 	if eventItem == nil {
 		t.Fatal("找不到 sync_error 那一行")
 	}
-	if pid, ok := eventItem["progress_id"]; ok {
-		t.Errorf("事件行带上了 progress_id=%v —— docB 上根本没有进度记录，"+
-			"这个值来自同号的另一条记录，拿它去删就是删错人的数据", pid)
+	if pid, ok := eventItem["progress_id"]; !ok || pid != nil {
+		t.Errorf("事件行的 progress_id=%v（在场 %v），应为 null —— docB 上根本没有进度记录，"+
+			"这个值来自同号的另一条记录，拿它去删就是删错人的数据", pid, ok)
 	}
 
 	// 反向护栏：真正的未匹配进度行必须带上可用的 progress_id，否则「重置」功能就废了。

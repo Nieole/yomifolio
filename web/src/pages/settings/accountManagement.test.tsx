@@ -56,7 +56,7 @@ it('keeps the original role and shows the server explanation when the command re
 
 it('removes a deleted account using the committed result without reloading the list', async () => {
   stub.on('GET', '/api/users', listOnceThenFail([row]));
-  stub.on('DELETE', '/api/users/1', { status: 'ok' });
+  stub.on('DELETE', '/api/users/1', {});
   setup();
   await screen.findByText('@original');
   fireEvent.click(screen.getByTitle('删除'));

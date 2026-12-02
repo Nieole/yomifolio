@@ -136,7 +136,7 @@ func TestKOReaderAccountsAreCreatedRotatedToggledAndDeleted(t *testing.T) {
 	if len(listed) != 1 || listed[0].SyncKey != rotated.SyncKey || listed[0].Enabled {
 		t.Fatalf("listed %+v", listed)
 	}
-	if listed[0].LatestError != "" {
+	if listed[0].LatestError != nil {
 		t.Fatalf("the administrator's own changes read as a sync error: %+v", listed[0])
 	}
 
@@ -198,6 +198,66 @@ func TestKOReaderRunsAnswerTheNoticeThePageShows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// What has not happened yet answers null rather than being left out: an account never used, no sync
+// failure, a device whose records name no sync time, a conflict without a progress record or a book.
+func TestKOReaderViewsAnswerWhatHasNotHappenedAsNull(t *testing.T) {
+	admin := openKOReaderAdmin(t)
+	admin.call(http.MethodPost, "/api/system/koreader/accounts", map[string]string{"username": "reader"}, http.StatusCreated, nil)
+
+	var settings map[string]any
+	decodeJSON(t, admin.call(http.MethodGet, "/api/system/koreader", nil, http.StatusOK, nil), &settings)
+	assertNull(t, "settings", settings, "latest_error")
+	var accounts []map[string]any
+	decodeJSON(t, admin.call(http.MethodGet, "/api/system/koreader/accounts", nil, http.StatusOK, nil), &accounts)
+	if len(accounts) != 1 {
+		t.Fatalf("accounts %v", accounts)
+	}
+	assertNull(t, "account", accounts[0], "last_used_at", "latest_error")
+
+	db := admin.c.store.(*database.SqlStore).DB()
+	if _, err := db.ExecContext(context.Background(), `INSERT INTO koreader_progress (username, document, progress, percentage, device, device_id, book_id) VALUES ('reader', 'docA', '1', 0.5, 'Kobo', 'dev-a', NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(context.Background(), `INSERT INTO koreader_sync_events (direction, username, document, status, message) VALUES ('push', 'reader', 'docB', 'auth_failed', 'bad key')`); err != nil {
+		t.Fatal(err)
+	}
+	var diagnostics struct {
+		Devices   []map[string]any `json:"devices"`
+		Conflicts []map[string]any `json:"conflicts"`
+	}
+	decodeJSON(t, admin.call(http.MethodGet, "/api/system/koreader/devices", nil, http.StatusOK, nil), &diagnostics)
+	if len(diagnostics.Devices) == 0 {
+		t.Fatalf("diagnostics %+v", diagnostics)
+	}
+	for _, device := range diagnostics.Devices {
+		for _, key := range []string{"latest_sync_at", "latest_error"} {
+			if _, present := device[key]; !present {
+				t.Errorf("device leaves out %s: %v", key, device)
+			}
+		}
+	}
+	var event map[string]any
+	for _, conflict := range diagnostics.Conflicts {
+		if conflict["document"] == "docB" {
+			event = conflict
+		}
+	}
+	if event == nil {
+		t.Fatalf("no conflict for the failed sync: %+v", diagnostics.Conflicts)
+	}
+	assertNull(t, "conflict", event, "progress_id", "book_id")
+}
+
+// assertNull fails unless each key is in object and null.
+func assertNull(t *testing.T, what string, object map[string]any, keys ...string) {
+	t.Helper()
+	for _, key := range keys {
+		if value, present := object[key]; !present || value != nil {
+			t.Errorf("%s %s = %v (present %v), want null: %v", what, key, value, present, object)
+		}
 	}
 }
 

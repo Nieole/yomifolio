@@ -2,7 +2,9 @@ package organize_test
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +102,10 @@ func TestFranchiseFailureKeepsOldProjectionAndHonorsBackoffAcrossReopen(t *testi
 	if !failed.Available || !failed.Stale || failed.Status != "failed" || failed.NextRetryAtMS <= time.Now().UnixMilli() {
 		t.Fatalf("failure state=%+v", failed)
 	}
+	// The failure's text names the database's own objects; it goes to the log, not to the page.
+	if encoded, _ := json.Marshal(failed); strings.Contains(string(encoded), "member failed") {
+		t.Fatalf("the state carries the failure text: %s", encoded)
+	}
 	if ran, err := service.RepairDue(ctx, time.Now()); ran || err != nil {
 		t.Fatalf("backoff ignored: %v %v", ran, err)
 	}
@@ -123,7 +129,7 @@ func TestFranchiseFailureKeepsOldProjectionAndHonorsBackoffAcrossReopen(t *testi
 		t.Fatalf("due repair=%v %v", ran, err)
 	}
 	repaired, err := recovered.FranchiseState(ctx)
-	if err != nil || repaired.Stale || !repaired.Available || repaired.LastError != "" {
+	if err != nil || repaired.Stale || !repaired.Available || repaired.Status != organize.FranchiseCurrent {
 		t.Fatalf("repair=%+v %v", repaired, err)
 	}
 	members, err := organize.NewCollections(store).Members(ctx, id)
@@ -197,7 +203,7 @@ func TestOldFranchiseFailureCannotReplaceNewerSuccess(t *testing.T) {
 		t.Fatal("old failure disappeared")
 	}
 	state, err := base.FranchiseState(ctx)
-	if err != nil || state.Stale || state.LastError != "" || state.Status != "current" {
+	if err != nil || state.Stale || state.Status != "current" {
 		t.Fatalf("old failure replaced success: %+v %v", state, err)
 	}
 }

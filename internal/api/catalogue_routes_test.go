@@ -266,9 +266,12 @@ func TestSeriesContinueAnswersWhereTheReaderStands(t *testing.T) {
 
 	var fresh map[string]any
 	reader.call(http.MethodGet, path, nil, http.StatusOK, &fresh)
-	assertKeys(t, "unread continue", fresh, "next_unread_book_id", "total_books", "read_books", "total_pages", "read_pages")
+	assertKeys(t, "unread continue", fresh, "next_unread_book_id", "last_read_book_id", "last_read_page", "last_read_at", "total_books", "read_books", "total_pages", "read_pages")
 	if fresh["next_unread_book_id"] != float64(book.ID) || fresh["total_books"] != float64(1) || fresh["read_pages"] != float64(0) {
 		t.Fatalf("unread continue %v", fresh)
+	}
+	if fresh["last_read_book_id"] != nil || fresh["last_read_page"] != nil || fresh["last_read_at"] != nil {
+		t.Fatalf("an unread series names a book read last: %v", fresh)
 	}
 
 	reader.call(http.MethodPost, "/api/books/"+strconv.FormatInt(book.ID, 10)+"/progress", map[string]any{"page": 4}, http.StatusOK, nil)

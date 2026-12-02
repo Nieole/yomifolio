@@ -85,14 +85,16 @@ type SeriesVolumeSummary struct {
 // SeriesContinue is where this reader stands in a series: the book to continue with, the one read
 // last, and the read totals.
 type SeriesContinue struct {
-	NextUnreadBookID int64      `json:"next_unread_book_id,omitempty"`
-	LastReadBookID   int64      `json:"last_read_book_id,omitempty"`
-	LastReadPage     int64      `json:"last_read_page,omitempty"`
-	LastReadAt       *time.Time `json:"last_read_at,omitempty"`
-	TotalBooks       int        `json:"total_books"`
-	ReadBooks        int        `json:"read_books"`
-	TotalPages       int64      `json:"total_pages"`
-	ReadPages        int64      `json:"read_pages"`
+	// NextUnreadBookID is null once every book is read.
+	NextUnreadBookID *int64 `json:"next_unread_book_id"`
+	// LastReadBookID, LastReadPage and LastReadAt are null before this reader opens a book of the series.
+	LastReadBookID *int64     `json:"last_read_book_id"`
+	LastReadPage   *int64     `json:"last_read_page"`
+	LastReadAt     *time.Time `json:"last_read_at"`
+	TotalBooks     int        `json:"total_books"`
+	ReadBooks      int        `json:"read_books"`
+	TotalPages     int64      `json:"total_pages"`
+	ReadPages      int64      `json:"read_pages"`
 }
 
 // SeriesContextResponse is everything the series page and the reader read about one series.
@@ -116,8 +118,9 @@ type SeriesContextResponse struct {
 
 // SeriesFailedTaskSummary counts the series' failed runs and says when the latest one failed.
 type SeriesFailedTaskSummary struct {
-	Count    int        `json:"count"`
-	LatestAt *time.Time `json:"latest_at,omitempty"`
+	Count int `json:"count"`
+	// LatestAt is null when no run failed.
+	LatestAt *time.Time `json:"latest_at"`
 }
 
 // SeriesMetadataSummary counts the series' pending metadata proposals and recorded field sources.
@@ -148,11 +151,16 @@ func seriesViewOf(series database.Series) SeriesView {
 }
 
 func seriesContinueOf(c reading.Continue) SeriesContinue {
-	return SeriesContinue{
-		NextUnreadBookID: c.NextUnreadBookID, LastReadBookID: c.LastReadBookID, LastReadPage: c.LastReadPage,
+	view := SeriesContinue{
+		NextUnreadBookID: nonZeroID(c.NextUnreadBookID), LastReadBookID: nonZeroID(c.LastReadBookID),
 		LastReadAt: c.LastReadAt, TotalBooks: c.TotalBooks, ReadBooks: c.ReadBooks,
 		TotalPages: c.TotalPages, ReadPages: c.ReadPages,
 	}
+	if view.LastReadBookID != nil {
+		page := c.LastReadPage
+		view.LastReadPage = &page
+	}
+	return view
 }
 
 func seriesContextOf(out seriescontext.Result, failedTasks []RunSnapshot) SeriesContextResponse {

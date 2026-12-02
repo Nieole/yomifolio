@@ -207,6 +207,38 @@ func TestScrapeCandidatesSearchTheSeriesTitleUnlessAskedOtherwise(t *testing.T) 
 	}
 }
 
+// The page says where the next page starts, and that there is none past the source's last candidate
+// or past the offset a search may ask for, so the page never asks for a page the search refuses.
+func TestScrapeCandidatesSayWhereTheNextPageStarts(t *testing.T) {
+	c, admin, series := scrapeRoutes(t)
+	source := &controlledSource{results: []*metadata.SeriesMetadata{{Title: "Candidate"}}, total: 5000}
+	c.useSource(source)
+
+	for _, tc := range []struct {
+		query string
+		total int
+		next  *int
+	}{
+		{"offset=0", 5000, ptrTo(20)},
+		{"offset=980", 5000, ptrTo(1000)},
+		{"offset=1000", 5000, nil},
+		{"offset=990&limit=5", 5000, ptrTo(995)},
+		{"offset=40", 60, nil},
+		{"offset=20", 60, ptrTo(40)},
+	} {
+		source.total = tc.total
+		var candidates ScrapeCandidates
+		admin.call(http.MethodGet, seriesPath(series.ID, "/scrape-search?"+tc.query), nil, http.StatusOK, &candidates)
+		if (candidates.NextOffset == nil) != (tc.next == nil) || (tc.next != nil && *candidates.NextOffset != *tc.next) {
+			t.Fatalf("%s of %d: next_offset %v, want %v", tc.query, tc.total, candidates.NextOffset, tc.next)
+		}
+	}
+	body := admin.call(http.MethodGet, seriesPath(series.ID, "/scrape-search?offset=1000"), nil, http.StatusOK, nil)
+	if !strings.Contains(string(body), `"next_offset":null`) {
+		t.Fatalf("the last page answers %s, want next_offset null", body)
+	}
+}
+
 func TestScrapeCandidatesAreRefusedForBadParametersAMissingSeriesOrAFailedSource(t *testing.T) {
 	c, admin, series := scrapeRoutes(t)
 	source := &controlledSource{}
@@ -365,3 +397,5 @@ func TestAnUnknownSourceIsRefusedRatherThanAskingTheDefault(t *testing.T) {
 		admin.call(http.MethodGet, "/api/metadata/search?q=Alpha&provider="+known, nil, http.StatusOK, nil)
 	}
 }
+
+func ptrTo[T any](v T) *T { return &v }

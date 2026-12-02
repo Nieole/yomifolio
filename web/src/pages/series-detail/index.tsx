@@ -520,6 +520,7 @@ export default function SeriesDetailPage() {
         searchResults={scrape.searchResults}
         currentOffset={scrape.currentOffset}
         searchTotal={scrape.searchTotal}
+        nextOffset={scrape.nextOffset}
         onClose={scrape.closeSearchModal}
         providerLabel={scrapeProviders.find((p) => p.id === scrape.searchProvider)?.name ?? scrape.searchProvider}
         provider={scrape.searchProvider}

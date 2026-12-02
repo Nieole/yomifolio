@@ -862,6 +862,8 @@ export const messages: MessageCatalog = {
     'home.external.statusScanning': 'Scanning external library',
     'home.external.statusReady': 'External library ready',
     'home.external.statusFailed': 'External library scan failed',
+    'home.external.failure.canceled': 'The scan was stopped before it finished. Scan again to continue.',
+    'home.external.failure.failed': 'The scan could not finish. The server log has the cause.',
     'home.external.scanCompleted': 'External library scan completed',
     'home.external.scanCompletedWithCount': 'one=External library scan completed, {{count}} file scanned|other=External library scan completed, {{count}} files scanned',
     'home.external.matchRule': 'Matching rule: {{rule}}',

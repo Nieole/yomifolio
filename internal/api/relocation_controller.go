@@ -126,7 +126,7 @@ func (c *relocationHTTP) relocationDetails(r *http.Request) (RelocationDetails, 
 	if err != nil {
 		return RelocationDetails{}, err
 	}
-	kind, err := parseQueryChoice(r, "kind", "blocker", "anomaly", "mapping", "policy")
+	kind, err := parseQueryChoice(r, "kind", relocation.DetailKinds()...)
 	if err != nil {
 		return RelocationDetails{}, err
 	}
@@ -138,5 +138,5 @@ func (c *relocationHTTP) relocationDetails(r *http.Request) (RelocationDetails, 
 	if err != nil {
 		return RelocationDetails{}, err
 	}
-	return c.relocation.Details(r.Context(), id, kind, offset, limit)
+	return c.relocation.Details(r.Context(), id, string(kind), offset, limit)
 }

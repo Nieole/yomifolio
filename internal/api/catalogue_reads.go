@@ -18,11 +18,6 @@ import (
 	"yomifolio/internal/reading"
 )
 
-// identificationStatuses are the identification statuses the library filter accepts. Only an
-// administrator may filter by them: identification is the owner's maintenance view.
-var identificationStatuses = []string{identification.StatusUnprocessed, identification.StatusIdentified, identification.StatusAwaitingOwner,
-	identification.StatusNeedsRecheck, identification.StatusNotFound, identification.StatusOwnerReviewed}
-
 // errSeriesNotFound is a series ID no series has.
 var errSeriesNotFound = errors.New("series not found")
 
@@ -77,9 +72,6 @@ func (c *ReaderHTTP) searchSeriesPaged(r *http.Request) (SeriesPage, error) {
 	return out, nil
 }
 
-// shelfSortFields are the fields a shelf sorts by, the same nine a smart shelf saves.
-var shelfSortFields = []string{"name", "created", "updated", "rating", "volumes", "books", "pages", "read", "favorite"}
-
 // shelfFilters reads the shelf's filters off the query. The ranges are a smart shelf's: rating 0 to
 // 10, progress 0 to 100 percent, added within 1 to 3650 days.
 func shelfFilters(r *http.Request) (reading.CatalogueFilters, error) {
@@ -92,7 +84,9 @@ func shelfFilters(r *http.Request) (reading.CatalogueFilters, error) {
 		filters.Authors = strings.Split(authors, ",")
 	}
 	var err error
-	if filters.Identification, err = parseQueryChoice(r, "identification", identificationStatuses...); err != nil {
+	// Only an administrator filters by identification status: identification is the owner's
+	// maintenance view.
+	if filters.Identification, err = parseQueryChoice(r, "identification", identification.Statuses()...); err != nil {
 		return filters, err
 	}
 	if filters.Identification != "" {
@@ -100,9 +94,11 @@ func shelfFilters(r *http.Request) (reading.CatalogueFilters, error) {
 			return filters, errIdentificationFilterDenied
 		}
 	}
-	if filters.ReadState, err = parseQueryChoice(r, "readState", "unread", "reading", "completed"); err != nil {
+	readState, err := parseQueryChoice(r, "readState", database.SeriesReadStates()...)
+	if err != nil {
 		return filters, err
 	}
+	filters.ReadState = string(readState)
 	for _, bound := range []struct {
 		name        string
 		into        **float64
@@ -128,7 +124,7 @@ func shelfSort(r *http.Request) (string, error) {
 		return "", nil
 	}
 	field, dir, _ := strings.Cut(raw, "_")
-	if !slices.Contains(shelfSortFields, field) || (dir != "asc" && dir != "desc") {
+	if !slices.Contains(database.SeriesSortFields(), database.SeriesSortField(field)) || (dir != "asc" && dir != "desc") {
 		return "", fmt.Errorf("%w: sortBy %q", errInvalidQuery, raw)
 	}
 	return raw, nil

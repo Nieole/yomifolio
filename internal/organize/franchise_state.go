@@ -9,13 +9,13 @@ import (
 )
 
 // FranchiseState describes the durable global projection, independently of notification delivery.
+// A failed rebuild shows as FranchiseFailed; why it failed is in the server log only.
 type FranchiseState struct {
 	DesiredVersion int64           `json:"desired_version"`
 	AppliedVersion int64           `json:"applied_version"`
 	Available      bool            `json:"available"`
 	Stale          bool            `json:"stale"`
 	Status         FranchiseStatus `json:"status"`
-	LastError      string          `json:"last_error,omitempty"`
 	NextRetryAtMS  int64           `json:"next_retry_at_ms,omitempty"`
 }
 
@@ -36,7 +36,7 @@ func (s *Relations) FranchiseState(ctx context.Context) (FranchiseState, error) 
 	if err != nil {
 		return FranchiseState{}, err
 	}
-	result := FranchiseState{DesiredVersion: state.DesiredVersion, AppliedVersion: state.AppliedVersion, Available: state.HasSuccess != 0, Stale: state.DesiredVersion > state.AppliedVersion, LastError: state.LastError, NextRetryAtMS: state.NextRetryAtMs, Status: FranchiseCurrent}
+	result := FranchiseState{DesiredVersion: state.DesiredVersion, AppliedVersion: state.AppliedVersion, Available: state.HasSuccess != 0, Stale: state.DesiredVersion > state.AppliedVersion, NextRetryAtMS: state.NextRetryAtMs, Status: FranchiseCurrent}
 	if result.Stale {
 		result.Status = FranchisePending
 	}

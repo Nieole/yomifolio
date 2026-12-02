@@ -1,5 +1,5 @@
 // 设置页的 MCP 管理：凭据的签发、收窄与吊销，以及元数据操作记录、撤销与撤销材料清理，经类型化路由
-// 登记。/mcp 协议端点在 mcp.go，不经 adapter。
+// 登记。/mcp 协议端点是 newMCPHandler，不经 adapter。
 
 package api
 

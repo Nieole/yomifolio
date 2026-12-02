@@ -25,6 +25,9 @@ const (
 	ScopeSeries  Scope = "series"
 )
 
+// Scopes 返回全部作用域层级，供按作用域筛选的入口校验取值。
+func Scopes() []Scope { return []Scope{ScopeSystem, ScopeLibrary, ScopeSeries} }
+
 // Variant 是同一类工作在同一个作用域上的第二个身份：跑法不同，因此是两个任务而不是两次运行。
 //
 // 主变体是空串而不是「没有值」：身份的唯一约束要比较这一列，而 SQL 里 NULL 不等于 NULL——

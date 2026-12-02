@@ -26,6 +26,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
   const [selectedSearchResult, setSelectedSearchResult] = useState<SeriesMetadata | null>(null);
   const [currentOffset, setCurrentOffset] = useState(0);
   const [searchTotal, setSearchTotal] = useState(0);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
   // 弹窗打开时系列的识别：弹窗据此提示撤换、标出排除候选。
   const [searchIdentification, setSearchIdentification] = useState<SeriesIdentification | null>(null);
   // 每记下一次人工识别就加一，识别区据此重读服务端的识别。
@@ -59,6 +60,9 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
 
           setSearchResults(data.results);
           setSelectedSearchResult(data.results[0] ?? null);
+          setCurrentOffset(data.offset);
+          setSearchTotal(data.total);
+          setNextOffset(data.next_offset);
           if (data.results.length === 0) showToast(t('series.toast.autoMatchNotFound'), 'error');
         } catch (err) {
           showToast(`${t('series.toast.searchFailed')}: ${getApiErrorMessage(err, t('series.toast.searchFailed'))}`, 'error');
@@ -144,11 +148,13 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           setSearchResults(data.results);
           setSelectedSearchResult(data.results[0]);
           setSearchTotal(data.total);
+          setNextOffset(data.next_offset);
           showToast(t('series.toast.searchFound', { count: data.results.length }), 'success');
         } else {
           setSearchResults([]);
           setSelectedSearchResult(null);
           setSearchTotal(0);
+          setNextOffset(null);
           showToast(t('series.toast.searchNoResult'), 'error');
         }
       } catch (err) {
@@ -174,6 +180,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
     setSelectedSearchResult,
     currentOffset,
     searchTotal,
+    nextOffset,
     searchIdentification,
     identificationRevision,
     handleScrape,

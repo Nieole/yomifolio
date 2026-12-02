@@ -2841,13 +2841,13 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&c1); err != nil {
 		t.Fatalf("decode continue: %v", err)
 	}
-	if c1.NextUnreadBookID != firstBook.ID {
-		t.Fatalf("expected next_unread=first, got %d", c1.NextUnreadBookID)
+	if int64Of(c1.NextUnreadBookID) != firstBook.ID {
+		t.Fatalf("expected next_unread=first, got %d", int64Of(c1.NextUnreadBookID))
 	}
 	if c1.ReadBooks != 0 || c1.TotalBooks != 3 {
 		t.Fatalf("unexpected counts: %+v", c1)
 	}
-	if c1.LastReadBookID != 0 || c1.LastReadAt != nil {
+	if int64Of(c1.LastReadBookID) != 0 || c1.LastReadAt != nil {
 		t.Fatalf("expected last_read empty, got %+v", c1)
 	}
 
@@ -2875,14 +2875,14 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&c2); err != nil {
 		t.Fatalf("decode continue: %v", err)
 	}
-	if c2.NextUnreadBookID != secondBook.ID {
-		t.Fatalf("expected next_unread=second, got %d", c2.NextUnreadBookID)
+	if int64Of(c2.NextUnreadBookID) != secondBook.ID {
+		t.Fatalf("expected next_unread=second, got %d", int64Of(c2.NextUnreadBookID))
 	}
-	if c2.LastReadBookID != secondBook.ID {
-		t.Fatalf("expected last_read=second (most recent), got %d", c2.LastReadBookID)
+	if int64Of(c2.LastReadBookID) != secondBook.ID {
+		t.Fatalf("expected last_read=second (most recent), got %d", int64Of(c2.LastReadBookID))
 	}
-	if c2.LastReadPage != 5 {
-		t.Fatalf("expected last_read_page=5, got %d", c2.LastReadPage)
+	if int64Of(c2.LastReadPage) != 5 {
+		t.Fatalf("expected last_read_page=5, got %d", int64Of(c2.LastReadPage))
 	}
 	if c2.ReadBooks != 1 {
 		t.Fatalf("expected read_books=1, got %d", c2.ReadBooks)
@@ -2914,14 +2914,14 @@ func TestGetSeriesContinueAcrossStates(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&c3); err != nil {
 		t.Fatalf("decode continue: %v", err)
 	}
-	if c3.NextUnreadBookID != 0 {
-		t.Fatalf("expected no next_unread when all read, got %d", c3.NextUnreadBookID)
+	if int64Of(c3.NextUnreadBookID) != 0 {
+		t.Fatalf("expected no next_unread when all read, got %d", int64Of(c3.NextUnreadBookID))
 	}
 	if c3.ReadBooks != 3 {
 		t.Fatalf("expected read_books=3, got %d", c3.ReadBooks)
 	}
-	if c3.LastReadBookID != thirdBook.ID {
-		t.Fatalf("expected last_read=third (most recent), got %d", c3.LastReadBookID)
+	if int64Of(c3.LastReadBookID) != thirdBook.ID {
+		t.Fatalf("expected last_read=third (most recent), got %d", int64Of(c3.LastReadBookID))
 	}
 
 	// 非法 ID
@@ -2948,10 +2948,10 @@ func TestGetSeriesContextIncludesContinue(t *testing.T) {
 
 	var resp SeriesContextResponse
 	session.call(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/context", nil, http.StatusOK, &resp)
-	if resp.Continue.NextUnreadBookID != firstBook.ID {
+	if int64Of(resp.Continue.NextUnreadBookID) != firstBook.ID {
 		t.Fatalf("expected continue.next_unread=first, got %+v", resp.Continue)
 	}
-	if resp.Continue.LastReadBookID != firstBook.ID || resp.Continue.LastReadPage != 4 {
+	if int64Of(resp.Continue.LastReadBookID) != firstBook.ID || int64Of(resp.Continue.LastReadPage) != 4 {
 		t.Fatalf("expected continue last_read=first/page4, got %+v", resp.Continue)
 	}
 	if resp.Continue.TotalBooks != 2 || resp.Continue.TotalPages != 20 {
@@ -3149,4 +3149,12 @@ func TestTaskMessageCodePersistRoundTrip(t *testing.T) {
 	if restored.MessageParams["name"] != "Alpha" {
 		t.Fatalf("message_params lost across persistence, got %v", restored.MessageParams)
 	}
+}
+
+// int64Of is *p, or 0 for nil.
+func int64Of(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }

@@ -17,7 +17,7 @@ Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群�
 
 API 是规则与授权的最终裁决者；前端守卫只避免向无权限用户呈现无法使用的整屏管理操作。
 
-`src/api/generated.ts` 是 `cmd/tsgen` 从后端路由表生成的服务契约（`mm-api`，`mm-adr-0019`）：每条浏览器路由的答复视图与请求体、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`，以及推送载荷、刷新帧与事件名。后端答复的形状只读这里，不手写平行类型；各 `types.ts` 只放前端自有的类型（草稿、界面状态、本机偏好、旧离线缓存的兼容形状），需要换叫法时重导出生成类型。可空字段是 `null`，取值有限的字段是字面量联合，改错字段名或引用不存在的拒绝码由 `tsc` 报出。
+`src/api/generated.ts` 是 `cmd/tsgen` 从后端路由表生成的服务契约（`mm-api`，`mm-adr-0019`）：每条浏览器路由的答复视图与请求体、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`，以及推送载荷、刷新帧与事件名。后端答复的形状只读这里，不手写平行类型；各 `types.ts` 只放前端自有的类型（草稿、界面状态、本机偏好、旧离线缓存的兼容形状），需要换叫法时重导出生成类型。可空字段是 `null`，取值有限的字段是字面量联合，改错字段名或引用不存在的拒绝码由 `tsc` 报出；要遍历的取值（如排序菜单的选项）读生成的 `<名字>Values` 数组，不在前端另抄一份。
 
 请求经 `src/api/http.ts`：`query` 拼查询串，`throwIfNotOk` 把失败抛成带响应体的错误；按 `errorCode` 的 `RefusalCode` 分支，按 `refusalDetail` 读拒绝详情；提示用 `getApiErrorMessage`，后端按界面语言给了 `error` 就显示它，断网、超时与意外错误（`internal` 不带 `error`）落到调用处自己的本地化文案。查询参数只发服务端收的取值，给了却越界或不在可选值里会被拒绝为 `invalid_query`，不会被悄悄改成默认值。
 

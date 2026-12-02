@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Grid3x3, HardDrive, LayoutGrid, LayoutList, Search, GitBranch } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useNavigate } from 'react-router-dom';
+import { SeriesSortFieldValues } from '../../api/generated';
 import type { ViewMode } from './types';
 
 interface LibraryHeaderProps {
@@ -157,15 +158,7 @@ export function LibraryHeader({
             onChange={(e) => onSortFieldChange(e.target.value)}
             className="bg-komgaSurface border border-white/10 text-gray-100 text-sm rounded-lg focus:ring-komgaPrimary focus:border-komgaPrimary block p-2 outline-hidden transition-colors cursor-pointer hover:border-white/20 shadow-xs"
           >
-            <option value="name">{t('home.toolbar.sort.name')}</option>
-            <option value="created">{t('home.toolbar.sort.created')}</option>
-            <option value="updated">{t('home.toolbar.sort.updated')}</option>
-            <option value="rating">{t('home.toolbar.sort.rating')}</option>
-            <option value="volumes">{t('home.toolbar.sort.volumes')}</option>
-            <option value="books">{t('home.toolbar.sort.books')}</option>
-            <option value="pages">{t('home.toolbar.sort.pages')}</option>
-            <option value="read">{t('home.toolbar.sort.read')}</option>
-            <option value="favorite">{t('home.toolbar.sort.favorite')}</option>
+            {SeriesSortFieldValues.map((field) => <option key={field} value={field}>{t(`home.toolbar.sort.${field}`)}</option>)}
           </select>
           <button
             onClick={onToggleSortDir}

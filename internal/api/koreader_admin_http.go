@@ -1,5 +1,5 @@
 // 设置页的 KOReader 管理：同步设置、设备账户、诊断与相关运行，经类型化路由登记。设备端的 kosync
-// 协议在 koreader_controller.go，不经 adapter。
+// 协议由 SetupKOReaderRoutes 挂载，不经 adapter。
 
 package api
 
@@ -46,16 +46,17 @@ func (c *maintenanceHTTP) mountKOReaderRuns(r chi.Router) {
 
 // KOReaderSystemResponse is the published KOReader sync settings with the sync figures.
 type KOReaderSystemResponse struct {
-	Enabled             bool              `json:"enabled"`
-	BasePath            string            `json:"base_path"`
-	AllowRegistration   bool              `json:"allow_registration"`
-	MatchMode           string            `json:"match_mode"`
-	PathIgnoreExtension bool              `json:"path_ignore_extension"`
-	PathMatchDepth      int               `json:"path_match_depth"`
-	AccountCount        int64             `json:"account_count"`
-	EnabledAccountCount int64             `json:"enabled_account_count"`
-	LatestError         string            `json:"latest_error,omitempty"`
-	Stats               KOReaderSyncStats `json:"stats"`
+	Enabled             bool   `json:"enabled"`
+	BasePath            string `json:"base_path"`
+	AllowRegistration   bool   `json:"allow_registration"`
+	MatchMode           string `json:"match_mode"`
+	PathIgnoreExtension bool   `json:"path_ignore_extension"`
+	PathMatchDepth      int    `json:"path_match_depth"`
+	AccountCount        int64  `json:"account_count"`
+	EnabledAccountCount int64  `json:"enabled_account_count"`
+	// LatestError is the latest sync failure's message; null when no sync has failed.
+	LatestError *string           `json:"latest_error"`
+	Stats       KOReaderSyncStats `json:"stats"`
 	// configVersion is the configuration version these settings were read at, answered as the ETag.
 	configVersion string
 }
@@ -105,8 +106,8 @@ type KOReaderAccountResponse struct {
 	Enabled     bool    `json:"enabled"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
-	LastUsedAt  *string `json:"last_used_at,omitempty"`
-	LatestError string  `json:"latest_error,omitempty"`
+	LastUsedAt  *string `json:"last_used_at"`
+	LatestError *string `json:"latest_error"`
 }
 
 // KOReaderAccountDeleted is what deleting a device account tells the page, in the interface language.
@@ -161,10 +162,10 @@ type KOReaderDeviceItem struct {
 	TotalRecords     int64                     `json:"total_records"`
 	MatchedRecords   int64                     `json:"matched_records"`
 	UnmatchedRecords int64                     `json:"unmatched_records"`
-	LatestSyncAt     string                    `json:"latest_sync_at,omitempty"`
+	LatestSyncAt     *string                   `json:"latest_sync_at"`
 	LatestDocument   string                    `json:"latest_document"`
 	LatestMatchedBy  string                    `json:"latest_matched_by"`
-	LatestError      string                    `json:"latest_error,omitempty"`
+	LatestError      *string                   `json:"latest_error"`
 	MatchMethods     []KOReaderMatchMethodItem `json:"match_methods"`
 	Suggestion       string                    `json:"suggestion"`
 }
@@ -183,7 +184,7 @@ type KOReaderDeviceConflictItem struct {
 	ID          string `json:"id"`
 	SourceTable string `json:"source_table"`
 	// ProgressID 只在这一行确实对应一条进度记录时才有值；「重置进度」只能用它。
-	ProgressID    *int64  `json:"progress_id,omitempty"`
+	ProgressID    *int64  `json:"progress_id"`
 	Type          string  `json:"type"`
 	Severity      string  `json:"severity"`
 	Username      string  `json:"username"`
@@ -191,7 +192,7 @@ type KOReaderDeviceConflictItem struct {
 	DeviceID      string  `json:"device_id"`
 	Document      string  `json:"document"`
 	NormalizedKey string  `json:"normalized_key"`
-	BookID        *int64  `json:"book_id,omitempty"`
+	BookID        *int64  `json:"book_id"`
 	MatchedBy     string  `json:"matched_by"`
 	Status        string  `json:"status"`
 	Message       string  `json:"message"`
@@ -207,9 +208,9 @@ func (c *administrationHTTP) getKOReaderSettings(r *http.Request) (KOReaderSyste
 	if err != nil {
 		return KOReaderSystemResponse{}, err
 	}
-	latestError := ""
+	var latestError *string
 	if event, failureErr := c.store.GetLatestKOReaderFailure(r.Context()); failureErr == nil {
-		latestError = strings.TrimSpace(event.Message)
+		latestError = nonEmpty(event.Message)
 	}
 	if indexed, err := c.koreader.IndexedBookCount(r.Context()); err == nil {
 		stats.HashedBooks = indexed
@@ -346,9 +347,10 @@ func (c *administrationHTTP) getKOReaderDeviceDiagnostics(r *http.Request) (KORe
 		response.Summary.MatchedRecords += device.MatchedRecords
 		response.Summary.UnmatchedRecords += device.UnmatchedRecords
 
-		latestSyncAt := ""
+		var latestSyncAt *string
 		if device.LatestSyncAt.Valid {
-			latestSyncAt = device.LatestSyncAt.Time.Format(time.RFC3339)
+			at := device.LatestSyncAt.Time.Format(time.RFC3339)
+			latestSyncAt = &at
 		}
 		response.Devices = append(response.Devices, KOReaderDeviceItem{
 			Key:              key,
@@ -362,7 +364,7 @@ func (c *administrationHTTP) getKOReaderDeviceDiagnostics(r *http.Request) (KORe
 			LatestSyncAt:     latestSyncAt,
 			LatestDocument:   device.LatestDocument,
 			LatestMatchedBy:  device.LatestMatchedBy,
-			LatestError:      strings.TrimSpace(device.LatestError),
+			LatestError:      nonEmpty(device.LatestError),
 			MatchMethods:     methodsByDevice[key],
 			Suggestion:       koreaderDeviceSuggestion(locale, health, cfg, device.UnmatchedRecords),
 		})
@@ -486,6 +488,15 @@ func koreaderUnmatchedSuggestion(locale string, cfg config.Config) string {
 	return "请确认 KOReader 当前使用的是二进制哈希匹配，并先重建匹配索引。"
 }
 
+// nonEmpty is message without surrounding space, or nil when nothing is left.
+func nonEmpty(message string) *string {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return nil
+	}
+	return &message
+}
+
 func mapKOReaderAccountResponse(account database.KOReaderAccount) KOReaderAccountResponse {
 	resp := KOReaderAccountResponse{
 		ID:        account.ID,
@@ -500,7 +511,7 @@ func mapKOReaderAccountResponse(account database.KOReaderAccount) KOReaderAccoun
 		resp.LastUsedAt = &value
 	}
 	if account.LatestError.Valid {
-		resp.LatestError = strings.TrimSpace(account.LatestError.String)
+		resp.LatestError = nonEmpty(account.LatestError.String)
 	}
 	return resp
 }

@@ -144,7 +144,7 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 				if len(books) != 1 || !reflect.DeepEqual(books[0].LastReadPage, detail.LastReadPage) || books[0].IsRead != detail.IsRead || pageOf(detail.LastReadPage) != wantPage || detail.IsRead != (wantCompleted && pageCount == 0) || summary.ReadPages != wantPage || (summary.ReadBooks == 1) != wantCompleted {
 					t.Fatalf("subject=%d detail=%+v list=%+v summary=%+v", user.ID, detail, books, summary)
 				}
-				if wantCompleted && summary.NextUnreadBookID != 0 {
+				if wantCompleted && summary.NextUnreadBookID != nil {
 					t.Fatalf("all read must preserve fallback: %+v", summary)
 				}
 				var mihon []MihonBookResponse

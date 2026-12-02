@@ -24,7 +24,7 @@ func TestGetHealthReport(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected health report 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
-	var report database.HealthReport
+	var report HealthReport
 	if err := json.NewDecoder(rec.Body).Decode(&report); err != nil {
 		t.Fatalf("decode health report failed: %v", err)
 	}
@@ -40,4 +40,33 @@ func TestGetHealthReport(t *testing.T) {
 		}
 	}
 
+}
+
+// An issue that has no book, or whose scope never ran, answers those as null rather than leaving them
+// out; a regular account still sees the issue's path (hostPathExemptTypes).
+func TestHealthReportAnswersWhatAnIssueLacksAsNull(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	mkTestUser(t, store, "admin", database.RoleAdmin)
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	if _, err := store.(*database.SqlStore).DB().ExecContext(context.Background(), `INSERT INTO libraries(id,name,path) VALUES(1,'Library','/srv/manga'); INSERT INTO series(id,library_id,name,path) VALUES(7,1,'Alpha','/srv/manga/Alpha')`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	server := newRouteServer(t, c)
+
+	for _, user := range []string{"admin", "reader"} {
+		var report struct {
+			Issues []map[string]any `json:"issues"`
+		}
+		server.signIn(user).call(http.MethodGet, "/api/health/report?type=missing_metadata", nil, http.StatusOK, &report)
+		if len(report.Issues) != 1 {
+			t.Fatalf("%s: issues %v", user, report.Issues)
+		}
+		issue := report.Issues[0]
+		for field, want := range map[string]any{"library_id": float64(1), "series_id": float64(7), "book_id": nil, "last_run_id": nil, "book_name": "", "path": "/srv/manga/Alpha"} {
+			got, present := issue[field]
+			if !present || got != want {
+				t.Fatalf("%s: %s = %v (present %v), want %v in %v", user, field, got, present, want, issue)
+			}
+		}
+	}
 }
