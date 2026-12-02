@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * 守「加入合集」弹窗：列出已有合集，点哪个就把选中的系列加进哪个；关掉弹窗时中止还在途的合集读取。
+ * 守「加入合集」弹窗：列出已有合集，点哪个就把选中的系列加进哪个；加入被拒时弹出后端按界面语言给的说明；
+ * 关掉弹窗时中止还在途的合集读取。
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -10,17 +11,19 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { collectionSummary } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import AddToCollectionModal from './AddToCollectionModal';
+import { ToastProvider } from './ToastProvider';
 
-const COLLECTIONS = [
-  { id: 3, name: '周末补番', description: '', series_count: 2 },
-  { id: 4, name: '经典', description: '', series_count: 0 },
-];
+const COLLECTIONS = [collectionSummary(3, { name: '周末补番', series_count: 2 }), collectionSummary(4, { name: '经典' })];
 
 function renderModal(onSuccess = vi.fn()) {
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
-      <AddToCollectionModal seriesIds={[1, 2]} onClose={vi.fn()} onSuccess={onSuccess} />
+      <ToastProvider>
+        <AddToCollectionModal seriesIds={[1, 2]} onClose={vi.fn()} onSuccess={onSuccess} />
+      </ToastProvider>
     </LocaleProvider>,
   );
   return onSuccess;
@@ -31,7 +34,7 @@ afterEach(cleanup);
 it('把选中的系列加进点中的那个合集', async () => {
   const stub = fetchStub()
     .on('GET', '/api/collections/', COLLECTIONS)
-    .on('POST', '/api/collections/3/series', { added: 2 });
+    .on('POST', '/api/collections/3/series', jsonResponse({ added: 2 }, { status: 201 }));
   const onSuccess = renderModal();
 
   fireEvent.click(await screen.findByRole('button', { name: /周末补番/ }));
@@ -40,15 +43,17 @@ it('把选中的系列加进点中的那个合集', async () => {
   expect(stub.requests('POST', '/api/collections/3/series').map((req) => req.body)).toEqual([{ series_ids: [1, 2] }]);
 });
 
-it('加入被拒时不报成功，合集照样可以再点', async () => {
+it('加入被拒时提示后端的说明、不报成功，合集照样可以再点', async () => {
+  const said = '合集不存在，可能已被删除。';
   fetchStub()
     .on('GET', '/api/collections/', COLLECTIONS)
-    .on('POST', '/api/collections/3/series', jsonResponse({ error: 'forbidden' }, { status: 403 }));
+    .on('POST', '/api/collections/3/series', jsonResponse(refusal('collection_not_found', said), { status: 404 }));
   const onSuccess = renderModal();
 
   const target = await screen.findByRole('button', { name: /周末补番/ });
   fireEvent.click(target);
 
+  expect(await screen.findByText(said)).toBeTruthy();
   await waitFor(() => expect((target as HTMLButtonElement).disabled).toBe(false));
   expect(onSuccess).not.toHaveBeenCalled();
 });

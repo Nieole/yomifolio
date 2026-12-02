@@ -760,7 +760,7 @@ func (c *ReaderHTTP) opdsSmartCollectionSeries(w http.ResponseWriter, r *http.Re
 	}
 	filter, err := c.getSmartFilterByID(r, filterID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, organize.ErrSmartFilterNotFound) {
 			http.Error(w, "Smart collection not found", http.StatusNotFound)
 			return
 		}

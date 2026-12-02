@@ -216,6 +216,7 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.not_found":        "资料库不存在。",
 		"series.not_found":         "系列不存在。",
 		"book.not_found":           "书不存在。",
+		"collection.name_taken":    "已有同名的合集，请换一个名字。",
 		"task.already_running":     "同样的任务已在运行，等它结束后再试。",
 
 		"storage.offline":            "这本书所在的存储现在读不到。它可能已被拔出、盘符变了或网络路径断开，把它接回来再重试。",
@@ -234,6 +235,7 @@ var sharedRefusalMessages = map[string]map[string]string{
 		"library.not_found":        "Library not found.",
 		"series.not_found":         "Series not found.",
 		"book.not_found":           "Book not found.",
+		"collection.name_taken":    "A collection with this name already exists; choose another name.",
 		"task.already_running":     "The same task is already running. Try again after it finishes.",
 
 		"storage.offline":            "The storage holding this book cannot be reached right now. It may be unplugged, remounted under another drive letter or disconnected from the network; reconnect it and try again.",
