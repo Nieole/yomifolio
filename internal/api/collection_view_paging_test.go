@@ -54,18 +54,17 @@ func seedTaggedSmartCollection(t *testing.T, n int, pageSize int) (*apiFixture, 
 	return controller, filterID
 }
 
-func fetchSmartCollectionPage(t *testing.T, controller *apiFixture, filterID int64, query string) SmartCollectionSeriesResponse {
+// smartShelfReader signs a regular reader in to the fixture's route table.
+func smartShelfReader(t *testing.T, controller *apiFixture) *routeSession {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	req := requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/1/series"+query, nil, "filterId", strconv.FormatInt(filterID, 10))
-	controller.organizationHTTP.getSmartCollectionSeries(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected smart collection series 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	mkTestUser(t, controller.store, "shelf-reader", database.RoleRegular)
+	return newRouteServer(t, controller).signIn("shelf-reader")
+}
+
+func fetchSmartCollectionPage(t *testing.T, reader *routeSession, filterID int64, query string) SmartCollectionSeriesResponse {
+	t.Helper()
 	var payload SmartCollectionSeriesResponse
-	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-		t.Fatalf("decode smart collection series failed: %v", err)
-	}
+	reader.call(http.MethodGet, smartViewPath(filterID, "/series"+query), nil, http.StatusOK, &payload)
 	return payload
 }
 
@@ -77,7 +76,7 @@ func TestSmartCollectionSeriesPagesBeyondConfiguredPageSize(t *testing.T) {
 
 	t.Run("不带参数时按书架配置的每页大小截断，但 total 报全量", func(t *testing.T) {
 		controller, filterID := seedTaggedSmartCollection(t, total, 2)
-		payload := fetchSmartCollectionPage(t, controller, filterID, "")
+		payload := fetchSmartCollectionPage(t, smartShelfReader(t, controller), filterID, "")
 		if len(payload.Items) != 2 || payload.Total != total {
 			t.Fatalf("expected 2 items of %d total, got %d items total=%d", total, len(payload.Items), payload.Total)
 		}
@@ -88,9 +87,10 @@ func TestSmartCollectionSeriesPagesBeyondConfiguredPageSize(t *testing.T) {
 
 	t.Run("带 offset 能取到超出第一页的剩余成员", func(t *testing.T) {
 		controller, filterID := seedTaggedSmartCollection(t, total, 2)
+		reader := smartShelfReader(t, controller)
 		seen := map[int64]bool{}
 		for offset := 0; offset < total; offset += 2 {
-			payload := fetchSmartCollectionPage(t, controller, filterID, "?limit=2&offset="+strconv.Itoa(offset))
+			payload := fetchSmartCollectionPage(t, reader, filterID, "?limit=2&offset="+strconv.Itoa(offset))
 			if payload.Total != total {
 				t.Fatalf("offset=%d: total 应恒为 %d，实际 %d", offset, total, payload.Total)
 			}
@@ -105,7 +105,7 @@ func TestSmartCollectionSeriesPagesBeyondConfiguredPageSize(t *testing.T) {
 
 	t.Run("limit 是端点自己的每页条数，不再被白名单吞回配置值", func(t *testing.T) {
 		controller, filterID := seedTaggedSmartCollection(t, total, 2)
-		payload := fetchSmartCollectionPage(t, controller, filterID, "?limit=3")
+		payload := fetchSmartCollectionPage(t, smartShelfReader(t, controller), filterID, "?limit=3")
 		if payload.Limit != 3 || len(payload.Items) != 3 {
 			t.Fatalf("expected limit=3 honored, got limit=%d items=%d", payload.Limit, len(payload.Items))
 		}
@@ -113,7 +113,7 @@ func TestSmartCollectionSeriesPagesBeyondConfiguredPageSize(t *testing.T) {
 
 	t.Run("limit 超过端点硬上限时夹到上限，不会被要求一次全灌", func(t *testing.T) {
 		controller, filterID := seedTaggedSmartCollection(t, total, 2)
-		payload := fetchSmartCollectionPage(t, controller, filterID, "?limit=100000")
+		payload := fetchSmartCollectionPage(t, smartShelfReader(t, controller), filterID, "?limit=100000")
 		if payload.Limit != maxSmartCollectionPageLimit {
 			t.Fatalf("expected limit clamped to %d, got %d", maxSmartCollectionPageLimit, payload.Limit)
 		}
@@ -121,7 +121,7 @@ func TestSmartCollectionSeriesPagesBeyondConfiguredPageSize(t *testing.T) {
 
 	t.Run("配置的每页大小为 0 时退回默认值，不会返回空列表", func(t *testing.T) {
 		controller, filterID := seedTaggedSmartCollection(t, total, 0)
-		payload := fetchSmartCollectionPage(t, controller, filterID, "")
+		payload := fetchSmartCollectionPage(t, smartShelfReader(t, controller), filterID, "")
 		if len(payload.Items) != total || payload.Limit != defaultSmartCollectionPageLimit {
 			t.Fatalf("expected default page limit %d covering all %d members, got limit=%d items=%d",
 				defaultSmartCollectionPageLimit, total, payload.Limit, len(payload.Items))

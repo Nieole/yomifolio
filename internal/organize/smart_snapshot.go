@@ -90,7 +90,7 @@ func (s *SmartCollections) Snapshot(ctx context.Context, id int64, subject readi
 	err = s.store.WithSmartSnapshot(ctx, func(q database.SmartSnapshotWrite) error {
 		raw, err := q.GetSmartFilterByID(ctx, id)
 		if err != nil {
-			return err
+			return smartFilterFound(err)
 		}
 		filter := smartFilterFromDB(raw)
 		name, desc := snapshotDetails(filter, req)

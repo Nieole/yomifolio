@@ -342,7 +342,7 @@ func (c *ReaderHTTP) mihonSmartCollectionSeries(w http.ResponseWriter, r *http.R
 	}
 	filter, err := c.getSmartFilterByID(r, filterID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, organize.ErrSmartFilterNotFound) {
 			jsonError(w, http.StatusNotFound, "Smart collection not found")
 			return
 		}
@@ -657,7 +657,7 @@ func mihonCollectionFromView(view CollectionView) MihonCollectionResponse {
 	return MihonCollectionResponse{
 		ID:             view.ViewID,
 		NumericID:      view.NumericID,
-		Kind:           view.Kind,
+		Kind:           string(view.Kind),
 		Name:           view.Name,
 		Description:    view.Description,
 		LibraryID:      view.LibraryID,

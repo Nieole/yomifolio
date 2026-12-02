@@ -1,21 +1,30 @@
 package api
 
 import (
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
 
-	"yomifolio/internal/organize"
+	"github.com/go-chi/chi/v5"
 )
 
-// ============================================
-// [#2] 自定义合集 (Collections) 控制器
-// ============================================
+// mountCollections serves the hand-made collections. Browsing is open to every signed-in reader;
+// authGate keeps the edits to administrators.
+func (c *organizationHTTP) mountCollections(r chi.Router) {
+	r.Route("/collections", func(r chi.Router) {
+		refusals := collectionRefusals
+		jsonRoute(r, http.MethodGet, "/", http.StatusOK, refusals, c.listCollections)
+		jsonBodyRoute(r, http.MethodPost, "/", http.StatusCreated, refusals, c.createCollection)
+		jsonBodyRoute(r, http.MethodPut, "/{collectionId}", http.StatusOK, refusals, c.updateCollection)
+		jsonRoute(r, http.MethodDelete, "/{collectionId}", http.StatusOK, refusals, c.deleteCollection)
+		jsonRoute(r, http.MethodGet, "/{collectionId}/series", http.StatusOK, refusals, c.getCollectionSeries)
+		jsonBodyRoute(r, http.MethodPost, "/{collectionId}/series", http.StatusCreated, refusals, c.addSeriesToCollection)
+		jsonRoute(r, http.MethodDelete, "/{collectionId}/series/{seriesId}", http.StatusOK, refusals, c.removeSeriesFromCollection)
+	})
+}
 
-type Collection struct {
+// CollectionSummary is a collection a series can be added to, with how many series it holds.
+type CollectionSummary struct {
 	ID             int64     `json:"id"`
 	Name           string    `json:"name"`
 	Description    string    `json:"description"`
@@ -28,190 +37,139 @@ type Collection struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// CollectionSeriesItem is one series in a hand-made collection.
 type CollectionSeriesItem struct {
-	SeriesID   int64          `json:"series_id"`
-	SeriesName string         `json:"series_name"`
-	CoverPath  sql.NullString `json:"cover_path"`
-	BookCount  int64          `json:"book_count"`
-	AddedAt    time.Time      `json:"added_at"`
+	SeriesID   int64  `json:"series_id"`
+	SeriesName string `json:"series_name"`
+	// CoverPath is the series cover under /api/thumbnails/, null when the series has none.
+	CoverPath *string   `json:"cover_path"`
+	BookCount int64     `json:"book_count"`
+	AddedAt   time.Time `json:"added_at"`
 }
 
-func collectionUseCaseError(w http.ResponseWriter, err error, fallback string) {
-	status := http.StatusInternalServerError
-	switch {
-	case errors.Is(err, organize.ErrCollectionNameTaken):
-		status = http.StatusConflict
-	case errors.Is(err, organize.ErrCollectionNotFound), errors.Is(err, organize.ErrCollectionMemberNotFound), errors.Is(err, organize.ErrCollectionSeriesNotFound):
-		status = http.StatusNotFound
-	case errors.Is(err, organize.ErrCollectionReadOnly):
-		status = http.StatusForbidden
-	case errors.Is(err, organize.ErrCollectionNameRequired), errors.Is(err, organize.ErrCollectionMembersRequired), errors.Is(err, organize.ErrCollectionTooManyMembers):
-		status = http.StatusBadRequest
-	}
-	if status != http.StatusInternalServerError {
-		fallback = err.Error()
-	}
-	if errors.Is(err, organize.ErrCollectionNameTaken) {
-		fallback = "A collection with this name already exists"
-	}
-	jsonError(w, status, fallback)
-}
-
-// listCollections 返回可人工编辑的合集。作品群不在其中——见 ListCollectionsWithSeriesCount。
-func (c *organizationHTTP) listCollections(w http.ResponseWriter, r *http.Request) {
-	rows, err := c.collections.List(r.Context())
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to list collections")
-		return
-	}
-
-	items := make([]Collection, 0, len(rows))
-	for _, row := range rows {
-		item := Collection{
-			ID:          row.ID,
-			Name:        row.Name,
-			Description: row.Description.String,
-			CoverUrl:    row.CoverUrl.String,
-			SortOrder:   int(row.SortOrder),
-			SeriesCount: int(row.SeriesCount),
-			SourceType:  row.SourceType,
-			CreatedAt:   row.CreatedAt.Time,
-			UpdatedAt:   row.UpdatedAt.Time,
-		}
-		if row.SourceReviewID.Valid {
-			value := row.SourceReviewID.Int64
-			item.SourceReviewID = &value
-		}
-		items = append(items, item)
-	}
-	jsonResponse(w, http.StatusOK, items)
-}
-
+// CreateCollectionRequest names a collection and describes it; both are trimmed, and the name must
+// remain.
 type CreateCollectionRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
-// createCollection 创建一个新合集。名称与重命名、快照固化、AI 分组应用同口径：先去首尾空白
-// 再判空并查重，否则 "   " 会建出一个在列表里看不出名字的合集，" 科幻" 与 "科幻" 会并存成两条。
-func (c *organizationHTTP) createCollection(w http.ResponseWriter, r *http.Request) {
-	var req CreateCollectionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request")
-		return
-	}
-	id, err := c.collections.Create(r.Context(), req.Name, req.Description)
-	if err != nil {
-		collectionUseCaseError(w, err, "Failed to create collection")
-		return
-	}
-	jsonResponse(w, http.StatusCreated, map[string]interface{}{"id": id, "name": strings.TrimSpace(req.Name)})
+// AddSeriesToCollectionRequest lists 1 to 1000 series to add to a collection.
+type AddSeriesToCollectionRequest struct {
+	SeriesIDs []int64 `json:"series_ids"`
 }
 
-// deleteCollection 删除合集
-func (c *organizationHTTP) deleteCollection(w http.ResponseWriter, r *http.Request) {
+// CreatedCollection is the collection a creation made, with its name as stored (trimmed).
+type CreatedCollection struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// CollectionRef names the collection a rename or a deletion acted on.
+type CollectionRef struct {
+	ID int64 `json:"id"`
+}
+
+// CollectionMembersAdded counts the series an addition put into the collection; series it already
+// held, or named twice, are not counted.
+type CollectionMembersAdded struct {
+	Added int `json:"added"`
+}
+
+// CollectionMemberRef names the series a removal took out of its collection.
+type CollectionMemberRef struct {
+	CollectionID int64 `json:"collection_id"`
+	SeriesID     int64 `json:"series_id"`
+}
+
+// listCollections answers the collections a series can be added to. Franchises are not among them:
+// see ListCollectionsWithSeriesCount.
+func (c *organizationHTTP) listCollections(r *http.Request) ([]CollectionSummary, error) {
+	rows, err := c.collections.List(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	items := make([]CollectionSummary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, CollectionSummary{
+			ID:             row.ID,
+			Name:           row.Name,
+			Description:    row.Description.String,
+			CoverUrl:       row.CoverUrl.String,
+			SortOrder:      int(row.SortOrder),
+			SeriesCount:    int(row.SeriesCount),
+			SourceType:     row.SourceType,
+			SourceReviewID: nullableInt(row.SourceReviewID),
+			CreatedAt:      row.CreatedAt.Time,
+			UpdatedAt:      row.UpdatedAt.Time,
+		})
+	}
+	return items, nil
+}
+
+// createCollection creates a hand-made collection. The name is trimmed before it is checked and
+// stored, as renames, snapshots and AI grouping do, so "   " is refused and " Sci-Fi" collides with
+// "Sci-Fi".
+func (c *organizationHTTP) createCollection(r *http.Request, in CreateCollectionRequest) (CreatedCollection, error) {
+	id, err := c.collections.Create(r.Context(), in.Name, in.Description)
+	return CreatedCollection{ID: id, Name: strings.TrimSpace(in.Name)}, err
+}
+
+func (c *organizationHTTP) updateCollection(r *http.Request, in CreateCollectionRequest) (CollectionRef, error) {
 	id, err := parseID(r, "collectionId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid collection ID")
-		return
+		return CollectionRef{}, err
 	}
-	if err := c.collections.Delete(r.Context(), id); err != nil {
-		collectionUseCaseError(w, err, "Failed to delete collection")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
+	return CollectionRef{ID: id}, c.collections.Update(r.Context(), id, in.Name, in.Description)
 }
 
-type UpdateCollectionRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-// updateCollection 更新合集名称和描述
-func (c *organizationHTTP) updateCollection(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) deleteCollection(r *http.Request) (CollectionRef, error) {
 	id, err := parseID(r, "collectionId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid collection ID")
-		return
+		return CollectionRef{}, err
 	}
-	var req UpdateCollectionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request")
-		return
-	}
-	if err := c.collections.Update(r.Context(), id, req.Name, req.Description); err != nil {
-		collectionUseCaseError(w, err, "Failed to update collection")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "updated"})
+	return CollectionRef{ID: id}, c.collections.Delete(r.Context(), id)
 }
 
-// getCollectionSeries 获取合集中的系列列表
-func (c *organizationHTTP) getCollectionSeries(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) getCollectionSeries(r *http.Request) ([]CollectionSeriesItem, error) {
 	id, err := parseID(r, "collectionId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid collection ID")
-		return
+		return nil, err
 	}
-
 	rows, err := c.collections.Members(r.Context(), id)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to get collection series")
-		return
+		return nil, err
 	}
-
 	items := make([]CollectionSeriesItem, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, CollectionSeriesItem{
 			SeriesID:   row.SeriesID,
 			SeriesName: row.SeriesName,
-			CoverPath:  row.CoverPath,
+			CoverPath:  nonEmptyString(row.CoverPath),
 			BookCount:  row.BookCount,
 			AddedAt:    row.AddedAt.Time,
 		})
 	}
-	jsonResponse(w, http.StatusOK, items)
+	return items, nil
 }
 
-type AddSeriesToCollectionRequest struct {
-	SeriesIDs []int64 `json:"series_ids"`
-}
-
-// addSeriesToCollection 批量添加系列到合集
-func (c *organizationHTTP) addSeriesToCollection(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) addSeriesToCollection(r *http.Request, in AddSeriesToCollectionRequest) (CollectionMembersAdded, error) {
 	id, err := parseID(r, "collectionId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid collection ID")
-		return
+		return CollectionMembersAdded{}, err
 	}
-	var req AddSeriesToCollectionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "series_ids is required")
-		return
-	}
-	added, err := c.collections.AddMembers(r.Context(), id, req.SeriesIDs)
-	if err != nil {
-		collectionUseCaseError(w, err, "Failed to add series to collection")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]interface{}{"added": added})
+	added, err := c.collections.AddMembers(r.Context(), id, in.SeriesIDs)
+	return CollectionMembersAdded{Added: added}, err
 }
 
-// removeSeriesFromCollection 从合集中移除系列
-func (c *organizationHTTP) removeSeriesFromCollection(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) removeSeriesFromCollection(r *http.Request) (CollectionMemberRef, error) {
 	id, err := parseID(r, "collectionId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid collection ID")
-		return
+		return CollectionMemberRef{}, err
 	}
-	sid, err := parseID(r, "seriesId")
+	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
+		return CollectionMemberRef{}, err
 	}
-	if err := c.collections.RemoveMember(r.Context(), id, sid); err != nil {
-		collectionUseCaseError(w, err, "Failed to remove series")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "removed"})
+	return CollectionMemberRef{CollectionID: id, SeriesID: seriesID}, c.collections.RemoveMember(r.Context(), id, seriesID)
 }

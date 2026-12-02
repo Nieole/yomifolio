@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 63
+const unmigratedCeiling = 48
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -48,20 +48,7 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/books/{bookId}/reading-time":                                      true,
 	"GET /api/books/duplicates":                                                  true,
 	"POST /api/books/remove":                                                     true,
-	"GET /api/collections/":                                                      true,
-	"POST /api/collections/":                                                     true,
-	"DELETE /api/collections/{collectionId}":                                     true,
-	"PUT /api/collections/{collectionId}":                                        true,
-	"GET /api/collections/{collectionId}/series":                                 true,
-	"POST /api/collections/{collectionId}/series":                                true,
-	"DELETE /api/collections/{collectionId}/series/{seriesId}":                   true,
-	"GET /api/collection-views":                                                  true,
-	"GET /api/collection-views/smart/{filterId}/series":                          true,
-	"POST /api/collection-views/smart/{filterId}/snapshot":                       true,
-	"GET /api/collection-views/smart/{filterId}/snapshot-preview":                true,
 	"POST /api/libraries/{libraryId}/ai-grouping":                                true,
-	"GET /api/libraries/{libraryId}/smart-filters/":                              true,
-	"POST /api/libraries/{libraryId}/smart-filters/":                             true,
 	"GET /api/metadata/providers":                                                true,
 	"GET /api/metadata/reviews":                                                  true,
 	"POST /api/metadata/reviews/bulk-apply":                                      true,
@@ -83,8 +70,6 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/series/{seriesId}/scrape":                                         true,
 	"POST /api/series/{seriesId}/scrape-apply":                                   true,
 	"GET /api/series/{seriesId}/scrape-search":                                   true,
-	"DELETE /api/smart-filters/{filterId}":                                       true,
-	"PUT /api/smart-filters/{filterId}":                                          true,
 	"GET /api/stats/activity-heatmap":                                            true,
 	"GET /api/stats/dashboard":                                                   true,
 	"GET /api/stats/period":                                                      true,
