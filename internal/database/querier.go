@@ -159,12 +159,9 @@ type Querier interface {
 	ListRecentAddedSeries(ctx context.Context, arg ListRecentAddedSeriesParams) ([]ListRecentAddedSeriesRow, error)
 	ListRecentRejectedMetadataReviewsBySeries(ctx context.Context, arg ListRecentRejectedMetadataReviewsBySeriesParams) ([]MetadataReview, error)
 	ListReverseSeriesRelations(ctx context.Context, targetSeriesID int64) ([]ListReverseSeriesRelationsRow, error)
-	ListSeriesByLibrary(ctx context.Context, libraryID int64) ([]ListSeriesByLibraryRow, error)
-	// Same series columns as ListSeriesByLibrary but WITHOUT the per-row correlated cover subquery,
-	// and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
-	// scraping, which read the series' own columns (not the cover) and do not care about ordering. On
-	// 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
-	// ListSeriesByLibrary is the same list with each series' cover resolved.
+	// A library's series with their own columns only: no cover lookup and no ORDER BY, which these
+	// callers do not need. Used by scanner reconciliation and bulk scraping; on 100k+ series libraries
+	// this avoids one correlated books probe per row plus a full-library sort.
 	ListSeriesByLibraryLite(ctx context.Context, libraryID int64) ([]Series, error)
 	ListSeriesInitialBackfillCandidates(ctx context.Context) ([]ListSeriesInitialBackfillCandidatesRow, error)
 	ListSmartFilters(ctx context.Context) ([]SmartFilter, error)

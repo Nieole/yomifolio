@@ -5104,101 +5104,6 @@ func (q *Queries) ListReverseSeriesRelations(ctx context.Context, targetSeriesID
 	return items, nil
 }
 
-const listSeriesByLibrary = `-- name: ListSeriesByLibrary :many
-SELECT
-       s.id,
-       s.library_id,
-       s.name,
-       s.title,
-       s.summary,
-       s.publisher,
-       s.status,
-       s.rating,
-       s.language,
-       s.locked_fields,
-       s.name_initial,
-       s.path,
-       s.created_at,
-       s.updated_at,
-       s.is_favorite,
-       s.volume_count,
-       s.book_count,
-       s.total_pages,
-       (SELECT b.cover_path 
-        FROM books b 
-        WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name 
-        LIMIT 1) as cover_path 
-FROM series s
-WHERE s.library_id = ?
-ORDER BY s.name
-`
-
-type ListSeriesByLibraryRow struct {
-	ID           int64           `json:"id"`
-	LibraryID    int64           `json:"library_id"`
-	Name         string          `json:"name"`
-	Title        sql.NullString  `json:"title"`
-	Summary      sql.NullString  `json:"summary"`
-	Publisher    sql.NullString  `json:"publisher"`
-	Status       sql.NullString  `json:"status"`
-	Rating       sql.NullFloat64 `json:"rating"`
-	Language     sql.NullString  `json:"language"`
-	LockedFields sql.NullString  `json:"locked_fields"`
-	NameInitial  string          `json:"name_initial"`
-	Path         string          `json:"path"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
-	IsFavorite   bool            `json:"is_favorite"`
-	VolumeCount  int64           `json:"volume_count"`
-	BookCount    int64           `json:"book_count"`
-	TotalPages   int64           `json:"total_pages"`
-	CoverPath    sql.NullString  `json:"cover_path"`
-}
-
-func (q *Queries) ListSeriesByLibrary(ctx context.Context, libraryID int64) ([]ListSeriesByLibraryRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSeriesByLibrary, libraryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSeriesByLibraryRow
-	for rows.Next() {
-		var i ListSeriesByLibraryRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.LibraryID,
-			&i.Name,
-			&i.Title,
-			&i.Summary,
-			&i.Publisher,
-			&i.Status,
-			&i.Rating,
-			&i.Language,
-			&i.LockedFields,
-			&i.NameInitial,
-			&i.Path,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IsFavorite,
-			&i.VolumeCount,
-			&i.BookCount,
-			&i.TotalPages,
-			&i.CoverPath,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSeriesByLibraryLite = `-- name: ListSeriesByLibraryLite :many
 SELECT
        s.id,
@@ -5223,11 +5128,9 @@ FROM series s
 WHERE s.library_id = ?
 `
 
-// Same series columns as ListSeriesByLibrary but WITHOUT the per-row correlated cover subquery,
-// and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
-// scraping, which read the series' own columns (not the cover) and do not care about ordering. On
-// 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
-// ListSeriesByLibrary is the same list with each series' cover resolved.
+// A library's series with their own columns only: no cover lookup and no ORDER BY, which these
+// callers do not need. Used by scanner reconciliation and bulk scraping; on 100k+ series libraries
+// this avoids one correlated books probe per row plus a full-library sort.
 func (q *Queries) ListSeriesByLibraryLite(ctx context.Context, libraryID int64) ([]Series, error) {
 	rows, err := q.db.QueryContext(ctx, listSeriesByLibraryLite, libraryID)
 	if err != nil {
