@@ -6,7 +6,7 @@
 
 **Blocked by:** 15
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] KOReader 管理路由（账号、设置、相关任务）与 MCP 管理路由（操作、凭据、清理）经 adapter 登记，移出未迁移名单。创建类路由声明 201，入队类路由声明 202。
 - [x] KOReader 设置的读写改用 adapter 的 `ETag`/`If-Match`。

@@ -6,7 +6,7 @@
 
 **Blocked by:** 17
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 迁移计划、迁移操作、恢复与外部库会话的 JSON 路由经 adapter 登记，移出未迁移名单；入队类路由声明 202。
 - [x] 迁移的错误翻译改为拒绝表，恢复会返回的每个码（如 `relocation_conflict`、`relocation_check_queued`）都有中英文案；`library_unavailable` 复用全包共享的那一行。

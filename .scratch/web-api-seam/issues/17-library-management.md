@@ -10,7 +10,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 资料库的列表、创建（201）、更新、删除，以及 `/libraries/{libraryId}` 下的其余 JSON 路由经 adapter 登记，移出未迁移名单。
 - [x] 拒绝表至少包含：

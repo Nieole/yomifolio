@@ -6,7 +6,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 提案审核（列表、详情、裁决）、系列元数据审核、AI 分组审核、审核收件箱、批量编辑、手动作品群重建经 adapter 登记，移出未迁移名单。
 - [x] AI 分组等按功能写的错误翻译改为拒绝表，带中英文案键，不再把 `err.Error()` 发给用户。

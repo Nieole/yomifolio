@@ -11,7 +11,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 被目标引用的具名结构体自动纳入生成，`targets` 里只为「被引用」才列出的条目删除，生成结果不变。
 - [x] 不同包出现同名类型时，tsgen 以非零码退出，并打印两个包路径。

@@ -8,7 +8,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] adapter 注册时声明四样东西：响应视图类型、可选的 JSON 输入类型、成功状态码（200/201/202，每次调用不变）、所属拒绝表。handler 的形状是「请求 → 视图或错误」。
 - [x] adapter 统一处理：

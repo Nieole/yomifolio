@@ -8,7 +8,7 @@
 
 **Blocked by:** 01, 03, 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 系列上下文路由经 adapter 登记，移出未迁移名单。
 - [x] 视图是纯结构体，不引用 `database.*` 行或 `sql.Null*`，可空字段生成 `T | null`。系列本身的字段与标签、作者、链接也一并改成视图。

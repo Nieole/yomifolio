@@ -6,7 +6,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 单本进度写入、批量进度、批量同步、已读标记经 adapter 登记，移出未迁移名单。
 - [x] 进度写入的成功结果改为视图里的枚举字段，取代 `"Progress updated"` / `"Progress unchanged"`。

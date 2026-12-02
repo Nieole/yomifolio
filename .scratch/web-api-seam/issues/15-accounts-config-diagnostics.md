@@ -6,7 +6,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 以下路由经 adapter 登记，移出未迁移名单：
   - 会话：状态、首启、登录、登出、当前用户、改密；

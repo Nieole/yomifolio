@@ -8,7 +8,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 以下位置手写的世代号或计数 ref、`let active`/`cancelled`、两个旧 `useLatestRequest` 的使用，全部改用原语：
   - 全局搜索：`useGlobalSearch`；

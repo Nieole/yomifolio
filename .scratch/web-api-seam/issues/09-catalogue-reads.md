@@ -6,7 +6,7 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 阅读家庭的以下读取路由经 adapter 登记，移出未迁移名单：
   - 按资料库的系列分页；

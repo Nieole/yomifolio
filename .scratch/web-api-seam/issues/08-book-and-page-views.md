@@ -6,7 +6,7 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `book-info`、`book-next`、`book-prev` 经 adapter 登记，返回书视图，移出未迁移名单。
 - [x] 页清单经 adapter 登记，项里只有页号；0 页时返回 `[]`。前端 `Page` 类型删掉 `width`/`height`。

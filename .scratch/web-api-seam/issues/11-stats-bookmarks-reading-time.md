@@ -6,7 +6,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 统计（仪表盘、时段、连续天数、热力图、阅读时长、最近阅读）、推荐、书签（读、加、删）、单书阅读时长与 `/reading-time` beacon 经 adapter 登记，移出未迁移名单。
 - [x] beacon 的 CSRF 豁免保持不变，有测试证明。

@@ -10,7 +10,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 序数后缀认「巻」，阿拉伯数字（「第1巻」）和中文数字（「第一巻」「第十二巻」）两种写法都要认。
 - [x] 带年份的名字取到的是卷号，不是年份：「2021年 第一巻」排在「2020年 第二巻」之前。

@@ -8,7 +8,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 帧格式为 `refresh:{json}`，载荷 `{areas?, library_id?, series_id?}`；不带任何作用域即全局刷新。沿用现有的 `data:` 前缀约定。
 - [x] 区域取值（catalog、collections、organize、reviews、stats、reading-lists）与事件名（`refresh`、`run_snapshot`、`run_live`）由 tsgen 生成字面量联合；前端的区域类型改用生成类型。

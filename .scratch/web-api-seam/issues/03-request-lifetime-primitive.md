@@ -8,7 +8,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 原语提供：
   - **最新者胜**：只有最近一次 load 的结果能落地。

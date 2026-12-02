@@ -8,7 +8,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 各发布点的作用域：
   - 作品群重建（关系变更后、到期修复、手动重建）：全局；

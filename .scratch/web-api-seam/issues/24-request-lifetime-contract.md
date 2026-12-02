@@ -6,7 +6,7 @@
 
 **Blocked by:** 21, 22, 23
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 会话目录下的 `useLatestRequest` 删除；`useRequestLifetime` 若已没有使用方，一并删除。
 - [x] 前端非测试代码里，取数用途的手写世代号、计数 ref、`let active`/`cancelled` 不再出现。图片缓存、离线阅读、SSE 连接自己的生命周期不在此列。
