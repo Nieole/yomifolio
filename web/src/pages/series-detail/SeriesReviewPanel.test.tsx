@@ -11,7 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
-import { fetchStub, jsonResponse, networkError } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled } from '../../test/fetchStub';
 import { SeriesReviewPanel } from './SeriesReviewPanel';
 
 function renderPanel(seriesId = 6) {
@@ -72,7 +72,7 @@ describe('SeriesReviewPanel', () => {
     expect(old.signal?.aborted).toBe(true);
     await act(async () => {
       late.resolve({ exists: true, rating: 5, review: '旧系列的短评' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(old);
     });
     expect((note as HTMLTextAreaElement).value).toBe('新系列的短评');
   });

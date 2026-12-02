@@ -4,7 +4,7 @@ import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testi
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
-import { fetchStub, jsonResponse, networkError, type FetchStub, type StubReply, type StubRequest } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub, type StubReply, type StubRequest } from '../../test/fetchStub';
 import { SettingsUsersPage } from './SettingsUsersPage';
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: 99, role: 'admin' }, refresh: mocks.refresh }) }));
@@ -107,12 +107,13 @@ it('aborts the account list read when the page is left and never reports its lat
   const view = render(page(true));
   await waitFor(() => expect(stub.requests('GET', '/api/users')).toHaveLength(1));
 
+  const [request] = stub.requests('GET', '/api/users');
   view.rerender(page(false));
   await act(async () => {
     late.resolve(jsonResponse({ error: '迟到的失败' }, { status: 500 }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await responseHandled(request);
   });
 
-  expect(stub.requests('GET', '/api/users')[0].signal?.aborted).toBe(true);
+  expect(request.signal?.aborted).toBe(true);
   expect(screen.queryByText('迟到的失败')).toBeNull();
 });

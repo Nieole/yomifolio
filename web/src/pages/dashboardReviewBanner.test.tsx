@@ -59,6 +59,8 @@ it('the pending review banner ignores refreshes of other pages', async () => {
   pending = 2;
   push('refresh:{"areas":["collections"]}');
   push('refresh:{"areas":["reading-lists"]}');
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  expect(stub.requests('GET', SUMMARY)).toHaveLength(1);
+  // A refresh of the review queues comes after them: once its reread lands, the two before it were handled.
+  push('refresh:{"areas":["reviews"]}');
+  expect(await screen.findByText(banner(2))).toBeTruthy();
+  expect(stub.requests('GET', SUMMARY)).toHaveLength(2);
 });

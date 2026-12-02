@@ -11,7 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { ToastProvider } from '../../components/ToastProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
-import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled, type FetchStub } from '../../test/fetchStub';
 import { SettingsTagsPage } from './SettingsTagsPage';
 
 let stub: FetchStub;
@@ -105,12 +105,13 @@ it('aborts the tag list read when the page is left and never reports its late fa
   const view = render(page(true));
   await waitFor(() => expect(stub.requests('GET', '/api/tags/all')).toHaveLength(1));
 
+  const [request] = stub.requests('GET', '/api/tags/all');
   view.rerender(page(false));
   await act(async () => {
     late.resolve(jsonResponse({ error: '迟到的失败' }, { status: 500 }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await responseHandled(request);
   });
 
-  expect(stub.requests('GET', '/api/tags/all')[0].signal?.aborted).toBe(true);
+  expect(request.signal?.aborted).toBe(true);
   expect(screen.queryByText('迟到的失败')).toBeNull();
 });
