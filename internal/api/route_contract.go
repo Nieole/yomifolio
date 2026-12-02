@@ -101,6 +101,7 @@ func mountTypedFamilies(r chi.Router) {
 			(*ReaderHTTP)(nil).mountTagViews(r)
 		})
 		r.Route("/authors", (*ReaderHTTP)(nil).mountAuthorViews)
+		(*ReaderHTTP)(nil).mountInsights(r)
 		(*runsHTTP)(nil).mountRuns(r)
 		(*maintenanceHTTP)(nil).mountRebuilds(r)
 		(*maintenanceHTTP)(nil).mountKOReaderRuns(r)
@@ -109,6 +110,9 @@ func mountTypedFamilies(r chi.Router) {
 		(*storageHTTP)(nil).mountStorageIO(r)
 		(*organizationHTTP)(nil).mountRelations(r)
 		(*organizationHTTP)(nil).mountReadingLists(r)
+		(*organizationHTTP)(nil).mountCollections(r)
+		(*organizationHTTP)(nil).mountSmartFilters(r)
+		(*organizationHTTP)(nil).mountCollectionViews(r)
 	})
 }
 

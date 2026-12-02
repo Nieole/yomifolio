@@ -40,6 +40,36 @@ func parseQueryInt(r *http.Request, name string, fallback int) (int, error) {
 	return value, nil
 }
 
+// parseQueryIntIn reads the query parameter name as an integer from least to most, fallback when it is
+// absent or blank. Anything else, a number out of that range included, is errInvalidQuery.
+func parseQueryIntIn(r *http.Request, name string, fallback, least, most int) (int, error) {
+	if strings.TrimSpace(r.URL.Query().Get(name)) == "" {
+		return fallback, nil
+	}
+	value, err := parseQueryInt(r, name, fallback)
+	if err != nil {
+		return 0, err
+	}
+	if value < least || value > most {
+		return 0, fmt.Errorf("%w: %s %d is not from %d to %d", errInvalidQuery, name, value, least, most)
+	}
+	return value, nil
+}
+
+// optionalPositiveQueryInt reads the query parameter name as a positive integer, 0 when it is absent
+// or blank. Anything else is errInvalidQuery, which a typed route answers as the invalid_query refusal.
+func optionalPositiveQueryInt(r *http.Request, name string) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return 0, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value <= 0 {
+		return 0, fmt.Errorf("%w: %s %q", errInvalidQuery, name, raw)
+	}
+	return value, nil
+}
+
 // requiredQueryInt64 reads the query parameter name as an integer the request must carry. A missing
 // or unreadable value is errInvalidQuery, which a typed route answers as the invalid_query refusal.
 func requiredQueryInt64(r *http.Request, name string) (int64, error) {

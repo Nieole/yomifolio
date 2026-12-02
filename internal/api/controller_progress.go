@@ -2,7 +2,6 @@ package api
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -76,34 +75,32 @@ func (c *ReaderHTTP) updateBookProgress(r *http.Request, req UpdateProgressReque
 	return ProgressReportResult{Outcome: ProgressUnchanged}, nil
 }
 
-// ReadingTimeRequest 是阅读时长增量上报体（活跃阅读秒数）。
+// ReadingTimeRequest reports seconds of active reading in a book.
 type ReadingTimeRequest struct {
 	Seconds int64 `json:"seconds"`
 }
 
-// addBookReadingTime 累加当前用户在某书的活跃阅读秒数。经 navigator.sendBeacon 上报（CSRF 豁免，见 isCsrfExempt），
-// 仍要求有效会话；未登录（首启/单用户）静默接受不落库。
-func (c *ReaderHTTP) addBookReadingTime(w http.ResponseWriter, r *http.Request) {
+// ReadingTimeRecorded answers a reading time report.
+type ReadingTimeRecorded struct {
+	Status string `json:"status"`
+}
+
+// addBookReadingTime adds the reported seconds to the reader's time in the book. The reader sends it
+// with navigator.sendBeacon, which cannot carry the CSRF header, so the route is CSRF exempt
+// (isCsrfExempt) and still needs the session cookie.
+func (c *ReaderHTTP) addBookReadingTime(r *http.Request, req ReadingTimeRequest) (ReadingTimeRecorded, error) {
 	bookID, err := parseID(r, "bookId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid book ID")
-		return
+		return ReadingTimeRecorded{}, err
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
-	}
-	var req ReadingTimeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
+		return ReadingTimeRecorded{}, err
 	}
 	if err := c.positions.RecordTime(r.Context(), reading.TimeReport{Subject: subject, BookID: bookID, Seconds: req.Seconds}); err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to record reading time")
-		return
+		return ReadingTimeRecorded{}, err
 	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
+	return ReadingTimeRecorded{Status: "ok"}, nil
 }
 
 type BulkSyncProgressItem struct {
@@ -146,95 +143,4 @@ func (c *ReaderHTTP) bulkSyncBookProgress(r *http.Request, req BulkSyncProgressR
 		result.Results = append(result.Results, BulkSyncProgressResultItem{BookID: item.BookID, Status: item.Status, Page: item.Page})
 	}
 	return result, nil
-}
-
-type UpsertReadingBookmarkRequest struct {
-	Page int64  `json:"page"`
-	Note string `json:"note"`
-}
-
-func (c *ReaderHTTP) listReadingBookmarks(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid book ID")
-		return
-	}
-	subject, err := c.currentReadingSubject(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
-	}
-	items, err := c.bookmarks.List(r.Context(), subject, bookID)
-	if err != nil {
-		if errors.Is(err, reading.ErrBookmarkBookUnavailable) {
-			jsonError(w, http.StatusNotFound, "Book not found")
-		} else {
-			jsonError(w, http.StatusInternalServerError, "Failed to load reading bookmarks")
-		}
-		return
-	}
-	jsonResponse(w, http.StatusOK, items)
-}
-
-func (c *ReaderHTTP) upsertReadingBookmark(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid book ID")
-		return
-	}
-
-	var req UpsertReadingBookmarkRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
-
-	subject, err := c.currentReadingSubject(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
-	}
-	item, err := c.bookmarks.Save(r.Context(), reading.BookmarkInput{
-		Subject: subject,
-		BookID:  bookID,
-		Page:    req.Page,
-		Note:    req.Note,
-	})
-	if err != nil {
-		if errors.Is(err, reading.ErrBookmarkBookUnavailable) {
-			jsonError(w, http.StatusNotFound, "Book not found")
-		} else {
-			jsonError(w, http.StatusInternalServerError, "Failed to save reading bookmark")
-		}
-		return
-	}
-	jsonResponse(w, http.StatusOK, item)
-}
-
-func (c *ReaderHTTP) deleteReadingBookmark(w http.ResponseWriter, r *http.Request) {
-	bookID, err := parseID(r, "bookId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid book ID")
-		return
-	}
-	bookmarkID, err := parseID(r, "bookmarkId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid bookmark ID")
-		return
-	}
-	subject, err := c.currentReadingSubject(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
-	}
-	err = c.bookmarks.Delete(r.Context(), subject, bookID, bookmarkID)
-	if err != nil {
-		if errors.Is(err, reading.ErrBookmarkNotFound) {
-			jsonError(w, http.StatusNotFound, "Bookmark not found")
-		} else {
-			jsonError(w, http.StatusInternalServerError, "Failed to delete reading bookmark")
-		}
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "Bookmark deleted"})
 }

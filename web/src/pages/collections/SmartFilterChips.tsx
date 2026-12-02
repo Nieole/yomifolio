@@ -5,7 +5,8 @@
 
 import { normalizeSeriesStatus } from '../../i18n/status';
 import { buildBoundedRangeLabel } from './rangeLabel';
-import type { SmartFilter, TFunc } from './types';
+import type { SmartFilter } from '../../api/generated';
+import type { TFunc } from './types';
 
 // 左栏一行放得下的芯片数；再多就折叠，折叠掉的条件挂在 title 上仍看得到。
 const MAX_VISIBLE_CHIPS = 3;

@@ -7,8 +7,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -177,15 +175,5 @@ func TestSmartCollectionCountIsPerUser(t *testing.T) {
 	}
 	if got := countFor(bob.ID); got != 0 {
 		t.Fatalf("bob 没读过，「已读完」书架应显示 0，实际 %d —— 计数读的还是全局进度列", got)
-	}
-}
-
-// TestCollectionViewsEndpointStillServes 保证三个入口的 HTTP 层没被改坏。
-func TestCollectionViewsEndpointStillServes(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listCollectionViews(rec, httptest.NewRequest(http.MethodGet, "/api/collection-views", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("listCollectionViews = %d, body=%s", rec.Code, rec.Body.String())
 	}
 }

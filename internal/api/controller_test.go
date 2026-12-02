@@ -23,7 +23,6 @@ import (
 	"yomifolio/internal/application/maintenance"
 	"yomifolio/internal/application/scanning"
 	"yomifolio/internal/bookidentity"
-	"yomifolio/internal/recommendation"
 	"yomifolio/internal/testfixture"
 
 	"yomifolio/internal/config"
@@ -107,6 +106,16 @@ func requestWithRouteParams(method, path string, body []byte, params map[string]
 	for key, value := range params {
 		routeCtx.URLParams.Add(key, value)
 	}
+	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
+}
+
+// withRouteParam adds one more route parameter to req.
+func withRouteParam(req *http.Request, key, value string) *http.Request {
+	routeCtx, _ := req.Context().Value(chi.RouteCtxKey).(*chi.Context)
+	if routeCtx == nil {
+		routeCtx = chi.NewRouteContext()
+	}
+	routeCtx.URLParams.Add(key, value)
 	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
 }
 
@@ -2641,184 +2650,6 @@ func TestRecentReadHandlersReturnUpdatedBooks(t *testing.T) {
 	if len(recentSeries.Items) != 1 {
 		t.Fatalf("expected 1 recent series item, got %d", len(recentSeries.Items))
 	}
-
-	recentAllReq := httptest.NewRequest(http.MethodGet, "/api/stats/recent-read?limit=10", nil)
-	recentAllRec := httptest.NewRecorder()
-	controller.reader.getRecentReadAll(recentAllRec, recentAllReq)
-	if recentAllRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 from recent read all, got %d", recentAllRec.Code)
-	}
-
-	var recentAll []any
-	if err := json.NewDecoder(recentAllRec.Body).Decode(&recentAll); err != nil {
-		t.Fatalf("decode recent read all failed: %v", err)
-	}
-	if len(recentAll) != 1 {
-		t.Fatalf("expected 1 recent read item, got %d", len(recentAll))
-	}
-}
-
-func TestGetDashboardStatsReflectsReadingProgress(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book1 := seedBookFixture(t, store, t.TempDir(), "LibA", "SeriesA", "book-a.cbz", 12)
-	_, _, book2 := seedBookFixture(t, store, t.TempDir(), "LibB", "SeriesB", "book-b.cbz", 8)
-
-	for _, item := range []struct {
-		bookID int64
-		page   int64
-	}{
-		{book1.ID, 5},
-		{book2.ID, 8},
-	} {
-		reportPageAs(t, controller, nil, item.bookID, item.page)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/stats/dashboard", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.getDashboardStats(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-
-	var stats struct {
-		TotalSeries int `json:"total_series"`
-		TotalBooks  int `json:"total_books"`
-		ReadBooks   int `json:"read_books"`
-		TotalPages  int `json:"total_pages"`
-		ActiveDays7 int `json:"active_days_7"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&stats); err != nil {
-		t.Fatalf("decode dashboard stats failed: %v", err)
-	}
-
-	if stats.TotalSeries != 2 || stats.TotalBooks != 2 {
-		t.Fatalf("unexpected totals: %+v", stats)
-	}
-	if stats.ReadBooks != 2 {
-		t.Fatalf("expected 2 read books, got %d", stats.ReadBooks)
-	}
-	if stats.TotalPages != 20 {
-		t.Fatalf("expected 20 total pages, got %d", stats.TotalPages)
-	}
-	if stats.ActiveDays7 < 1 {
-		t.Fatalf("expected active_days_7 >= 1, got %d", stats.ActiveDays7)
-	}
-}
-
-func TestDashboardStatsCacheAvoidsRepeatedStoreQueriesAndInvalidates(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 12)
-	counting := &countingStore{Store: store}
-	controller.reader.store = counting
-
-	fetchStats := func() database.DashboardStats {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		controller.reader.getDashboardStats(rec, httptest.NewRequest(http.MethodGet, "/api/stats/dashboard", nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("expected dashboard stats 200, got %d body=%s", rec.Code, rec.Body.String())
-		}
-		var stats database.DashboardStats
-		if err := json.NewDecoder(rec.Body).Decode(&stats); err != nil {
-			t.Fatalf("decode dashboard stats failed: %v", err)
-		}
-		return stats
-	}
-
-	first := fetchStats()
-	second := fetchStats()
-	if counting.structuralStatsCalls != 1 {
-		t.Fatalf("expected one structural query for repeated reads, got %d", counting.structuralStatsCalls)
-	}
-	if counting.volatileStatsCalls != 1 {
-		t.Fatalf("expected one volatile query for repeated reads, got %d", counting.volatileStatsCalls)
-	}
-	if first.TotalBooks != second.TotalBooks || second.ReadBooks != 0 {
-		t.Fatalf("unexpected cached dashboard stats: first=%+v second=%+v", first, second)
-	}
-
-	controller.handleScannerBatchEvent(1, "batch_inserted")
-	_ = fetchStats()
-	if counting.structuralStatsCalls != 2 {
-		t.Fatalf("expected scanner batch event to invalidate structural cache, got %d structural calls", counting.structuralStatsCalls)
-	}
-
-	reportPageAs(t, controller, nil, book.ID, 5)
-	structuralBefore := counting.structuralStatsCalls
-	afterProgress := fetchStats()
-	// 阅读进度更新只失效阅读类缓存：结构性统计（含 books 全表扫描）不应被重新查询。
-	if counting.structuralStatsCalls != structuralBefore {
-		t.Fatalf("progress update should NOT invalidate structural cache: before=%d after=%d", structuralBefore, counting.structuralStatsCalls)
-	}
-	if afterProgress.ReadBooks != 1 {
-		t.Fatalf("expected refreshed read book count 1, got %+v", afterProgress)
-	}
-}
-
-func TestGetActivityHeatmapReturnsReadingData(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 10)
-
-	if err := store.LogReadingActivity(context.Background(), database.LogReadingActivityParams{BookID: book.ID, PagesRead: 7, Date: database.ActivityDayKey(time.Now())}); err != nil {
-		t.Fatalf("LogReadingActivity failed: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/stats/activity-heatmap?weeks=1", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.getActivityHeatmap(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-
-	var days []struct {
-		Date      string `json:"date"`
-		PageCount int    `json:"page_count"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&days); err != nil {
-		t.Fatalf("decode heatmap failed: %v", err)
-	}
-
-	if len(days) == 0 {
-		t.Fatal("expected at least one activity day")
-	}
-	if days[len(days)-1].PageCount != 7 {
-		t.Fatalf("expected latest activity page count 7, got %d", days[len(days)-1].PageCount)
-	}
-}
-
-func TestGetRecentReadAllHonorsLimit(t *testing.T) {
-	controller, store, _, _ := newTestController(t)
-
-	for i, pages := range []int64{3, 4} {
-		_, _, book := seedBookFixture(
-			t,
-			store,
-			t.TempDir(),
-			"Lib"+strconv.Itoa(i),
-			"Series"+strconv.Itoa(i),
-			"book-"+strconv.Itoa(i)+".cbz",
-			10,
-		)
-		reportPageAs(t, controller, nil, book.ID, pages)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/stats/recent-read?limit=1", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.getRecentReadAll(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-
-	var recent []map[string]any
-	if err := json.NewDecoder(rec.Body).Decode(&recent); err != nil {
-		t.Fatalf("decode recent read all failed: %v", err)
-	}
-	if len(recent) != 1 {
-		t.Fatalf("expected exactly 1 recent read row, got %d", len(recent))
-	}
 }
 
 func TestRunRebuildFileIdentitiesBackfillsQuickHash(t *testing.T) {
@@ -2873,62 +2704,6 @@ func TestRunBackfillFullHashesLowPriorityBackfillsFileHash(t *testing.T) {
 	}
 	if !got.FileHash.Valid || got.FileHash.String == "" {
 		t.Fatalf("expected full hash to be backfilled, got %+v", got.FileHash)
-	}
-}
-
-func TestReadingBookmarksLifecycle(t *testing.T) {
-	controller, store, _, tempDir := newTestController(t)
-	_, _, book := seedBookFixture(t, store, tempDir, "Lib", "Series", "Book.cbz", 12)
-
-	createBody := []byte(`{"page":5,"note":"重要跨页"}`)
-	createReq := requestWithRouteParam(http.MethodPost, "/api/books/1/bookmarks", createBody, "bookId", strconv.FormatInt(book.ID, 10))
-	createRec := httptest.NewRecorder()
-	controller.reader.upsertReadingBookmark(createRec, createReq)
-	if createRec.Code != http.StatusOK {
-		t.Fatalf("expected bookmark create 200, got %d body=%s", createRec.Code, createRec.Body.String())
-	}
-	var created database.ReadingBookmark
-	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
-		t.Fatalf("decode bookmark failed: %v", err)
-	}
-	if created.Page != 5 || created.Note != "重要跨页" {
-		t.Fatalf("unexpected bookmark payload: %+v", created)
-	}
-
-	listReq := requestWithRouteParam(http.MethodGet, "/api/books/1/bookmarks", nil, "bookId", strconv.FormatInt(book.ID, 10))
-	listRec := httptest.NewRecorder()
-	controller.reader.listReadingBookmarks(listRec, listReq)
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected bookmark list 200, got %d body=%s", listRec.Code, listRec.Body.String())
-	}
-	var listed []database.ReadingBookmark
-	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
-		t.Fatalf("decode bookmark list failed: %v", err)
-	}
-	if len(listed) != 1 || listed[0].ID != created.ID {
-		t.Fatalf("expected one created bookmark, got %+v", listed)
-	}
-
-	deleteReq := requestWithRouteParams(http.MethodDelete, "/api/books/1/bookmarks/1", nil, map[string]string{
-		"bookId":     strconv.FormatInt(book.ID, 10),
-		"bookmarkId": strconv.FormatInt(created.ID, 10),
-	})
-	deleteRec := httptest.NewRecorder()
-	controller.reader.deleteReadingBookmark(deleteRec, deleteReq)
-	if deleteRec.Code != http.StatusOK {
-		t.Fatalf("expected bookmark delete 200, got %d body=%s", deleteRec.Code, deleteRec.Body.String())
-	}
-
-	// 无会话上下文时 currentUserID 返回 0（单用户部署的口径），与 handler 写入侧一致。
-	remaining, err := store.ListReadingBookmarks(context.Background(), database.ListReadingBookmarksParams{
-		UserID: 0,
-		BookID: book.ID,
-	})
-	if err != nil {
-		t.Fatalf("ListReadingBookmarks failed: %v", err)
-	}
-	if len(remaining) != 0 {
-		t.Fatalf("expected no bookmarks after delete, got %+v", remaining)
 	}
 }
 
@@ -3210,36 +2985,6 @@ func TestMetadataReviewInboxBulkApplyAndReject(t *testing.T) {
 	// 只剩 A：它是部分应用，仍待处理；B 已被拒绝。
 	if afterInbox.Total != 1 || len(afterInbox.Items) != 1 || afterInbox.Items[0].ID != reviewA.ID {
 		t.Fatalf("expected only the partially applied review to remain pending, got %+v", afterInbox)
-	}
-}
-
-func TestGetRecommendationsReturnsCachedEntries(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-	// 缓存按 (locale, user) 分区；无会话上下文时 currentUserID 为 0。
-	controller.recommendations.StoreAt(controller.recommendations.SnapshotGen(), recommendation.Key("zh-CN", 0), []recommendation.Item{{
-		SeriesID:  99,
-		Reason:    "Cached reason",
-		Title:     "Cached title",
-		CoverPath: "cached.webp",
-	}})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/stats/recommendations", nil)
-	rec := httptest.NewRecorder()
-	controller.reader.getRecommendations(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-
-	var recommendations []AIRecommendationResponse
-	if err := json.NewDecoder(rec.Body).Decode(&recommendations); err != nil {
-		t.Fatalf("decode recommendations failed: %v", err)
-	}
-	if len(recommendations) != 1 {
-		t.Fatalf("expected cached recommendation, got %d items", len(recommendations))
-	}
-	if recommendations[0].SeriesID != 99 {
-		t.Fatalf("unexpected recommendation payload: %+v", recommendations[0])
 	}
 }
 

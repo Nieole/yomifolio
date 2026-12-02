@@ -14,9 +14,11 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as enUS } from '../../i18n/locales/en-US';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { fetchStub } from '../../test/fetchStub';
+import { collectionView, franchiseState, smartCollectionView, smartFilter } from '../../test/fixtures';
+import type { SmartFilter } from '../../api/generated';
 import Collections from './index';
 import { SmartFilterChips } from './SmartFilterChips';
-import { SMART_SORT_FIELDS, type SmartFilter, type TFunc } from './types';
+import { SMART_SORT_FIELDS, type TFunc } from './types';
 
 // 用词条表直接拼出 t：与 LocaleProvider 同样「缺 key 就回退成 key」，缺词条会原样暴露在断言里。
 function catalogT(messages: Record<string, string>): TFunc {
@@ -25,24 +27,7 @@ function catalogT(messages: Record<string, string>): TFunc {
 
 const zh = catalogT(zhCN);
 
-const BASE_FILTER: SmartFilter = {
-  id: 7,
-  library_id: 1,
-  name: '书架',
-  activeTag: null,
-  activeAuthor: null,
-  activeStatus: null,
-  activeLetter: null,
-  readState: null,
-  minRating: null,
-  maxRating: null,
-  minProgress: null,
-  maxProgress: null,
-  addedWithinDays: null,
-  sortByField: 'name',
-  sortDir: 'asc',
-  pageSize: 30,
-};
+const BASE_FILTER = smartFilter(7, { name: '书架' });
 
 function renderChips(filter: Partial<SmartFilter>, t: TFunc = zh) {
   return render(<SmartFilterChips filter={{ ...BASE_FILTER, ...filter }} t={t} />).container;
@@ -127,35 +112,13 @@ describe('SmartFilterChips 的空态与折叠', () => {
   });
 });
 
-const MANUAL_VIEW = {
-  view_id: 'collection:3',
-  numeric_id: 3,
-  kind: 'collection',
-  name: '手工精选',
-  description: '',
-  series_count: 1,
-  source_type: 'manual',
-  sort_order: 0,
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z',
-};
+const MANUAL_VIEW = collectionView(3, { name: '手工精选', series_count: 1 });
 
 // 与后端 /api/collection-views 实际返回的形状一致：智能书架的筛选条件挂在 smart_filter 下。
-const SMART_VIEW = {
-  view_id: 'smart:7',
-  numeric_id: 7,
-  kind: 'smart',
-  name: '高分动作在读',
-  description: 'tag=Action    read=reading rating>=8.0',
-  library_id: 1,
-  library_name: 'Library A',
-  series_count: 2,
-  source_type: 'smart_filter',
-  sort_order: 0,
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z',
-  smart_filter: { ...BASE_FILTER, id: 7, name: '高分动作在读', activeTag: 'Action', readState: 'reading', minRating: 8 },
-};
+const SMART_VIEW = smartCollectionView(
+  smartFilter(7, { name: '高分动作在读', activeTag: 'Action', readState: 'reading', minRating: 8 }),
+  { description: 'tag=Action    read=reading rating>=8.0', library_name: 'Library A', series_count: 2 },
+);
 
 async function renderCollectionsPage() {
   const status = {
@@ -167,7 +130,7 @@ async function renderCollectionsPage() {
   fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])
-    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' });
+    .on('GET', '/api/franchise-state', franchiseState());
   render(
     <BrowserRouter>
       <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>

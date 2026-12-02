@@ -12,60 +12,23 @@ import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { fetchStub, responseHandled, type FetchStub } from '../../test/fetchStub';
+import { collectionSeriesItem, collectionView, franchiseState, seriesListItem, smartCollectionPage, smartCollectionView, smartFilter } from '../../test/fixtures';
 import Collections from './index';
 
 const SMART_TOTAL = 42;
 const SMART_PAGE_SIZE = 30;
 const MANUAL_TOTAL = 4;
 
-const SMART_VIEW = {
-  view_id: 'smart:7',
-  kind: 'smart',
-  id: 7,
-  numeric_id: 7,
-  name: '高分未读',
-  description: '',
-  series_count: SMART_TOTAL,
-  source_type: 'smart_filter',
-  created_at: '2026-01-01T00:00:00Z',
-};
-
-const MANUAL_VIEW = {
-  view_id: 'collection:3',
-  kind: 'collection',
-  id: 3,
-  numeric_id: 3,
-  name: '手工精选',
-  description: '',
-  series_count: MANUAL_TOTAL,
-  source_type: 'manual',
-  created_at: '2026-01-01T00:00:00Z',
-};
-
-const SMART_FILTER = {
-  id: 7,
-  name: '高分未读',
-  sortByField: 'name',
-  sortDir: 'asc',
-  pageSize: SMART_PAGE_SIZE,
-};
+const SMART_FILTER = smartFilter(7, { name: '高分未读', pageSize: SMART_PAGE_SIZE });
+const SMART_VIEW = smartCollectionView(SMART_FILTER, { series_count: SMART_TOTAL });
+const MANUAL_VIEW = collectionView(3, { name: '手工精选', series_count: MANUAL_TOTAL });
 
 function smartItem(index: number) {
-  return {
-    id: 1000 + index,
-    name: `智能系列 ${index}`,
-    cover_path: { String: '', Valid: false },
-    actual_book_count: 1,
-  };
+  return seriesListItem(1000 + index, { name: `智能系列 ${index}`, book_count: 1 });
 }
 
 function manualItem(index: number) {
-  return {
-    series_id: 2000 + index,
-    series_name: `手工系列 ${index}`,
-    cover_path: { String: '', Valid: false },
-    book_count: 1,
-  };
+  return collectionSeriesItem(2000 + index, { series_name: `手工系列 ${index}` });
 }
 
 let stub: FetchStub;
@@ -80,7 +43,7 @@ function smartPage(params: URLSearchParams) {
   for (let i = offset; i < Math.min(offset + limit, SMART_TOTAL); i++) {
     items.push(smartItem(i));
   }
-  return { items, total: SMART_TOTAL, limit, offset, filter: SMART_FILTER, kind: 'smart', view_id: 'smart:7', view_name: '高分未读' };
+  return smartCollectionPage(SMART_FILTER, items, { total: SMART_TOTAL, limit, offset });
 }
 
 // 合集页的管理动作按 isAdmin 决定渲不渲染，本文件守的不是权限，故一律以管理员登录。
@@ -97,7 +60,7 @@ function mockApi() {
   stub = fetchStub()
     .on('GET', '/api/auth/status', ADMIN_STATUS)
     .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])
-    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' })
+    .on('GET', '/api/franchise-state', franchiseState())
     .on('GET', '/api/collection-views/smart/7/series', (req) => {
       const payload = smartPage(req.query);
       if (!holdSmart) return payload;

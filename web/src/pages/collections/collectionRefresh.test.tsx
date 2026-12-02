@@ -2,16 +2,18 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { fetchStub } from '../../test/fetchStub';
+import { seriesListItem, smartCollectionPage, smartCollectionView, smartFilter } from '../../test/fixtures';
 import { useCollectionSeries } from './useCollectionSeries';
-import type { Collection } from './types';
+const SHELF = smartFilter(1, { name: 'Smart shelf', pageSize: 2 });
 afterEach(() => { cleanup(); });
 it('refreshes the loaded smart shelf without changing its continuation page size', async () => {
   const stub = fetchStub().on('GET', '/api/collection-views/smart/1/series', req => {
     const limit = Number(req.query.get('limit') ?? 2); const offset = Number(req.query.get('offset') ?? 0);
-    return { items: Array.from({ length: 5 }, (_, index) => ({ id: index + 1, name: `Series ${index + 1}`, actual_book_count: 1 })).slice(offset, offset + limit), total: 5, limit };
+    const items = Array.from({ length: 5 }, (_, index) => seriesListItem(index + 1, { name: `Series ${index + 1}`, book_count: 1 })).slice(offset, offset + limit);
+    return smartCollectionPage(SHELF, items, { total: 5, limit, offset });
   });
   const requests = () => stub.requests('GET', '/api/collection-views/smart/1/series').map(req => Object.fromEntries(req.query));
-  const collection: Collection = { id: 1, numeric_id: 1, view_id: 'smart:1', kind: 'smart', name: 'Smart shelf', description: '', series_count: 5, source_type: 'smart', created_at: '' };
+  const collection = smartCollectionView(SHELF, { series_count: 5 });
   const onFilter = () => {};
   const view = renderHook(() => useCollectionSeries(onFilter));
   act(() => view.result.current.open(collection));

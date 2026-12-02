@@ -1,5 +1,5 @@
 import { Bookmark, Loader2, Trash2 } from 'lucide-react';
-import type { ReadingBookmark } from './types';
+import type { ReadingBookmark } from '../../api/generated';
 
 type Translate = (key: string, params?: Record<string, string | number | boolean | null | undefined>) => string;
 
