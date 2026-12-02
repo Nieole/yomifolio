@@ -7,9 +7,9 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled } from '../../test/fetchStub';
 import type { SeriesIdentification } from '../../api/generated';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -204,14 +204,14 @@ describe('SeriesIdentificationPanel', () => {
       .on('GET', '/api/identification/series/8', other);
     const view = renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: '设为已审定' }));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await waitFor(() => expect(stub.requests('PUT', '/api/identification/series/7/owner-review')).toHaveLength(1));
 
     view.rerender({ seriesId: 8 });
     expect(stub.requests('GET', '/api/identification/series/8')).toHaveLength(1);
     await screen.findByText(zhCN['series.identification.status.unprocessed']);
     await act(async () => {
       decision.resolve(REVIEWED);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(stub.requests('PUT', '/api/identification/series/7/owner-review')[0]);
     });
 
     expect(screen.getByTestId('identification-status').textContent).toBe(zhCN['series.identification.status.unprocessed']);

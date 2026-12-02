@@ -174,6 +174,7 @@ describe('fetchStub response reads', () => {
     // 调用处拿到响应后隔一个定时器才读，读完再经几步微任务落地：只看「应答到了」的等法会早退。
     void fetch('/api/x', withLocale())
       .then(async (res) => {
+        // eslint-disable-next-line no-restricted-syntax -- 本用例要的就是隔一个定时器才读响应的调用处。
         await new Promise((resolve) => setTimeout(resolve, 5));
         steps.push('reading');
         return res.json();
@@ -379,6 +380,7 @@ describe('fetchStub failure modes', () => {
     let settled = false;
 
     const pending = fetch('/api/search?q=a', withLocale({ signal: controller.signal })).finally(() => { settled = true; });
+    // eslint-disable-next-line no-restricted-syntax -- 挂住的请求没有结局可等，让出一轮宏任务看它仍未兑现。
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(settled).toBe(false);
 

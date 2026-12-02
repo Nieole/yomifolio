@@ -15,6 +15,8 @@
 - **负向断言先等那件事真被处理过。** 断言「迟到的响应被丢弃」「没有再发请求」这类看不到变化的结果，先等
   对应的响应被调用处读完、处理完（`fetchStub` 的 `responseHandled`）再断言；否则断言跑在响应到达之前，
   代码坏了也是绿的。
+  前端测试里 `new Promise(r => setTimeout(r, n))` 由 eslint 拦下；豁免的那一行要在 `--` 后写明在等什么，
+  评审核对这个理由站不站得住。
 - **前端等待的期限只留给要等的那件事。** `findBy*` 与 `waitFor` 默认只等 1 秒，机器一忙，同一段时间里的冷
   开销就能耗光它：懒加载的模块在 `beforeAll` 里先 `import` 好；词条经 `LocaleProvider` 的 `initialMessages`
   同步传入；会揭示懒加载内容的首次渲染放进 `await act(async () => { render(…) })`，React 在 `act` 外揭示

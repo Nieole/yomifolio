@@ -12,7 +12,7 @@ import { act, renderHook } from '@testing-library/react';
 
 import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 
-import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub } from '../../../test/fetchStub';
 import type { SeriesContextResponse } from '../../../api/generated';
 import { seriesContext } from '../../../test/fixtures';
 import { refusal } from '../../../test/libraryFixtures';
@@ -54,6 +54,7 @@ function saves(): Record<string, unknown>[] {
 /** 等所有已解决的取数落到状态上。 */
 async function flush() {
   await act(async () => {
+    // eslint-disable-next-line no-restricted-syntax -- 桩同步应答，读响应与落状态都在这一轮宏任务内完成。
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
@@ -198,7 +199,7 @@ describe('useSeriesEdit 候选取数的生命周期', () => {
     expect(reads.map((req) => req.signal?.aborted)).toEqual([true, true]);
     await act(async () => {
       lateTags.resolve([{ id: 90, name: '全库标签' }]);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(reads[0]);
     });
     expect(result.current.edit.allTags).toEqual([]);
   });

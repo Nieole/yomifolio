@@ -17,6 +17,10 @@ import (
 	"yomifolio/internal/database"
 )
 
+// databasePkg is the package of the database rows a view must not carry (internal/api/SPEC.md); its
+// named string types, such as the shelf's sort fields, are values and stay unions.
+var databasePkg = reflect.TypeOf(database.SeriesSortField("")).PkgPath()
+
 // pushContracts are the contracts that reach the browser without a route: the run push payload
 // and the refresh frame's scope.
 var pushContracts = []reflect.Type{
@@ -356,6 +360,10 @@ func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type, indent string) 
 		}
 		if t.PkgPath() == "database/sql" {
 			g.fail("%s is a database row type; a view carries a pointer, which answers null", full)
+			return ""
+		}
+		if t.PkgPath() == databasePkg {
+			g.fail("%s is a database row; a view declares its own fields beside its family", full)
 			return ""
 		}
 		if t.Name() == "" {

@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { fetchStub, jsonResponse, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub, type StubHandler, type StubRequest } from '../../../test/fetchStub';
 import { refusal } from '../../../test/libraryFixtures';
 import type { ScrapeCandidates, SeriesListItem, SeriesMetadata, SeriesView, TagView } from '../../../api/generated';
 import { scrapeCandidates, scrapeResult, seriesListItem, seriesMetadata, seriesView } from '../../../test/fixtures';
@@ -46,6 +46,7 @@ function bodyFor(url: string): SeriesView | TagView[] | ScrapeCandidates {
 // 每个 GET 都挂起，由用例决定哪个系列的响应先到——这就是本文件要复现的那个顺序。
 interface PendingRequest {
   url: string;
+  req: StubRequest;
   settle: () => void;
 }
 
@@ -62,7 +63,7 @@ function onSeriesReads(reply: StubHandler) {
 
 function mockGet() {
   onSeriesReads((req) => new Promise((resolve) => {
-    pending.push({ url: req.path, settle: () => resolve(bodyFor(req.path)) });
+    pending.push({ url: req.path, req, settle: () => resolve(bodyFor(req.path)) });
   }));
 }
 
@@ -73,7 +74,7 @@ async function deliver(seriesId: number) {
   pending = pending.filter((p) => !matcher.test(p.url));
   await act(async () => {
     hits.forEach((p) => p.settle());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all(hits.map((p) => responseHandled(p.req)));
   });
 }
 

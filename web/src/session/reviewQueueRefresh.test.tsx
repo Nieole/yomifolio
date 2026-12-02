@@ -21,6 +21,7 @@ class Source {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 function push(frame: string) { act(() => Source.current.onmessage?.({ data: frame })); }
+// eslint-disable-next-line no-restricted-syntax -- 断言「没有重取」时没有请求可等，等的就是发请求的那一轮宏任务。
 async function settle() { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); }
 
 // Frames of changes that leave the pending queues as they were: a library save or scan, a metadata

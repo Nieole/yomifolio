@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fetchStub, hang, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, responseHandled, type FetchStub } from '../../test/fetchStub';
 import { useLibraryManagement } from './useLibraryManagement';
 
 const { toast, invalidate } = vi.hoisted(() => ({toast:vi.fn(),invalidate:vi.fn()}));
@@ -74,8 +74,7 @@ it('shows only the latest directory when an earlier listing answers late',async(
  await waitFor(()=>expect(result.current.browseCurrent).toBe('/fast'));
  const [late]=stub.requests('GET','/api/browse-dirs');
  expect(late.signal?.aborted).toBe(true);
- slow.resolve({current:'/slow',parent:'/',dirs:[],drives:[]});
- await act(async()=>{ await new Promise(resolve=>setTimeout(resolve,0)); });
+ await act(async()=>{ slow.resolve({current:'/slow',parent:'/',dirs:[],drives:[]}); await responseHandled(late); });
  expect(result.current.browseCurrent).toBe('/fast');
 });
 

@@ -167,6 +167,7 @@ describe('useSeriesContext 快速切换系列', () => {
     await act(async () => {
       // 不等 save 跑完：破了的话它会停在 PUT 之后的 reload 上，而此时 PUT 已经发出去了。
       void result.current.edit.save();
+      // eslint-disable-next-line no-restricted-syntax -- 等 save 发出 PUT 的那一轮宏任务；它没有可等的结局。
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(stub.requests('PUT', /^\/api\/series\/info\//)).toHaveLength(0);

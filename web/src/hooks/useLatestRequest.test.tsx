@@ -144,8 +144,9 @@ describe('useLatestRequest 有效期', () => {
     const { request, invalidate } = result.current;
     const offline = Promise.withResolvers<void>();
 
+    let running!: Promise<unknown>;
     act(() => {
-      void request.run(async (signal) => {
+      running = request.run(async (signal) => {
         const name = await getItem(1, signal);
         await offline.promise; // 响应已到，load 还在等一步不认 signal 的活（比如写离线存储）
         return name;
@@ -156,7 +157,7 @@ describe('useLatestRequest 有效期', () => {
     rerender();
     await act(async () => {
       offline.resolve();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await running;
     });
 
     expect(toast).not.toHaveBeenCalled();
@@ -195,8 +196,9 @@ describe('useLatestRequest 有效期', () => {
     const offline = Promise.withResolvers<void>();
     let loadSignal: AbortSignal | undefined;
 
+    let running!: Promise<unknown>;
     act(() => {
-      void request.run(async (signal) => {
+      running = request.run(async (signal) => {
         loadSignal = signal;
         const name = await getItem(1, signal);
         await offline.promise;
@@ -209,7 +211,7 @@ describe('useLatestRequest 有效期', () => {
     expect(loadSignal?.aborted).toBe(true);
     await act(async () => {
       offline.resolve();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await running;
     });
 
     expect(toast).not.toHaveBeenCalled();
@@ -332,6 +334,7 @@ function renderSeriesItem(seriesId: string) {
 
 /** 让出一轮宏任务：一次本该发生的重取此时已经发出。 */
 async function settle() {
+  // eslint-disable-next-line no-restricted-syntax -- 断言「没有重取」时没有请求可等，等的就是发请求的那一轮宏任务。
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 

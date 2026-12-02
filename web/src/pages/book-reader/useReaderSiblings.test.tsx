@@ -10,7 +10,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled, type FetchStub } from '../../test/fetchStub';
 import { bookView, seriesContext, volumeSummary } from '../../test/fixtures';
 import { useReaderSiblings } from './useReaderSiblings';
 
@@ -212,7 +212,7 @@ describe('换书时的在途请求', () => {
     expect(old.map((req) => req.signal?.aborted)).toEqual([true, true, true]);
     await act(async () => {
       latePrev.resolve(book(1, '第 1 话'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await responseHandled(old[0]);
     });
     expect(result.current.prev).toBeNull();
   });

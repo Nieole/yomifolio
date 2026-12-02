@@ -14,7 +14,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ApplicationSessionProvider } from '../session/ApplicationSessionProvider';
-import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled, type FetchStub } from '../test/fetchStub';
 import BackgroundTasks from './BackgroundTasks';
 import Logs from './Logs';
 
@@ -130,8 +130,9 @@ describe('任务中心的搜索框', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(screen.getByText('最新的 scan 结果')).toBeTruthy());
 
+    const [sca] = stub.requests('GET', '/api/system/tasks/summary').filter((req) => req.query.get('q') === 'sca');
     releaseSca!();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await responseHandled(sca);
     expect(screen.queryByText('过期的 sca 结果')).toBeNull();
     expect(screen.getByText('最新的 scan 结果')).toBeTruthy();
   });

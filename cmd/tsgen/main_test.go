@@ -8,6 +8,7 @@ import (
 
 	"yomifolio/cmd/tsgen/internal/fixture"
 	"yomifolio/internal/api"
+	"yomifolio/internal/database"
 )
 
 func typesOf(values ...any) []reflect.Type {
@@ -191,6 +192,26 @@ func TestSQLNullFieldsAreRefused(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "sql.NullString") {
 		t.Fatalf("generate = %v, want it to refuse the sql.NullString field", err)
 	}
+}
+
+func TestDatabaseRowsInAViewAreRefused(t *testing.T) {
+	type View struct {
+		Library database.Library `json:"library"`
+	}
+
+	_, err := generate(typesOf(View{}), nil, nil)
+
+	if err == nil || !strings.Contains(err.Error(), "internal/database.Library") {
+		t.Fatalf("generate = %v, want it to refuse the database.Library field", err)
+	}
+}
+
+func TestStringTypesFromTheDatabasePackageStayUnions(t *testing.T) {
+	type View struct {
+		Sort database.SeriesSortField `json:"sort"`
+	}
+
+	assertContains(t, mustGenerate(t, typesOf(View{}), nil), "sort: SeriesSortField;")
 }
 
 func TestRefusalCodesBecomeAUnionAndTheirDetailsAreKeyedByCode(t *testing.T) {
