@@ -46,8 +46,8 @@ func (c *providerHTTP) mountMetadataSources(r chi.Router) {
 // mountSeriesScrape serves scraping one series inside the shared /api/series subrouter.
 func (c *providerHTTP) mountSeriesScrape(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/{seriesId}/scrape-search", http.StatusOK, seriesEditRefusals, c.scrapeSearchMetadata)
-	jsonBodyRoute(r, http.MethodPost, "/{seriesId}/scrape", http.StatusCreated, seriesEditRefusals, c.scrapeSeriesMetadata, optionalBody)
-	jsonBodyRoute(r, http.MethodPost, "/{seriesId}/scrape-apply", http.StatusCreated, seriesEditRefusals, c.applyScrapedMetadata)
+	jsonBodyRoute(r, http.MethodPost, "/{seriesId}/scrape", http.StatusOK, seriesEditRefusals, c.scrapeSeriesMetadata, optionalBody)
+	jsonBodyRoute(r, http.MethodPost, "/{seriesId}/scrape-apply", http.StatusOK, seriesEditRefusals, c.applyScrapedMetadata)
 }
 
 // MetadataProvider is a source a scrape can ask: the configured catalogue sources, then the LLM.
@@ -117,11 +117,26 @@ func (c *providerHTTP) searchMetadata(r *http.Request) (MetadataMatch, error) {
 	}, nil
 }
 
-// metadataSourceFailure logs why a source failed and answers the refusal that names the failure
-// without the source's own words.
+// metadataSourceFailures are the refusals of a failed metadata source by metadata.SourceFailure; a
+// failure it does not list is errMetadataSourceFailed.
+var metadataSourceFailures = map[metadata.SourceFailure]error{
+	metadata.SourceFailureAuth:          errMetadataSourceAuthFailed,
+	metadata.SourceFailureModelNotFound: errMetadataSourceModelNotFound,
+	metadata.SourceFailureUnreachable:   errMetadataSourceUnreachable,
+	metadata.SourceFailureRateLimited:   errMetadataSourceRateLimited,
+	metadata.SourceFailureUpstream:      errMetadataSourceUpstreamError,
+}
+
+// metadataSourceFailure logs why a source failed and answers the refusal that names the kind of
+// failure without the source's own words.
 func metadataSourceFailure(ctx context.Context, provider string, err error) error {
-	slog.WarnContext(ctx, "metadata source failed", "provider", provider, "error", err)
-	return fmt.Errorf("%w: %s: %w", errMetadataSourceFailed, provider, err)
+	failure := metadata.SourceFailureOf(err)
+	slog.WarnContext(ctx, "metadata source failed", "provider", provider, "failure", failure, "error", err)
+	refused, ok := metadataSourceFailures[failure]
+	if !ok {
+		refused = errMetadataSourceFailed
+	}
+	return fmt.Errorf("%w: %s", refused, provider)
 }
 
 // ScrapeCandidates is a page of a source's candidates for a series, with the page the source was

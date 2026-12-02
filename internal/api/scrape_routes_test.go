@@ -7,9 +7,12 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -102,15 +105,79 @@ func TestAMetadataLookupSaysWhetherTheSourceFoundTheTitle(t *testing.T) {
 	}
 }
 
-func TestAMetadataLookupIsRefusedWithoutAQueryOrWhenTheSourceFails(t *testing.T) {
-	c, admin, _ := scrapeRoutes(t)
-	source := &controlledSource{err: errors.New("upstream said 503 at https://internal.example/secret")}
-	c.useSource(source)
-
+func TestAMetadataLookupIsRefusedWithoutAQuery(t *testing.T) {
+	_, admin, _ := scrapeRoutes(t)
 	admin.refused(http.MethodGet, "/api/metadata/search", nil, http.StatusBadRequest, "invalid_query")
-	failed := admin.refused(http.MethodGet, "/api/metadata/search?q=Alpha", nil, http.StatusInternalServerError, "metadata_source_failed")
-	if failed.ZH == failed.EN || strings.Contains(failed.ZH+failed.EN, "internal.example") {
-		t.Fatalf("source failure says zh=%q en=%q; want the localized text, never the source's own error", failed.ZH, failed.EN)
+}
+
+// TestAFailingSourceSaysWhyWithoutItsOwnWords: each way a source fails has its code and both
+// languages; what the source itself said stays in the server log.
+func TestAFailingSourceSaysWhyWithoutItsOwnWords(t *testing.T) {
+	const secret = "kaboom at https://internal.example/?api_key=sk-secret"
+	for _, tc := range []struct {
+		name   string
+		err    error
+		code   string
+		zh, en string
+	}{
+		{
+			name: "the source refuses the key", err: &metadata.StatusError{Provider: "comicvine", Status: http.StatusUnauthorized, Body: secret},
+			code: "metadata_source_auth_failed",
+			zh:   "元数据来源拒绝了凭据，或这个来源需要的凭据还没配置：请检查设置里这个来源的密钥。",
+			en:   "The metadata source rejected the credentials, or the credentials it needs are not configured: check this source's key in the settings.",
+		},
+		{
+			name: "the source wants a credential nobody set", err: fmt.Errorf("myanimelist: client id %w", metadata.ErrCredentialsMissing),
+			code: "metadata_source_auth_failed",
+			zh:   "元数据来源拒绝了凭据，或这个来源需要的凭据还没配置：请检查设置里这个来源的密钥。",
+			en:   "The metadata source rejected the credentials, or the credentials it needs are not configured: check this source's key in the settings.",
+		},
+		{
+			name: "nothing answers", err: fmt.Errorf("bangumi: request failed: %w", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}),
+			code: "metadata_source_unreachable",
+			zh:   "连不上元数据来源，或等它答复超时：请检查服务器的网络，稍后重试。",
+			en:   "Could not reach the metadata source, or it did not answer in time: check the server's network and try again later.",
+		},
+		{
+			name: "the source throttles", err: &metadata.StatusError{Provider: "anilist", Status: http.StatusTooManyRequests, Body: secret},
+			code: "metadata_source_rate_limited",
+			zh:   "元数据来源限制了请求频率：请过一会再试。",
+			en:   "The metadata source is limiting how often it may be asked: try again in a while.",
+		},
+		{
+			name: "the source answers an error", err: &metadata.StatusError{Provider: "mangadex", Status: http.StatusBadGateway, Body: secret},
+			code: "metadata_source_upstream_error",
+			zh:   "元数据来源答复了错误或读不懂的内容：请稍后重试，或换一个来源，详情记在服务端日志里。",
+			en:   "The metadata source answered with an error or something unreadable: try again later or pick another source. The server log has the details.",
+		},
+		{
+			name: "the model is missing", err: &metadata.StatusError{Provider: "ollama", Status: http.StatusNotFound, Body: `model "fake" not found, ` + secret},
+			code: "metadata_source_model_not_found",
+			zh:   "LLM 服务上找不到设置的模型：请检查设置里的模型名；用 Ollama 时要先拉取模型。",
+			en:   "The LLM service has no such model: check the model name in the settings; with Ollama, pull the model first.",
+		},
+		{
+			name: "it fails some other way", err: errors.New(secret),
+			code: "metadata_source_failed",
+			zh:   "元数据来源没有正常应答，请稍后重试或换一个来源，原因记在服务端日志里。",
+			en:   "The metadata source did not answer properly. Try again later or pick another source; the server log has the reason.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, admin, series := scrapeRoutes(t)
+			c.useSource(&controlledSource{err: tc.err})
+
+			for _, path := range []string{"/api/metadata/search?q=Alpha", seriesPath(series.ID, "/scrape-search")} {
+				answer := admin.refused(http.MethodGet, path, nil, http.StatusInternalServerError, tc.code)
+				if answer.ZH != tc.zh || answer.EN != tc.en {
+					t.Fatalf("%s %s reads %q / %q", path, tc.code, answer.ZH, answer.EN)
+				}
+				if body := fmt.Sprint(answer.Body); strings.Contains(body, "kaboom") || strings.Contains(body, "sk-secret") {
+					t.Fatalf("%s carries the source's own words: %s", path, body)
+				}
+			}
+			admin.refused(http.MethodPost, seriesPath(series.ID, "/scrape"), nil, http.StatusInternalServerError, tc.code)
+		})
 	}
 }
 
@@ -161,7 +228,7 @@ func sourceEntry() *metadata.SeriesMetadata {
 // applyScrape posts entry to scrape-apply for series; query is appended after provider=bangumi.
 func applyScrape(admin *routeSession, seriesID int64, entry *metadata.SeriesMetadata, query string) ScrapeResult {
 	var out ScrapeResult
-	admin.call(http.MethodPost, seriesPath(seriesID, "/scrape-apply?provider=bangumi"+query), entry, http.StatusCreated, &out)
+	admin.call(http.MethodPost, seriesPath(seriesID, "/scrape-apply?provider=bangumi"+query), entry, http.StatusOK, &out)
 	return out
 }
 
@@ -173,7 +240,7 @@ func TestApplyingAScrapedEntryQueuesAReviewOnce(t *testing.T) {
 		t.Fatalf("first apply=%+v, want queued with its review and fields", first)
 	}
 
-	body := admin.call(http.MethodPost, seriesPath(series.ID, "/scrape-apply?provider=bangumi"), sourceEntry(), http.StatusCreated, nil)
+	body := admin.call(http.MethodPost, seriesPath(series.ID, "/scrape-apply?provider=bangumi"), sourceEntry(), http.StatusOK, nil)
 	if !strings.Contains(string(body), `"outcome":"duplicate_ignored"`) || !strings.Contains(string(body), `"review_id":null`) {
 		t.Fatalf("the same entry again answers %s, want duplicate_ignored without a review", body)
 	}
@@ -251,19 +318,19 @@ func TestScrapingASeriesAsksTheSourceForItsTitleAndQueuesWhatItFinds(t *testing.
 	c.useSource(source)
 
 	var scraped ScrapeResult
-	admin.call(http.MethodPost, seriesPath(series.ID, "/scrape"), map[string]string{"provider": "llm"}, http.StatusCreated, &scraped)
+	admin.call(http.MethodPost, seriesPath(series.ID, "/scrape"), map[string]string{"provider": "llm"}, http.StatusOK, &scraped)
 	if source.query != series.Name || scraped.Outcome != ScrapeQueued || scraped.ReviewID == nil || scraped.FieldCount == 0 {
 		t.Fatalf("scraped=%+v query=%q", scraped, source.query)
 	}
 
 	// The body is optional: the default source is asked.
-	admin.call(http.MethodPost, seriesPath(series.ID, "/scrape"), nil, http.StatusCreated, &scraped)
+	admin.call(http.MethodPost, seriesPath(series.ID, "/scrape"), nil, http.StatusOK, &scraped)
 	if scraped.Outcome != ScrapeDuplicateIgnored {
 		t.Fatalf("scraping the same entry again=%+v, want duplicate_ignored", scraped)
 	}
 
 	source.result = nil
-	admin.call(http.MethodPost, seriesPath(series.ID, "/scrape"), nil, http.StatusCreated, &scraped)
+	admin.call(http.MethodPost, seriesPath(series.ID, "/scrape"), nil, http.StatusOK, &scraped)
 	if scraped.Outcome != ScrapeNotFound || scraped.ReviewID != nil {
 		t.Fatalf("a source that found nothing=%+v, want not_found", scraped)
 	}

@@ -2848,8 +2848,8 @@ func TestApplyScrapedMetadataQueuesReviewThenAppliesExplicitly(t *testing.T) {
 	}`)
 
 	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/scrape-apply?provider=bangumi", bytes.NewReader(payload)))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
 	}
 
 	var queued ScrapeResult
@@ -3155,8 +3155,8 @@ func TestScrapeSeriesMetadataReturnsErrorForInvalidLLMEndpoint(t *testing.T) {
 	controller.config.Replace(&cfg)
 
 	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/scrape", strings.NewReader(`{"provider":"llm"}`)))
-	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"code":"metadata_source_failed"`) {
-		t.Fatalf("expected 500 metadata_source_failed, got %d body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"code":"metadata_source_unreachable"`) {
+		t.Fatalf("expected 500 metadata_source_unreachable, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

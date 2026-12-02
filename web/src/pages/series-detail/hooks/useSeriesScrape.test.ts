@@ -11,6 +11,7 @@ import { act, renderHook } from '@testing-library/react';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
 import { scrapeCandidates, scrapeResult, seriesMetadata, seriesView } from '../../../test/fixtures';
+import { refusal } from '../../../test/libraryFixtures';
 import { useSeriesScrape } from './useSeriesScrape';
 
 const SERIES = seriesView(5, { name: 'Title 1' });
@@ -178,6 +179,23 @@ describe('useSeriesScrape 搜索与刮削', () => {
     });
     expect(showToast).toHaveBeenLastCalledWith('series.toast.scrapeRejectedBefore', 'success');
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('says why the source failed, in the words the server chose for the interface language', async () => {
+    const throttled = refusal('metadata_source_rate_limited', '元数据来源限制了请求频率：请过一会再试。');
+    stub.on('POST', '/api/series/5/scrape', jsonResponse(throttled, { status: 500 }));
+    stub.on('GET', '/api/series/5/scrape-search', jsonResponse(refusal('metadata_source_unreachable', '连不上元数据来源，或等它答复超时：请检查服务器的网络，稍后重试。'), { status: 500 }));
+    const { result, showToast } = setup();
+
+    await act(async () => {
+      await result.current.handleScrape('llm');
+    });
+    expect(showToast).toHaveBeenLastCalledWith('series.toast.scrapeFailed: 元数据来源限制了请求频率：请过一会再试。', 'error');
+
+    await act(async () => {
+      await result.current.handleScrape(PLAIN_PROVIDER);
+    });
+    expect(showToast).toHaveBeenLastCalledWith('series.toast.searchFailed: 连不上元数据来源，或等它答复超时：请检查服务器的网络，稍后重试。', 'error');
   });
 
   it('shows the localized fallback when the LLM scrape never reaches the server', async () => {

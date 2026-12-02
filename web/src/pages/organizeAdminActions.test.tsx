@@ -82,7 +82,7 @@ describe('整理工作台的管理员动作', () => {
 
   it('管理员点修复：提交刮削并重取报告', async () => {
     renderOrganize(true);
-    stub.on('POST', '/api/series/7/scrape', jsonResponse(scrapeResult('queued'), { status: 201 }));
+    stub.on('POST', '/api/series/7/scrape', scrapeResult('queued'));
     fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
 
     expect(await screen.findByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeTruthy();
