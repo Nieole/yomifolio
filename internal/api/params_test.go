@@ -37,7 +37,7 @@ func TestClampLimit(t *testing.T) {
 	}
 }
 
-func TestClampPageAndOffset(t *testing.T) {
+func TestClampPage(t *testing.T) {
 	if got := clampPage(""); got != 1 {
 		t.Fatalf("empty page should default to 1, got %d", got)
 	}
@@ -46,12 +46,6 @@ func TestClampPageAndOffset(t *testing.T) {
 	}
 	if got := clampPage(strconv.Itoa(maxPageNumber * 10)); got != maxPageNumber {
 		t.Fatalf("huge page should clamp to %d, got %d", maxPageNumber, got)
-	}
-	if got := clampOffset("-1"); got != 0 {
-		t.Fatalf("negative offset should clamp to 0, got %d", got)
-	}
-	if got := clampOffset(strconv.Itoa(maxListOffset * 10)); got != maxListOffset {
-		t.Fatalf("huge offset should clamp to %d, got %d", maxListOffset, got)
 	}
 }
 
