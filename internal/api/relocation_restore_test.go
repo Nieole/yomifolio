@@ -654,7 +654,7 @@ func TestRestorationCurrentDetailsAreBoundedAndSurvivePrunedHistory(t *testing.T
 	if check.AnomalyCount != 105 || len(check.Samples) != 6 {
 		t.Fatalf("current bounded summary: %+v", check)
 	}
-	page, last := previewDetails(t, c, check.ID, "kind=anomaly&limit=99999"), previewDetails(t, c, check.ID, "kind=anomaly&offset=100&limit=100")
+	page, last := previewDetails(t, c, check.ID, "kind=anomaly&limit=100"), previewDetails(t, c, check.ID, "kind=anomaly&offset=100&limit=100")
 	if page.Total != 105 || len(page.Items) != 100 || page.Limit != 100 || last.Total != 105 || len(last.Items) != 5 {
 		t.Fatalf("bounded current pages: %+v %+v", page, last)
 	}

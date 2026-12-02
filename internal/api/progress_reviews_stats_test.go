@@ -44,68 +44,6 @@ func mkTestUser(t *testing.T, store database.Store, username, role string) datab
 	return u
 }
 
-// ---- 筛选参数解析 ----
-
-func TestParseFilterQueryHelpers(t *testing.T) {
-	readStateCases := []struct{ in, want string }{
-		{"unread", "unread"},
-		{"reading", "reading"},
-		{"completed", "completed"},
-		{"READING", "reading"},         // 归一化大小写
-		{"  Completed  ", "completed"}, // 去空白 + 归一化
-		{"", ""},                       // 空 = 不筛选
-		{"finished", ""},               // 未识别 = 不筛选
-		{"unreadx", ""},                // 近似但不匹配
-	}
-	for _, tc := range readStateCases {
-		if got := parseReadState(tc.in); got != tc.want {
-			t.Errorf("parseReadState(%q)=%q want %q", tc.in, got, tc.want)
-		}
-	}
-
-	// parseOptionalFloat：空/空白/非法 -> nil；合法（含负、零、科学计数）-> 指针值。
-	if got := parseOptionalFloat(""); got != nil {
-		t.Errorf("parseOptionalFloat(\"\") want nil got %v", *got)
-	}
-	if got := parseOptionalFloat("   "); got != nil {
-		t.Errorf("parseOptionalFloat blank want nil")
-	}
-	if got := parseOptionalFloat("abc"); got != nil {
-		t.Errorf("parseOptionalFloat(bad) want nil")
-	}
-	if got := parseOptionalFloat("3.5"); got == nil || *got != 3.5 {
-		t.Errorf("parseOptionalFloat(3.5) got %v", got)
-	}
-	if got := parseOptionalFloat(" -2 "); got == nil || *got != -2 {
-		t.Errorf("parseOptionalFloat(-2) got %v", got)
-	}
-	if got := parseOptionalFloat("0"); got == nil || *got != 0 {
-		t.Errorf("parseOptionalFloat(0) got %v", got)
-	}
-	if got := parseOptionalFloat("1e3"); got == nil || *got != 1000 {
-		t.Errorf("parseOptionalFloat(1e3) got %v", got)
-	}
-
-	// parseNonNegativeInt：空/非法/负数 -> 0；合法非负 -> 值。
-	nnCases := []struct {
-		in   string
-		want int
-	}{
-		{"", 0},
-		{"abc", 0},
-		{"-5", 0}, // 负数按不筛选处理
-		{"0", 0},
-		{"42", 42},
-		{" 7 ", 7},
-		{"3.5", 0}, // Atoi 拒绝小数
-	}
-	for _, tc := range nnCases {
-		if got := parseNonNegativeInt(tc.in); got != tc.want {
-			t.Errorf("parseNonNegativeInt(%q)=%d want %d", tc.in, got, tc.want)
-		}
-	}
-}
-
 // ---- 个人系列短评：评分区间 / 清空 / 每用户 / GET / DELETE ----
 
 func TestSeriesReviewRatingValidationAndClearOnEmpty(t *testing.T) {

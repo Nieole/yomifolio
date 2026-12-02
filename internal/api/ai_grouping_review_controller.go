@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -256,13 +255,7 @@ func aiGroupingReviewFromListRow(row database.ListAIGroupingReviewsRow) database
 // aiGroupingStatusFilter reads the status a listing keeps: one of the review statuses, or every
 // status when the query leaves it out or blank.
 func aiGroupingStatusFilter(r *http.Request) (string, error) {
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	switch AIGroupingStatus(status) {
-	case "", AIGroupingPending, AIGroupingApplied, AIGroupingRejected:
-		return status, nil
-	default:
-		return "", fmt.Errorf("%w: status %q", errInvalidQuery, status)
-	}
+	return parseQueryChoice(r, "status", string(AIGroupingPending), string(AIGroupingApplied), string(AIGroupingRejected))
 }
 
 func (c *organizationHTTP) listAIGroupingReviews(r *http.Request) (AIGroupingReviewPage, error) {

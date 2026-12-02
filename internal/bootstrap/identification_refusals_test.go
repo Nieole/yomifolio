@@ -63,10 +63,12 @@ func TestIdentificationRefusalsReadInTheInterfaceLanguage(t *testing.T) {
 	wantMessages(t, zh, en, "系列不存在。", "Series not found.")
 	zh, en = web.refused("POST", seriesPath(ids[0], "not-found"), "", http.StatusConflict, "not_pending")
 	wantMessages(t, zh, en, "这个系列已在别处处理，不再等这个决定。", "This series was handled elsewhere and no longer waits for this decision.")
-	zh, en = web.refused("GET", "/api/identification/pending?limit=51", "", http.StatusBadRequest, "invalid_awaiting")
+	web.refused("GET", "/api/identification/pending?limit=51", "", http.StatusBadRequest, "invalid_query")
+	web.refused("GET", "/api/identification/pending?category="+strings.Repeat("c", 65), "", http.StatusBadRequest, "invalid_query")
+	zh, en = web.refused("POST", seriesPath(ids[0], "identify"), `{"candidate_ids":[]}`, http.StatusBadRequest, "invalid_awaiting")
 	wantMessages(t, zh, en,
-		"参数无效：一个决定引用 1 到 5 个已知来源的证据候选，每个来源至多一个；列表的 offset 不小于 0，limit 在 0 到 50 之间。",
-		"Invalid request: a decision cites 1-5 evidence candidates of known sources, at most one per source; the list takes offset at least 0 and limit 0-50.")
+		"参数无效：一个决定引用 1 到 5 个已知来源的证据候选，每个来源至多一个。",
+		"Invalid request: a decision cites 1-5 evidence candidates of known sources, at most one per source.")
 	web.refused("POST", seriesPath(ids[0], "research"), `{"query":"!!! ---"}`, http.StatusBadRequest, "invalid_research")
 	web.refused("PUT", series+"conclusions/llm", `{"result":{"Title":"Sierra","SourceID":7}}`, http.StatusBadRequest, "not_identifiable")
 	web.refused("DELETE", series+"conclusions/bangumi", "", http.StatusNotFound, "no_conclusion")

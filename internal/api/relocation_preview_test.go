@@ -467,7 +467,7 @@ func TestRelocationPreviewBoundsLargeResultPagesAndSamples(t *testing.T) {
 	if plan.BookCount != 125 || plan.AnomalyCount != 125 || len(plan.Samples) != 6 {
 		t.Fatalf("bounded preview summary: %+v", plan)
 	}
-	page := previewDetails(t, c, plan.ID, "kind=anomaly&limit=99999")
+	page := previewDetails(t, c, plan.ID, "kind=anomaly&limit=100")
 	last := previewDetails(t, c, plan.ID, "kind=anomaly&limit=100&offset=100")
 	if page.Total != 125 || page.Limit != 100 || len(page.Items) != 100 || len(last.Items) != 25 {
 		t.Fatalf("page bounds: %+v %+v", page, last)

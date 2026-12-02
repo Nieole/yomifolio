@@ -1,7 +1,6 @@
 // 前后端契约类型的生成器：以 Go 侧的响应结构体为单一事实源，反射生成对应的 TypeScript 声明到
-// web/src/api/generated.ts。sql.Null* 复用 web/src/api/contracts.ts 的单一定义（生成文件 import 之）。
-// 生成的根来自 api.Contract() 的路由表（视图、输入、拒绝码与详情）、下面两份手工清单和登记的字面量
-// 联合；CI 会 `go run ./cmd/tsgen` 后用 git diff 校验不漂移。
+// web/src/api/generated.ts。生成的根来自 api.Contract() 的路由表（视图、输入、拒绝码与详情），加上
+// 不经路由的推送契约与事件名；CI 会 `go run ./cmd/tsgen` 后用 git diff 校验不漂移。
 
 package main
 
@@ -15,9 +14,6 @@ import (
 
 	"yomifolio/internal/api"
 	"yomifolio/internal/application"
-	"yomifolio/internal/external"
-	"yomifolio/internal/organize"
-	"yomifolio/internal/reading"
 )
 
 // pushContracts are the contracts that reach the browser without a route: the run push payload
@@ -27,37 +23,10 @@ var pushContracts = []reflect.Type{
 	reflect.TypeOf(application.Refresh{}),
 }
 
-// unmigratedTargets are the views of routes that still answer through jsonResponse by hand. A family
-// that migrates its routes to the adapter drops its views here; tsgen then reads them off the route
-// table. The list ends empty.
-var unmigratedTargets = []reflect.Type{}
-
-// unions 是登记为字符串字面量联合的具名字符串类型。联合的取值就是该类型在自己包里声明的全部常量，
-// 不另列清单；结构体字段用到登记过的类型时，生成的字段类型是这个联合而不是 string。
-var unions = []reflect.Type{
+// eventUnions are the literal unions no contract's field uses: the names of the event stream's
+// frames.
+var eventUnions = []reflect.Type{
 	reflect.TypeOf(api.ServerEventName("")),
-	reflect.TypeOf(application.RefreshArea("")),
-	reflect.TypeOf(api.LibraryRunOutcome("")),
-	reflect.TypeOf(api.ExternalTransferOutcome("")),
-	reflect.TypeOf(external.CoverageStatus("")),
-	reflect.TypeOf(api.AccountRole("")),
-	reflect.TypeOf(api.ProgressOutcome("")),
-	reflect.TypeOf(reading.SyncStatus("")),
-	reflect.TypeOf(api.SeriesRelationOutcome("")),
-	reflect.TypeOf(organize.FranchiseStatus("")),
-	reflect.TypeOf(api.AIGroupingStatus("")),
-	reflect.TypeOf(api.MetadataReviewMode("")),
-	reflect.TypeOf(api.MetadataReviewOutcome("")),
-	reflect.TypeOf(api.ScrapeOutcome("")),
-	reflect.TypeOf(organize.CollectionViewKind("")),
-}
-
-// nullTypeNames 记录 sql.Null* 到 contracts.ts 导出名的映射；用到哪些就 import 哪些。
-var nullTypeNames = map[string]string{
-	"database/sql.NullString":  "NullString",
-	"database/sql.NullInt64":   "NullInt64",
-	"database/sql.NullFloat64": "NullFloat64",
-	"database/sql.NullTime":    "NullTime",
 }
 
 func main() {
@@ -67,8 +36,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	roots = append(append(roots, pushContracts...), unmigratedTargets...)
-	out, err := generate(roots, unions, contract.Refusals)
+	out, err := generate(append(roots, pushContracts...), eventUnions, contract.Refusals)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -102,15 +70,16 @@ func routeRoots(routes []api.RouteContract) ([]reflect.Type, error) {
 }
 
 // generate 渲染整份 TypeScript 模块：roots 各生成一个接口，它们引用到的具名结构体（逐层）一并生成，
-// 不必列进 roots；unions 各生成一个字符串字面量联合；refusals 生成拒绝码联合 RefusalCode 与按 code
-// 取详情类型的 RefusalDetails。声明按名字排序输出，与传入顺序无关。
+// 不必列进 roots；字段用到的具名字符串类型在自己包里声明了常量的，生成为这组常量的字面量联合；
+// unions 是没有字段用到、也要生成联合的类型；refusals 生成拒绝码联合 RefusalCode 与按 code 取详情
+// 类型的 RefusalDetails。声明按名字排序输出，与传入顺序无关。
 func generate(roots, unions []reflect.Type, refusals []api.RefusalContract) (string, error) {
 	g := &generator{
-		owners:    map[string]reflect.Type{},
-		decls:     map[string]string{},
-		unions:    map[reflect.Type]bool{},
-		usedNulls: map[string]bool{},
-		consts:    newConstReader(),
+		owners: map[string]reflect.Type{},
+		decls:  map[string]string{},
+		unions: map[reflect.Type]bool{},
+		plain:  map[reflect.Type]bool{},
+		consts: newConstReader(),
 	}
 	// 联合先登记：之后渲染字段时才认得出哪些字符串类型要写成联合名。
 	for _, t := range unions {
@@ -132,14 +101,6 @@ func generate(roots, unions []reflect.Type, refusals []api.RefusalContract) (str
 	out.WriteString(" * 它以 Go 后端的响应结构体为单一事实源生成前端契约类型，防止手写类型与后端漂移。\n")
 	out.WriteString(" * 重新生成：`go run ./cmd/tsgen`；CI 会校验其与源一致。\n")
 	out.WriteString(" */\n\n")
-	if len(g.usedNulls) > 0 {
-		names := make([]string, 0, len(g.usedNulls))
-		for n := range g.usedNulls {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		out.WriteString(fmt.Sprintf("import type { %s } from './contracts';\n\n", strings.Join(names, ", ")))
-	}
 	names := make([]string, 0, len(g.decls))
 	for n := range g.decls {
 		names = append(names, n)
@@ -152,14 +113,14 @@ func generate(roots, unions []reflect.Type, refusals []api.RefusalContract) (str
 }
 
 // generator 是一次生成的状态：owners 记着每个 TS 名归哪个 Go 类型，decls 是各名字渲染好的声明，
-// unions 是已登记为联合的类型，err 只留第一个错误。
+// unions 是已写成联合的类型，plain 是查过没有常量、照旧写 string 的类型，err 只留第一个错误。
 type generator struct {
-	owners    map[string]reflect.Type
-	decls     map[string]string
-	unions    map[reflect.Type]bool
-	usedNulls map[string]bool
-	consts    *constReader
-	err       error
+	owners map[string]reflect.Type
+	decls  map[string]string
+	unions map[reflect.Type]bool
+	plain  map[reflect.Type]bool
+	consts *constReader
+	err    error
 }
 
 func (g *generator) fail(format string, args ...any) {
@@ -183,15 +144,12 @@ func (g *generator) claim(t reflect.Type) bool {
 	return false
 }
 
+// emitUnion 生成登记的 t 的字面量联合；登记的类型必须声明了自己的常量。
 func (g *generator) emitUnion(t reflect.Type) {
-	if t.Kind() != reflect.String || t.Name() == "" {
+	if t.Kind() != reflect.String || t.Name() == "" || t.PkgPath() == "" {
 		g.fail("%s is not a named string type and cannot be a literal union", t)
 		return
 	}
-	if !g.claim(t) {
-		return
-	}
-	g.unions[t] = true
 	values, err := g.consts.values(t)
 	if err != nil {
 		g.fail("read constants of %s.%s: %v", t.PkgPath(), t.Name(), err)
@@ -201,6 +159,36 @@ func (g *generator) emitUnion(t reflect.Type) {
 		g.fail("%s.%s declares no constants of its own type, so its literal union would be empty", t.PkgPath(), t.Name())
 		return
 	}
+	g.writeUnion(t, values)
+}
+
+// literalUnion 报告字段用到的字符串类型 t 是否写成联合：具名、且在自己包里声明了自己类型的常量的
+// 是，第一次遇到时生成它的联合；内置 string 与没有常量的具名类型照旧是 string。
+func (g *generator) literalUnion(t reflect.Type) bool {
+	if g.unions[t] {
+		return true
+	}
+	if t.Name() == "" || t.PkgPath() == "" || g.plain[t] {
+		return false
+	}
+	values, err := g.consts.values(t)
+	if err != nil {
+		g.fail("read constants of %s.%s: %v", t.PkgPath(), t.Name(), err)
+		return false
+	}
+	if len(values) == 0 {
+		g.plain[t] = true
+		return false
+	}
+	g.writeUnion(t, values)
+	return true
+}
+
+func (g *generator) writeUnion(t reflect.Type, values []string) {
+	if !g.claim(t) {
+		return
+	}
+	g.unions[t] = true
 	literals := make([]string, len(values))
 	for i, v := range values {
 		quoted, _ := json.Marshal(v)
@@ -305,7 +293,7 @@ func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type, indent string) 
 	case reflect.Pointer:
 		return g.tsType(t.Elem(), refs, indent)
 	case reflect.String:
-		if g.unions[t] {
+		if g.literalUnion(t) {
 			return t.Name()
 		}
 		return "string"
@@ -328,9 +316,9 @@ func (g *generator) tsType(t reflect.Type, refs *[]reflect.Type, indent string) 
 		if full == "time.Time" {
 			return "string"
 		}
-		if nn, ok := nullTypeNames[full]; ok {
-			g.usedNulls[nn] = true
-			return nn
+		if t.PkgPath() == "database/sql" {
+			g.fail("%s is a database row type; a view carries a pointer, which answers null", full)
+			return ""
 		}
 		if t.Name() == "" {
 			// 匿名结构体没有名字可引用，就地写成对象类型，字段规则与具名结构体相同。

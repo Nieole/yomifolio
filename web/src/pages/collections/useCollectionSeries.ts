@@ -11,6 +11,8 @@ import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 // 智能书架没回显每页条数时的兜底，与后端 defaultSmartCollectionPageLimit 一致。
 const FALLBACK_PAGE_SIZE = 30;
+// 服务端一页最多给的成员数（organize.MaxSmartCollectionPageLimit），多要会被拒绝。
+const MAX_SMART_PAGE = 100;
 
 /** CollectionMember 是右栏的一张成员卡：手工合集的成员与智能书架的书架项都收成这个形状。 */
 export type CollectionMember = Pick<CollectionSeriesItem, 'series_id' | 'series_name' | 'cover_path' | 'book_count'>;
@@ -121,7 +123,8 @@ export function useCollectionSeries(
   }, [applyItems, requestSmartPage, requestManualSeries]);
 
   const refresh = useCallback((c: CollectionView) => {
-    if (c.kind === 'smart') requestSmartPage(c, 0, Math.max(itemsRef.current.length, cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE), true);
+    // 重取已经载入的这些，但一页不超过服务端的上限；超出的部分之后再「加载更多」。
+    if (c.kind === 'smart') requestSmartPage(c, 0, Math.min(MAX_SMART_PAGE, Math.max(itemsRef.current.length, cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE)), true);
     else requestManualSeries(c);
   }, [requestSmartPage, requestManualSeries]);
 

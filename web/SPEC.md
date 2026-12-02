@@ -15,13 +15,19 @@ Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群�
 
 ## 服务边界
 
-API 是规则与授权的最终裁决者；前端守卫只避免向无权限用户呈现无法使用的整屏管理操作。`src/api/generated.ts` 是生成的服务契约，不手工维护平行类型。功能异步请求必须校验所请求的作用域仍有效，避免切库或切系列后旧结果覆盖新视图。
+API 是规则与授权的最终裁决者；前端守卫只避免向无权限用户呈现无法使用的整屏管理操作。
+
+`src/api/generated.ts` 是 `cmd/tsgen` 从后端路由表生成的服务契约（`mm-api`，`mm-adr-0019`）：每条浏览器路由的答复视图与请求体、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`，以及推送载荷、刷新帧与事件名。后端答复的形状只读这里，不手写平行类型；各 `types.ts` 只放前端自有的类型（草稿、界面状态、本机偏好、旧离线缓存的兼容形状），需要换叫法时重导出生成类型。可空字段是 `null`，取值有限的字段是字面量联合，改错字段名或引用不存在的拒绝码由 `tsc` 报出。
+
+请求经 `src/api/http.ts`：`query` 拼查询串，`throwIfNotOk` 把失败抛成带响应体的错误；按 `errorCode` 的 `RefusalCode` 分支，按 `refusalDetail` 读拒绝详情；提示用 `getApiErrorMessage`，后端按界面语言给了 `error` 就显示它，断网、超时与意外错误（`internal` 不带 `error`）落到调用处自己的本地化文案。查询参数只发服务端收的取值，给了却越界或不在可选值里会被拒绝为 `invalid_query`，不会被悄悄改成默认值。
+
+读请求接到取数原语 `useLatestRequest`（`mm-adr-0020`）：最新者胜，被取代、卸载或会话结束的请求中止且不调用 handler，超时与被新输入打断分开归类，按刷新作用域重取。切库或切系列后旧结果不得覆盖新视图；toast、离线写入与失效广播写在 handler 里。页面图片缓存、离线阅读与 SSE 连接守各自的生命周期。
 
 locale 与 theme 提供表现偏好，不混入业务事实或用户在线会话。普通设备偏好（含阅读偏好）统一使用 `yomifolio_*` 键，由 `src/utils/browserPreferences.ts` 集中定义；新键存在时优先，否则兼容读取并复制旧 `manga_manager_*` / `manga_*` 值。保留旧值以便写入失败后重试，storage 不可用不得导致应用崩溃，解析与取值校验仍归调用方。此迁移不涉及离线书、队列、owner、cache 或认证与 Service Worker 身份。Layout 与 Dashboard 的资料库内部事件统一使用 `yomifolio:open-add-library` / `yomifolio:open-edit-library`。
 
 验证命令、依赖说明归 `AGENTS.md` 和 `web/README.md`，不在此复制。
 
-核对入口：`src/App.tsx`、`src/session/ApplicationRoutes.test.tsx`、任务观察 hooks 与页面切换竞态测试。
+核对入口：`src/App.tsx`、`src/session/ApplicationRoutes.test.tsx`、`src/hooks/useLatestRequest.test.tsx`、`src/api/http.test.ts`、任务观察 hooks 与页面切换竞态测试；生成契约与后端的一致由 CI 重跑 `cmd/tsgen` 校验漂移，前端用法由 `tsc` 校验。
 
 ## 全局搜索会话
 

@@ -310,8 +310,11 @@ func countDetail(plan *RelocationPlan, detail RelocationDetail) {
 	}
 }
 
+// MaxDetailsPage is how many details a page of a check lists at most.
+const MaxDetailsPage = 100
+
 func (s *Service) Details(ctx context.Context, id int64, kind string, offset, limit int) (RelocationDetails, error) {
-	page := RelocationDetails{Items: []RelocationDetail{}, Offset: max(0, offset), Limit: min(100, max(1, limit))}
+	page := RelocationDetails{Items: []RelocationDetail{}, Offset: max(0, offset), Limit: min(MaxDetailsPage, max(1, limit))}
 	if _, err := s.Get(ctx, id); err != nil {
 		return page, err
 	}

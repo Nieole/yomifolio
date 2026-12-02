@@ -179,24 +179,15 @@ func (c *providerHTTP) scrapeSearchMetadata(r *http.Request) (ScrapeCandidates, 
 	return ScrapeCandidates{Results: results, Provider: provider.Name(), Limit: limit, Offset: offset, Total: total}, nil
 }
 
-// scrapeSearchPage reads the page a candidate search asks the source for. Both values go to the
-// source as they are, so a limit past maxScrapeSearchLimit or an offset past maxScrapeSearchOffset is
-// capped there (the view answers the page asked for): an unbounded limit spends our quota and can get
-// us rate-limited upstream. A value that is not a number, a limit below 1 or a negative offset is
-// invalid_query.
+// scrapeSearchPage reads the page a candidate search asks the source for: limit 1 to
+// maxScrapeSearchLimit (20 when left out) and offset 0 to maxScrapeSearchOffset. Both go to the source
+// as they are, and an unbounded limit spends our quota and can get us rate-limited upstream.
 func scrapeSearchPage(r *http.Request) (limit, offset int, err error) {
-	limit, err = parseQueryInt(r, "limit", 20)
-	if err != nil {
+	if limit, err = parseQueryInt(r, "limit", 20, 1, maxScrapeSearchLimit); err != nil {
 		return 0, 0, err
 	}
-	offset, err = parseQueryInt(r, "offset", 0)
-	if err != nil {
-		return 0, 0, err
-	}
-	if limit < 1 || offset < 0 {
-		return 0, 0, fmt.Errorf("%w: limit %d offset %d", errInvalidQuery, limit, offset)
-	}
-	return min(limit, maxScrapeSearchLimit), min(offset, maxScrapeSearchOffset), nil
+	offset, err = parseQueryInt(r, "offset", 0, 0, maxScrapeSearchOffset)
+	return limit, offset, err
 }
 
 // querySourceName reads the provider query parameter: a source the server knows (see

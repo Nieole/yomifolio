@@ -6,48 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/database"
 )
-
-// parseReadState 归一化阅读状态查询参数，未识别值按“不筛选”处理。
-func parseReadState(v string) string {
-	switch strings.TrimSpace(strings.ToLower(v)) {
-	case "unread", "reading", "completed":
-		return strings.ToLower(strings.TrimSpace(v))
-	default:
-		return ""
-	}
-}
-
-// parseOptionalFloat 把可选的浮点查询参数解析为 *float64；空串或非法值返回 nil（不筛选）。
-func parseOptionalFloat(v string) *float64 {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return nil
-	}
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
-		return nil
-	}
-	return &f
-}
-
-// parseNonNegativeInt 解析非负整数查询参数；空串或非法/负值返回 0（不筛选）。
-func parseNonNegativeInt(v string) int {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
-}
 
 // maxSeriesPageLimit 是 /api/series/search 单页返回的硬上限，防止超大 limit 拉全库导致 OOM/超时。
 const maxSeriesPageLimit = 200
@@ -206,20 +169,4 @@ func (c *catalogMaintenanceHTTP) deleteTag(r *http.Request) (TagRef, error) {
 	}
 	c.invalidateDashboardStatsCache("tag_delete")
 	return TagRef{ID: tagID}, nil
-}
-
-func parseFacetSearchLimit(r *http.Request) int {
-	limit := 30
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			limit = parsed
-		}
-	}
-	if limit < 1 {
-		return 30
-	}
-	if limit > 100 {
-		return 100
-	}
-	return limit
 }

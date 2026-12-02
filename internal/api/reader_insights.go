@@ -135,7 +135,7 @@ func (c *ReaderHTTP) getDashboardStats(r *http.Request) (DashboardStats, error) 
 // getActivityHeatmap answers the reader's pages per day over the last weeks (1 to 52, 16 when not
 // given).
 func (c *ReaderHTTP) getActivityHeatmap(r *http.Request) ([]ActivityDay, error) {
-	weeks, err := parseQueryIntIn(r, "weeks", 16, 1, 52)
+	weeks, err := parseQueryInt(r, "weeks", 16, 1, 52)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (c *ReaderHTTP) getReadingStreak(r *http.Request) (ReadingStreak, error) {
 // getReadingTimeStats answers the reader's reading time with the limit (1 to 100, 10 when not given)
 // books they spent most of it on; without accounts there is none.
 func (c *ReaderHTTP) getReadingTimeStats(r *http.Request) (ReadingTimeStats, error) {
-	limit, err := parseQueryIntIn(r, "limit", 10, 1, 100)
+	limit, err := parseQueryInt(r, "limit", 10, 1, 100)
 	if err != nil {
 		return ReadingTimeStats{}, err
 	}
@@ -210,11 +210,11 @@ func (c *ReaderHTTP) getPeriodStats(r *http.Request) (PeriodStats, error) {
 	// The local calendar, like the activity dates: in UTC the first hours of New Year's Day east of
 	// UTC and the last of New Year's Eve west of it fall in the wrong year.
 	current, _ := database.CurrentPeriod()
-	year, err := parseQueryIntIn(r, "year", current, 1, 9999)
+	year, err := parseQueryInt(r, "year", current, 1, 9999)
 	if err != nil {
 		return PeriodStats{}, err
 	}
-	month, err := parseQueryIntIn(r, "month", 0, 0, 12)
+	month, err := parseQueryInt(r, "month", 0, 0, 12)
 	if err != nil {
 		return PeriodStats{}, err
 	}
@@ -237,7 +237,7 @@ func (c *ReaderHTTP) getPeriodStats(r *http.Request) (PeriodStats, error) {
 // not given), followed by sequels of series read to the end. Sequels follow the library's
 // completion, not one reader's.
 func (c *ReaderHTTP) getRecentReadAll(r *http.Request) ([]ContinueReadingItem, error) {
-	limit, err := parseQueryIntIn(r, "limit", 20, 1, maxListLimit)
+	limit, err := parseQueryInt(r, "limit", 20, 1, maxListLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -284,11 +284,15 @@ func (c *ReaderHTTP) getRecentReadAll(r *http.Request) ([]ContinueReadingItem, e
 // getRecommendations answers the AI's picks for the reader in the interface language, from the
 // cache unless refresh=true asks for new ones.
 func (c *ReaderHTTP) getRecommendations(r *http.Request) ([]Recommendation, error) {
+	refresh, err := parseQueryBool(r, "refresh")
+	if err != nil {
+		return nil, err
+	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
 		return nil, err
 	}
-	items, err := c.recommendations.Load(r.Context(), c.store, subject, requestLocale(r), r.URL.Query().Get("refresh") == "true", func() metadata.Recommender {
+	items, err := c.recommendations.Load(r.Context(), c.store, subject, requestLocale(r), refresh, func() metadata.Recommender {
 		return c.sources.configuredAI(c.currentConfig())
 	})
 	if err != nil {

@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -119,28 +119,24 @@ func (c *relocationHTTP) latestRelocationPlan(r *http.Request) (RelocationPlan, 
 	return c.reconciledPlan(r.Context(), plan)
 }
 
-// relocationDetailKinds are the detail categories a check lists; no kind lists them all.
-var relocationDetailKinds = map[string]bool{"": true, "blocker": true, "anomaly": true, "mapping": true, "policy": true}
-
+// relocationDetails pages a check's details of one kind (blocker, anomaly, mapping or policy; every
+// kind when left out), limit (1 to relocation.MaxDetailsPage, 50 when left out) at a time.
 func (c *relocationHTTP) relocationDetails(r *http.Request) (RelocationDetails, error) {
 	id, err := parseID(r, "planId")
 	if err != nil {
 		return RelocationDetails{}, err
 	}
-	kind := r.URL.Query().Get("kind")
-	if !relocationDetailKinds[kind] {
-		return RelocationDetails{}, fmt.Errorf("%w: kind %q", errInvalidQuery, kind)
-	}
-	offset, err := parseQueryInt(r, "offset", 0)
+	kind, err := parseQueryChoice(r, "kind", "blocker", "anomaly", "mapping", "policy")
 	if err != nil {
 		return RelocationDetails{}, err
 	}
-	limit, err := parseQueryInt(r, "limit", 50)
+	offset, err := parseQueryInt(r, "offset", 0, 0, math.MaxInt32)
 	if err != nil {
 		return RelocationDetails{}, err
 	}
-	if limit <= 0 {
-		limit = 50
+	limit, err := parseQueryInt(r, "limit", 50, 1, relocation.MaxDetailsPage)
+	if err != nil {
+		return RelocationDetails{}, err
 	}
 	return c.relocation.Details(r.Context(), id, kind, offset, limit)
 }

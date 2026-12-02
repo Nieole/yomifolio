@@ -202,7 +202,7 @@ export default function LibraryPage() {
       showToast(t(notice.key, notice.params), notice.level);
       if (result.outcome === 'queued') refreshLoadedSeries();
     },
-    onError: showError,
+    onError: (message) => showToast(message, 'error'),
     onIdentified: (_seriesId, result) => {
       const message = ownerPickMessage(result);
       showToast(t(message.key, message.params), 'success');

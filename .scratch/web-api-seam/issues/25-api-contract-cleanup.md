@@ -8,14 +8,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] 未迁移名单为空。结构测试保留，断言每条 `/api` JSON 路由都经 adapter 登记，并且不再接受名单。
-- [ ] `/api` JSON 路由里不再有手写英文字面量的错误写出；旧的错误写出函数若已没有调用方，删除。
-- [ ] 前端 `sql.Null*` 镜像文件删除。各 `types.ts` 只剩前端自有的类型（草稿、界面状态），不再声明后端响应形状。
-- [ ] tsgen 的手工清单只剩不经路由的契约：运行推送载荷、事件名、刷新区域、拒绝码与拒绝详情。
-- [ ] `internal/api/SPEC.md`（mm-api）与 `web/SPEC.md`（mm-web）按当前事实更新契约描述与核对入口。
-- [ ] CHANGELOG 汇总给写 `/api` 脚本的人的破坏性改动：空值改为 `null`；书视图字段裁剪；删除的路由与字段；错误统一带 `code`；意外错误不带 `error`；进度、刮削应用、资料库删除的结果改为枚举或 `code`；刷新帧格式。
-- [ ] mm-adr-0019、mm-adr-0020 的状态不在本票改动，由用户审阅后决定。
-- [ ] 门禁通过：`scripts/check.sh --full`。
+- [x] 未迁移名单为空。结构测试保留，断言每条 `/api` JSON 路由都经 adapter 登记，并且不再接受名单。
+- [x] `/api` JSON 路由里不再有手写英文字面量的错误写出；旧的错误写出函数若已没有调用方，删除。
+- [x] 前端 `sql.Null*` 镜像文件删除。各 `types.ts` 只剩前端自有的类型（草稿、界面状态），不再声明后端响应形状。
+- [x] tsgen 的手工清单只剩不经路由的契约：运行推送载荷、事件名、刷新区域、拒绝码与拒绝详情。
+- [x] `internal/api/SPEC.md`（mm-api）与 `web/SPEC.md`（mm-web）按当前事实更新契约描述与核对入口。
+- [x] CHANGELOG 汇总给写 `/api` 脚本的人的破坏性改动：空值改为 `null`；书视图字段裁剪；删除的路由与字段；错误统一带 `code`；意外错误不带 `error`；进度、刮削应用、资料库删除的结果改为枚举或 `code`；刷新帧格式。
+- [x] mm-adr-0019、mm-adr-0020 的状态不在本票改动，由用户审阅后决定。
+- [x] 门禁通过：`scripts/check.sh --full`。
 - 2026-12-01 主会话定（15 交接）：`authGate` 自己回的 401/403（`login_required`、`csrf_invalid`、`admin_required`、`password_change_required`）目前只有 `error`，由本票补上稳定的 `code`。依据是用户故事 30；只在答复体里加字段，鉴权模型与状态码不变，前端「会话过期」判断不受影响。
 
 ## Comments

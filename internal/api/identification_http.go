@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -126,18 +127,22 @@ func (c *administrationHTTP) pickSeriesCandidates(r *http.Request, in CandidateP
 	return c.identification.PickCandidates(r.Context(), actingUser(r), seriesID, in.CandidateIDs)
 }
 
-// listAwaitingIdentification pages the owner's awaiting list (?category=&offset=&limit=); limit=0
-// answers the counts only.
+// listAwaitingIdentification pages the owner's awaiting list (?category=&offset=&limit=): limit 0 to
+// identification.MaxAwaitingPage, where 0 answers the counts only.
 func (c *administrationHTTP) listAwaitingIdentification(r *http.Request) (identification.AwaitingPage, error) {
-	offset, err := parseQueryInt(r, "offset", 0)
+	offset, err := parseQueryInt(r, "offset", 0, 0, math.MaxInt32)
 	if err != nil {
 		return identification.AwaitingPage{}, err
 	}
-	limit, err := parseQueryInt(r, "limit", identification.DefaultAwaitingPage)
+	limit, err := parseQueryInt(r, "limit", identification.DefaultAwaitingPage, 0, identification.MaxAwaitingPage)
 	if err != nil {
 		return identification.AwaitingPage{}, err
 	}
-	return c.identification.Awaiting(r.Context(), actingUser(r), identification.AwaitingQuery{Category: r.URL.Query().Get("category"), Offset: offset, Limit: limit})
+	category := r.URL.Query().Get("category")
+	if len(category) > identification.MaxAwaitingCategory {
+		return identification.AwaitingPage{}, fmt.Errorf("%w: category of %d bytes", errInvalidQuery, len(category))
+	}
+	return c.identification.Awaiting(r.Context(), actingUser(r), identification.AwaitingQuery{Category: category, Offset: offset, Limit: limit})
 }
 
 // researchSeries searches one series again with the owner's term; a search still running after the

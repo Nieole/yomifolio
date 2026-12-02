@@ -515,36 +515,36 @@ func (c *administrationHTTP) authGate(next http.Handler) http.Handler {
 		// 否则默认 0.0.0.0 监听下，任何网络客户端都能在 setup 窗口内枚举文件系统、读配置、触发扫描/
 		// SSRF，甚至抢先 setup 成为永久管理员。这里直接 401，把 setup 前的攻击面收敛到只剩公开端点。
 		if !c.usersExist(r.Context()) {
-			jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
+			writeRefusal(w, r, nil, errLoginRequired)
 			return
 		}
 		cookie, err := requestSessionCookie(r)
 		if err != nil || cookie.Value == "" {
-			jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
+			writeRefusal(w, r, nil, errLoginRequired)
 			return
 		}
 		now := time.Now()
 		sess, user, err := c.store.GetSessionWithUser(r.Context(), hashSessionID(cookie.Value), now)
 		if err != nil {
 			c.clearSessionCookie(w, r)
-			jsonError(w, http.StatusUnauthorized, apiText(requestLocale(r), "auth.login_required"))
+			writeRefusal(w, r, nil, errLoginRequired)
 			return
 		}
 		if isMutating(r.Method) && !isCsrfExempt(p) {
 			if !constantTimeTokenMatch(r.Header.Get("X-CSRF-Token"), sess.CSRFToken) {
-				jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.csrf_invalid"))
+				writeRefusal(w, r, nil, errCSRFInvalid)
 				return
 			}
 		}
 		if !c.authorize(user, r) {
-			jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.admin_required"))
+			writeRefusal(w, r, nil, errAdminRequired)
 			return
 		}
 		// must_change_password 必须在服务端校验，不能只靠前端 AuthGate 拦截：否则任何
 		// 非浏览器客户端（curl / 阅读协议以外的脚本）都能拿着管理员分配的初始密码无限期
 		// 使用。这里强制收敛到「只能看自己、登出、改密」几个端点。
 		if user.MustChangePassword && !isPasswordChangeAllowedPath(p) {
-			jsonError(w, http.StatusForbidden, apiText(requestLocale(r), "auth.password_change_required"))
+			writeRefusal(w, r, nil, errPasswordChangeRequired)
 			return
 		}
 		// 滑动续期：推后服务端 expires_at 的同时，必须用同一个令牌、同一套属性把 Cookie 重下发，

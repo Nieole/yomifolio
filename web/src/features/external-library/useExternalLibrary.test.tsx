@@ -193,10 +193,9 @@ it('aborts the transfer-run recovery still in flight when the library switches',
   expect(stub.requests('GET', '/api/system/tasks')[0].signal?.aborted).toBe(true);
 });
 
-it('browses device directories by path and deletes the server session when cleared', async () => {
+it('browses device directories by path and forgets the session when cleared, without asking the server', async () => {
   const stub = stubReadySession(() => [])
-    .on('GET', '/api/browse-dirs', req => ({ current: req.query.get('path') ?? '/', parent: '/', dirs: [], drives: [] }))
-    .on('DELETE', SESSION_READ, { deleted: true });
+    .on('GET', '/api/browse-dirs', req => ({ current: req.query.get('path') ?? '/', parent: '/', dirs: [], drives: [] }));
   const view = setup();
   act(() => view.result.current.external.openExternalDirectoryBrowser());
   await waitFor(() => expect(view.result.current.external.externalBrowseCurrent).toBe('/'));
@@ -212,5 +211,6 @@ it('browses device directories by path and deletes the server session when clear
   expect(view.result.current.external.externalSession?.session_id).toBe('s1');
   await act(async () => view.result.current.external.clearExternalSession());
   expect(view.result.current.external.externalSession).toBeNull();
-  expect(stub.requests('DELETE', SESSION_READ).map(req => req.path)).toEqual(['/api/libraries/1/external-libraries/session/s1']);
+  // 服务端没有删除会话的路由，会话到期自己消失。
+  expect(stub.calls.filter(req => req.method === 'DELETE')).toEqual([]);
 });

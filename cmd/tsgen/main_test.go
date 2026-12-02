@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"reflect"
 	"strings"
 	"testing"
@@ -131,6 +132,31 @@ func TestRegisteredStringTypeBecomesUnionOfItsConstants(t *testing.T) {
 
 	assertContains(t, out, "export type Tone = \"warm\" | \"cool\" | \"neutral\";\n")
 	assertContains(t, out, "export interface Paint {\n  tone: Tone;\n  tones: Tone[];\n  label: string;\n}\n")
+}
+
+func TestStringTypeAFieldUsesBecomesUnionOfItsConstantsWithoutBeingRegistered(t *testing.T) {
+	type Brush struct {
+		Tone  fixture.Tone    `json:"tone"`
+		Tones []fixture.Tone  `json:"tones"`
+		Note  fixture.Caption `json:"note"`
+	}
+
+	out := mustGenerate(t, typesOf(Brush{}), nil)
+
+	assertContains(t, out, "export type Tone = \"warm\" | \"cool\" | \"neutral\";\n")
+	assertContains(t, out, "export interface Brush {\n  tone: Tone;\n  tones: Tone[];\n  note: string;\n}\n")
+}
+
+func TestSQLNullFieldsAreRefused(t *testing.T) {
+	type Row struct {
+		Title sql.NullString `json:"title"`
+	}
+
+	_, err := generate(typesOf(Row{}), nil, nil)
+
+	if err == nil || !strings.Contains(err.Error(), "sql.NullString") {
+		t.Fatalf("generate = %v, want it to refuse the sql.NullString field", err)
+	}
 }
 
 func TestRefusalCodesBecomeAUnionAndTheirDetailsAreKeyedByCode(t *testing.T) {

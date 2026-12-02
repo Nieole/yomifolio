@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -29,63 +30,42 @@ var errSeriesNotFound = errors.New("series not found")
 // identification status.
 var errIdentificationFilterDenied = errors.New("only an administrator filters series by identification")
 
-// searchSeriesPaged answers a page of a library's series under the shelf's filters.
+// searchSeriesPaged answers a page of a library's series (libraryId=0: every library's) under the
+// shelf's filters.
 func (c *ReaderHTTP) searchSeriesPaged(r *http.Request) (SeriesPage, error) {
 	ctx := r.Context()
-	query := r.URL.Query()
-	libID, err := requiredQueryInt64(r, "libraryId")
+	libID, err := requiredQueryInt(r, "libraryId", 0, math.MaxInt64)
 	if err != nil {
 		return SeriesPage{}, err
 	}
 
-	// 上限保护：limit 只有下限校验时，一个 limit=1000000 就能让本端点物化并 JSON 编码整库
-	// (~24 列含 summary 长文本) 的全部系列，等同单请求 OOM/超时。UI 最大页大小为 100，200 留足余量。
-	limit := queryLimit(r, "limit", 50, maxSeriesPageLimit)
-	// page 同样必须钳制：无上界时 (page-1)*limit 会溢出，offset 再经 int32 截断成 0，
-	// 极大页码会静默返回第一页而不是空页。
-	page := queryPage(r, "page")
+	filters, err := shelfFilters(r)
+	if err != nil {
+		return SeriesPage{}, err
+	}
+	sortBy, err := shelfSort(r)
+	if err != nil {
+		return SeriesPage{}, err
+	}
+	// limit 与 page 都有上界：limit=1000000 会让本端点物化整库；page 无上界时 (page-1)*limit 会溢出。
+	limit, err := parseQueryInt(r, "limit", 50, 1, maxSeriesPageLimit)
+	if err != nil {
+		return SeriesPage{}, err
+	}
+	page, err := parseQueryInt(r, "page", 1, 1, maxPageNumber)
+	if err != nil {
+		return SeriesPage{}, err
+	}
 	offset := int(pageOffset(page, limit))
-
-	var tags []string
-	if tagsParam := query.Get("tags"); tagsParam != "" {
-		tags = strings.Split(tagsParam, ",")
-	}
-	var authors []string
-	if authorsParam := query.Get("authors"); authorsParam != "" {
-		authors = strings.Split(authorsParam, ",")
-	}
-
-	identified := strings.TrimSpace(query.Get("identification"))
-	if identified != "" {
-		if !slices.Contains(identificationStatuses, identified) {
-			return SeriesPage{}, fmt.Errorf("%w: identification %q", errInvalidQuery, identified)
-		}
-		if user, ok := userFromContext(ctx); !ok || !user.IsAdmin() {
-			return SeriesPage{}, errIdentificationFilterDenied
-		}
-	}
-	filters := reading.CatalogueFilters{
-		Keyword:         query.Get("q"),
-		Letter:          query.Get("letter"),
-		Status:          query.Get("status"),
-		Tags:            tags,
-		Authors:         authors,
-		ReadState:       parseReadState(query.Get("readState")),
-		MinRating:       parseOptionalFloat(query.Get("minRating")),
-		MaxRating:       parseOptionalFloat(query.Get("maxRating")),
-		MinProgress:     parseOptionalFloat(query.Get("minProgress")),
-		MaxProgress:     parseOptionalFloat(query.Get("maxProgress")),
-		AddedWithinDays: parseNonNegativeInt(query.Get("addedWithinDays")),
-		Identification:  identified,
-	}
 
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
 		return SeriesPage{}, err
 	}
+	// 游标是服务端发的：换了排序或筛选而用不上的，按 offset 分页取这一页（database.ErrSeriesCursorUnusable）。
 	view, err := c.catalogue.Search(ctx, subject, reading.CatalogueSearch{
 		LibraryID: libID, Filters: filters, Limit: int32(limit), Offset: int32(offset),
-		SortBy: query.Get("sortBy"), Cursor: strings.TrimSpace(query.Get("cursor")),
+		SortBy: sortBy, Cursor: strings.TrimSpace(r.URL.Query().Get("cursor")),
 	})
 	if err != nil {
 		return SeriesPage{}, err
@@ -95,6 +75,63 @@ func (c *ReaderHTTP) searchSeriesPaged(r *http.Request) (SeriesPage, error) {
 		out.Items[i] = seriesListItemOf(row)
 	}
 	return out, nil
+}
+
+// shelfSortFields are the fields a shelf sorts by, the same nine a smart shelf saves.
+var shelfSortFields = []string{"name", "created", "updated", "rating", "volumes", "books", "pages", "read", "favorite"}
+
+// shelfFilters reads the shelf's filters off the query. The ranges are a smart shelf's: rating 0 to
+// 10, progress 0 to 100 percent, added within 1 to 3650 days.
+func shelfFilters(r *http.Request) (reading.CatalogueFilters, error) {
+	query := r.URL.Query()
+	filters := reading.CatalogueFilters{Keyword: query.Get("q"), Letter: query.Get("letter"), Status: query.Get("status")}
+	if tags := query.Get("tags"); tags != "" {
+		filters.Tags = strings.Split(tags, ",")
+	}
+	if authors := query.Get("authors"); authors != "" {
+		filters.Authors = strings.Split(authors, ",")
+	}
+	var err error
+	if filters.Identification, err = parseQueryChoice(r, "identification", identificationStatuses...); err != nil {
+		return filters, err
+	}
+	if filters.Identification != "" {
+		if user, ok := userFromContext(r.Context()); !ok || !user.IsAdmin() {
+			return filters, errIdentificationFilterDenied
+		}
+	}
+	if filters.ReadState, err = parseQueryChoice(r, "readState", "unread", "reading", "completed"); err != nil {
+		return filters, err
+	}
+	for _, bound := range []struct {
+		name        string
+		into        **float64
+		least, most float64
+	}{
+		{"minRating", &filters.MinRating, 0, 10},
+		{"maxRating", &filters.MaxRating, 0, 10},
+		{"minProgress", &filters.MinProgress, 0, 100},
+		{"maxProgress", &filters.MaxProgress, 0, 100},
+	} {
+		if *bound.into, err = parseQueryFloat(r, bound.name, bound.least, bound.most); err != nil {
+			return filters, err
+		}
+	}
+	filters.AddedWithinDays, err = parseQueryInt(r, "addedWithinDays", 0, 1, 3650)
+	return filters, err
+}
+
+// shelfSort reads the shelf's order, a field and a direction such as name_asc; by name when left out.
+func shelfSort(r *http.Request) (string, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("sortBy"))
+	if raw == "" {
+		return "", nil
+	}
+	field, dir, _ := strings.Cut(raw, "_")
+	if !slices.Contains(shelfSortFields, field) || (dir != "asc" && dir != "desc") {
+		return "", fmt.Errorf("%w: sortBy %q", errInvalidQuery, raw)
+	}
+	return raw, nil
 }
 
 // getSeriesInfo answers a series' own fields.
@@ -194,12 +231,14 @@ func (c *ReaderHTTP) getSeriesContinue(r *http.Request) (SeriesContinue, error) 
 
 // getRecentReadSeries answers a library's series this reader read lately, the latest first.
 func (c *ReaderHTTP) getRecentReadSeries(r *http.Request) (RecentSeriesList, error) {
-	libID, err := requiredQueryInt64(r, "libraryId")
+	libID, err := requiredQueryInt(r, "libraryId", 0, math.MaxInt64)
 	if err != nil {
 		return RecentSeriesList{}, err
 	}
-	// 与 /api/series/search 统一口径：limit 必须有上限，否则 limit=1000000 会让单请求物化整库。
-	limit := int64(queryLimit(r, "limit", 10, maxSeriesPageLimit))
+	limit, err := parseQueryInt(r, "limit", int64(10), 1, maxSeriesPageLimit)
+	if err != nil {
+		return RecentSeriesList{}, err
+	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
 		return RecentSeriesList{}, err
@@ -227,7 +266,11 @@ func (c *ReaderHTTP) getAllTags(r *http.Request) ([]TagUsageView, error) {
 
 // searchTags answers the tags whose name holds q, the most used first.
 func (c *ReaderHTTP) searchTags(r *http.Request) ([]TagView, error) {
-	tags, err := c.store.SearchTags(r.Context(), r.URL.Query().Get("q"), parseFacetSearchLimit(r))
+	limit, err := facetSearchLimit(r)
+	if err != nil {
+		return nil, err
+	}
+	tags, err := c.store.SearchTags(r.Context(), r.URL.Query().Get("q"), limit)
 	return tagViews(tags), err
 }
 
@@ -239,6 +282,15 @@ func (c *ReaderHTTP) getAllAuthors(r *http.Request) ([]AuthorView, error) {
 
 // searchAuthors answers the authors whose name holds q, the most credited first, one per name.
 func (c *ReaderHTTP) searchAuthors(r *http.Request) ([]AuthorView, error) {
-	authors, err := c.store.SearchAuthors(r.Context(), r.URL.Query().Get("q"), parseFacetSearchLimit(r))
+	limit, err := facetSearchLimit(r)
+	if err != nil {
+		return nil, err
+	}
+	authors, err := c.store.SearchAuthors(r.Context(), r.URL.Query().Get("q"), limit)
 	return authorViews(authors), err
+}
+
+// facetSearchLimit reads how many tags or authors a facet search lists: 1 to 100, 30 when left out.
+func facetSearchLimit(r *http.Request) (int, error) {
+	return parseQueryInt(r, "limit", 30, 1, 100)
 }

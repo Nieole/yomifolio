@@ -38,41 +38,10 @@ RETURNING *;
 -- name: GetSeries :one
 SELECT * FROM series WHERE id = ? LIMIT 1;
 
--- name: ListSeriesByLibrary :many
-SELECT
-       s.id,
-       s.library_id,
-       s.name,
-       s.title,
-       s.summary,
-       s.publisher,
-       s.status,
-       s.rating,
-       s.language,
-       s.locked_fields,
-       s.name_initial,
-       s.path,
-       s.created_at,
-       s.updated_at,
-       s.is_favorite,
-       s.volume_count,
-       s.book_count,
-       s.total_pages,
-       (SELECT b.cover_path 
-        FROM books b 
-        WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name 
-        LIMIT 1) as cover_path 
-FROM series s
-WHERE s.library_id = ?
-ORDER BY s.name;
-
 -- name: ListSeriesByLibraryLite :many
--- Same series columns as ListSeriesByLibrary but WITHOUT the per-row correlated cover subquery,
--- and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
--- scraping, which read the series' own columns (not the cover) and do not care about ordering. On
--- 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
--- ListSeriesByLibrary is the same list with each series' cover resolved.
+-- A library's series with their own columns only: no cover lookup and no ORDER BY, which these
+-- callers do not need. Used by scanner reconciliation and bulk scraping; on 100k+ series libraries
+-- this avoids one correlated books probe per row plus a full-library sort.
 SELECT
        s.id,
        s.library_id,
@@ -1323,7 +1292,7 @@ RETURNING id;
 -- name: GetSeriesRelation :one
 SELECT id, source_series_id, target_series_id, relation_type FROM series_relations WHERE id = ?;
 
--- name: UpdateSeriesRelation :exec
+-- name: UpdateSeriesRelation :execrows
 UPDATE series_relations
 SET relation_type = ?
 WHERE id = ?;

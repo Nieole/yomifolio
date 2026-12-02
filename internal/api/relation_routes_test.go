@@ -83,10 +83,12 @@ func TestEditingAndDeletingARelationAnswerIt(t *testing.T) {
 		t.Fatalf("deleted=%+v relations=%+v", deleted, relations)
 	}
 
-	// Deleting it again is not a success: the page would drop a relation that was never there.
-	answer := admin.refused(http.MethodDelete, path, nil, http.StatusNotFound, "relation_not_found")
-	if answer.ZH != "这条关联不存在，可能已被删除。" || answer.EN != "This relation does not exist; it may have been deleted." {
-		t.Fatalf("missing relation: %q / %q", answer.ZH, answer.EN)
+	// Deleting or editing it again is not a success: the page would show a relation that is not there.
+	for _, method := range []string{http.MethodDelete, http.MethodPut} {
+		answer := admin.refused(method, path, map[string]any{"relation_type": "sequel"}, http.StatusNotFound, "relation_not_found")
+		if answer.ZH != "这条关联不存在，可能已被删除。" || answer.EN != "This relation does not exist; it may have been deleted." {
+			t.Fatalf("%s a missing relation: %q / %q", method, answer.ZH, answer.EN)
+		}
 	}
 }
 

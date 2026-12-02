@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
-import type { LibrarySaveResult } from '../../api/generated';
+import type { LibrarySaveResult, SystemCapabilitiesResponse } from '../../api/generated';
 import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -18,10 +18,10 @@ async function fetchLibraryList(signal: AbortSignal): Promise<Library[]> {
   await throwIfNotOk(res);
   return (await res.json()) as Library[];
 }
-async function fetchCapabilities(signal: AbortSignal): Promise<{ default_scan_formats?: string } | null> {
+async function fetchCapabilities(signal: AbortSignal): Promise<SystemCapabilitiesResponse> {
   const res = await fetch('/api/system/capabilities', { headers: localeHeaders(), signal });
   await throwIfNotOk(res);
-  return (await res.json()) as { default_scan_formats?: string } | null;
+  return (await res.json()) as SystemCapabilitiesResponse;
 }
 async function saveLibrary(method: 'POST' | 'PUT', url: string, values: LibraryFormValues): Promise<LibrarySaveResult> {
   const res = await fetch(url, {
@@ -90,7 +90,7 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
     if (!isAdmin) return;
     void capabilities.run(fetchCapabilities, {
       onSuccess: (result) => {
-        const formats = result?.default_scan_formats;
+        const formats = result.default_scan_formats;
         if (formats) { setSupportedScanFormats(formats); setAddScanFormats(formats); setEditScanFormats(formats); }
       },
     });

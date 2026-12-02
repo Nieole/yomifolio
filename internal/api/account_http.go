@@ -137,7 +137,6 @@ func (c *administrationHTTP) deleteUser(r *http.Request) (AccountDeleted, error)
 
 // accountRefusals answers the session and account management routes.
 var accountRefusals = refusalTable{
-	{err: errLoginRequired, status: http.StatusUnauthorized, code: "login_required", message: "auth.login_required"},
 	{err: errInvalidCredentials, status: http.StatusUnauthorized, code: "invalid_credentials", message: "auth.invalid_credentials"},
 	{err: errLoginLocked, status: http.StatusTooManyRequests, code: "too_many_attempts", message: "auth.too_many_attempts"},
 	{err: accounts.ErrInitialized, status: http.StatusConflict, code: "setup_done", message: "auth.setup_done"},

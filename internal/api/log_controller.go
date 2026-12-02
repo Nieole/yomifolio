@@ -57,18 +57,18 @@ type LogsResponse struct {
 // getSystemLogs 提供分页或者只取最新的错误日志
 // 此处我们实现一个基本逻辑：从 data/yomifolio.log 倒序读取包含 level=ERROR 的行
 func (c *administrationHTTP) getSystemLogs(r *http.Request) (LogsResponse, error) {
-	limitStr := r.URL.Query().Get("limit")
-	limit := 100 // 默认返回最新的 100 条错误
-	if l, err := fmt.Sscanf(limitStr, "%d", &limit); err != nil || l != 1 || limit <= 0 {
-		limit = 100
+	limit, err := parseQueryInt(r, "limit", 100, 1, maxLogQueryLimit)
+	if err != nil {
+		return LogsResponse{}, err
 	}
-	if limit > maxLogQueryLimit {
-		limit = maxLogQueryLimit
-	}
-
-	filterLevel := r.URL.Query().Get("level")
-	if filterLevel == "" {
+	// 级别不分大小写，不给时只看错误。
+	filterLevel := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("level")))
+	switch filterLevel {
+	case "":
 		filterLevel = "ERROR"
+	case "ALL", "DEBUG", "INFO", "WARN", "ERROR":
+	default:
+		return LogsResponse{}, fmt.Errorf("%w: level %q", errInvalidQuery, r.URL.Query().Get("level"))
 	}
 
 	searchQuery := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))

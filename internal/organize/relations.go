@@ -114,8 +114,12 @@ func (s *Relations) Update(ctx context.Context, id int64, kind string) error {
 		return ErrRelationTypeRequired
 	}
 	err := s.store.ExecTx(ctx, func(q *database.Queries) error {
-		if err := q.UpdateSeriesRelation(ctx, database.UpdateSeriesRelationParams{ID: id, RelationType: kind}); err != nil {
+		n, err := q.UpdateSeriesRelation(ctx, database.UpdateSeriesRelationParams{ID: id, RelationType: kind})
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			return ErrRelationMissing
 		}
 		return q.MarkFranchiseRebuildPending(ctx)
 	})

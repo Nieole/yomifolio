@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -263,19 +262,18 @@ func (c *administrationHTTP) updateKOReaderSettings(r *http.Request, req UpdateK
 	return c.getKOReaderSettings(r)
 }
 
-// koreaderListLimit reads the limit query parameter of a diagnostics list; a missing or unusable one
-// leaves the list at fallback.
-func koreaderListLimit(r *http.Request, fallback int) int {
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 200 {
-			return parsed
-		}
-	}
-	return fallback
+// koreaderListLimit reads the limit query parameter of a diagnostics list: 1 to 200, fallback when
+// left out.
+func koreaderListLimit(r *http.Request, fallback int) (int, error) {
+	return parseQueryInt(r, "limit", fallback, 1, 200)
 }
 
 func (c *administrationHTTP) listKOReaderUnmatched(r *http.Request) ([]KOReaderUnmatchedItem, error) {
-	items, err := c.store.ListUnmatchedKOReaderProgress(r.Context(), koreaderListLimit(r, 20))
+	limit, err := koreaderListLimit(r, 20)
+	if err != nil {
+		return nil, err
+	}
+	items, err := c.store.ListUnmatchedKOReaderProgress(r.Context(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -298,6 +296,10 @@ func (c *administrationHTTP) listKOReaderUnmatched(r *http.Request) ([]KOReaderU
 }
 
 func (c *administrationHTTP) getKOReaderDeviceDiagnostics(r *http.Request) (KOReaderDeviceDiagnosticsResponse, error) {
+	conflictLimit, err := koreaderListLimit(r, 30)
+	if err != nil {
+		return KOReaderDeviceDiagnosticsResponse{}, err
+	}
 	devices, err := c.store.ListKOReaderDeviceDiagnostics(r.Context())
 	if err != nil {
 		return KOReaderDeviceDiagnosticsResponse{}, err
@@ -306,7 +308,7 @@ func (c *administrationHTTP) getKOReaderDeviceDiagnostics(r *http.Request) (KORe
 	if err != nil {
 		return KOReaderDeviceDiagnosticsResponse{}, err
 	}
-	conflicts, err := c.store.ListKOReaderDeviceConflicts(r.Context(), koreaderListLimit(r, 30))
+	conflicts, err := c.store.ListKOReaderDeviceConflicts(r.Context(), conflictLimit)
 	if err != nil {
 		return KOReaderDeviceDiagnosticsResponse{}, err
 	}

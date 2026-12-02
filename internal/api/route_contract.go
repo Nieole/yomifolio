@@ -34,11 +34,6 @@ type BrowserContract struct {
 	Refusals []RefusalContract
 }
 
-// unmigratedRefusalCodes are the refusal codes handlers outside the adapter still write by hand, so
-// the frontend may branch on them. A family that migrates moves its codes into its refusal table;
-// the list ends empty.
-var unmigratedRefusalCodes = []string{}
-
 // Contract reads the browser contract off the typed routes, without any dependency.
 func Contract() BrowserContract {
 	r := chi.NewRouter()
@@ -61,9 +56,6 @@ func Contract() BrowserContract {
 		for _, row := range mounted.route.refusals {
 			add(row)
 		}
-	}
-	for _, code := range unmigratedRefusalCodes {
-		add(refusal{code: code})
 	}
 	for code, detail := range details {
 		contract.Refusals = append(contract.Refusals, RefusalContract{Code: code, Detail: detail})
