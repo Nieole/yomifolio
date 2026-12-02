@@ -57,7 +57,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 - `code` 在整个包里只对应一种状态码、一个文案键和一种详情类型（含「没有详情」）。详情是结构体，不用 `code`、`error` 作字段名。
 - 文案键在后端消息表里，按 `X-App-Locale`／`Accept-Language` 取中英文案（`apiText`）。家庭自己的拒绝文案放在自己的消息表里、紧挨它的拒绝表，并登记进 `messageTables`；一个键只在一张表里，中英两版都要有。
 
-契约清单：`Contract()` 从 `mountTypedFamilies` 挂出的路由树读出全部类型化路由（方法、模式、状态码、视图、输入）与各表的拒绝码（带详情类型），`cmd/tsgen` 据此生成视图与输入的接口、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`；前端 `errorCode` 返回这个联合，前端不手写后端答复的形状。视图字段用到的具名字符串类型在自己包里声明了常量的，生成这组常量的字面量联合；视图不得含 `database/sql` 类型，tsgen 遇到就失败。`cmd/tsgen` 手工列出的只有不经路由的契约：运行推送载荷、刷新帧的作用域与事件名，以及前端要遍历取值的字面量联合（`valueLists`，如排序字段 `database.SeriesSortField`），它们另生成只读数组 `<名字>Values`。没有字段的视图生成 `Record<string, never>`。`mountTypedFamilies` 用 nil 接收者挂各家庭，所以家庭的挂载方法只取接收者的方法值，不读字段。加一条路由时：
+契约清单：`Contract()` 从 `mountTypedFamilies` 挂出的路由树读出全部类型化路由（方法、模式、状态码、视图、输入）与各表的拒绝码（带详情类型），`cmd/tsgen` 据此生成视图与输入的接口、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`；前端 `errorCode` 返回这个联合，前端不手写后端答复的形状。视图字段用到的具名字符串类型在自己包里声明了常量的，生成这组常量的字面量联合；视图不得含 `database/sql` 类型或 `internal/database` 的结构体（那里的具名字符串类型照常生成联合），tsgen 遇到就失败。`cmd/tsgen` 手工列出的只有不经路由的契约：运行推送载荷、刷新帧的作用域与事件名，以及前端要遍历取值的字面量联合（`valueLists`，如排序字段 `database.SeriesSortField`），它们另生成只读数组 `<名字>Values`。没有字段的视图生成 `Record<string, never>`。`mountTypedFamilies` 用 nil 接收者挂各家庭，所以家庭的挂载方法只取接收者的方法值，不读字段。加一条路由时：
 
 - 经 `jsonRoute`／`jsonBodyRoute` 登记，它所在家庭的挂载方法在 `mountTypedFamilies` 里，路径前缀与 `Host.SetupRoutes` 一致；
 - 拒绝写进家庭的表，文案进家庭的消息表。
