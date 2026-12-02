@@ -7,13 +7,6 @@ import (
 	"yomifolio/internal/task"
 )
 
-type AIRecommendationResponse struct {
-	SeriesID  int64  `json:"series_id"`
-	Reason    string `json:"reason"`
-	Title     string `json:"title"`
-	CoverPath string `json:"cover_path"`
-}
-
 // mountAIGrouping serves starting an AI grouping of one library; the proposals it produces are
 // decided through the review routes (mountReviews).
 func (c *maintenanceHTTP) mountAIGrouping(r chi.Router) {

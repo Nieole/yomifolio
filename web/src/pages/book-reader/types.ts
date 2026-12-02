@@ -21,12 +21,3 @@ export type ImageFilter =
   | 'lanczos2'
   | 'bspline'
   | 'catmullrom';
-
-export interface ReadingBookmark {
-  id: number;
-  book_id: number;
-  page: number;
-  note: string;
-  created_at: string;
-  updated_at: string;
-}

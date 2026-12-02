@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/bookidentity"
 
 	"yomifolio/internal/config"
@@ -29,14 +31,18 @@ func TestMatchedKOReaderProtocolUpdatesPositionAndInvalidatesDashboard(t *testin
 	if _, err := store.CreateKOReaderAccount(ctx, database.CreateKOReaderAccountParams{Username: "device", SyncKey: "secret", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	dashboard := func() database.DashboardStats {
+	// The device's progress is the library's, not an account's: read the overview without a session,
+	// through the insights routes alone.
+	insights := chi.NewRouter()
+	insights.Route("/api", c.reader.mountInsights)
+	dashboard := func() DashboardStats {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		c.reader.getDashboardStats(rec, httptest.NewRequest(http.MethodGet, "/api/dashboard/stats", nil))
+		insights.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stats/dashboard", nil))
 		if rec.Code != 200 {
 			t.Fatalf("%d %s", rec.Code, rec.Body.String())
 		}
-		var stats database.DashboardStats
+		var stats DashboardStats
 		if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil {
 			t.Fatal(err)
 		}

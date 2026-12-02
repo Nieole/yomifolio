@@ -96,6 +96,11 @@ export interface AccountUpdateRequest {
   role?: AccountRole;
 }
 
+export interface ActivityDay {
+  date: string;
+  page_count: number;
+}
+
 export interface AddReadingListItemRequest {
   series_id: number;
   note: string;
@@ -150,6 +155,15 @@ export interface AwaitingSeries {
   identification: SeriesIdentification;
 }
 
+export interface BookReadingTime {
+  book_id: number;
+  book_name: string;
+  book_title: string;
+  series_id: number;
+  series_name: string;
+  total_seconds: number;
+}
+
 export interface BookView {
   id: number;
   series_id: number;
@@ -160,6 +174,10 @@ export interface BookView {
   last_read_page: number | null;
   is_read: boolean;
   has_cover: boolean;
+}
+
+export interface BookmarkDeleted {
+  bookmark_id: number;
 }
 
 export interface BrowserSession {
@@ -404,6 +422,21 @@ export interface Confirmer {
   credential_name: string;
 }
 
+export interface ContinueReadingItem {
+  series_id: number;
+  series_name: string;
+  book_id: number;
+  book_name: string;
+  book_title: string | null;
+  cover_path: string;
+  last_read_page: number | null;
+  last_read_at: string | null;
+  page_count: number;
+  is_sequel_suggestion?: boolean;
+  relation_type?: string;
+  source_series_name?: string;
+}
+
 export interface CorrectionBasis {
   field: string;
   replaced: FieldSourceRecord;
@@ -450,6 +483,15 @@ export interface Credential {
 
 export interface CredentialRevoked {
   revoked: boolean;
+}
+
+export interface DashboardStats {
+  total_series: number;
+  total_books: number;
+  read_books: number;
+  total_pages: number;
+  active_days_7: number;
+  library_sizes: LibrarySize[];
 }
 
 export interface DirectoryEntry {
@@ -913,6 +955,12 @@ export interface LibrarySaveResult {
   warnings: string[];
 }
 
+export interface LibrarySize {
+  library_id: number;
+  library_name: string;
+  total_size: number;
+}
+
 export interface LibraryStoragePolicy {
   path: string;
   storage_profile: string;
@@ -1203,6 +1251,21 @@ export interface PasswordResetRequest {
   password: string;
 }
 
+export interface PeriodStats {
+  pages: number;
+  read_seconds: number;
+  active_days: number;
+  books_touched: number;
+  books_completed: number;
+  top_series: PeriodTopSeries[];
+}
+
+export interface PeriodTopSeries {
+  series_id: number;
+  series_name: string;
+  pages: number;
+}
+
 export interface PrefetchLaunch {
   run_id?: number;
   series: number;
@@ -1231,6 +1294,15 @@ export interface ReadMarkResult {
 
 export interface ReadMarksIncomplete {
   committed_book_ids: number[];
+}
+
+export interface ReadingBookmark {
+  id: number;
+  book_id: number;
+  page: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ReadingListItemRef {
@@ -1288,6 +1360,24 @@ export interface ReadingListView {
   updated_at: string;
 }
 
+export interface ReadingStreak {
+  current: number;
+  longest: number;
+}
+
+export interface ReadingTimeRecorded {
+  status: string;
+}
+
+export interface ReadingTimeRequest {
+  seconds: number;
+}
+
+export interface ReadingTimeStats {
+  total_seconds: number;
+  top: BookReadingTime[];
+}
+
 export interface RecentSeries {
   id: number;
   library_id: number;
@@ -1317,6 +1407,13 @@ export interface RecentSeriesList {
   items: RecentSeries[];
 }
 
+export interface Recommendation {
+  series_id: number;
+  reason: string;
+  title: string;
+  cover_path: string;
+}
+
 export interface Refresh {
   areas?: RefreshArea[];
   library_id?: number;
@@ -1325,7 +1422,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "ai_grouping_name_required" | "ai_grouping_name_taken" | "ai_grouping_not_found" | "ai_grouping_not_pending" | "ai_grouping_series_foreign" | "ai_grouping_series_gone" | "ai_grouping_series_required" | "archive_unreadable" | "book_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "credential_denied" | "credential_invalid" | "external_path_invalid" | "external_path_missing" | "external_path_required" | "external_path_unreadable" | "external_root_overlap" | "external_root_unresolvable" | "external_series_required" | "external_session_not_found" | "external_session_not_ready" | "external_too_many_series" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "koreader_account_not_found" | "koreader_progress_not_found" | "koreader_username_required" | "koreader_username_taken" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "metadata_operation_denied" | "metadata_operation_invalid" | "metadata_review_batch_too_large" | "metadata_review_not_found" | "metadata_review_not_pending" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_not_found" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "relocation_target_required" | "restoration_check_not_found" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "ai_grouping_name_required" | "ai_grouping_name_taken" | "ai_grouping_not_found" | "ai_grouping_not_pending" | "ai_grouping_series_foreign" | "ai_grouping_series_gone" | "ai_grouping_series_required" | "archive_unreadable" | "book_not_found" | "bookmark_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "credential_denied" | "credential_invalid" | "external_path_invalid" | "external_path_missing" | "external_path_required" | "external_path_unreadable" | "external_root_overlap" | "external_root_unresolvable" | "external_series_required" | "external_session_not_found" | "external_session_not_ready" | "external_too_many_series" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "koreader_account_not_found" | "koreader_progress_not_found" | "koreader_username_required" | "koreader_username_taken" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "metadata_operation_denied" | "metadata_operation_invalid" | "metadata_review_batch_too_large" | "metadata_review_not_found" | "metadata_review_not_pending" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_not_found" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "relocation_target_required" | "restoration_check_not_found" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;
@@ -2144,6 +2241,11 @@ export interface UpdateProgressRequest {
 
 export interface UpdateRelationRequest {
   relation_type: string;
+}
+
+export interface UpsertReadingBookmarkRequest {
+  page: number;
+  note: string;
 }
 
 export interface ValidationIssue {

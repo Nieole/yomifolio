@@ -27,19 +27,15 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 45
+const unmigratedCeiling = 33
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
 // empty.
 var unmigratedRoutes = map[string]bool{
-	"GET /api/books/{bookId}/bookmarks":                           true,
-	"POST /api/books/{bookId}/bookmarks":                          true,
-	"DELETE /api/books/{bookId}/bookmarks/{bookmarkId}":           true,
 	"POST /api/books/{bookId}/comicinfo":                          true,
 	"POST /api/books/{bookId}/cover":                              true,
 	"POST /api/books/{bookId}/cover/upload":                       true,
-	"POST /api/books/{bookId}/reading-time":                       true,
 	"GET /api/books/duplicates":                                   true,
 	"POST /api/books/remove":                                      true,
 	"GET /api/collections/":                                       true,
@@ -57,7 +53,6 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/libraries/{libraryId}/smart-filters/":              true,
 	"GET /api/metadata/providers":                                 true,
 	"GET /api/metadata/search":                                    true,
-	"GET /api/recommendations":                                    true,
 	"PUT /api/series/info/{seriesId}":                             true,
 	"POST /api/series/{seriesId}/comicinfo":                       true,
 	"PUT /api/series/{seriesId}/custom-fields":                    true,
@@ -68,13 +63,6 @@ var unmigratedRoutes = map[string]bool{
 	"GET /api/series/{seriesId}/scrape-search":                    true,
 	"DELETE /api/smart-filters/{filterId}":                        true,
 	"PUT /api/smart-filters/{filterId}":                           true,
-	"GET /api/stats/activity-heatmap":                             true,
-	"GET /api/stats/dashboard":                                    true,
-	"GET /api/stats/period":                                       true,
-	"GET /api/stats/reading-time":                                 true,
-	"GET /api/stats/recent-read":                                  true,
-	"GET /api/stats/recommendations":                              true,
-	"GET /api/stats/streak":                                       true,
 	"DELETE /api/tags/{tagId}":                                    true,
 	"PATCH /api/tags/{tagId}":                                     true,
 	"POST /api/tags/{tagId}/merge":                                true,

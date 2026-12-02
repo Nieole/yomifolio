@@ -8,6 +8,8 @@ import type {
   AIGroupingReviewPage,
   AIGroupingReviewView,
   BookView,
+  ContinueReadingItem,
+  DashboardStats,
   FranchiseRelation,
   FranchiseState,
   KOReaderAccountResponse,
@@ -18,6 +20,7 @@ import type {
   MetadataReviewInboxItem,
   MetadataReviewInboxPage,
   MetadataReviewOutcome,
+  ReadingBookmark,
   ReadingListItemView,
   ReadingListSummary,
   ReadMarkResult,
@@ -120,6 +123,37 @@ export function volumeSummary(name: string, books: BookView[]): SeriesVolumeSumm
 /** readMarkResult 是一次标记阅读状态写进了 committed 这几本书、没有活动记录失败的答复。 */
 export function readMarkResult(committed: number[] = [], fields: Partial<ReadMarkResult> = {}): ReadMarkResult {
   return { updated: committed.length, committed_book_ids: committed, warnings: 0, ...fields };
+}
+
+/** dashboardStats 是一个空书库、这位读者什么都没读过的概览。 */
+export function dashboardStats(fields: Partial<DashboardStats> = {}): DashboardStats {
+  return { total_series: 0, total_books: 0, read_books: 0, total_pages: 0, active_days_7: 0, library_sizes: [], ...fields };
+}
+
+/** continueReading 是「继续阅读」里系列 1 的书 bookId：10 页、没有标题、还没读过一页。 */
+export function continueReading(bookId: number, fields: Partial<ContinueReadingItem> = {}): ContinueReadingItem {
+  return {
+    series_id: 1,
+    series_name: '系列1',
+    book_id: bookId,
+    book_name: `书${bookId}`,
+    book_title: null,
+    cover_path: '',
+    last_read_page: null,
+    last_read_at: null,
+    page_count: 10,
+    ...fields,
+  };
+}
+
+/** sequelSuggestion 是「继续阅读」里接在读完的系列 1 之后的续作系列 seriesId，没有书。 */
+export function sequelSuggestion(seriesId: number, fields: Partial<ContinueReadingItem> = {}): ContinueReadingItem {
+  return continueReading(0, { series_id: seriesId, series_name: `系列${seriesId}`, book_name: '', page_count: 0, is_sequel_suggestion: true, relation_type: 'sequel', source_series_name: '系列1', ...fields });
+}
+
+/** readingBookmark 是书 1 第 page 页上没有笔记的书签。 */
+export function readingBookmark(id: number, page: number, fields: Partial<ReadingBookmark> = {}): ReadingBookmark {
+  return { id, book_id: 1, page, note: '', created_at: '2026-10-20T00:00:00Z', updated_at: '2026-10-20T00:00:00Z', ...fields };
 }
 
 /** runSnapshot 是系列 1 上一次失败了的扫描运行。 */

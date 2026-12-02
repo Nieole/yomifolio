@@ -1,5 +1,6 @@
 import type { RefObject, Dispatch, MouseEvent, SetStateAction } from 'react';
-import type { Page, ReadMode, ReadDirection, ScaleMode, ImageFilter, ReaderImageFormat, ReadingBookmark, ReaderTheme } from './types';
+import type { Page, ReadMode, ReadDirection, ScaleMode, ImageFilter, ReaderImageFormat, ReaderTheme } from './types';
+import type { ReadingBookmark } from '../../api/generated';
 import type { WebtoonReaderHandle } from './WebtoonReader';
 import type { OfflineBookStatus } from '../../features/offline/offlineReader';
 import type { UseReaderSiblingsResult } from './useReaderSiblings';
