@@ -2,7 +2,7 @@
 import { useRef } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { fetchStub } from '../../test/fetchStub';
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import { readingBookmark } from '../../test/fixtures';
 import { BookmarkPanel } from './BookmarkPanel';
 import { useReaderBookmarks } from './useReaderBookmarks';
@@ -29,7 +29,7 @@ function ReaderBookmarks({ bookId = '1' }: { bookId?: string }) {
 it('loads notes, updates the existing bookmark and deletes it through the reader panel', async () => {
   const stub = fetchStub()
     .on('GET', BOOKMARKS, [saved])
-    .on('POST', BOOKMARKS, { ...saved, note: 'edited note' })
+    .on('POST', BOOKMARKS, jsonResponse({ ...saved, note: 'edited note' }, { status: 201 }))
     .on('DELETE', SAVED_BOOKMARK, { bookmark_id: 41 });
   render(<ReaderBookmarks />);
   await screen.findByText('saved note');
@@ -50,7 +50,7 @@ it('loads notes, updates the existing bookmark and deletes it through the reader
 it('shows an empty list and creates a bookmark with the returned identity', async () => {
   const stub = fetchStub()
     .on('GET', BOOKMARKS, [])
-    .on('POST', BOOKMARKS, saved)
+    .on('POST', BOOKMARKS, jsonResponse(saved, { status: 201 }))
     .on('DELETE', SAVED_BOOKMARK, { bookmark_id: 41 });
   render(<ReaderBookmarks />);
   await screen.findByText('reader.bookmark.empty');
