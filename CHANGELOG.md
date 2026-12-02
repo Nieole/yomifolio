@@ -72,6 +72,7 @@
   - 手动重建作品群回重建后的作品群状态（与 `GET /api/franchise-state` 相同），取代 `{"status":"success"}`；重建失败只回 500 `{"code":"internal"}`，不再带内部错误原文。
   - 批量编辑失败时什么都没提交，只回 500 `{"code":"internal"}`，不再带 `updated`、`committed` 等字段；成功的结果去掉 `error`。
   - 批量收藏回 `{updated}`，取代英文 `message`；写入出错回 500 `{"code":"internal"}`，此前照样回成功。
+- 删除 `GET /api/reviews/inbox`（按 `type` 分派到两类审核列表，网页端从未调用）；元数据提案读 `GET /api/metadata/reviews`，AI 分组审核读 `GET /api/ai-grouping/reviews`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

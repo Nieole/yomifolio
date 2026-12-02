@@ -1,10 +1,8 @@
 package api
 
 import (
-	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"yomifolio/internal/database"
 )
@@ -62,19 +60,4 @@ func (c *organizationHTTP) getReviewInboxSummary(r *http.Request) (ReviewInboxSu
 		KOReaderUnmatched: koreaderCount,
 		Total:             metadataCount + aiCount,
 	}}, nil
-}
-
-// listReviewInbox dispatches by ?type= to the listing of one review queue.
-func (c *organizationHTTP) listReviewInbox(w http.ResponseWriter, r *http.Request) {
-	route := &typedRoute{status: http.StatusOK, refusals: reviewRefusals}
-	switch kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type"))); kind {
-	case "", "metadata":
-		route.serve = func(_ http.ResponseWriter, r *http.Request) (any, error) { return c.listMetadataReviewInbox(r) }
-	case "ai-grouping", "ai_grouping":
-		route.serve = func(_ http.ResponseWriter, r *http.Request) (any, error) { return c.listAIGroupingReviews(r) }
-	default:
-		writeRefusal(w, r, nil, fmt.Errorf("%w: type %q", errInvalidQuery, kind))
-		return
-	}
-	route.ServeHTTP(w, r)
 }

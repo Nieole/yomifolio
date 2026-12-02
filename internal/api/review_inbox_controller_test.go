@@ -7,7 +7,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"yomifolio/internal/metadata"
@@ -32,35 +31,5 @@ func TestReviewInboxSummaryAggregatesCounts(t *testing.T) {
 	}
 	if resp.Counts.Total != resp.Counts.Metadata+resp.Counts.AIGrouping {
 		t.Fatalf("total mismatch: %+v", resp.Counts)
-	}
-}
-
-func TestReviewInboxDispatchesByType(t *testing.T) {
-	controller, _, lib, seriesA, seriesB := seedAIGroupingReviewFixture(t)
-
-	if _, _, err := controller.createAIGroupingReview(context.Background(), lib.ID, "ollama", []metadata.CandidateSeries{
-		{ID: seriesA.ID, Title: seriesA.Name},
-		{ID: seriesB.ID, Title: "Beta Title"},
-	}, []metadata.AIGroupCollection{
-		{Name: "Shared Universe", SeriesIDs: []int64{seriesA.ID, seriesB.ID}},
-	}); err != nil {
-		t.Fatalf("createAIGroupingReview failed: %v", err)
-	}
-
-	admin := adminRoutesOf(t, controller)
-	var aiList AIGroupingReviewPage
-	admin.call(http.MethodGet, "/api/reviews/inbox?type=ai-grouping&status=pending", http.StatusOK, &aiList)
-	if aiList.Total != 1 || len(aiList.Items) != 1 {
-		t.Fatalf("expected 1 ai grouping review, got %+v", aiList)
-	}
-
-	var metaList MetadataReviewInboxPage
-	admin.call(http.MethodGet, "/api/reviews/inbox?type=metadata", http.StatusOK, &metaList)
-	if metaList.Total != 0 {
-		t.Fatalf("expected 0 metadata reviews, got %+v", metaList)
-	}
-
-	if rec := admin.serve(http.MethodGet, "/api/reviews/inbox?type=bogus"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid_query"`) {
-		t.Fatalf("expected 400 invalid_query for unsupported type, got %d %s", rec.Code, rec.Body.String())
 	}
 }

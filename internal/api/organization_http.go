@@ -159,7 +159,6 @@ func (c *organizationHTTP) setupRoutes(r chi.Router) {
 func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 	c.mountRelations(r)
 	c.mountReviews(r)
-	r.Get("/reviews/inbox", c.listReviewInbox)
 	// 合集管理
 	r.Route("/collections", func(r chi.Router) {
 		r.Get("/", c.listCollections)
