@@ -29,7 +29,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 ## 类型化 JSON 路由与拒绝目录
 
-浏览器用的 `/api` JSON 路由经类型化路由 adapter 登记（`mm-adr-0019`）；Mihon、OPDS、KOReader 设备端点、MCP、`/api/events` 与二进制路由各守自己的协议，不经 adapter。迁移按家庭分批，尚未迁移的路由照旧手写 `jsonResponse`。
+浏览器用的 `/api` JSON 路由全部经类型化路由 adapter 登记（`mm-adr-0019`），没有手写答复的 JSON 路由；Mihon、OPDS、KOReader 设备端点、MCP、`/api/events` 与二进制路由各守自己的协议，不经 adapter。
 
 登记：`jsonRoute(r, method, pattern, status, refusals, handle)` 用于不读 JSON 体的路由（multipart 上传也是，表单由 handle 自己解析），handle 形如 `func(*http.Request) (View, error)`；`jsonBodyRoute(..., handle, options...)` 的 handle 形如 `func(*http.Request, In) (View, error)`。
 
@@ -38,7 +38,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 - 视图经 `jsonResponse` 这一个出口写出：非管理员照常经 `redactHostPaths` 脱敏，视图里的 nil 切片一律编码成 `[]`（字节切片除外）。整个家庭不缓存时用 `noStore` 中间件包住它的路由组，拒绝也带 `no-store`。
 - 版本前提：视图实现 `versioned`（`version()`）时，adapter 把它的版本写成 `ETag`；保存这类资源的请求在 `If-Match` 里带回读到的版本，由保存它的用例在同一次保存里比对（系统配置与 KOReader 设置都经 `configuration.Service`）。缺 `If-Match` 答 428 `version_required`，不是当前版本答 409 `version_changed`，两行都在 `sharedRefusals`。
 - 视图或被拒的错误实现 `headerSetter` 时，adapter 让它写自己的响应头：开始、改名或结束浏览器会话的答复带的 Cookie（`sessionCookies`），登录被限流时的 `Retry-After`。
-- 路径 ID 用 `parseID`：不是正整数就返回 `errInvalidID`，答 400 `invalid_id`；查询参数整数用 `parseQueryInt`（缺省取默认值）、`parseQueryIntIn`（缺省取默认值，给了就须在范围内）或 `requiredQueryInt64`（必须带），读不出或越出范围返回 `errInvalidQuery`，答 400 `invalid_query`。handle 照旧逐个调用解析辅助函数，不做通用绑定。Mihon、OPDS 与二进制路由用 `rawPathID`，对 ID 的答复保持原样。
+- 路径 ID 用 `parseID`：不是正整数就返回 `errInvalidID`，答 400 `invalid_id`。Mihon、OPDS 与二进制路由用 `rawPathID`，对 ID 的答复保持原样。
+- 查询参数：没给或给了空串取默认值；给了却不是这条路由收的值（不是数、越出上下限、不在可选值里）一律返回 `errInvalidQuery`，答 400 `invalid_query`，不回落默认值，也不夹到上下限。辅助函数各读一个参数：`parseQueryInt`（`int` 或 `int64`，带默认值与上下限）、`requiredQueryInt`（必须带）、`parseQueryBool`（`1/true/yes/on` 与 `0/false/no/off`，不分大小写）、`parseQueryChoice`（可选值之一，区分大小写）、`parseQueryFloat`（带上下限，没给是 nil）。handle 逐个调用它们，不做通用绑定；上下限与可选值写在调用处，取自所属用例的常量（如 `organize.MaxSmartCollectionPageLimit`、`database.HealthIssueTypes`）。书架的游标是服务端发的，用不上时按 offset 取这一页（`database.ErrSeriesCursorUnusable`），不算参数不合法；全局搜索的参数另由 `mm-catalogsearch` 约定。
 
 读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径；书信息与上一本、下一本（`book-info`、`book-prev`、`book-next`）都答它，方向上没有书时分别是 404 `no_previous_book`、`no_next_book`。页清单 `GET /api/pages/{bookId}` 只列页号（`PageView`），归档打得开却一页都没有时答 `[]`，由阅读器说「没有页」（核对入口 `book_views_routes_test.go`）。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。书架分页（`GET /api/series/search`）的每一项是 `SeriesListItem`：系列视图加封面与这位读者的进度，不是查询行，SQL 列别名不进契约（核对入口 `catalogue_routes_test.go`）。智能书架的成员页与快照预览（`/api/collection-views/smart/{id}/…`）的每一项也是 `SeriesListItem`；往合集加系列、保存智能书架（同名即覆盖）与固化快照都算创建，回 201；合集、合集视图与智能书架的拒绝在 `collection_refusals.go`（核对入口 `collection_routes_test.go`、`collection_view_controller_test.go`、`smart_filter_controller_test.go`）。
 
@@ -50,18 +51,17 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 拒绝：handle 返回领域错误，adapter 先查路由登记的拒绝表，再查 `sharedRefusals`。一行（`refusal`）写明：用 `errors.Is` 匹配的错误、状态码、`code`、文案键，可选 `retryAfter`（秒，写成 `Retry-After`）与 `detailOf` 声明的有类型详情；详情里带文案时用 `localizedDetailOf`，按界面语言取。没有 `err` 的行按详情的错误类型（`errors.As`）匹配。答复是 `{code, error}` 加详情结构体的各字段并列；详情先经同一出口脱敏。
 
-- `sharedRefusals` 是请求层的 `invalid_id`、`invalid_body`、`invalid_query`，版本前提的 428 `version_required` 与 409 `version_changed`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`，详情 `conflicts` 列出占着资料库的阅读与运行，资料库因删除、迁移等别的操作关闭时为空数组），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。
+- `sharedRefusals` 是请求层的拒绝：`authGate` 在路由之前的 401 `login_required`（没有有效会话）、403 `csrf_invalid`（写请求的 `X-CSRF-Token` 不对）、403 `admin_required`（普通账号碰管理员路由）、403 `password_change_required`（初始密码还没改），`authGate` 经 `writeRefusal` 答出同样的 `{code, error}`；以及 `invalid_id`、`invalid_body`、`invalid_query`，版本前提的 428 `version_required` 与 409 `version_changed`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`，详情 `conflicts` 列出占着资料库的阅读与运行，资料库因删除、迁移等别的操作关闭时为空数组），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。
 - 哪张表都没有命名的错误答 500 `{code: "internal"}`，不带 `error`，原错误经带 ctx 的 slog 记进服务端日志；前端落到调用处自带的本地化兜底。经 adapter 的路由不把 `err.Error()` 发给用户。
 - `code` 在整个包里只对应一种状态码、一个文案键和一种详情类型（含「没有详情」）。详情是结构体，不用 `code`、`error` 作字段名。
 - 文案键在后端消息表里，按 `X-App-Locale`／`Accept-Language` 取中英文案（`apiText`）。家庭自己的拒绝文案放在自己的消息表里、紧挨它的拒绝表，并登记进 `messageTables`；一个键只在一张表里，中英两版都要有。
 
-契约清单：`Contract()` 从 `mountTypedFamilies` 挂出的路由树读出全部类型化路由（方法、模式、状态码、视图、输入）与拒绝码（各表的码加 `unmigratedRefusalCodes`，带详情类型），`cmd/tsgen` 据此生成视图与输入的接口、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`；前端 `errorCode` 返回这个联合。`mountTypedFamilies` 用 nil 接收者挂各家庭，所以家庭的挂载方法只取接收者的方法值，不读字段。一个家庭迁入时：
+契约清单：`Contract()` 从 `mountTypedFamilies` 挂出的路由树读出全部类型化路由（方法、模式、状态码、视图、输入）与各表的拒绝码（带详情类型），`cmd/tsgen` 据此生成视图与输入的接口、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`；前端 `errorCode` 返回这个联合，前端不手写后端答复的形状。视图字段用到的具名字符串类型在自己包里声明了常量的，生成这组常量的字面量联合；视图不得含 `database/sql` 类型，tsgen 遇到就失败。`cmd/tsgen` 手工列出的只有不经路由的契约：运行推送载荷、刷新帧的作用域与事件名。`mountTypedFamilies` 用 nil 接收者挂各家庭，所以家庭的挂载方法只取接收者的方法值，不读字段。加一条路由时：
 
-- 把它的路由改经 `jsonRoute`／`jsonBodyRoute` 登记，挂载方法加进 `mountTypedFamilies`，路径前缀与 `Host.SetupRoutes` 一致；
-- 拒绝写成它的表，手写的码从 `unmigratedRefusalCodes` 移进表里；
-- 它的路由移出结构测试的未迁移名单，视图移出 `cmd/tsgen` 的 `unmigratedTargets`。
+- 经 `jsonRoute`／`jsonBodyRoute` 登记，它所在家庭的挂载方法在 `mountTypedFamilies` 里，路径前缀与 `Host.SetupRoutes` 一致；
+- 拒绝写进家庭的表，文案进家庭的消息表。
 
-核对入口：`route_contract_test.go` 的 `TestEveryBrowserJSONRouteIsTypedOrWaitsToMigrate`（未迁移名单只减不增）、`TestContractDeclaresTheTypedRoutesTheServerMounts`、`TestEachRefusalCodeMeansOneThing`、`TestEveryMessageKeyHasBothLanguagesInOneTable`；adapter 自身的保证见 `typed_route_test.go`，协议路由的 ID 答复见 `TestProtocolAndBinaryRoutesAnswerMalformedIDsAsBefore`；`cmd/tsgen` 的 `main_test.go`。
+核对入口：`route_contract_test.go` 的 `TestEveryBrowserJSONRouteIsTyped`、`TestContractDeclaresTheTypedRoutesTheServerMounts`、`TestEachRefusalCodeMeansOneThing`、`TestEveryMessageKeyHasBothLanguagesInOneTable`；`authGate` 的拒绝见 `TestSessionGateRefusalsCarryACode`，查询参数见 `query_params_routes_test.go`；adapter 自身的保证见 `typed_route_test.go`，协议路由的 ID 答复见 `TestProtocolAndBinaryRoutesAnswerMalformedIDsAsBefore`；`cmd/tsgen` 的 `main_test.go`。
 
 ## 藏书名称搜索
 
@@ -141,7 +141,7 @@ MCP 的识别工具只映射 `identification.Service` 与 `enrichment.Service` �
 
 ## 受限补充和操作历史
 
-MCP 的作者校正、封面改善、作品群关系写入、操作查询/按系列分页与撤销工具直接委托 `enrichment.Service`（撤换与改正经识别模块在同一事务里调用它），身份来自认证凭据，不接受调用者自报。工具声明只读或幂等提示，但最终以事务授权和持久重放结果为准。管理员网页 `GET /api/mcp/operations`、`GET /api/mcp/operations/{operationId}`、`POST /api/mcp/operations/{operationId}/undo` 复用网页认证和 CSRF，命令携带 request_key；普通用户不可管理或撤销。网页的拒绝按 `metadataOperationRefusals`：操作不存在与够不着读来相同，都是 403 `metadata_operation_denied`；分页超出范围、请求键无效或已用于别的操作是 400 `metadata_operation_invalid`。审计、响应预算、预期值与回滚契约归 `mm-application`。
+MCP 的作者校正、封面改善、作品群关系写入、操作查询/按系列分页与撤销工具直接委托 `enrichment.Service`（撤换与改正经识别模块在同一事务里调用它），身份来自认证凭据，不接受调用者自报。工具声明只读或幂等提示，但最终以事务授权和持久重放结果为准。管理员网页 `GET /api/mcp/operations`、`GET /api/mcp/operations/{operationId}`、`POST /api/mcp/operations/{operationId}/undo` 复用网页认证和 CSRF，命令携带 request_key；普通用户不可管理或撤销。网页的拒绝按 `metadataOperationRefusals`：操作不存在与够不着读来相同，都是 403 `metadata_operation_denied`；请求键无效或已用于别的操作是 400 `metadata_operation_invalid`；`limit`（1 到 50）、`before`、`series_id` 给得不对按查询参数的规则答 `invalid_query`。审计、响应预算、预期值与回滚契约归 `mm-application`。
 
 
 封面改善的页选择与故障一致性归 mm-application，收据复用同一管理历史/Undo，不接受任意 URL 或路径。原 cover 路由支持已提交的虚拟材料键；原 thumbnail 路由须检查当前书或持久保留引用后读取材料私有根。普通缩略图文件使用 os.Root 约束在普通缓存根，保留内容与条件请求语义；未提交虚拟键、Windows 大小写/尾点等实体目录别名均不能公开准备材料。
