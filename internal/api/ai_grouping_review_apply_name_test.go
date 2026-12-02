@@ -23,8 +23,8 @@ func TestApplyAIGroupingReviewRejectsDuplicateCollectionName(t *testing.T) {
 		}
 
 		rec := adminRoutesOf(t, controller).serve(http.MethodPost, reviewPath(review.ID, "/apply"))
-		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"ai_grouping_name_taken"`) {
-			t.Fatalf("状态码 = %d，期望 %d ai_grouping_name_taken body=%s", rec.Code, http.StatusConflict, rec.Body.String())
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"collection_name_taken"`) {
+			t.Fatalf("状态码 = %d，期望 %d collection_name_taken body=%s", rec.Code, http.StatusConflict, rec.Body.String())
 		}
 		if got := countCollectionsNamed(t, store, "G1"); got != 0 {
 			t.Errorf("名为 G1 的合集数 = %d，期望 0 —— 撞名的候选合集仍然落库了", got)
@@ -42,8 +42,8 @@ func TestApplyAIGroupingReviewRejectsDuplicateCollectionName(t *testing.T) {
 		controller, store, review, _ := seedAIGroupingReviewWithCollections(t, "Dup", "Dup")
 
 		rec := adminRoutesOf(t, controller).serve(http.MethodPost, reviewPath(review.ID, "/apply"))
-		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"ai_grouping_name_taken"`) {
-			t.Fatalf("状态码 = %d，期望 %d ai_grouping_name_taken body=%s", rec.Code, http.StatusConflict, rec.Body.String())
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"collection_name_taken"`) {
+			t.Fatalf("状态码 = %d，期望 %d collection_name_taken body=%s", rec.Code, http.StatusConflict, rec.Body.String())
 		}
 		if got := countCollectionsNamed(t, store, "Dup"); got != 0 {
 			t.Errorf("名为 Dup 的合集数 = %d，期望 0 —— 整批应当回滚", got)

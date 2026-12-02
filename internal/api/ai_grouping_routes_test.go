@@ -133,7 +133,7 @@ func TestAIGroupingDecisionsRefuseWhatTheyCannotDo(t *testing.T) {
 	if _, err := store.(*database.SqlStore).DB().Exec(`INSERT INTO collections (name) VALUES ('G1')`); err != nil {
 		t.Fatal(err)
 	}
-	refuse(http.MethodPost, candidatePath(review.ID, first.ID, "/apply"), nil, http.StatusConflict, "ai_grouping_name_taken", "已经有同名合集了，先给这条候选改个名再应用。", "A collection with this name already exists. Rename this candidate before applying it.")
+	refuse(http.MethodPost, candidatePath(review.ID, first.ID, "/apply"), nil, http.StatusConflict, "collection_name_taken", "已有同名的合集，请换一个名字。", "A collection with this name already exists; choose another name.")
 
 	// Every series the second candidate names was deleted meanwhile.
 	for _, id := range aiGroupingSeriesIDsOf(t, second) {

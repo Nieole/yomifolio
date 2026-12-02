@@ -109,6 +109,16 @@ func requestWithRouteParams(method, path string, body []byte, params map[string]
 	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
 }
 
+// withRouteParam adds one more route parameter to req.
+func withRouteParam(req *http.Request, key, value string) *http.Request {
+	routeCtx, _ := req.Context().Value(chi.RouteCtxKey).(*chi.Context)
+	if routeCtx == nil {
+		routeCtx = chi.NewRouteContext()
+	}
+	routeCtx.URLParams.Add(key, value)
+	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
+}
+
 type countingStore struct {
 	database.Store
 	getBookCalls           int

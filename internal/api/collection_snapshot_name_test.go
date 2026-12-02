@@ -6,10 +6,7 @@ package api
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"sync"
 	"testing"
 
@@ -31,52 +28,32 @@ func (s *preemptingSnapshotStore) WithSmartSnapshot(ctx context.Context, fn func
 	return s.Store.WithSmartSnapshot(ctx, fn)
 }
 
-// seedSmartSnapshotFixture 建一个命中两个系列的智能书架，返回它的 id 与命中的系列 id。
-func seedSmartSnapshotFixture(t *testing.T, filterName string) (*apiFixture, database.Store, int64, []int64) {
+// seedSmartSnapshotFixture 建一个命中两个系列的智能书架，返回管理员会话、它的 id 与命中的系列 id。
+func seedSmartSnapshotFixture(t *testing.T, filterName string) (*apiFixture, *routeSession, int64, []int64) {
 	t.Helper()
 
-	controller, store, _, rootDir := newTestController(t)
+	controller, admin, rootDir := collectionRoutes(t)
+	store := controller.store
 	lib, seriesA, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
 	_, seriesB, _ := seedBookFixture(t, store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
 
 	ctx := context.Background()
 	db := store.(*database.SqlStore).DB()
-	tag, err := store.UpsertTag(ctx, "Action")
-	if err != nil {
-		t.Fatalf("UpsertTag: %v", err)
-	}
 	// 两个系列都归到同一个资料库并打同一个标签，书架才会命中两条——「成员齐全」这条判据要有东西可判。
 	for _, series := range []database.Series{seriesA, seriesB} {
 		if _, err := db.ExecContext(ctx, `UPDATE series SET library_id = ? WHERE id = ?`, lib.ID, series.ID); err != nil {
 			t.Fatalf("归拢系列资料库: %v", err)
 		}
-		if err := store.LinkSeriesTag(ctx, database.LinkSeriesTagParams{SeriesID: series.ID, TagID: tag.ID}); err != nil {
-			t.Fatalf("LinkSeriesTag: %v", err)
-		}
 	}
-
-	res, err := db.ExecContext(ctx, `
-		INSERT INTO smart_filters (library_id, name, active_tag, sort_by_field, sort_dir, page_size)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, lib.ID, filterName, "Action", "name", "asc", 30)
-	if err != nil {
-		t.Fatalf("插入智能书架: %v", err)
-	}
-	filterID, _ := res.LastInsertId()
-	return controller, store, filterID, []int64{seriesA.ID, seriesB.ID}
-}
-
-func postSmartSnapshot(t *testing.T, controller *apiFixture, filterID int64, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	req := requestWithRouteParam(http.MethodPost, "/api/collection-views/smart/1/snapshot", []byte(body), "filterId", strconv.FormatInt(filterID, 10))
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.snapshotSmartCollection(rec, req)
-	return rec
+	tagSeries(t, store, "Action", seriesA, seriesB)
+	filterID := insertSmartFilter(t, store, lib.ID, filterName)
+	return controller, admin, filterID, []int64{seriesA.ID, seriesB.ID}
 }
 
 func TestSnapshotSmartCollectionRejectsDuplicateName(t *testing.T) {
 	t.Run("查重与创建之间被抢先", func(t *testing.T) {
-		controller, store, filterID, _ := seedSmartSnapshotFixture(t, "Action in A")
+		controller, admin, filterID, _ := seedSmartSnapshotFixture(t, "Action in A")
+		store := controller.store
 		ctx := context.Background()
 
 		// 抢先者走的是同一条写入通路，只是提前一步提交；它落在 WithSmartSnapshot 开事务之前，
@@ -94,42 +71,30 @@ func TestSnapshotSmartCollectionRejectsDuplicateName(t *testing.T) {
 			}
 		}})
 
-		rec := postSmartSnapshot(t, controller, filterID, `{"name":"Frozen Action","description":"snapshot"}`)
-		if rec.Code != http.StatusConflict {
-			t.Errorf("状态码 = %d，期望 %d —— 被抢先与事前撞名是同一件事", rec.Code, http.StatusConflict)
-		}
+		// 被抢先与事前撞名是同一件事。
+		admin.refused(http.MethodPost, smartViewPath(filterID, "/snapshot"), map[string]any{"name": "Frozen Action", "description": "snapshot"}, http.StatusConflict, "collection_name_taken")
 		if got := countCollectionsNamed(t, store, "Frozen Action"); got != 1 {
 			t.Errorf("名为 Frozen Action 的合集数 = %d，期望 1 —— 查重与创建之间的窗口漏出了第二个同名合集", got)
 		}
 	})
 
 	t.Run("事前就撞名", func(t *testing.T) {
-		controller, store, filterID, _ := seedSmartSnapshotFixture(t, "Action in A")
-		db := store.(*database.SqlStore).DB()
-		if _, err := db.ExecContext(context.Background(), `INSERT INTO collections (name, description) VALUES (?, ?)`, "Frozen Action", "existing"); err != nil {
-			t.Fatalf("插入同名合集: %v", err)
-		}
+		controller, admin, filterID, _ := seedSmartSnapshotFixture(t, "Action in A")
+		store := controller.store
+		seedManualCollection(t, controller, "Frozen Action")
 
-		rec := postSmartSnapshot(t, controller, filterID, `{"name":"Frozen Action","description":"snapshot"}`)
-		if rec.Code != http.StatusConflict {
-			t.Errorf("状态码 = %d，期望 %d", rec.Code, http.StatusConflict)
-		}
+		admin.refused(http.MethodPost, smartViewPath(filterID, "/snapshot"), map[string]any{"name": "Frozen Action", "description": "snapshot"}, http.StatusConflict, "collection_name_taken")
 		if got := countCollectionsNamed(t, store, "Frozen Action"); got != 1 {
 			t.Errorf("名为 Frozen Action 的合集数 = %d，期望 1", got)
 		}
 	})
 
 	t.Run("正常固化仍然建得出且成员齐全", func(t *testing.T) {
-		controller, store, filterID, seriesIDs := seedSmartSnapshotFixture(t, "Action in A")
-		rec := postSmartSnapshot(t, controller, filterID, `{"name":"Frozen Action","description":"snapshot"}`)
-		if rec.Code != http.StatusCreated {
-			t.Fatalf("状态码 = %d body=%s，期望 %d", rec.Code, rec.Body.String(), http.StatusCreated)
-		}
-		var created map[string]any
-		if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
-			t.Fatalf("解析固化响应: %v", err)
-		}
-		collectionID := int64(created["id"].(float64))
+		controller, admin, filterID, seriesIDs := seedSmartSnapshotFixture(t, "Action in A")
+		store := controller.store
+		var created SmartCollectionSnapshot
+		admin.call(http.MethodPost, smartViewPath(filterID, "/snapshot"), map[string]any{"name": "Frozen Action", "description": "snapshot"}, http.StatusCreated, &created)
+		collectionID := created.ID
 
 		var name, sourceType string
 		var memberCount int
@@ -152,11 +117,9 @@ func TestSnapshotSmartCollectionRejectsDuplicateName(t *testing.T) {
 	t.Run("回退到书架名时也裁掉首尾空白", func(t *testing.T) {
 		// 请求不带名称就回退到书架名。裁白与建合集入口同口径，否则 " Action in A" 与
 		// "Action in A" 会并存成两条，列表里看不出差别。
-		controller, store, filterID, _ := seedSmartSnapshotFixture(t, "  Action in A  ")
-		rec := postSmartSnapshot(t, controller, filterID, `{}`)
-		if rec.Code != http.StatusCreated {
-			t.Fatalf("状态码 = %d body=%s，期望 %d", rec.Code, rec.Body.String(), http.StatusCreated)
-		}
+		controller, admin, filterID, _ := seedSmartSnapshotFixture(t, "  Action in A  ")
+		store := controller.store
+		admin.call(http.MethodPost, smartViewPath(filterID, "/snapshot"), map[string]any{}, http.StatusCreated, nil)
 		if got := countCollectionsNamed(t, store, "Action in A"); got != 1 {
 			t.Errorf("名为 Action in A（已裁白）的合集数 = %d，期望 1", got)
 		}

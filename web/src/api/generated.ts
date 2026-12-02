@@ -106,6 +106,10 @@ export interface AddReadingListItemRequest {
   note: string;
 }
 
+export interface AddSeriesToCollectionRequest {
+  series_ids: number[];
+}
+
 export interface AdjudicationResult {
   accepted: boolean;
   proposal_id: number;
@@ -311,6 +315,59 @@ export interface ClientEndpointRequestSnapshot {
   remote_ip: string;
 }
 
+export interface CollectionMemberRef {
+  collection_id: number;
+  series_id: number;
+}
+
+export interface CollectionMembersAdded {
+  added: number;
+}
+
+export interface CollectionRef {
+  id: number;
+}
+
+export interface CollectionSeriesItem {
+  series_id: number;
+  series_name: string;
+  cover_path: string | null;
+  book_count: number;
+  added_at: string;
+}
+
+export interface CollectionSummary {
+  id: number;
+  name: string;
+  description: string;
+  cover_url: string;
+  sort_order: number;
+  series_count: number;
+  source_type: string;
+  source_review_id?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CollectionView {
+  view_id: string;
+  numeric_id: number;
+  kind: CollectionViewKind;
+  name: string;
+  description: string;
+  library_id?: number;
+  library_name?: string;
+  series_count: number;
+  source_type: string;
+  source_review_id?: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  smart_filter?: SmartFilter;
+}
+
+export type CollectionViewKind = "collection" | "smart";
+
 export interface Conclusion {
   source: string;
   entry_id: string;
@@ -458,6 +515,11 @@ export interface CoverState {
 
 export type CoverageStatus = "missing" | "partial" | "complete";
 
+export interface CreateCollectionRequest {
+  name: string;
+  description: string;
+}
+
 export interface CreateKOReaderAccountRequest {
   username: string;
 }
@@ -470,6 +532,11 @@ export interface CreateReadingListRequest {
 export interface CreateRelationRequest {
   target_series_id: number;
   relation_type: string;
+}
+
+export interface CreatedCollection {
+  id: number;
+  name: string;
 }
 
 export interface Credential {
@@ -1422,7 +1489,7 @@ export interface Refresh {
 
 export type RefreshArea = "catalog" | "collections" | "organize" | "reviews" | "stats" | "reading-lists";
 
-export type RefusalCode = "admin_created_without_session" | "admin_required" | "ai_grouping_name_required" | "ai_grouping_name_taken" | "ai_grouping_not_found" | "ai_grouping_not_pending" | "ai_grouping_series_foreign" | "ai_grouping_series_gone" | "ai_grouping_series_required" | "archive_unreadable" | "book_not_found" | "bookmark_not_found" | "candidate_unavailable" | "cannot_delete_self" | "config_invalid" | "credential_denied" | "credential_invalid" | "external_path_invalid" | "external_path_missing" | "external_path_required" | "external_path_unreadable" | "external_root_overlap" | "external_root_unresolvable" | "external_series_required" | "external_session_not_found" | "external_session_not_ready" | "external_too_many_series" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "koreader_account_not_found" | "koreader_progress_not_found" | "koreader_username_required" | "koreader_username_taken" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "metadata_operation_denied" | "metadata_operation_invalid" | "metadata_review_batch_too_large" | "metadata_review_not_found" | "metadata_review_not_pending" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_not_found" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "relocation_target_required" | "restoration_check_not_found" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
+export type RefusalCode = "admin_created_without_session" | "admin_required" | "ai_grouping_name_required" | "ai_grouping_not_found" | "ai_grouping_not_pending" | "ai_grouping_series_foreign" | "ai_grouping_series_gone" | "ai_grouping_series_required" | "archive_unreadable" | "book_not_found" | "bookmark_not_found" | "candidate_unavailable" | "cannot_delete_self" | "collection_member_not_found" | "collection_name_required" | "collection_name_taken" | "collection_not_found" | "collection_read_only" | "config_invalid" | "credential_denied" | "credential_invalid" | "external_path_invalid" | "external_path_missing" | "external_path_required" | "external_path_unreadable" | "external_root_overlap" | "external_root_unresolvable" | "external_series_required" | "external_session_not_found" | "external_session_not_ready" | "external_too_many_series" | "file_missing" | "internal" | "invalid_awaiting" | "invalid_body" | "invalid_collection_members" | "invalid_credentials" | "invalid_id" | "invalid_query" | "invalid_rating" | "invalid_reading_list_order" | "invalid_research" | "invalid_search_cursor" | "koreader_account_not_found" | "koreader_progress_not_found" | "koreader_username_required" | "koreader_username_taken" | "last_admin" | "library_busy" | "library_delete_cancelled" | "library_delete_failed" | "library_invalid" | "library_not_found" | "library_unavailable" | "llm_auth_failed" | "llm_model_not_found" | "llm_target_unsupported" | "llm_test_failed" | "llm_unreachable" | "llm_upstream_error" | "login_required" | "metadata_operation_denied" | "metadata_operation_invalid" | "metadata_review_batch_too_large" | "metadata_review_not_found" | "metadata_review_not_pending" | "no_conclusion" | "no_next_book" | "no_previous_book" | "no_retryable_run" | "not_a_directory" | "not_a_note" | "not_identifiable" | "not_pending" | "note_not_found" | "password_changed_without_session" | "password_incorrect" | "password_too_short" | "path_unreadable" | "read_marks_incomplete" | "read_marks_over_limit" | "reading_list_item_not_found" | "reading_list_name_required" | "reading_list_not_found" | "relation_not_found" | "relation_self" | "relation_type_required" | "relocation_anomalies_require_confirmation" | "relocation_check_queued" | "relocation_conflict" | "relocation_not_found" | "relocation_plan_not_ready" | "relocation_protected" | "relocation_required" | "relocation_stale_plan" | "relocation_target_required" | "restoration_check_not_found" | "role_invalid" | "run_not_cancelable" | "run_not_controllable" | "run_not_found" | "run_not_pausable" | "run_not_paused" | "run_not_running" | "series_not_found" | "setup_done" | "smart_filter_invalid" | "smart_filter_name_taken" | "smart_filter_not_found" | "smart_snapshot_empty" | "storage_offline" | "task_already_running" | "task_not_found" | "task_not_retryable" | "too_many_attempts" | "user_not_found" | "username_required" | "username_taken" | "version_changed" | "version_required";
 
 export interface RefusalDetails {
   admin_created_without_session: SetupCommitted;
@@ -1743,6 +1810,23 @@ export interface RunsResumed {
   resumed: number;
 }
 
+export interface SaveSmartFilter {
+  name: string;
+  activeTag: string | null;
+  activeAuthor: string | null;
+  activeStatus: string | null;
+  activeLetter: string | null;
+  readState: string | null;
+  minRating: number | null;
+  maxRating: number | null;
+  minProgress: number | null;
+  maxProgress: number | null;
+  addedWithinDays: number | null;
+  sortByField: string;
+  sortDir: string;
+  pageSize: number;
+}
+
 export interface SearchHit {
   id: string;
   score: number;
@@ -1985,6 +2069,70 @@ export interface SignedOut {
 export interface SiteRating {
   value: number;
   scale: number;
+}
+
+export interface SmartCollectionSeriesResponse {
+  items: SeriesListItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  filter: SmartFilter;
+  kind: CollectionViewKind;
+  view_id: string;
+  view_name: string;
+}
+
+export interface SmartCollectionSnapshot {
+  id: number;
+  name: string;
+  series_count: number;
+  total: number;
+  truncated: boolean;
+}
+
+export interface SmartCollectionSnapshotPreview {
+  filter_id: number;
+  name: string;
+  description: string;
+  items: SeriesListItem[];
+  total: number;
+  preview_limit: number;
+  snapshot_limit: number;
+  snapshot_count: number;
+  truncated: boolean;
+  name_conflict: boolean;
+  filter: SmartFilter;
+}
+
+export interface SmartCollectionSnapshotRequest {
+  name: string;
+  description: string;
+  limit: number;
+}
+
+export interface SmartFilter {
+  id: number;
+  library_id: number;
+  name: string;
+  activeTag: string | null;
+  activeAuthor: string | null;
+  activeStatus: string | null;
+  activeLetter: string | null;
+  readState: string | null;
+  minRating: number | null;
+  maxRating: number | null;
+  minProgress: number | null;
+  maxProgress: number | null;
+  addedWithinDays: number | null;
+  sortByField: string;
+  sortDir: string;
+  pageSize: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SmartFilterRef {
+  id: number;
 }
 
 export interface SourceFacts {

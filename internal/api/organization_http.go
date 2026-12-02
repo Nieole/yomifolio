@@ -159,27 +159,9 @@ func (c *organizationHTTP) setupRoutes(r chi.Router) {
 func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 	c.mountRelations(r)
 	c.mountReviews(r)
-	// 合集管理
-	r.Route("/collections", func(r chi.Router) {
-		r.Get("/", c.listCollections)
-		r.Post("/", c.createCollection)
-		r.Put("/{collectionId}", c.updateCollection)
-		r.Delete("/{collectionId}", c.deleteCollection)
-		r.Get("/{collectionId}/series", c.getCollectionSeries)
-		r.Post("/{collectionId}/series", c.addSeriesToCollection)
-		r.Delete("/{collectionId}/series/{seriesId}", c.removeSeriesFromCollection)
-	})
-	r.Get("/collection-views", c.listCollectionViews)
-	r.Get("/collection-views/smart/{filterId}/series", c.getSmartCollectionSeries)
-	r.Get("/collection-views/smart/{filterId}/snapshot-preview", c.previewSmartCollectionSnapshot)
-	r.Post("/collection-views/smart/{filterId}/snapshot", c.snapshotSmartCollection)
-
-	r.Route("/libraries/{libraryId}/smart-filters", func(r chi.Router) {
-		r.Get("/", c.listSmartFilters)
-		r.Post("/", c.upsertSmartFilter)
-	})
-	r.Put("/smart-filters/{filterId}", c.updateSmartFilter)
-	r.Delete("/smart-filters/{filterId}", c.deleteSmartFilter)
+	c.mountCollections(r)
+	c.mountCollectionViews(r)
+	c.mountSmartFilters(r)
 
 	c.mountReadingLists(r)
 }

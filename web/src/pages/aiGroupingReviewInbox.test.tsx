@@ -211,7 +211,7 @@ describe('AI 分组审阅：处置单个候选合集', () => {
   it('裁决被拒时提示服务端说明的原因，候选合集原样留着', async () => {
     const stub = fetchStub()
       .on('GET', '/api/ai-grouping/reviews', aiGroupingReviewPage([aiGroupingReview(1)]))
-      .on('POST', /^\/api\/ai-grouping\/reviews\/1\/collections\/100\/apply$/, jsonResponse(refusal('ai_grouping_name_taken', '已经有同名合集了，先给这条候选改个名再应用。'), { status: 409 }));
+      .on('POST', /^\/api\/ai-grouping\/reviews\/1\/collections\/100\/apply$/, jsonResponse(refusal('collection_name_taken', '已有同名的合集，请换一个名字。'), { status: 409 }));
     render(
       <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
         <ToastProvider>
@@ -224,7 +224,7 @@ describe('AI 分组审阅：处置单个候选合集', () => {
 
     fireEvent.click(await screen.findByText('应用此合集'));
 
-    await screen.findByText('已经有同名合集了，先给这条候选改个名再应用。');
+    await screen.findByText('已有同名的合集，请换一个名字。');
     expect(stub.requests('POST', /\/apply$/)).toHaveLength(1);
     expect(screen.getByText('应用此合集')).toBeTruthy();
   });
