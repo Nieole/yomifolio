@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -12,7 +11,7 @@ import (
 )
 
 // errBookNotFound is what a reader use case on one book answers when the book does not exist.
-var errBookNotFound = errors.New("book not found")
+var errBookNotFound = reading.ErrBookNotFound
 
 // readerRefusals answers the reader family's use case refusals. A mark that fails part way names the
 // books it did commit, so the page shows those as marked and retries the rest.
@@ -25,6 +24,8 @@ var readerRefusals = refusalTable{
 	{err: catalogsearch.ErrTarget, status: http.StatusBadRequest, code: "invalid_query", message: "request.invalid_query"},
 	{err: catalogsearch.ErrLimit, status: http.StatusBadRequest, code: "invalid_query", message: "request.invalid_query"},
 	{err: errBookNotFound, status: http.StatusNotFound, code: "book_not_found", message: "book.not_found"},
+	{err: reading.ErrNoNextBook, status: http.StatusNotFound, code: "no_next_book", message: "book.no_next"},
+	{err: reading.ErrNoPreviousBook, status: http.StatusNotFound, code: "no_previous_book", message: "book.no_previous"},
 	{err: reading.ErrMarkLimit, status: http.StatusBadRequest, code: "read_marks_over_limit", message: "reading.marks_over_limit"},
 	{status: http.StatusInternalServerError, code: "read_marks_incomplete", message: "reading.marks_incomplete", detail: detailOf(func(e *readMarksIncompleteError) ReadMarksIncomplete {
 		return ReadMarksIncomplete{CommittedBookIDs: e.committed}
@@ -34,12 +35,16 @@ var readerRefusals = refusalTable{
 // readerMessages are the texts of the reader family's own refusals.
 var readerMessages = map[string]map[string]string{
 	"zh-CN": {
+		"book.no_next":             "这已经是系列里的最后一本了。",
+		"book.no_previous":         "这已经是系列里的第一本了。",
 		"review.rating_range":      "评分需在 0 到 5 之间。",
 		"search.cursor_invalid":    "搜索游标已失效，请重新搜索。",
 		"reading.marks_over_limit": fmt.Sprintf("一次最多标记 %d 本书或 %d 个系列。", reading.MaxMarkBooks, reading.MaxMarkSeries),
 		"reading.marks_incomplete": "标记阅读状态没有全部完成：列出的书已经标好，其余的请重试。",
 	},
 	"en-US": {
+		"book.no_next":             "This is the last book in the series.",
+		"book.no_previous":         "This is the first book in the series.",
 		"review.rating_range":      "Rating must be between 0 and 5.",
 		"search.cursor_invalid":    "Search cursor is invalid; search again.",
 		"reading.marks_over_limit": fmt.Sprintf("Mark at most %d books or %d series at a time.", reading.MaxMarkBooks, reading.MaxMarkSeries),

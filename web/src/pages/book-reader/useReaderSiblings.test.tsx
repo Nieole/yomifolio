@@ -146,7 +146,7 @@ describe('useReaderSiblings 的系列上下文取数', () => {
 });
 
 describe('上一本与下一本', () => {
-  const book = (id: number, name: string) => ({ id, name, title: { String: '', Valid: false }, volume: '1' });
+  const book = (id: number, name: string) => bookView(id, { series_id: SERIES_ID, name, volume: '1' });
 
   it('取到前后书就列出它们', async () => {
     fetchStub()
@@ -183,7 +183,7 @@ describe('上一本与下一本', () => {
 });
 
 describe('换书时的在途请求', () => {
-  const book = (id: number, name: string) => ({ id, name, title: { String: '', Valid: false }, volume: '1' });
+  const book = (id: number, name: string) => bookView(id, { series_id: SERIES_ID, name, volume: '1' });
 
   it('换书时中止上一本的前后书与上一个系列的上下文请求，迟到的前后书不列到新书上', async () => {
     const latePrev = Promise.withResolvers<unknown>();

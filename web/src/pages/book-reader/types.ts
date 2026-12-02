@@ -1,8 +1,7 @@
-export interface Page {
-  number: number;
-  width: number;
-  height: number;
-}
+import type { PageView } from '../../api/generated';
+
+/** Page 是页清单里的一页：它在阅读顺序里的页号。 */
+export type Page = PageView;
 
 export type ReadMode = 'webtoon' | 'paged';
 export type ReadDirection = 'ltr' | 'rtl';
@@ -22,25 +21,6 @@ export type ImageFilter =
   | 'lanczos2'
   | 'bspline'
   | 'catmullrom';
-
-export interface NullableText {
-  Valid?: boolean;
-  String?: string;
-}
-
-export interface NullableInt {
-  Valid?: boolean;
-  Int64?: number;
-}
-
-export interface ReaderBookInfo {
-  id?: number;
-  name: string;
-  title?: NullableText;
-  volume?: string;
-  series_id?: number;
-  last_read_page?: NullableInt;
-}
 
 export interface ReadingBookmark {
   id: number;

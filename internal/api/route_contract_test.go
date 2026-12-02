@@ -27,7 +27,7 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 104
+const unmigratedCeiling = 99
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
@@ -39,9 +39,6 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/ai-grouping/reviews/{reviewId}/collections/{collectionId}/apply":       true,
 	"POST /api/ai-grouping/reviews/{reviewId}/collections/{collectionId}/reject":      true,
 	"POST /api/ai-grouping/reviews/{reviewId}/reject":                                 true,
-	"GET /api/book-info/{bookId}":                                                     true,
-	"GET /api/book-next/{bookId}":                                                     true,
-	"GET /api/book-prev/{bookId}":                                                     true,
 	"GET /api/books/{bookId}/bookmarks":                                               true,
 	"POST /api/books/{bookId}/bookmarks":                                              true,
 	"DELETE /api/books/{bookId}/bookmarks/{bookmarkId}":                               true,
@@ -51,7 +48,6 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/books/{bookId}/reading-time":                                           true,
 	"GET /api/books/duplicates":                                                       true,
 	"POST /api/books/remove":                                                          true,
-	"GET /api/books/{seriesId}":                                                       true,
 	"GET /api/collections/":                                                           true,
 	"POST /api/collections/":                                                          true,
 	"DELETE /api/collections/{collectionId}":                                          true,
@@ -92,7 +88,6 @@ var unmigratedRoutes = map[string]bool{
 	"POST /api/metadata/reviews/{reviewId}/apply":                                     true,
 	"POST /api/metadata/reviews/{reviewId}/reject":                                    true,
 	"GET /api/metadata/search":                                                        true,
-	"GET /api/pages/{bookId}":                                                         true,
 	"GET /api/recommendations":                                                        true,
 	"GET /api/relocation-operations/{operationId}":                                    true,
 	"GET /api/relocation-plans/{planId}":                                              true,

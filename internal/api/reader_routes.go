@@ -25,9 +25,15 @@ func (c *ReaderHTTP) setupRootRoutes(r chi.Router) {
 	r.Get("/stats/streak", c.getReadingStreak)
 	r.Get("/stats/reading-time", c.getReadingTimeStats)
 	r.Get("/stats/period", c.getPeriodStats)
-	r.Get("/book-info/{bookId}", c.getBookInfo)
-	r.Get("/book-next/{bookId}", c.getNextBook)
-	r.Get("/book-prev/{bookId}", c.getPrevBook)
+	c.mountBookInfoViews(r)
+}
+
+// mountBookInfoViews serves the reader family's typed routes for the book the reader opens and the
+// books beside it, under /api.
+func (c *ReaderHTTP) mountBookInfoViews(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/book-info/{bookId}", http.StatusOK, readerRefusals, c.getBookInfo)
+	jsonRoute(r, http.MethodGet, "/book-next/{bookId}", http.StatusOK, readerRefusals, c.getNextBook)
+	jsonRoute(r, http.MethodGet, "/book-prev/{bookId}", http.StatusOK, readerRefusals, c.getPrevBook)
 }
 
 func (c *ReaderHTTP) setupSeriesRoutes(r chi.Router) {
@@ -69,7 +75,6 @@ func (c *ReaderHTTP) setupBooksRoutes(r chi.Router) {
 	r.Get("/{bookId}/bookmarks", c.listReadingBookmarks)
 	r.Post("/{bookId}/bookmarks", c.upsertReadingBookmark)
 	r.Delete("/{bookId}/bookmarks/{bookmarkId}", c.deleteReadingBookmark)
-	r.Get("/{seriesId}", c.getBooksBySeries)
 }
 
 // mountTagViews serves the reader family's typed routes under /api/tags.

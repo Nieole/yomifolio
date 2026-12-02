@@ -11,49 +11,21 @@ import (
 	"yomifolio/internal/reading"
 )
 
-func (c *ReaderHTTP) getBooksBySeries(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	seriesID, err := parseID(r, "seriesId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
-	}
-
-	subject, err := c.currentReadingSubject(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
-	}
-	view, err := c.books.SeriesBooks(ctx, subject, seriesID)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to fetch books")
-		return
-	}
-
-	books := readerBookResponses(view.Books)
-	jsonResponse(w, http.StatusOK, books)
-}
-
-func (c *ReaderHTTP) getBookInfo(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+// getBookInfo answers the book the reader opens, with this reader's position in it.
+func (c *ReaderHTTP) getBookInfo(r *http.Request) (BookView, error) {
 	bookID, err := parseID(r, "bookId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid book ID")
-		return
+		return BookView{}, err
 	}
-
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return BookView{}, err
 	}
-	book, err := c.books.BookView(ctx, subject, bookID)
+	book, err := c.books.BookView(r.Context(), subject, bookID)
 	if err != nil {
-		jsonError(w, http.StatusNotFound, "Book not found")
-		return
+		return BookView{}, err
 	}
-
-	jsonResponse(w, http.StatusOK, readerBookResponse(book))
+	return bookViewOf(book), nil
 }
 
 // getSeriesContext answers the series page's and the reader's whole view of one series.

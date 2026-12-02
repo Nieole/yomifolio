@@ -10,34 +10,30 @@ import (
 	"yomifolio/internal/reading"
 )
 
-func (c *ReaderHTTP) getNextBook(w http.ResponseWriter, r *http.Request) {
-	c.getAdjacentBook(w, r, true)
-}
-func (c *ReaderHTTP) getPrevBook(w http.ResponseWriter, r *http.Request) {
-	c.getAdjacentBook(w, r, false)
+// getNextBook answers the book after bookId in its series' reading order.
+func (c *ReaderHTTP) getNextBook(r *http.Request) (BookView, error) {
+	return c.getAdjacentBook(r, true)
 }
 
-func (c *ReaderHTTP) getAdjacentBook(w http.ResponseWriter, r *http.Request, next bool) {
+// getPrevBook answers the book before bookId in its series' reading order.
+func (c *ReaderHTTP) getPrevBook(r *http.Request) (BookView, error) {
+	return c.getAdjacentBook(r, false)
+}
+
+func (c *ReaderHTTP) getAdjacentBook(r *http.Request, next bool) (BookView, error) {
 	id, err := parseID(r, "bookId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid book ID")
-		return
-	}
-	message := "No previous book"
-	if next {
-		message = "No next book"
+		return BookView{}, err
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return BookView{}, err
 	}
 	book, err := c.books.AdjacentView(r.Context(), subject, id, next)
 	if err != nil {
-		jsonError(w, http.StatusNotFound, message)
-		return
+		return BookView{}, err
 	}
-	jsonResponse(w, http.StatusOK, readerBookResponse(book))
+	return bookViewOf(book), nil
 }
 
 type UpdateProgressRequest struct {

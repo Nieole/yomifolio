@@ -1232,7 +1232,7 @@ func TestRebuildIndexKeepsSearchUsable(t *testing.T) {
 
 func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
-	_, series, book := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
 
 	archivePath := filepath.Join(rootDir, "Library A", "Series Alpha", "Alpha 01.cbz")
 	if err := writeTestCBZ(archivePath, map[string][]byte{
@@ -1322,19 +1322,6 @@ func TestUpdateSeriesInfoAndGetSeriesContext(t *testing.T) {
 	}
 	if len(links) != 1 || links[0].Name != "Bangumi" {
 		t.Fatalf("unexpected series links: %+v", links)
-	}
-
-	booksRec := httptest.NewRecorder()
-	controller.reader.getBooksBySeries(booksRec, requestWithRouteParam(http.MethodGet, "/api/series/1/books", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if booksRec.Code != http.StatusOK {
-		t.Fatalf("expected get books by series 200, got %d", booksRec.Code)
-	}
-	var books []database.Book
-	if err := json.NewDecoder(booksRec.Body).Decode(&books); err != nil {
-		t.Fatalf("decode books by series failed: %v", err)
-	}
-	if len(books) != 1 || books[0].ID != book.ID {
-		t.Fatalf("unexpected books response: %+v", books)
 	}
 
 	volumeBook, err := store.CreateBook(context.Background(), database.CreateBookParams{
@@ -1568,28 +1555,9 @@ func TestSearchSeriesPagedFiltersChineseInitials(t *testing.T) {
 	assertOnly("#", hashSeries.ID)
 }
 
-func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
+func TestGlobalMetadataEndpoints(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
-	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-
-	secondBook, err := store.CreateBook(context.Background(), database.CreateBookParams{
-		SeriesID:       series.ID,
-		LibraryID:      lib.ID,
-		Name:           "Alpha 02.cbz",
-		Path:           filepath.Join(rootDir, "Library A", "Series Alpha", "Alpha 02.cbz"),
-		Size:           2048,
-		FileModifiedAt: time.Now(),
-		Volume:         "",
-		Title:          sql.NullString{String: "Second Book", Valid: true},
-		SortNumber:     sql.NullFloat64{Float64: 2, Valid: true},
-		PageCount:      20,
-	})
-	if err != nil {
-		t.Fatalf("CreateBook second failed: %v", err)
-	}
-	if _, err := controller.store.(*database.SqlStore).DB().Exec(`UPDATE books SET sort_number = ? WHERE id = ?`, 1, firstBook.ID); err != nil {
-		t.Fatalf("update first book sort number failed: %v", err)
-	}
+	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
 
 	updatePayload := []byte(`{
 		"title":"Alpha Display",
@@ -1650,102 +1618,6 @@ func TestGlobalMetadataAndBookReadEndpoints(t *testing.T) {
 	}
 	if len(searchedAuthors) != 1 || searchedAuthors[0].Name != "Writer A" {
 		t.Fatalf("unexpected searched authors payload: %+v", searchedAuthors)
-	}
-
-	bookInfoRec := httptest.NewRecorder()
-	controller.reader.getBookInfo(bookInfoRec, requestWithRouteParam(http.MethodGet, "/api/books/1", nil, "bookId", strconv.FormatInt(firstBook.ID, 10)))
-	if bookInfoRec.Code != http.StatusOK {
-		t.Fatalf("expected get book info 200, got %d", bookInfoRec.Code)
-	}
-	var gotBook database.Book
-	if err := json.NewDecoder(bookInfoRec.Body).Decode(&gotBook); err != nil {
-		t.Fatalf("decode book info failed: %v", err)
-	}
-	if gotBook.ID != firstBook.ID {
-		t.Fatalf("unexpected book info payload: %+v", gotBook)
-	}
-
-	nextRec := httptest.NewRecorder()
-	controller.reader.getNextBook(nextRec, requestWithRouteParam(http.MethodGet, "/api/books/1/next", nil, "bookId", strconv.FormatInt(firstBook.ID, 10)))
-	if nextRec.Code != http.StatusOK {
-		t.Fatalf("expected get next book 200, got %d", nextRec.Code)
-	}
-	var nextBook database.Book
-	if err := json.NewDecoder(nextRec.Body).Decode(&nextBook); err != nil {
-		t.Fatalf("decode next book failed: %v", err)
-	}
-	if nextBook.ID != secondBook.ID {
-		t.Fatalf("expected second book as next, got %+v", nextBook)
-	}
-
-	notFoundNextRec := httptest.NewRecorder()
-	controller.reader.getNextBook(notFoundNextRec, requestWithRouteParam(http.MethodGet, "/api/books/2/next", nil, "bookId", strconv.FormatInt(secondBook.ID, 10)))
-	if notFoundNextRec.Code != http.StatusNotFound {
-		t.Fatalf("expected no next book 404, got %d", notFoundNextRec.Code)
-	}
-}
-
-func TestGetNextBookUsesChineseChapterOrder(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-
-	_, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series Chinese", "第一话.cbz", 10)
-	if _, err := controller.store.(*database.SqlStore).DB().Exec(`UPDATE books SET sort_number = ? WHERE id = ?`, 0, firstBook.ID); err != nil {
-		t.Fatalf("update first sort failed: %v", err)
-	}
-	createBook := func(name string) database.Book {
-		t.Helper()
-		book, err := store.CreateBook(context.Background(), database.CreateBookParams{
-			SeriesID:       series.ID,
-			LibraryID:      firstBook.LibraryID,
-			Name:           name,
-			Path:           filepath.Join(rootDir, "Library A", "Series Chinese", name),
-			Size:           1024,
-			FileModifiedAt: time.Now(),
-			Volume:         "",
-			Title:          sql.NullString{String: name, Valid: true},
-			SortNumber:     sql.NullFloat64{Float64: 0, Valid: true},
-			PageCount:      10,
-		})
-		if err != nil {
-			t.Fatalf("CreateBook %s failed: %v", name, err)
-		}
-		return book
-	}
-	secondBook := createBook("第二话.cbz")
-	tenthBook := createBook("第十话.cbz")
-	eleventhBook := createBook("第十一话.cbz")
-
-	listRec := httptest.NewRecorder()
-	controller.reader.getBooksBySeries(listRec, requestWithRouteParam(http.MethodGet, "/api/series/1/books", nil, "seriesId", strconv.FormatInt(series.ID, 10)))
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("expected get books 200, got %d", listRec.Code)
-	}
-	var books []database.Book
-	if err := json.NewDecoder(listRec.Body).Decode(&books); err != nil {
-		t.Fatalf("decode books failed: %v", err)
-	}
-	if len(books) != 4 {
-		t.Fatalf("expected 4 books, got %+v", books)
-	}
-	gotOrder := []int64{books[0].ID, books[1].ID, books[2].ID, books[3].ID}
-	wantOrder := []int64{firstBook.ID, secondBook.ID, tenthBook.ID, eleventhBook.ID}
-	for i := range wantOrder {
-		if gotOrder[i] != wantOrder[i] {
-			t.Fatalf("unexpected Chinese chapter order: got %+v want %+v", gotOrder, wantOrder)
-		}
-	}
-
-	nextRec := httptest.NewRecorder()
-	controller.reader.getNextBook(nextRec, requestWithRouteParam(http.MethodGet, "/api/books/10/next", nil, "bookId", strconv.FormatInt(tenthBook.ID, 10)))
-	if nextRec.Code != http.StatusOK {
-		t.Fatalf("expected get next book 200, got %d body=%s", nextRec.Code, nextRec.Body.String())
-	}
-	var nextBook database.Book
-	if err := json.NewDecoder(nextRec.Body).Decode(&nextBook); err != nil {
-		t.Fatalf("decode next book failed: %v", err)
-	}
-	if nextBook.ID != eleventhBook.ID {
-		t.Fatalf("expected eleventh book as next, got %+v", nextBook)
 	}
 }
 
@@ -1918,9 +1790,9 @@ func TestSearchSeriesPagedCapsLimit(t *testing.T) {
 	}
 }
 
-func TestBulkUpdateSeriesAndGetPagesByBook(t *testing.T) {
+func TestBulkUpdateSeries(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
-	_, series, book := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, series, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
 
 	favorite := true
 	bulkReq := httptest.NewRequest(http.MethodPost, "/api/series/bulk", bytes.NewBufferString(`{"series_ids":[`+strconv.FormatInt(series.ID, 10)+`],"is_favorite":true}`))
@@ -1941,53 +1813,6 @@ func TestBulkUpdateSeriesAndGetPagesByBook(t *testing.T) {
 	controller.catalogue.bulkUpdateSeries(noopRec, httptest.NewRequest(http.MethodPost, "/api/series/bulk", bytes.NewBufferString(`{"series_ids":[]}`)))
 	if noopRec.Code != http.StatusOK {
 		t.Fatalf("expected empty bulk update 200, got %d", noopRec.Code)
-	}
-
-	pagesInvalidRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesInvalidRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/bad", nil, "bookId", "bad"))
-	if pagesInvalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid book id 400, got %d", pagesInvalidRec.Code)
-	}
-
-	pagesMissingRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesMissingRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/999", nil, "bookId", "999"))
-	if pagesMissingRec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing book 404, got %d", pagesMissingRec.Code)
-	}
-
-	// 这本书的归档还没落盘、而资料库根目录在，属于「单文件缺失」而非服务器内部错误。
-	// 分类与状态码的完整契约在 storage_diagnosis_test.go。
-	pagesErrorRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesErrorRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/1", nil, "bookId", strconv.FormatInt(book.ID, 10)))
-	if pagesErrorRec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing archive 404, got %d", pagesErrorRec.Code)
-	}
-
-	archivePath := filepath.Join(rootDir, "Library A", "Series Alpha", "Alpha 01.cbz")
-	if err := writeTestCBZ(archivePath, map[string][]byte{
-		"001.png": png1x1,
-		"002.png": png1x1,
-	}); err != nil {
-		t.Fatalf("write test cbz failed: %v", err)
-	}
-	if _, err := controller.store.(*database.SqlStore).DB().Exec(`UPDATE books SET path = ? WHERE id = ?`, archivePath, book.ID); err != nil {
-		t.Fatalf("update book archive path failed: %v", err)
-	}
-
-	pagesRec := httptest.NewRecorder()
-	controller.media.getPagesByBook(pagesRec, requestWithRouteParam(http.MethodGet, "/api/books/page-list/1", nil, "bookId", strconv.FormatInt(book.ID, 10)))
-	if pagesRec.Code != http.StatusOK {
-		t.Fatalf("expected get pages 200, got %d", pagesRec.Code)
-	}
-	var pages []struct {
-		Number int64  `json:"number"`
-		URL    string `json:"url"`
-	}
-	if err := json.NewDecoder(pagesRec.Body).Decode(&pages); err != nil {
-		t.Fatalf("decode pages response failed: %v", err)
-	}
-	if len(pages) != 2 || pages[0].Number != 1 || pages[0].URL == "" {
-		t.Fatalf("unexpected pages payload: %+v", pages)
 	}
 }
 
@@ -3610,61 +3435,6 @@ func seedBookInSeries(t testing.TB, store database.Store, series database.Series
 		t.Fatalf("CreateBook %s failed: %v", name, err)
 	}
 	return book
-}
-
-func TestGetPrevBookReturnsPriorEntry(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, series, firstBook := seedBookFixture(t, store, rootDir, "Library A", "Series", "01.cbz", 10)
-	secondBook := seedBookInSeries(t, store, series, lib.ID, "02.cbz", 10)
-	thirdBook := seedBookInSeries(t, store, series, lib.ID, "03.cbz", 10)
-
-	prevRec := httptest.NewRecorder()
-	controller.reader.getPrevBook(prevRec, requestWithRouteParam(http.MethodGet, "/api/book-prev/2", nil, "bookId", strconv.FormatInt(secondBook.ID, 10)))
-	if prevRec.Code != http.StatusOK {
-		t.Fatalf("expected prev 200, got %d body=%s", prevRec.Code, prevRec.Body.String())
-	}
-	var prev database.Book
-	if err := json.NewDecoder(prevRec.Body).Decode(&prev); err != nil {
-		t.Fatalf("decode prev: %v", err)
-	}
-	if prev.ID != firstBook.ID {
-		t.Fatalf("expected first book as prev of second, got %d", prev.ID)
-	}
-
-	// 第一本无前一本
-	prevFirst := httptest.NewRecorder()
-	controller.reader.getPrevBook(prevFirst, requestWithRouteParam(http.MethodGet, "/api/book-prev/1", nil, "bookId", strconv.FormatInt(firstBook.ID, 10)))
-	if prevFirst.Code != http.StatusNotFound {
-		t.Fatalf("expected first book to have no prev (404), got %d", prevFirst.Code)
-	}
-
-	// 末尾本前一本是中间本
-	prevLast := httptest.NewRecorder()
-	controller.reader.getPrevBook(prevLast, requestWithRouteParam(http.MethodGet, "/api/book-prev/3", nil, "bookId", strconv.FormatInt(thirdBook.ID, 10)))
-	if prevLast.Code != http.StatusOK {
-		t.Fatalf("expected prev of third 200, got %d", prevLast.Code)
-	}
-	var prevOfLast database.Book
-	if err := json.NewDecoder(prevLast.Body).Decode(&prevOfLast); err != nil {
-		t.Fatalf("decode prev: %v", err)
-	}
-	if prevOfLast.ID != secondBook.ID {
-		t.Fatalf("expected second book as prev of third, got %d", prevOfLast.ID)
-	}
-
-	// 非法 ID
-	bad := httptest.NewRecorder()
-	controller.reader.getPrevBook(bad, requestWithRouteParam(http.MethodGet, "/api/book-prev/bad", nil, "bookId", "bad"))
-	if bad.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid id, got %d", bad.Code)
-	}
-
-	// 不存在 ID
-	missing := httptest.NewRecorder()
-	controller.reader.getPrevBook(missing, requestWithRouteParam(http.MethodGet, "/api/book-prev/9999", nil, "bookId", "9999"))
-	if missing.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for missing book, got %d", missing.Code)
-	}
 }
 
 func TestGetSeriesContinueAcrossStates(t *testing.T) {
