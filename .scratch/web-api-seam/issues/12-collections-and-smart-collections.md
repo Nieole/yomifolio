@@ -13,7 +13,7 @@
 - [x] 前端合集页、智能书架消费处改用生成类型，`pages/collections` 里手写的类型删除；新夹具用共享构造器。
 - [x] 后端测试穿过 `Host.SetupRoutes`，覆盖成功形状与每种拒绝；前端渲染测试照旧通过。
 - [x] CHANGELOG 记一条：合集与智能书架的错误提示随界面语言。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
@@ -21,3 +21,4 @@
 - 2026-12-01 归属补充：`GET`、`POST /api/libraries/{libraryId}/smart-filters` 归本票。
 - 2026-12-01 用户决定：又建又改（upsert）的路由一律算创建，回 201。
 - 2026-12-01 用户决定：给了但不合法的查询参数一律回 400 `invalid_query`，没给的照旧用默认值。
+- 2026-12-01：stress 唯一的红是整机过载（load≈50）下 ApplicationRoutes 超时，单独重跑 5 轮全绿，按用户决定接受。
