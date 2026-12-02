@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"yomifolio/internal/database"
 	"yomifolio/internal/task"
 )
 
@@ -55,27 +54,6 @@ var errTaskAlreadyRunning = errors.New("task already running")
 
 // errTaskNotRetryable 是这个（类型，变体）没有注册**重启函数**：没人发得起它的第二次。
 var errTaskNotRetryable = errors.New("task is not retryable")
-
-// writeTaskLaunchError 把启动入口的错误翻成 HTTP 响应：只有「同类任务已在运行」是 409。
-//
-// 启动入口今天只会返回这一个哨兵错误，但签名已经放开成 error，把任何错误都翻成 409 会让
-// 将来某个真正的内部错误伪装成「已在运行」，用户等一个永远不会出现的任务。
-// 判定口径与 retryTask 一致；conflict 与 failure 是两条分支各自的英文提示。
-func writeTaskLaunchError(w http.ResponseWriter, err error, conflict, failure string) {
-	if errors.Is(err, database.ErrLibraryProtected) {
-		writeRelocationProtected(w)
-		return
-	}
-	if errors.Is(err, errLibraryUnavailable) {
-		writeLibraryUnavailable(w)
-		return
-	}
-	if errors.Is(err, errTaskAlreadyRunning) {
-		jsonResponse(w, http.StatusConflict, map[string]string{"error": conflict})
-		return
-	}
-	jsonError(w, http.StatusInternalServerError, failure)
-}
 
 func runDomainIdentity(run RunSnapshot) task.Identity {
 	id := task.Identity{Type: task.Type(run.Type), Scope: task.Scope(run.Scope), Variant: task.Variant(run.Variant)}

@@ -7,12 +7,9 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -64,21 +61,13 @@ func TestApplyReportsLockedSkippedWithoutServerError(t *testing.T) {
 	// 入队之后用户才锁住全部字段。
 	lockSeriesFields(t, store, series.ID, "title,summary,publisher,status,rating,tags,authors")
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.applyMetadataReview(rec, requestWithRouteParam(http.MethodPost, "/x", nil,
-		"reviewId", strconv.FormatInt(queued.Proposal.ID, 10)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTTP %d，期望 200（良性结果不该报服务端错误）：%s", rec.Code, rec.Body.String())
+	var resp MetadataReviewApplication
+	adminRoutesOf(t, controller).call(http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", queued.Proposal.ID), http.StatusOK, &resp)
+	if len(resp.AppliedFields) != 0 {
+		t.Errorf("响应称写入了 %v，但一个字段也没写进去", resp.AppliedFields)
 	}
-	var resp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("解析响应: %v", err)
-	}
-	if applied, _ := resp["applied"].(bool); applied {
-		t.Error("响应称 applied=true，但一个字段也没写进去")
-	}
-	if outcome, _ := resp["outcome"].(string); outcome != "locked_skipped" {
-		t.Errorf("outcome = %q，期望 locked_skipped —— 用户需要知道该去解锁", outcome)
+	if resp.Outcome != MetadataReviewLockedSkipped {
+		t.Errorf("outcome = %q，期望 locked_skipped —— 用户需要知道该去解锁", resp.Outcome)
 	}
 }
 
@@ -96,10 +85,8 @@ func TestReviewViewCarriesLockBadgeToResponse(t *testing.T) {
 	// 入队之后才加锁：行上的 Locked 快照仍是 false。
 	lockSeriesFields(t, store, series.ID, "publisher")
 
-	payload, err := controller.organizationHTTP.loadSeriesMetadataReview(ctx, series.ID)
-	if err != nil {
-		t.Fatalf("loadSeriesMetadataReview: %v", err)
-	}
+	var payload MetadataReviewResponse
+	adminRoutesOf(t, controller).call(http.MethodGet, fmt.Sprintf("/api/series/%d/metadata-review", series.ID), http.StatusOK, &payload)
 	if len(payload.Reviews) != 1 {
 		t.Fatalf("期望 1 条待裁决提案，实际 %d", len(payload.Reviews))
 	}
@@ -120,18 +107,9 @@ func TestReviewViewCarriesLockBadgeToResponse(t *testing.T) {
 }
 
 // inboxPage 取一页收件箱，并按真实响应体解码——徽章数与锁标记必须出自同一份 JSON。
-func inboxPage(t *testing.T, controller *apiFixture) metadataReviewInboxResponse {
+func inboxPage(t *testing.T, controller *apiFixture) MetadataReviewInboxPage {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listMetadataReviewInbox(rec, httptest.NewRequest(http.MethodGet, "/inbox", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("收件箱 HTTP %d：%s", rec.Code, rec.Body.String())
-	}
-	var page metadataReviewInboxResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
-		t.Fatalf("解析收件箱响应: %v", err)
-	}
-	return page
+	return listInbox(t, controller)
 }
 
 // lockedBadges 数 diff 面板上会画出锁标记的字段。
@@ -206,16 +184,7 @@ func TestInboxLockedFieldCountMatchesLockBadges(t *testing.T) {
 				"用户事前看不出这条提案一个字段也写不进去", item.LockedFieldCount, item.FieldCount)
 		}
 
-		body, _ := json.Marshal(metadataReviewBulkRequest{ReviewIDs: []int64{review.ID}, Mode: "all"})
-		rec := httptest.NewRecorder()
-		controller.organizationHTTP.bulkApplyMetadataReviews(rec, httptest.NewRequest(http.MethodPost, "/bulk-apply", bytes.NewReader(body)))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("批量应用 HTTP %d：%s", rec.Code, rec.Body.String())
-		}
-		var resp metadataReviewBulkResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatalf("解析批量应用响应: %v", err)
-		}
+		resp := decideReviews(t, controller, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: []int64{review.ID}, Mode: MetadataReviewAllFields})
 		if len(resp.Skipped) != 1 || resp.Skipped[0] != review.ID {
 			t.Fatalf("skipped=%v，期望只有提案 %d —— 事前的徽章数预示的正是这个结果",
 				resp.Skipped, review.ID)

@@ -8,26 +8,27 @@ import {
   emptyBulkOutcome,
   mergeBulkOutcomes,
 } from './metadataReviewBulk';
+import { metadataReviewBatch } from '../test/fixtures';
 
 describe('accumulateBulkOutcome', () => {
   it('folds applied and rejected into a single done count', () => {
-    const totals = accumulateBulkOutcome(emptyBulkOutcome(), { applied: [1, 2], rejected: [3] });
+    const totals = accumulateBulkOutcome(emptyBulkOutcome(), metadataReviewBatch({ applied: [1, 2], rejected: [3] }));
     expect(totals.done).toBe(3);
   });
 
   it('keeps conflict out of failed', () => {
-    const totals = accumulateBulkOutcome(emptyBulkOutcome(), { conflict: [1, 2], failed: [3] });
+    const totals = accumulateBulkOutcome(emptyBulkOutcome(), metadataReviewBatch({ conflict: [1, 2], failed: [3] }));
     expect(totals.conflict).toBe(2);
     expect(totals.failed).toBe(1);
   });
 
-  it('treats missing buckets as zero', () => {
-    expect(accumulateBulkOutcome(emptyBulkOutcome(), {})).toEqual(emptyBulkOutcome());
+  it('counts nothing for a batch with every bucket empty', () => {
+    expect(accumulateBulkOutcome(emptyBulkOutcome(), metadataReviewBatch())).toEqual(emptyBulkOutcome());
   });
 
   it('accumulates across pages without mutating the input', () => {
-    const first = accumulateBulkOutcome(emptyBulkOutcome(), { applied: [1], conflict: [2] });
-    const second = accumulateBulkOutcome(first, { partial: [3], skipped: [4], conflict: [5] });
+    const first = accumulateBulkOutcome(emptyBulkOutcome(), metadataReviewBatch({ applied: [1], conflict: [2] }));
+    const second = accumulateBulkOutcome(first, metadataReviewBatch({ partial: [3], skipped: [4], conflict: [5] }));
     expect(second).toEqual({ done: 1, partial: 1, skipped: 1, conflict: 2, failed: 0 });
     expect(first).toEqual({ done: 1, partial: 0, skipped: 0, conflict: 1, failed: 0 });
   });

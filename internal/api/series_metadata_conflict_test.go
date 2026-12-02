@@ -118,9 +118,7 @@ func TestUpdateSeriesInfoConcurrentEditConflict(t *testing.T) {
 		if err != nil || queued.Status != proposal.QueueQueued {
 			t.Fatalf("queue proposal failed: status=%q err=%v", queued.Status, err)
 		}
-		applyRec := httptest.NewRecorder()
-		controller.organizationHTTP.applyMetadataReview(applyRec, requestWithRouteParam(http.MethodPost, "/api/reviews/1/apply", nil,
-			"reviewId", strconv.FormatInt(queued.Proposal.ID, 10)))
+		applyRec := adminRoutesOf(t, controller).serve(http.MethodPost, "/api/metadata/reviews/"+strconv.FormatInt(queued.Proposal.ID, 10)+"/apply")
 		if applyRec.Code != http.StatusOK {
 			t.Fatalf("expected apply proposal 200, got %d: %s", applyRec.Code, applyRec.Body.String())
 		}

@@ -1,12 +1,7 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -48,27 +43,18 @@ func TestPartialApplyHTTPClassifiesTransactionCurrentOutcome(t *testing.T) {
 					}
 				}
 			}})
-			body := []byte(`{"review_ids":[` + strconv.FormatInt(review.ID, 10) + `],"mode":"fill_empty"}`)
-			rec := httptest.NewRecorder()
-			controller.organizationHTTP.bulkApplyMetadataReviews(rec, httptest.NewRequest(http.MethodPost, "/api/metadata/reviews/bulk-apply", bytes.NewReader(body)))
-			if rec.Code != http.StatusOK {
-				t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
-			}
-			var got metadataReviewBulkResponse
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-				t.Fatal(err)
-			}
+			got := decideReviews(t, controller, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: []int64{review.ID}, Mode: MetadataReviewFillEmpty})
 			switch decision {
 			case "rejected":
-				if len(got.Conflict) != 1 || len(got.Failed) != 0 || !got.Success {
+				if len(got.Conflict) != 1 || len(got.Failed) != 0 {
 					t.Fatalf("rejection outcome: %+v", got)
 				}
 			case "filled":
-				if len(got.Skipped) != 1 || len(got.Failed) != 0 || !got.Success {
+				if len(got.Skipped) != 1 || len(got.Failed) != 0 {
 					t.Fatalf("no-change outcome: %+v", got)
 				}
 			case "fault":
-				if len(got.Failed) != 1 || len(got.Conflict) != 0 || got.Success {
+				if len(got.Failed) != 1 || len(got.Conflict) != 0 {
 					t.Fatalf("fault outcome: %+v", got)
 				}
 			}

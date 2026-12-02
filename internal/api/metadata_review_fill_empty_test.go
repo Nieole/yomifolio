@@ -6,12 +6,10 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -48,23 +46,10 @@ func TestBulkApplyFillEmptyKeepsFirstWriteOfSameSeries(t *testing.T) {
 	first := queueSummaryProposal(t, controller, series, 11, "Bangumi 的简介")
 	second := queueSummaryProposal(t, controller, series, 22, "AniList 的简介")
 
-	body, err := json.Marshal(metadataReviewBulkRequest{
+	resp := decideReviews(t, controller, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{
 		ReviewIDs: []int64{first.ID, second.ID},
-		Mode:      "fill_empty",
+		Mode:      MetadataReviewFillEmpty,
 	})
-	if err != nil {
-		t.Fatalf("构造请求体: %v", err)
-	}
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.bulkApplyMetadataReviews(rec,
-		httptest.NewRequest(http.MethodPost, "/api/metadata/reviews/bulk-apply", bytes.NewReader(body)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
-	}
-	var resp metadataReviewBulkResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("解析响应: %v", err)
-	}
 
 	updated, err := store.GetSeries(ctx, series.ID)
 	if err != nil {
@@ -98,32 +83,42 @@ func TestBulkApplyFillEmptyKeepsFirstWriteOfSameSeries(t *testing.T) {
 	}
 }
 
-// listInbox 走收件箱那条 HTTP 入口取一页。
-func listInbox(t *testing.T, controller *apiFixture) metadataReviewInboxResponse {
+// decideReviews sends one batch decision through the route table and answers its result.
+func decideReviews(t *testing.T, controller *apiFixture, path string, batch MetadataReviewBatch) MetadataReviewBatchResult {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listMetadataReviewInbox(rec,
-		httptest.NewRequest(http.MethodGet, "/api/metadata/reviews/inbox?limit=30", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("收件箱 HTTP %d: %s", rec.Code, rec.Body.String())
+	body, err := json.Marshal(batch)
+	if err != nil {
+		t.Fatalf("构造请求体: %v", err)
 	}
-	var resp metadataReviewInboxResponse
+	rec := adminRoutesOf(t, controller).do(http.MethodPost, path, "", string(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s HTTP %d: %s", path, rec.Code, rec.Body.String())
+	}
+	var resp MetadataReviewBatchResult
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("解析收件箱响应: %v", err)
+		t.Fatalf("解析响应: %v", err)
 	}
 	return resp
 }
 
-func inboxItem(page metadataReviewInboxResponse, reviewID int64) (metadataReviewInboxItemView, bool) {
+// listInbox 走收件箱那条 HTTP 入口取一页。
+func listInbox(t *testing.T, controller *apiFixture) MetadataReviewInboxPage {
+	t.Helper()
+	var resp MetadataReviewInboxPage
+	adminRoutesOf(t, controller).call(http.MethodGet, "/api/metadata/reviews?limit=30", http.StatusOK, &resp)
+	return resp
+}
+
+func inboxItem(page MetadataReviewInboxPage, reviewID int64) (MetadataReviewInboxItem, bool) {
 	for _, item := range page.Items {
 		if item.ID == reviewID {
 			return item, true
 		}
 	}
-	return metadataReviewInboxItemView{}, false
+	return MetadataReviewInboxItem{}, false
 }
 
-func inboxField(item metadataReviewInboxItemView, name string) (MetadataReviewFieldView, bool) {
+func inboxField(item MetadataReviewInboxItem, name string) (MetadataReviewFieldView, bool) {
 	for _, field := range item.Fields {
 		if field.Name == name {
 			return field, true

@@ -1,12 +1,11 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -44,8 +43,7 @@ func TestBulkMetadataTransactionAndRefreshFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rec := httptest.NewRecorder()
-			c.organizationHTTP.bulkEditSeries(rec, httptest.NewRequest(http.MethodPost, "/api/series/bulk-edit", bytes.NewReader(body)))
+			rec := adminRoutesOf(t, c).do(http.MethodPost, "/api/series/bulk-edit", "", string(body))
 			want := http.StatusOK
 			if fail == "series_tags" {
 				want = http.StatusInternalServerError
@@ -81,20 +79,18 @@ func TestBulkMetadataTransactionAndRefreshFailure(t *testing.T) {
 			if refreshed != wantRefreshed {
 				t.Fatalf("refreshed caches = %d, want %d", refreshed, wantRefreshed)
 			}
-			var result struct {
-				Updated          int     `json:"updated"`
-				Committed        bool    `json:"committed"`
-				SeriesIDs        []int64 `json:"committed_series_ids"`
-				RefreshFailedIDs []int64 `json:"refresh_failed_series_ids"`
+			if fail == "series_tags" {
+				// Nothing committed, so nothing to report but the failure, without its internals.
+				if body := strings.TrimSpace(rec.Body.String()); body != `{"code":"internal"}` {
+					t.Fatalf("failed edit answers %s", body)
+				}
+				return
 			}
+			var result SeriesSelectionEdit
 			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if fail == "series_tags" {
-				if result.Committed || result.Updated != 0 || len(result.SeriesIDs) != 0 {
-					t.Fatalf("uncommitted result: %+v", result)
-				}
-			} else if !result.Committed || result.Updated != 502 || len(result.SeriesIDs) != 2 {
+			if !result.Committed || result.Updated != 502 || len(result.SeriesIDs) != 2 {
 				t.Fatalf("committed result: %+v", result)
 			}
 			if fail == "series_stats" && len(result.RefreshFailedIDs) != 2 {
@@ -109,26 +105,13 @@ func TestBulkMetadataTransactionAndRefreshFailure(t *testing.T) {
 
 func TestBulkMetadataRequestResults(t *testing.T) {
 	c, _, _, _ := newTestController(t)
-	for _, tc := range []struct {
-		body     string
-		status   int
-		response string
-	}{
-		{"{", 400, ""}, {`{"series_ids":[]}`, 200, ""},
-	} {
-		rec := httptest.NewRecorder()
-		c.organizationHTTP.bulkEditSeries(rec, httptest.NewRequest(http.MethodPost, "/api/series/bulk-edit", bytes.NewBufferString(tc.body)))
-		if rec.Code != tc.status || (tc.response != "" && rec.Body.String() != tc.response) {
-			t.Fatalf("response %d: %s", rec.Code, rec.Body.String())
-		}
-		if tc.status == http.StatusOK {
-			var result bulkEditSeriesResponse
-			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
-			if result.Committed || result.Updated != 0 || len(result.SeriesIDs) != 0 || len(result.RefreshFailedIDs) != 0 {
-				t.Fatalf("empty selection: %+v", result)
-			}
-		}
+	mkTestUser(t, c.store, "curator", database.RoleAdmin)
+	admin := newRouteServer(t, c).signIn("curator")
+	admin.refused(http.MethodPost, "/api/series/bulk-edit", "{", http.StatusBadRequest, "invalid_body")
+
+	var result SeriesSelectionEdit
+	body := admin.call(http.MethodPost, "/api/series/bulk-edit", map[string]any{"series_ids": []int64{}}, http.StatusOK, &result)
+	if result.Committed || result.Updated != 0 || !strings.Contains(string(body), `"committed_series_ids":[]`) || !strings.Contains(string(body), `"refresh_failed_series_ids":[]`) {
+		t.Fatalf("empty selection: %s", body)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"yomifolio/internal/application"
 	"yomifolio/internal/database"
 	"yomifolio/internal/organize"
 )
@@ -17,6 +18,7 @@ func (c *organizationHTTP) mountRelations(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/libraries/{libraryId}/franchise", http.StatusOK, relationRefusals, c.getLibraryFranchiseGraph)
 	jsonBodyRoute(r, http.MethodPut, "/relations/{relationId}", http.StatusOK, relationRefusals, c.updateSeriesRelation)
 	jsonRoute(r, http.MethodDelete, "/relations/{relationId}", http.StatusOK, relationRefusals, c.deleteSeriesRelation)
+	jsonRoute(r, http.MethodPost, "/system/rebuild-franchises", http.StatusOK, relationRefusals, c.rebuildFranchiseCollections)
 }
 
 // mountSeriesRelations serves one series' relations and franchise inside the shared /api/series
@@ -172,5 +174,17 @@ func (c *organizationHTTP) deleteSeriesRelation(r *http.Request) (SeriesRelation
 }
 
 func (c *organizationHTTP) getFranchiseState(r *http.Request) (organize.FranchiseState, error) {
+	return c.relations.FranchiseState(r.Context())
+}
+
+// rebuildFranchiseCollections rebuilds the franchise collections from the relations now, without
+// waiting for the retry backoff, and answers the projection's state after it. Every page refreshes
+// either way: a failed rebuild is recorded in that state.
+func (c *organizationHTTP) rebuildFranchiseCollections(r *http.Request) (organize.FranchiseState, error) {
+	err := c.relations.RetryFranchiseRepair(r.Context())
+	c.publish(application.Refresh{})
+	if err != nil {
+		return organize.FranchiseState{}, err
+	}
 	return c.relations.FranchiseState(r.Context())
 }

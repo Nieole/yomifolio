@@ -128,7 +128,6 @@ type organizationHTTP struct {
 	metadata          MetadataEditor
 	selection         SelectionEditor
 	groupingQueries   GroupingQueries
-	series            OrganizationSeriesQuery
 	staticCollections StaticCollectionQueries
 	unmatchedCount    func(context.Context) (int64, error)
 	koreaderEnabled   func() bool
@@ -140,8 +139,8 @@ func newOrganizationHTTP(d OrganizationDependencies) *organizationHTTP {
 		collections: d.Collections, shelves: d.Shelves, lists: d.ReadingLists,
 		relations: d.Relations, proposals: d.Proposals, grouping: d.Grouping,
 		metadata: d.Metadata, selection: d.Selection, groupingQueries: d.GroupingQueries,
-		series: d.Series, staticCollections: d.StaticCollections,
-		unmatchedCount: d.UnmatchedCount, koreaderEnabled: d.KOReaderEnabled, publish: d.Publish,
+		staticCollections: d.StaticCollections, unmatchedCount: d.UnmatchedCount,
+		koreaderEnabled: d.KOReaderEnabled, publish: d.Publish,
 	}
 }
 func (*organizationHTTP) currentReadingSubject(r *http.Request) (reading.Subject, error) {
@@ -159,20 +158,7 @@ func (c *organizationHTTP) setupRoutes(r chi.Router) {
 
 func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 	c.mountRelations(r)
-	r.Get("/metadata/reviews", c.listMetadataReviewInbox)
-	r.Post("/metadata/reviews/bulk-apply", c.bulkApplyMetadataReviews)
-	r.Post("/metadata/reviews/bulk-reject", c.bulkRejectMetadataReviews)
-	r.Get("/ai-grouping/reviews", c.listAIGroupingReviews)
-	r.Get("/reviews/inbox", c.listReviewInbox)
-	r.Get("/reviews/inbox/summary", c.getReviewInboxSummary)
-	r.Post("/ai-grouping/reviews/{reviewId}/apply", c.applyAIGroupingReview)
-	r.Post("/ai-grouping/reviews/{reviewId}/reject", c.rejectAIGroupingReview)
-	r.Put("/ai-grouping/reviews/{reviewId}/collections/{collectionId}", c.updateAIGroupingReviewCollection)
-	r.Post("/ai-grouping/reviews/{reviewId}/collections/{collectionId}/apply", c.applyAIGroupingReviewCollection)
-	r.Post("/ai-grouping/reviews/{reviewId}/collections/{collectionId}/reject", c.rejectAIGroupingReviewCollection)
-	r.Post("/metadata/reviews/{reviewId}/apply", c.applyMetadataReview)
-	r.Post("/metadata/reviews/{reviewId}/reject", c.rejectMetadataReview)
-	r.Post("/system/rebuild-franchises", c.rebuildFranchiseCollectionsHandler)
+	c.mountReviews(r)
 	c.mountCollections(r)
 	c.mountCollectionViews(r)
 	c.mountSmartFilters(r)
@@ -182,8 +168,7 @@ func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 
 // setupSeriesRoutes shares the host series subtree with reader and legacy routes.
 func (c *organizationHTTP) setupSeriesRoutes(r chi.Router) {
-	r.Get("/{seriesId}/metadata-review", c.listSeriesMetadataReview)
-	r.Post("/bulk-edit", c.bulkEditSeries)
+	c.mountSeriesReviews(r)
 	c.mountSeriesEditing(r)
 	c.mountSeriesRelations(r)
 }

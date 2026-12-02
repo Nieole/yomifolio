@@ -30,6 +30,7 @@
 - 系列页与书架用同一份口径提示刮削结果：从书架应用一条刮削结果后，加入审核时说出提案里有几个字段（此前总说 0 个），没加入时说明是已有相同提案、此前拒绝过、差异字段都锁着还是没有变化，不再一律按失败提示。
 - 整系列写回 ComicInfo 后提示「已在后台开始写回 N 本」，进度在任务中心看；此前提示的是一句数字全为空的「写入完成」。
 - 保存系列的自定义字段后，编辑区显示服务端实际留下的字段：字段名去掉首尾空白，重复的字段名只留第一个。
+- 元数据提案审核、AI 分组审核与批量编辑的错误提示随界面语言显示并说明原因：提案已在别处处理过或已随系列删除，AI 分组候选撞上已有的合集名、候选里的系列都已删除、编辑时名称为空、没留系列或选了提案之外的系列；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文。资料库的「AI 智能分组」发起被拒时提示原因（如同样的任务已在运行），不再只说「提交失败」。书架批量收藏写入出错时提示失败，此前出错也报成功。
 
 **`/api` 脚本**
 
@@ -82,6 +83,16 @@
 - 标签管理：改名 `PATCH /api/tags/{id}` 回 `{id, name}`，合并 `POST /api/tags/{id}/merge` 回 `{source_id, target_id}`，删除 `DELETE /api/tags/{id}` 回 `{id}`，不再是 `{"status":"ok"}`；名字为空回 400 `tag_name_required`，与别的标签重名回 409 `tag_name_taken`，合并缺 `target_id` 回 400 `invalid_body`。
 - `POST /api/books/remove` 没选书时也回 `{removed, trashed, failed}`，不再只有 `removed`；资料库暂时不可用回 503 `library_unavailable`。`GET /api/books/duplicates` 的形状不变。
 - 以上接口的错误一律带 `code`，`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`。
+- 审核与批量编辑接口（`/api/metadata/reviews…`、`/api/ai-grouping/reviews…`、`/api/reviews/inbox/summary`、`/api/series/{id}/metadata-review`、`/api/series/bulk-edit`、`/api/series/bulk-update`、`/api/system/rebuild-franchises`、`/api/libraries/{id}/ai-grouping`）的错误一律带 `code`，`error` 随界面语言，意外错误只回 500 `{"code":"internal"}`：`metadata_review_not_found`、`ai_grouping_not_found`（404）、`metadata_review_not_pending`、`ai_grouping_not_pending`、`ai_grouping_series_gone`、`collection_name_taken`（409，与合集撞名相同）、`metadata_review_batch_too_large`、`ai_grouping_name_required`、`ai_grouping_series_required`、`ai_grouping_series_foreign`（400），以及 `invalid_id`、`invalid_body`、`invalid_query`。AI 分组候选的路径 ID 不合法回 400 `invalid_id`，此前回 404。列表的 `library_id`（负数或非整数）、`limit`（须为 1–100）、`offset`（负数）与 AI 分组的 `status`（只认 `pending`、`applied`、`rejected` 或空）不合法回 400 `invalid_query`，此前按默认值处理。批量裁决的 `mode` 不认得或没有提案 ID 回 400 `invalid_body`。成功状态码都不变。响应体变化：
+  - 应用一条提案回 `{review_id, outcome, applied_fields, remaining_fields}`，`outcome` 为 `applied`、`partial`、`locked_skipped`、`no_changes`；去掉 `success`、`applied`、`review` 与系列行 `series`。拒绝一条提案回 `{review_id}`，去掉 `success`、`review`。
+  - 批量应用、拒绝的 `applied`、`partial`、`rejected`、`skipped`、`conflict`、`failed` 总是数组，去掉 `success`。
+  - AI 分组的裁决都带操作后的整条审核 `review`：应用一条候选回 `{review, created_collection_id}`，应用整条回 `{review, applied, skipped}`（`collections` 改名 `applied`），驳回回 `{review}`；去掉 `success`、`review_id`、`collection_id`。审核与候选的 `status` 只会是 `pending`、`applied`、`rejected`。
+  - 审核与候选的 `applied_at`、`rejected_at`、`created_collection_id`，以及提案（`/api/metadata/reviews`、`/api/series/{id}/metadata-review`、系列上下文的 `metadata_review`）的 `applied_at`、`rejected_at`，没有值时为 `null`，不再缺席。
+  - 发起 AI 分组回 `{run_id, outcome}`，与资料库扫描相同，去掉英文 `message`；同样的任务已在运行回 409 `task_already_running`，此前 409 没有 `code`。
+  - 手动重建作品群回重建后的作品群状态（与 `GET /api/franchise-state` 相同），取代 `{"status":"success"}`；重建失败只回 500 `{"code":"internal"}`，不再带内部错误原文。
+  - 批量编辑失败时什么都没提交，只回 500 `{"code":"internal"}`，不再带 `updated`、`committed` 等字段；成功的结果去掉 `error`。
+  - 批量收藏回 `{updated}`，取代英文 `message`；写入出错回 500 `{"code":"internal"}`，此前照样回成功。
+- 删除 `GET /api/reviews/inbox`（按 `type` 分派到两类审核列表，网页端从未调用）；元数据提案读 `GET /api/metadata/reviews`，AI 分组审核读 `GET /api/ai-grouping/reviews`。
 
 ### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
 

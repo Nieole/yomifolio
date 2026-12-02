@@ -106,10 +106,20 @@ it('reports an unexpected cleanup failure generically', async () => {
 });
 
 it('queues AI grouping after confirmation', async () => {
-  stub.on('POST', '/api/libraries/1/ai-grouping', { status: 'queued' });
+  stub.on('POST', '/api/libraries/1/ai-grouping', jsonResponse({ run_id: 9, outcome: 'started' } satisfies LibraryRunStart, { status: 202 }));
   mount();
   await chooseAction('AI 智能分组');
   await confirm('开始计算');
   expect(await screen.findByText('AI 智能分组审核任务已提交后台计算。')).toBeTruthy();
   expect(stub.requests('POST', '/api/libraries/1/ai-grouping')).toHaveLength(1);
+});
+
+it('explains an AI grouping refused because one is already running in the server\'s words', async () => {
+  const explanation = '同样的任务已在运行，等它结束后再试。';
+  stub.on('POST', '/api/libraries/1/ai-grouping', jsonResponse(refusal('task_already_running', explanation), { status: 409 }));
+  mount();
+  await chooseAction('AI 智能分组');
+  await confirm('开始计算');
+  expect(await screen.findByText(explanation)).toBeTruthy();
+  expect(screen.queryByText(zhCN['layout.toast.aiGroupingFailed'])).toBeNull();
 });

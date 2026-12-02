@@ -97,8 +97,7 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
       onError(t('bulkEdit.savedRefreshFailed'));
       return;
     }
-    if (outcome.laterError) onError(`${t('bulkEdit.savedLaterFailed')}: ${outcome.laterError}`);
-    else if (outcome.refreshFailed) onError(t('bulkEdit.savedRefreshFailed'));
+    if (outcome.refreshFailed) onError(t('bulkEdit.savedRefreshFailed'));
   };
 
   const renderChips = (list: string[], setList: (v: string[]) => void) => (

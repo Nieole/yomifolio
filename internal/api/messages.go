@@ -18,16 +18,13 @@ var apiMessages = map[string]map[string]string{
 		"maintenance.thumbnails_rebuilding":         "当前的所有缩略图缓存已彻底撕毁，后台已发起全量静默遍历来重制封面。",
 		"maintenance.cover_cleanup_started":         "已在后台启动无效封面资源清理任务。",
 		"maintenance.file_identity_rebuild_started": "文件身份索引重建已启动",
-		"config.saved":                          "配置已保存；生效范围见设置结果。",
-		"recommendations.ai_grouping_submitted": "AI 分组审核任务已提交至后台",
+		"config.saved": "配置已保存；生效范围见设置结果。",
 
 		"auth.login_required":           "请先登录。",
 		"auth.csrf_invalid":             "会话校验失败，请刷新页面后重试。",
 		"auth.forbidden":                "没有权限执行此操作。",
 		"auth.admin_required":           "仅管理员可执行此操作。",
 		"auth.password_change_required": "请先修改初始密码后再继续。",
-
-		"ai_grouping.collection.series_gone": "这条候选合集里的系列都已从库中删除，建不出合集，请驳回它。",
 	},
 	"en-US": {
 		"auth.token_required":              "A valid access token is required",
@@ -45,22 +42,19 @@ var apiMessages = map[string]map[string]string{
 		"maintenance.thumbnails_rebuilding":         "All thumbnail caches were cleared; a full background sweep is regenerating covers.",
 		"maintenance.cover_cleanup_started":         "Started a background task to clean up orphaned cover assets.",
 		"maintenance.file_identity_rebuild_started": "File identity index rebuild started",
-		"config.saved":                          "Configuration saved; see the settings result for when changes take effect.",
-		"recommendations.ai_grouping_submitted": "AI grouping review task submitted to the background",
+		"config.saved": "Configuration saved; see the settings result for when changes take effect.",
 
 		"auth.login_required":           "Please sign in first.",
 		"auth.csrf_invalid":             "Session validation failed — please refresh and try again.",
 		"auth.forbidden":                "You do not have permission to perform this action.",
 		"auth.admin_required":           "Only an administrator can perform this action.",
 		"auth.password_change_required": "You must change your initial password before continuing.",
-
-		"ai_grouping.collection.series_gone": "Every series in this proposed collection has been deleted from the library, so nothing can be created — reject it.",
 	},
 }
 
 // messageTables are every message table apiText reads. A family whose refusals have their own texts
 // keeps them in its own table beside its refusal table and adds it here; a key lives in one table.
-var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages, relationMessages, readingListMessages, koreaderMessages, mcpAdministrationMessages, relocationMessages, externalMessages, collectionMessages, seriesEditMessages}
+var messageTables = []map[string]map[string]string{apiMessages, sharedRefusalMessages, identificationMessages, runMessages, libraryMessages, accountMessages, settingsMessages, readerMessages, relationMessages, readingListMessages, koreaderMessages, mcpAdministrationMessages, relocationMessages, externalMessages, collectionMessages, seriesEditMessages, reviewMessages}
 
 // apiText 返回给定 locale 的 API 响应文案；未知 locale/key 回退 zh-CN，再回退 key 本身。
 // 语义与 opdsText 一致。

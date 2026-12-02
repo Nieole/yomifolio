@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
-import { csrfHeaders, errorBody, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import type { SeriesSelectionEdit } from '../../api/generated';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 import { SERIES_AND_READING_LIST_AREAS } from '../../session/refreshScopes';
 
@@ -11,53 +12,34 @@ export interface SelectionEdit {
   publisher?: string;
 }
 
-interface SelectionResponse {
-  updated?: number;
-  committed?: boolean;
-  committed_series_ids?: number[];
-  refresh_failed_series_ids?: number[];
-}
-
 export interface SelectionOutcome {
   committed: boolean;
   updated: number;
   refreshFailed: boolean;
-  laterError?: string;
 }
 
-/** Selection edits declare only effects justified by a committed response. */
+/**
+ * A selection edit commits the whole selection or none of it: a refused edit throws, and only a
+ * committed one declares its effects.
+ */
 export function useBulkSeriesEdit() {
   const invalidateLibrary = useLibraryInvalidation();
   return useCallback(async (input: SelectionEdit): Promise<SelectionOutcome> => {
-    let data: SelectionResponse;
-    let laterError: string | undefined;
-    try {
-      const res = await fetch('/api/series/bulk-edit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({
-          series_ids: input.seriesIds,
-          add_tags: input.addTags,
-          remove_tags: input.removeTags,
-          status: input.status,
-          publisher: input.publisher,
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      data = (await res.json()) as SelectionResponse;
-    } catch (err) {
-      // 失败响应体里仍可能报出已提交的那部分：照它刷新，并把后续步骤的报错交给调用方。
-      const response = errorBody<SelectionResponse>(err);
-      if (!response || (!response.committed && !response.committed_series_ids?.length)) throw err;
-      data = response;
-      laterError = getApiErrorMessage(err, '');
-    }
-    const knownIDs = data.committed_series_ids;
-    const updated = Array.isArray(knownIDs) ? knownIDs.length : (data.updated ?? 0);
-    // Responses without an explicit commit flag retain compatibility with older servers.
-    const committed = data.committed === true || !!knownIDs?.length || (data.committed === undefined && updated > 0);
-    if (committed) invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
-    return { committed, updated, refreshFailed: !!data.refresh_failed_series_ids?.length, laterError };
+    const res = await fetch('/api/series/bulk-edit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify({
+        series_ids: input.seriesIds,
+        add_tags: input.addTags,
+        remove_tags: input.removeTags,
+        status: input.status,
+        publisher: input.publisher,
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    await throwIfNotOk(res);
+    const data = (await res.json()) as SeriesSelectionEdit;
+    if (data.committed) invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
+    return { committed: data.committed, updated: data.committed_series_ids.length, refreshFailed: data.refresh_failed_series_ids.length > 0 };
   }, [invalidateLibrary]);
 }

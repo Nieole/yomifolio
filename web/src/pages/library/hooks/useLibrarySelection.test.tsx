@@ -8,6 +8,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { fetchStub, jsonResponse } from '../../../test/fetchStub';
+import { refusal } from '../../../test/libraryFixtures';
 import { useLibrarySelection } from './useLibrarySelection';
 
 function renderSelection() {
@@ -40,7 +41,7 @@ it('批量收藏把选中的系列一次发出，成功后清空选择并重取�
 });
 
 it('批量收藏失败时保留选择并提示', async () => {
-  fetchStub().on('POST', '/api/series/bulk-update', jsonResponse({ error: 'boom' }, { status: 500 }));
+  fetchStub().on('POST', '/api/series/bulk-update', jsonResponse(refusal('internal'), { status: 500 }));
   const { result, onChanged, onError } = renderSelection();
 
   await act(() => result.current.bulkFavorite(false));

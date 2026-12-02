@@ -27,31 +27,12 @@ var outsideBrowserContract = map[string]bool{
 
 // unmigratedCeiling is how many routes unmigratedRoutes listed when it was drawn up. The list only
 // shrinks: a new /api JSON route registers through the adapter.
-const unmigratedCeiling = 18
+const unmigratedCeiling = 0
 
 // unmigratedRoutes are the /api JSON routes still answering through jsonResponse by hand. A family
 // that migrates removes its routes here (and its codes from unmigratedRefusalCodes); the list ends
 // empty.
-var unmigratedRoutes = map[string]bool{
-	"GET /api/ai-grouping/reviews":                                               true,
-	"POST /api/ai-grouping/reviews/{reviewId}/apply":                             true,
-	"PUT /api/ai-grouping/reviews/{reviewId}/collections/{collectionId}":         true,
-	"POST /api/ai-grouping/reviews/{reviewId}/collections/{collectionId}/apply":  true,
-	"POST /api/ai-grouping/reviews/{reviewId}/collections/{collectionId}/reject": true,
-	"POST /api/ai-grouping/reviews/{reviewId}/reject":                            true,
-	"POST /api/libraries/{libraryId}/ai-grouping":                                true,
-	"GET /api/metadata/reviews":                                                  true,
-	"POST /api/metadata/reviews/bulk-apply":                                      true,
-	"POST /api/metadata/reviews/bulk-reject":                                     true,
-	"POST /api/metadata/reviews/{reviewId}/apply":                                true,
-	"POST /api/metadata/reviews/{reviewId}/reject":                               true,
-	"GET /api/reviews/inbox":                                                     true,
-	"GET /api/reviews/inbox/summary":                                             true,
-	"POST /api/series/bulk-edit":                                                 true,
-	"POST /api/series/bulk-update":                                               true,
-	"GET /api/series/{seriesId}/metadata-review":                                 true,
-	"POST /api/system/rebuild-franchises":                                        true,
-}
+var unmigratedRoutes = map[string]bool{}
 
 func routeKey(method, pattern string) string { return method + " " + pattern }
 

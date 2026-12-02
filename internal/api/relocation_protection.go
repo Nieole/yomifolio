@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net/http"
 	"time"
 
 	"yomifolio/internal/database"
@@ -65,8 +64,4 @@ func relocationPlanOf(p relocation.RelocationPlan) RelocationPlan {
 		AnomalyCounts: p.AnomalyCounts, Samples: p.Samples, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 		Protection: relocationProtectionOf(p.Protection),
 	}
-}
-
-func writeRelocationProtected(w http.ResponseWriter) {
-	jsonResponse(w, http.StatusConflict, map[string]string{"code": "relocation_protected", "error": "Relocation protection preserves missing records. Use explicit restoration to enable automatic processing."})
 }

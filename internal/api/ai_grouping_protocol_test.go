@@ -12,16 +12,10 @@ import (
 
 func TestAIGroupingAppliedIdentityRemainsReadableByProtocols(t *testing.T) {
 	c, _, review, candidates := seedAIGroupingReviewWithCollections(t, "Protocol Picks")
-	rec := httptest.NewRecorder()
-	request := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-	request = withRouteParam(request, "collectionId", strconv.FormatInt(candidates[0].ID, 10))
-	c.organizationHTTP.applyAIGroupingReviewCollection(rec, request)
-	var applied applyAIGroupingCollectionResponse
-	if err := json.NewDecoder(rec.Body).Decode(&applied); err != nil {
-		t.Fatal(err)
-	}
-	if rec.Code != http.StatusOK || applied.CreatedCollectionID == 0 {
-		t.Fatalf("apply %d: %+v", rec.Code, applied)
+	var applied AIGroupingCollectionApplication
+	adminRoutesOf(t, c).call(http.MethodPost, candidatePath(review.ID, candidates[0].ID, "/apply"), http.StatusOK, &applied)
+	if applied.CreatedCollectionID == 0 {
+		t.Fatalf("apply: %+v", applied)
 	}
 	id := strconv.FormatInt(applied.CreatedCollectionID, 10)
 	opds := httptest.NewRecorder()
@@ -42,7 +36,7 @@ func TestAIGroupingAppliedIdentityRemainsReadableByProtocols(t *testing.T) {
 	if mihon.Code != http.StatusOK || page.Total != 1 {
 		t.Fatalf("Mihon %d: %+v", mihon.Code, page)
 	}
-	stored, err := c.organizationHTTP.aiGroupingActions().Review(context.Background(), review.ID)
+	stored, err := c.organizationHTTP.grouping.Review(context.Background(), review.ID)
 	if err != nil || stored.Collections[0].CreatedCollectionID.Int64 != applied.CreatedCollectionID {
 		t.Fatalf("review=%+v err=%v", stored, err)
 	}

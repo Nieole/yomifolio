@@ -234,7 +234,7 @@ export default function Layout() {
             showToast(t('layout.toast.aiGroupingQueued'), 'success');
         } catch (error) {
             console.error("Trigger AI grouping failed", error);
-            showToast(t('layout.toast.aiGroupingFailed'), 'error');
+            showToast(getApiErrorMessage(error, t('layout.toast.aiGroupingFailed')), 'error');
         }
     };
 

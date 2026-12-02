@@ -6,7 +6,7 @@ import { InsightNotice } from './insights/InsightNotice';
 import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon, ClipboardCheck, ArrowRight } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
-import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation } from '../api/generated';
+import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation, ReviewInboxSummary } from '../api/generated';
 import { REVIEW_BANNER_REFRESH, STATS_REFRESH } from '../session/refreshScopes';
 
 export default function Dashboard() {
@@ -27,7 +27,7 @@ function DashboardContent() {
     const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', { refresh: STATS_REFRESH });
     const librariesPanel = useInsightPanel<LibraryView[]>('/api/libraries', { refresh: STATS_REFRESH });
     const recentPanel = useInsightPanel<ContinueReadingItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
-    const reviewPanel = useInsightPanel<{ counts: { total: number } }>('/api/reviews/inbox/summary', { refresh: REVIEW_BANNER_REFRESH, enabled: isAdmin });
+    const reviewPanel = useInsightPanel<ReviewInboxSummary>('/api/reviews/inbox/summary', { refresh: REVIEW_BANNER_REFRESH, enabled: isAdmin });
     const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, { refresh: STATS_REFRESH });
     // 推荐只在用户要时取，也只随「换一批」重取，不跟随统计刷新。
     const recommendationsPanel = useInsightPanel<Recommendation[]>(recommendationsForced ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', { enabled: recommendationsRequested });

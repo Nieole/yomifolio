@@ -1,9 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 
 	"yomifolio/internal/database"
@@ -83,21 +81,13 @@ func (c *organizationHTTP) updateSeriesInfo(r *http.Request, req UpdateSeriesReq
 	return seriesViewOf(result.Series), nil
 }
 
-func (c *organizationHTTP) bulkEditSeries(w http.ResponseWriter, r *http.Request) {
-	var req BulkEditSeriesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
-	result, err := c.selection.Edit(r.Context(), req.SeriesIDs, seriesmeta.SelectionInput{
-		AddTags: req.AddTags, RemoveTags: req.RemoveTags, Status: req.Status, Publisher: req.Publisher,
+// bulkEditSeries edits the selection in one transaction; a failure commits nothing.
+func (c *organizationHTTP) bulkEditSeries(r *http.Request, in BulkEditSeriesRequest) (SeriesSelectionEdit, error) {
+	result, err := c.selection.Edit(r.Context(), in.SeriesIDs, seriesmeta.SelectionInput{
+		AddTags: in.AddTags, RemoveTags: in.RemoveTags, Status: in.Status, Publisher: in.Publisher,
 	})
-	response := selectionResponse(result)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "Failed to bulk edit series", "count", len(req.SeriesIDs), "error", err)
-		response.Error = "Failed to bulk edit series"
-		jsonResponse(w, http.StatusInternalServerError, response)
-		return
+		return SeriesSelectionEdit{}, err
 	}
-	jsonResponse(w, http.StatusOK, response)
+	return seriesSelectionEdit(result), nil
 }

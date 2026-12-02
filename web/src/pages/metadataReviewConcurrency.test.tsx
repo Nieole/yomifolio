@@ -6,6 +6,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { fetchStub } from '../test/fetchStub';
+import { metadataReviewBatch, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
 import MetadataReviews from './MetadataReviews';
 
 afterEach(() => {
@@ -16,13 +17,13 @@ afterEach(() => {
 it('shows conflicts, no changes and faults separately after a partial-apply request', async () => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
   let submitted = false;
-  const item = (id: number) => ({ id, series_id: id, provider: 'bangumi', library_id: 1, library_name: 'Library', series_name: `Series ${id}`, fields: [{ id, field_name: 'title', current: 'old', proposed: 'new' }], confidence: 0.9, field_count: 1, locked_field_count: 0 });
+  const item = (id: number) => metadataReviewInboxItem(id, { series_name: `Series ${id}` });
   const stub = fetchStub()
     .on('POST', '/api/metadata/reviews/bulk-apply', () => {
       submitted = true;
-      return { success: false, conflict: [1], skipped: [2], failed: [3] };
+      return metadataReviewBatch({ mode: 'fill_empty', conflict: [1], skipped: [2], failed: [3] });
     })
-    .on('GET', '/api/metadata/reviews', () => ({ items: submitted ? [item(2), item(3)] : [item(1), item(2), item(3)], total: submitted ? 2 : 3, limit: 30, offset: 0 }));
+    .on('GET', '/api/metadata/reviews', () => metadataReviewInboxPage(submitted ? [item(2), item(3)] : [item(1), item(2), item(3)]));
   render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><MetadataReviews embedded /></ToastProvider></LocaleProvider></MemoryRouter>);
   await screen.findAllByText('Series 1');
   screen.getAllByTitle(messages['reviewInbox.markApply']).forEach(mark => fireEvent.click(mark));

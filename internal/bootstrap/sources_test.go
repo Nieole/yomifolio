@@ -181,7 +181,10 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	if !strings.Contains(response.Body.String(), "controlled connection response") {
 		t.Fatal(response.Body.String())
 	}
-	request("POST", fmt.Sprintf("/libraries/%d/ai-grouping", lib.ID), "{}", 202)
+	var start api.LibraryRunStart
+	if err := json.Unmarshal(request("POST", fmt.Sprintf("/libraries/%d/ai-grouping", lib.ID), "{}", 202).Body.Bytes(), &start); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-entered:
 	case <-time.After(3 * time.Second):
@@ -195,8 +198,8 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	if err := json.Unmarshal(listed.Body.Bytes(), &runs); err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 1 || runs[0].Status != "running" {
-		t.Fatal(listed.Body.String())
+	if len(runs) != 1 || runs[0].Status != "running" || runs[0].RunID != start.RunID || start.Outcome != api.LibraryRunStarted {
+		t.Fatalf("started %+v, listed %s", start, listed.Body.String())
 	}
 	request("POST", fmt.Sprintf("/system/runs/%d/cancel", runs[0].RunID), "{}", 200)
 	select {

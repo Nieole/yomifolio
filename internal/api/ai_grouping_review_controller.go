@@ -2,11 +2,8 @@ package api
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
+	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -14,51 +11,92 @@ import (
 	"yomifolio/internal/organize"
 )
 
-type aiGroupingReviewSeriesView struct {
+// AIGroupingStatus is where an AI grouping review, or one of its candidate collections, stands.
+type AIGroupingStatus string
+
+const (
+	// AIGroupingPending waits for an administrator's decision; a review does while any candidate does.
+	AIGroupingPending AIGroupingStatus = "pending"
+	// AIGroupingApplied created its collection; a review settles applied when at least one candidate was.
+	AIGroupingApplied AIGroupingStatus = "applied"
+	// AIGroupingRejected was turned down; a review settles rejected when every candidate was.
+	AIGroupingRejected AIGroupingStatus = "rejected"
+)
+
+// AIGroupingSeriesView is a series a candidate collection names that is still in the library.
+type AIGroupingSeriesView struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Title string `json:"title"`
 }
 
-type aiGroupingReviewCollectionView struct {
-	ID                  int64                        `json:"id"`
-	ReviewID            int64                        `json:"review_id"`
-	Name                string                       `json:"name"`
-	Description         string                       `json:"description"`
-	SeriesIDs           []int64                      `json:"series_ids"`
-	Series              []aiGroupingReviewSeriesView `json:"series"`
-	SeriesCount         int64                        `json:"series_count"`
-	Status              string                       `json:"status"`
-	CreatedCollectionID *int64                       `json:"created_collection_id,omitempty"`
+// AIGroupingCollectionView is one candidate collection of a review. Its series, series_ids and
+// series_count speak of the series still in the library only.
+type AIGroupingCollectionView struct {
+	ID          int64                  `json:"id"`
+	ReviewID    int64                  `json:"review_id"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	SeriesIDs   []int64                `json:"series_ids"`
+	Series      []AIGroupingSeriesView `json:"series"`
+	SeriesCount int64                  `json:"series_count"`
+	Status      AIGroupingStatus       `json:"status"`
+	// CreatedCollectionID is the collection applying this candidate created; null until then.
+	CreatedCollectionID *int64 `json:"created_collection_id"`
 }
 
-type aiGroupingReviewView struct {
-	ID              int64                            `json:"id"`
-	LibraryID       int64                            `json:"library_id"`
-	LibraryName     string                           `json:"library_name"`
-	Provider        string                           `json:"provider"`
-	Status          string                           `json:"status"`
-	Summary         string                           `json:"summary"`
-	CandidateCount  int64                            `json:"candidate_count"`
-	CollectionCount int64                            `json:"collection_count"`
-	CreatedAt       time.Time                        `json:"created_at"`
-	UpdatedAt       time.Time                        `json:"updated_at"`
-	AppliedAt       *time.Time                       `json:"applied_at,omitempty"`
-	RejectedAt      *time.Time                       `json:"rejected_at,omitempty"`
-	Collections     []aiGroupingReviewCollectionView `json:"collections"`
+// AIGroupingReviewView is one AI grouping review with its candidate collections.
+type AIGroupingReviewView struct {
+	ID              int64                      `json:"id"`
+	LibraryID       int64                      `json:"library_id"`
+	LibraryName     string                     `json:"library_name"`
+	Provider        string                     `json:"provider"`
+	Status          AIGroupingStatus           `json:"status"`
+	Summary         string                     `json:"summary"`
+	CandidateCount  int64                      `json:"candidate_count"`
+	CollectionCount int64                      `json:"collection_count"`
+	CreatedAt       time.Time                  `json:"created_at"`
+	UpdatedAt       time.Time                  `json:"updated_at"`
+	AppliedAt       *time.Time                 `json:"applied_at"`
+	RejectedAt      *time.Time                 `json:"rejected_at"`
+	Collections     []AIGroupingCollectionView `json:"collections"`
 }
 
-type aiGroupingReviewsResponse struct {
-	Items  []aiGroupingReviewView `json:"items"`
+// AIGroupingReviewPage is one page of AI grouping reviews, newest first.
+type AIGroupingReviewPage struct {
+	Items  []AIGroupingReviewView `json:"items"`
 	Total  int64                  `json:"total"`
 	Limit  int64                  `json:"limit"`
 	Offset int64                  `json:"offset"`
 }
 
-type updateAIGroupingReviewCollectionRequest struct {
+// AIGroupingCollectionEdit replaces a pending candidate's name, description and series; the series
+// must come from the same review.
+type AIGroupingCollectionEdit struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	SeriesIDs   []int64 `json:"series_ids"`
+}
+
+// AIGroupingDecision is the review as a rejection left it, read in the same transaction: the page
+// shows it as it is rather than guessing what the decision did (mm-adr-0014).
+type AIGroupingDecision struct {
+	Review AIGroupingReviewView `json:"review"`
+}
+
+// AIGroupingCollectionApplication is the review as applying one candidate left it, and the
+// collection that candidate created.
+type AIGroupingCollectionApplication struct {
+	Review              AIGroupingReviewView `json:"review"`
+	CreatedCollectionID int64                `json:"created_collection_id"`
+}
+
+// AIGroupingReviewApplication is the review as applying every pending candidate left it: how many
+// created their collection, and how many were skipped because none of their series is left.
+type AIGroupingReviewApplication struct {
+	Review  AIGroupingReviewView `json:"review"`
+	Applied int                  `json:"applied"`
+	Skipped int                  `json:"skipped"`
 }
 
 func aiGroupingParseSeriesIDs(raw string) []int64 { return organize.AIGroupingSeriesIDs(raw) }
@@ -130,8 +168,8 @@ func loadAIGroupingViewDataForCollection(ctx context.Context, q GroupingQueries,
 	return data, nil
 }
 
-func (d aiGroupingViewData) seriesViews(ids []int64) []aiGroupingReviewSeriesView {
-	views := make([]aiGroupingReviewSeriesView, 0, len(ids))
+func (d aiGroupingViewData) seriesViews(ids []int64) []AIGroupingSeriesView {
+	views := make([]AIGroupingSeriesView, 0, len(ids))
 	for _, id := range ids {
 		row, ok := d.seriesByID[id]
 		if !ok {
@@ -139,7 +177,7 @@ func (d aiGroupingViewData) seriesViews(ids []int64) []aiGroupingReviewSeriesVie
 			// 是一串裸 ID，没有外键，所以这种情况是正常的。
 			continue
 		}
-		views = append(views, aiGroupingReviewSeriesView{
+		views = append(views, AIGroupingSeriesView{
 			ID:    row.ID,
 			Name:  row.Name,
 			Title: row.Title,
@@ -148,7 +186,7 @@ func (d aiGroupingViewData) seriesViews(ids []int64) []aiGroupingReviewSeriesVie
 	return views
 }
 
-func aiGroupingReviewCollectionToView(data aiGroupingViewData, row database.AiGroupingReviewCollection) aiGroupingReviewCollectionView {
+func aiGroupingReviewCollectionToView(data aiGroupingViewData, row database.AiGroupingReviewCollection) AIGroupingCollectionView {
 	// series_ids、series 与 series_count 三者必须讲同一件事：只讲还在库里的系列。
 	// 存储里的裸 ID 与 series_count 记的是 AI 提的那一份，其中已被删除的系列用户无从操作：
 	// 照抄出去，界面会写着「2 个系列」却只列出 1 个，编辑草稿还会把那个既看不见
@@ -158,7 +196,7 @@ func aiGroupingReviewCollectionToView(data aiGroupingViewData, row database.AiGr
 	for _, item := range series {
 		ids = append(ids, item.ID)
 	}
-	view := aiGroupingReviewCollectionView{
+	view := AIGroupingCollectionView{
 		ID:          row.ID,
 		ReviewID:    row.ReviewID,
 		Name:        row.Name,
@@ -166,7 +204,7 @@ func aiGroupingReviewCollectionToView(data aiGroupingViewData, row database.AiGr
 		SeriesIDs:   ids,
 		Series:      series,
 		SeriesCount: int64(len(series)),
-		Status:      row.Status,
+		Status:      AIGroupingStatus(row.Status),
 	}
 	if row.CreatedCollectionID.Valid {
 		value := row.CreatedCollectionID.Int64
@@ -175,28 +213,22 @@ func aiGroupingReviewCollectionToView(data aiGroupingViewData, row database.AiGr
 	return view
 }
 
-func aiGroupingReviewToView(data aiGroupingViewData, review database.AiGroupingReview, libraryName string) aiGroupingReviewView {
+func aiGroupingReviewToView(data aiGroupingViewData, review database.AiGroupingReview, libraryName string) AIGroupingReviewView {
 	collections := data.collectionsByReview[review.ID]
-	view := aiGroupingReviewView{
+	view := AIGroupingReviewView{
 		ID:              review.ID,
 		LibraryID:       review.LibraryID,
 		LibraryName:     libraryName,
 		Provider:        review.Provider,
-		Status:          review.Status,
+		Status:          AIGroupingStatus(review.Status),
 		Summary:         review.Summary,
 		CandidateCount:  review.CandidateCount,
 		CollectionCount: review.CollectionCount,
 		CreatedAt:       review.CreatedAt,
 		UpdatedAt:       review.UpdatedAt,
-		Collections:     make([]aiGroupingReviewCollectionView, 0, len(collections)),
-	}
-	if review.AppliedAt.Valid {
-		value := review.AppliedAt.Time
-		view.AppliedAt = &value
-	}
-	if review.RejectedAt.Valid {
-		value := review.RejectedAt.Time
-		view.RejectedAt = &value
+		AppliedAt:       nullableTime(review.AppliedAt),
+		RejectedAt:      nullableTime(review.RejectedAt),
+		Collections:     make([]AIGroupingCollectionView, 0, len(collections)),
 	}
 	for _, collection := range collections {
 		view.Collections = append(view.Collections, aiGroupingReviewCollectionToView(data, collection))
@@ -221,49 +253,38 @@ func aiGroupingReviewFromListRow(row database.ListAIGroupingReviewsRow) database
 	}
 }
 
-func (c *organizationHTTP) listAIGroupingReviews(w http.ResponseWriter, r *http.Request) {
-	libraryID, _ := strconv.ParseInt(r.URL.Query().Get("library_id"), 10, 64)
-	if libraryID < 0 {
-		libraryID = 0
-	}
+// aiGroupingStatusFilter reads the status a listing keeps: one of the review statuses, or every
+// status when the query leaves it out or blank.
+func aiGroupingStatusFilter(r *http.Request) (string, error) {
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	limit, _ := strconv.ParseInt(r.URL.Query().Get("limit"), 10, 64)
-	if limit <= 0 || limit > 100 {
-		limit = 30
+	switch AIGroupingStatus(status) {
+	case "", AIGroupingPending, AIGroupingApplied, AIGroupingRejected:
+		return status, nil
+	default:
+		return "", fmt.Errorf("%w: status %q", errInvalidQuery, status)
 	}
-	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
-	if offset < 0 {
-		offset = 0
-	}
+}
 
-	params := database.ListAIGroupingReviewsParams{
-		LibraryID: libraryID,
-		Status:    status,
-		Offset:    offset,
-		Limit:     limit,
-	}
-	total, err := c.groupingQueries.CountAIGroupingReviews(r.Context(), database.CountAIGroupingReviewsParams{
-		LibraryID: params.LibraryID,
-		Status:    params.Status,
-	})
+func (c *organizationHTTP) listAIGroupingReviews(r *http.Request) (AIGroupingReviewPage, error) {
+	libraryID, err := reviewLibraryFilter(r)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to count AI grouping reviews")
-		return
+		return AIGroupingReviewPage{}, err
 	}
-	rows, err := c.groupingQueries.ListAIGroupingReviews(r.Context(), params)
+	status, err := aiGroupingStatusFilter(r)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to list AI grouping reviews")
-		return
+		return AIGroupingReviewPage{}, err
 	}
-	if rows == nil {
-		rows = []database.ListAIGroupingReviewsRow{}
+	limit, offset, err := reviewPage(r)
+	if err != nil {
+		return AIGroupingReviewPage{}, err
 	}
-
-	payload := aiGroupingReviewsResponse{
-		Items:  make([]aiGroupingReviewView, 0, len(rows)),
-		Total:  total,
-		Limit:  limit,
-		Offset: offset,
+	total, err := c.groupingQueries.CountAIGroupingReviews(r.Context(), database.CountAIGroupingReviewsParams{LibraryID: libraryID, Status: status})
+	if err != nil {
+		return AIGroupingReviewPage{}, err
+	}
+	rows, err := c.groupingQueries.ListAIGroupingReviews(r.Context(), database.ListAIGroupingReviewsParams{LibraryID: libraryID, Status: status, Offset: offset, Limit: limit})
+	if err != nil {
+		return AIGroupingReviewPage{}, err
 	}
 	reviewIDs := make([]int64, 0, len(rows))
 	for _, row := range rows {
@@ -273,123 +294,89 @@ func (c *organizationHTTP) listAIGroupingReviews(w http.ResponseWriter, r *http.
 	// 接口会返回 200 且候选合集全为空，用户会以为 AI 一个分组都没分出来。
 	data, err := loadAIGroupingViewData(r.Context(), c.groupingQueries, reviewIDs)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to load AI grouping review details")
-		return
+		return AIGroupingReviewPage{}, err
 	}
+	page := AIGroupingReviewPage{Items: make([]AIGroupingReviewView, 0, len(rows)), Total: total, Limit: limit, Offset: offset}
 	for _, row := range rows {
-		review := aiGroupingReviewFromListRow(row)
-		payload.Items = append(payload.Items, aiGroupingReviewToView(data, review, row.LibraryName))
+		page.Items = append(page.Items, aiGroupingReviewToView(data, aiGroupingReviewFromListRow(row), row.LibraryName))
 	}
-	jsonResponse(w, http.StatusOK, payload)
+	return page, nil
 }
 
-func (c *organizationHTTP) aiGroupingActions() GroupingCapability { return c.grouping }
-func aiGroupingActionIDs(r *http.Request) (int64, int64, bool) {
-	reviewID, err := parseID(r, "reviewId")
-	if err != nil {
-		return 0, 0, false
+// aiGroupingCandidateIDs reads the review and candidate collection a candidate route names.
+func aiGroupingCandidateIDs(r *http.Request) (reviewID, collectionID int64, err error) {
+	if reviewID, err = parseID(r, "reviewId"); err != nil {
+		return 0, 0, err
 	}
-	id, err := parseID(r, "collectionId")
-	return reviewID, id, err == nil
+	collectionID, err = parseID(r, "collectionId")
+	return reviewID, collectionID, err
 }
-func aiGroupingActionError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
-	var invalid *organize.InvalidAIGroupingEdit
-	switch {
-	case errors.Is(err, organize.ErrAIGroupingNotFound), errors.Is(err, sql.ErrNoRows):
-		jsonError(w, http.StatusNotFound, "AI grouping review collection not found")
-	case errors.Is(err, organize.ErrAIGroupingNotPending):
-		jsonError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, organize.ErrAIGroupingSeriesGone):
-		jsonError(w, http.StatusConflict, apiText(requestLocale(r), "ai_grouping.collection.series_gone"))
-	case errors.Is(err, organize.ErrCollectionNameTaken):
-		jsonError(w, http.StatusConflict, "A collection with this name already exists")
-	case errors.As(err, &invalid):
-		jsonError(w, http.StatusBadRequest, err.Error())
-	default:
-		jsonError(w, http.StatusInternalServerError, fallback)
-	}
-}
-func (c *organizationHTTP) updateAIGroupingReviewCollection(w http.ResponseWriter, r *http.Request) {
-	reviewID, id, ok := aiGroupingActionIDs(r)
-	if !ok {
-		jsonError(w, http.StatusNotFound, "AI grouping review collection not found")
-		return
-	}
-	var req updateAIGroupingReviewCollectionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request")
-		return
-	}
-	updated, err := c.aiGroupingActions().EditCollection(r.Context(), reviewID, id, organize.EditAIGroupingCollection{Name: req.Name, Description: req.Description, SeriesIDs: req.SeriesIDs})
+
+func (c *organizationHTTP) updateAIGroupingReviewCollection(r *http.Request, in AIGroupingCollectionEdit) (AIGroupingCollectionView, error) {
+	reviewID, id, err := aiGroupingCandidateIDs(r)
 	if err != nil {
-		aiGroupingActionError(w, r, err, "Failed to update AI grouping review collection")
-		return
+		return AIGroupingCollectionView{}, err
+	}
+	updated, err := c.grouping.EditCollection(r.Context(), reviewID, id, organize.EditAIGroupingCollection{Name: in.Name, Description: in.Description, SeriesIDs: in.SeriesIDs})
+	if err != nil {
+		return AIGroupingCollectionView{}, err
 	}
 	data, err := loadAIGroupingViewDataForCollection(r.Context(), c.groupingQueries, updated)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to load AI grouping collection details")
-		return
+		return AIGroupingCollectionView{}, err
 	}
-	jsonResponse(w, http.StatusOK, aiGroupingReviewCollectionToView(data, updated))
-}
-func (c *organizationHTTP) applyAIGroupingReviewCollection(w http.ResponseWriter, r *http.Request) {
-	reviewID, id, ok := aiGroupingActionIDs(r)
-	if !ok {
-		jsonError(w, http.StatusNotFound, "AI grouping review collection not found")
-		return
-	}
-	result, err := c.aiGroupingActions().ApplyCollection(r.Context(), reviewID, id)
-	if err != nil {
-		aiGroupingActionError(w, r, err, "Failed to apply AI grouping review collection")
-		return
-	}
-	view := aiGroupingOutcomeView(result.Snapshot)
-	jsonResponse(w, http.StatusOK, map[string]any{"review": view, "success": true, "review_id": reviewID, "collection_id": id, "created_collection_id": result.CreatedCollectionID})
-}
-func (c *organizationHTTP) applyAIGroupingReview(w http.ResponseWriter, r *http.Request) {
-	id, err := parseID(r, "reviewId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid AI grouping review ID")
-		return
-	}
-	result, err := c.aiGroupingActions().ApplyReview(r.Context(), id)
-	if err != nil {
-		aiGroupingActionError(w, r, err, "Failed to apply AI grouping review")
-		return
-	}
-	view := aiGroupingOutcomeView(result.Snapshot)
-	jsonResponse(w, http.StatusOK, map[string]any{"review": view, "success": true, "review_id": id, "collections": result.Applied, "skipped": result.Skipped})
-}
-func (c *organizationHTTP) rejectAIGroupingReviewCollection(w http.ResponseWriter, r *http.Request) {
-	reviewID, id, ok := aiGroupingActionIDs(r)
-	if !ok {
-		jsonError(w, http.StatusNotFound, "AI grouping review collection not found")
-		return
-	}
-	result, err := c.aiGroupingActions().RejectCollection(r.Context(), reviewID, id)
-	if err != nil {
-		aiGroupingActionError(w, r, err, "Failed to reject AI grouping review collection")
-		return
-	}
-	view := aiGroupingOutcomeView(result.Snapshot)
-	jsonResponse(w, http.StatusOK, map[string]any{"review": view, "success": true, "review_id": reviewID, "collection_id": id})
-}
-func (c *organizationHTTP) rejectAIGroupingReview(w http.ResponseWriter, r *http.Request) {
-	id, err := parseID(r, "reviewId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid AI grouping review ID")
-		return
-	}
-	result, err := c.aiGroupingActions().RejectReview(r.Context(), id)
-	if err != nil {
-		aiGroupingActionError(w, r, err, "Failed to reject AI grouping review")
-		return
-	}
-	view := aiGroupingOutcomeView(result.Snapshot)
-	jsonResponse(w, http.StatusOK, map[string]any{"review": view, "success": true, "review_id": id})
+	return aiGroupingReviewCollectionToView(data, updated), nil
 }
 
-func aiGroupingOutcomeView(snapshot organize.AIGroupingReview) aiGroupingReviewView {
+func (c *organizationHTTP) applyAIGroupingReviewCollection(r *http.Request) (AIGroupingCollectionApplication, error) {
+	reviewID, id, err := aiGroupingCandidateIDs(r)
+	if err != nil {
+		return AIGroupingCollectionApplication{}, err
+	}
+	result, err := c.grouping.ApplyCollection(r.Context(), reviewID, id)
+	if err != nil {
+		return AIGroupingCollectionApplication{}, err
+	}
+	return AIGroupingCollectionApplication{Review: aiGroupingOutcomeView(result.Snapshot), CreatedCollectionID: result.CreatedCollectionID}, nil
+}
+
+func (c *organizationHTTP) applyAIGroupingReview(r *http.Request) (AIGroupingReviewApplication, error) {
+	id, err := parseID(r, "reviewId")
+	if err != nil {
+		return AIGroupingReviewApplication{}, err
+	}
+	result, err := c.grouping.ApplyReview(r.Context(), id)
+	if err != nil {
+		return AIGroupingReviewApplication{}, err
+	}
+	return AIGroupingReviewApplication{Review: aiGroupingOutcomeView(result.Snapshot), Applied: result.Applied, Skipped: result.Skipped}, nil
+}
+
+func (c *organizationHTTP) rejectAIGroupingReviewCollection(r *http.Request) (AIGroupingDecision, error) {
+	reviewID, id, err := aiGroupingCandidateIDs(r)
+	if err != nil {
+		return AIGroupingDecision{}, err
+	}
+	result, err := c.grouping.RejectCollection(r.Context(), reviewID, id)
+	if err != nil {
+		return AIGroupingDecision{}, err
+	}
+	return AIGroupingDecision{Review: aiGroupingOutcomeView(result.Snapshot)}, nil
+}
+
+func (c *organizationHTTP) rejectAIGroupingReview(r *http.Request) (AIGroupingDecision, error) {
+	id, err := parseID(r, "reviewId")
+	if err != nil {
+		return AIGroupingDecision{}, err
+	}
+	result, err := c.grouping.RejectReview(r.Context(), id)
+	if err != nil {
+		return AIGroupingDecision{}, err
+	}
+	return AIGroupingDecision{Review: aiGroupingOutcomeView(result.Snapshot)}, nil
+}
+
+func aiGroupingOutcomeView(snapshot organize.AIGroupingReview) AIGroupingReviewView {
 	data := aiGroupingViewData{collectionsByReview: map[int64][]database.AiGroupingReviewCollection{snapshot.Review.ID: snapshot.Collections}, seriesByID: map[int64]database.GetSeriesNamesByIDsRow{}}
 	for _, row := range snapshot.Series {
 		data.seriesByID[row.ID] = row

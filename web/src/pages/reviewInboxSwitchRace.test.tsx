@@ -16,6 +16,7 @@ import { ApplicationSessionProvider, useLibraryInvalidation, type LibraryChange 
 import AIGroupingReviews from './AIGroupingReviews';
 import MetadataReviews from './MetadataReviews';
 import { fetchStub, hang } from '../test/fetchStub';
+import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
 
 class Source {
   onmessage: ((event: { data: string }) => void) | null = null;
@@ -23,20 +24,11 @@ class Source {
 }
 
 function metadataItem(id: number, seriesName: string) {
-  return {
-    id, series_id: id, provider: 'anilist', source_url: '', source_id: 0, source_query: '', summary: '', confidence: 0.9,
-    status: 'pending', raw_payload: '', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
-    fields: [{ field_name: 'title', label: '标题', current: '旧', proposed: '新', locked: false }],
-    library_id: 1, library_name: '主库', series_name: seriesName, series_title: '', cover_book_id: 0, field_count: 1, locked_field_count: 0,
-  };
+  return metadataReviewInboxItem(id, { provider: 'anilist', series_name: seriesName });
 }
 
 function aiReview(id: number) {
-  return {
-    id, library_id: 1, library_name: '主库', provider: 'ollama', status: 'applied', summary: '', candidate_count: 1, collection_count: 1,
-    created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
-    collections: [{ id: id * 100, review_id: id, name: `候选合集 ${id}`, description: '', series_ids: [1], series: [{ id: 1, name: '系列一', title: '' }], series_count: 1, status: 'applied' }],
-  };
+  return aiGroupingReview(id, { status: 'applied', collections: [aiGroupingCollection(id * 100, id, { status: 'applied' })] });
 }
 
 let invalidate: (change?: LibraryChange) => void = () => {};
@@ -79,7 +71,7 @@ afterEach(() => {
 describe('审阅收件箱换筛选条件', () => {
   it('元数据提案：换了关键词就放下旧关键词那份请求', async () => {
     const stub = fetchStub().on('GET', '/api/metadata/reviews', (req) =>
-      req.query.get('q') ? { items: [metadataItem(9, '新关键词的系列')], total: 1, limit: 30, offset: 0 } : hang()());
+      req.query.get('q') ? metadataReviewInboxPage([metadataItem(9, '新关键词的系列')]) : hang()());
     renderPage(<MetadataReviews embedded />);
     await waitFor(() => expect(stub.requests('GET', '/api/metadata/reviews')).toHaveLength(1));
 
@@ -92,7 +84,7 @@ describe('审阅收件箱换筛选条件', () => {
 
   it('分组提案：换了状态就放下旧状态那份请求', async () => {
     const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', (req) =>
-      req.query.get('status') === 'pending' ? hang()() : { items: [aiReview(9)], total: 1, limit: 20, offset: 0 });
+      req.query.get('status') === 'pending' ? hang()() : aiGroupingReviewPage([aiReview(9)]));
     const { container } = renderPage(<AIGroupingReviews embedded />);
     await waitFor(() => expect(stub.requests('GET', '/api/ai-grouping/reviews')).toHaveLength(1));
 
@@ -106,7 +98,7 @@ describe('审阅收件箱换筛选条件', () => {
 describe('审阅收件箱跟随审核区的刷新', () => {
   it('元数据提案：审核区刷新就重取，目录刷新不重取', async () => {
     let name = '刷新前的系列';
-    const stub = fetchStub().on('GET', '/api/metadata/reviews', () => ({ items: [metadataItem(9, name)], total: 1, limit: 30, offset: 0 }));
+    const stub = fetchStub().on('GET', '/api/metadata/reviews', () => (metadataReviewInboxPage([metadataItem(9, name)])));
     renderPage(<MetadataReviews embedded />);
     await screen.findAllByText('刷新前的系列');
 
@@ -121,7 +113,7 @@ describe('审阅收件箱跟随审核区的刷新', () => {
 
   it('分组提案：审核区刷新就重取，目录刷新不重取', async () => {
     let id = 9;
-    const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', () => ({ items: [aiReview(id)], total: 1, limit: 20, offset: 0 }));
+    const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', () => (aiGroupingReviewPage([aiReview(id)])));
     renderPage(<AIGroupingReviews embedded />);
     await screen.findAllByText('审核单 #9');
 

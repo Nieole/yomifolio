@@ -5,6 +5,8 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { ApplicationSessionProvider, useLibraryRefresh } from '../session/ApplicationSessionProvider';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../test/fetchStub';
+import { seriesSelectionEdit } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import BulkEditSeriesModal from './BulkEditSeriesModal';
 
 beforeEach(() => { vi.stubGlobal('EventSource', class { close() {} }); });
@@ -30,7 +32,7 @@ function renderEditor(onSuccess = vi.fn()) {
 }
 
 it('offers the library tags as suggestions and submits only the filled-in changes', async () => {
-  const stub = stubEditor({ updated: 2, committed: true, committed_series_ids: [8, 9], refresh_failed_series_ids: [] });
+  const stub = stubEditor(seriesSelectionEdit([8, 9]));
   const { onSuccess } = renderEditor();
   await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(2));
   const options = [...document.querySelectorAll('#bulk-edit-tag-options option')].map((option) => option.getAttribute('value'));
@@ -41,7 +43,7 @@ it('offers the library tags as suggestions and submits only the filled-in change
 });
 
 it('reports committed metadata and later statistics warnings while refreshing consumers', async () => {
-  stubEditor({ updated: 2, committed: true, committed_series_ids: [8, 9], refresh_failed_series_ids: [9] });
+  stubEditor(seriesSelectionEdit([8, 9], { refresh_failed_series_ids: [9] }));
   const { onClose, onSuccess, onError } = renderEditor();
   await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(2));
   expect(onClose).toHaveBeenCalledTimes(1);
@@ -49,10 +51,10 @@ it('reports committed metadata and later statistics warnings while refreshing co
   await waitFor(() => expect(screen.getByTestId('catalog-version').textContent).not.toBe('0'));
 });
 
-it('keeps an uncommitted failure editable and does not announce changes', async () => {
-  stubEditor(jsonResponse({ error: 'Write rejected', updated: 0, committed: false, committed_series_ids: [] }, { status: 500 }));
+it('keeps a failed edit editable with the localized failure and does not announce changes', async () => {
+  stubEditor(jsonResponse(refusal('internal'), { status: 500 }));
   const { onClose, onSuccess, onError } = renderEditor();
-  await waitFor(() => expect(onError).toHaveBeenCalledWith('Write rejected'));
+  await waitFor(() => expect(onError).toHaveBeenCalledWith(messages['bulkEdit.failed']));
   expect(onClose).not.toHaveBeenCalled();
   expect(onSuccess).not.toHaveBeenCalled();
   expect(screen.getByTestId('catalog-version').textContent).toBe('0');
@@ -68,17 +70,8 @@ it('keeps the editor open with the localized failure when the request never reac
   expect(screen.getByTestId('catalog-version').textContent).toBe('0');
 });
 
-it('retains known committed work from an error response and refreshes its consumers', async () => {
-  stubEditor(jsonResponse({ error: 'Later step failed', updated: 2, committed_series_ids: [8] }, { status: 500 }));
-  const { onClose, onSuccess, onError } = renderEditor();
-  await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(1));
-  expect(onClose).toHaveBeenCalledTimes(1);
-  expect(onError).toHaveBeenCalledWith(`${messages['bulkEdit.savedLaterFailed']}: Later step failed`);
-  await waitFor(() => expect(screen.getByTestId('catalog-version').textContent).not.toBe('0'));
-});
-
 it('reports actual affected IDs and keeps callback faults separate from saving', async () => {
-  stubEditor({ updated: 4, committed: true, committed_series_ids: [8], refresh_failed_series_ids: [] });
+  stubEditor(seriesSelectionEdit([8], { updated: 4 }));
   const onSuccess = vi.fn(() => { throw new Error('view refresh failed'); });
   const { onClose, onError } = renderEditor(onSuccess);
   await waitFor(() => expect(onError).toHaveBeenCalledWith(messages['bulkEdit.savedRefreshFailed']));

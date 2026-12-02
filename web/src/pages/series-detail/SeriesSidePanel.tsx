@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, GitCompareArrows, Loader2, RefreshCw, Repeat2, X } from 'lucide-react';
 import type { RunSnapshot } from '../../api/generated';
 import type { SeriesListItem, SeriesRelation } from '../../api/generated';
-import type { MetadataProvenance, MetadataReview } from './types';
+import type { MetadataProvenanceView, MetadataReviewView } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { SeriesRelationsPanel } from './SeriesRelationsPanel';
@@ -34,8 +34,8 @@ interface SeriesSidePanelProps {
   onUpdateRelation: (relation: SeriesRelation, newType: string) => void;
   onDeleteRelation: (relation: SeriesRelation) => void;
 
-  metadataReviews: MetadataReview[];
-  metadataProvenance: MetadataProvenance[];
+  metadataReviews: MetadataReviewView[];
+  metadataProvenance: MetadataProvenanceView[];
   busyMetadataReviewId: number | null;
   onApplyMetadataReview: (id: number) => void;
   onRejectMetadataReview: (id: number) => void;
