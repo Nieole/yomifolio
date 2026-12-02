@@ -1292,7 +1292,7 @@ RETURNING id;
 -- name: GetSeriesRelation :one
 SELECT id, source_series_id, target_series_id, relation_type FROM series_relations WHERE id = ?;
 
--- name: UpdateSeriesRelation :exec
+-- name: UpdateSeriesRelation :execrows
 UPDATE series_relations
 SET relation_type = ?
 WHERE id = ?;

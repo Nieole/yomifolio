@@ -201,7 +201,7 @@ type Querier interface {
 	UpdateSeriesFavorite(ctx context.Context, arg UpdateSeriesFavoriteParams) error
 	UpdateSeriesInitial(ctx context.Context, arg UpdateSeriesInitialParams) error
 	UpdateSeriesMetadata(ctx context.Context, arg UpdateSeriesMetadataParams) (Series, error)
-	UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) error
+	UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) (int64, error)
 	UpdateSeriesStatistics(ctx context.Context, arg UpdateSeriesStatisticsParams) error
 	UpdateSmartFilter(ctx context.Context, arg UpdateSmartFilterParams) (SmartFilter, error)
 	UpsertAuthor(ctx context.Context, arg UpsertAuthorParams) (Author, error)

@@ -6104,7 +6104,7 @@ func (q *Queries) UpdateSeriesMetadata(ctx context.Context, arg UpdateSeriesMeta
 	return i, err
 }
 
-const updateSeriesRelation = `-- name: UpdateSeriesRelation :exec
+const updateSeriesRelation = `-- name: UpdateSeriesRelation :execrows
 UPDATE series_relations
 SET relation_type = ?
 WHERE id = ?
@@ -6115,9 +6115,12 @@ type UpdateSeriesRelationParams struct {
 	ID           int64  `json:"id"`
 }
 
-func (q *Queries) UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) error {
-	_, err := q.db.ExecContext(ctx, updateSeriesRelation, arg.RelationType, arg.ID)
-	return err
+func (q *Queries) UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSeriesRelation, arg.RelationType, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateSeriesStatistics = `-- name: UpdateSeriesStatistics :exec
