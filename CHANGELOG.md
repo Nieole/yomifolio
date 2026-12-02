@@ -4,7 +4,15 @@
 
 ---
 
-### 🏷️ 未发布
+### 🏷️ v1.14.0 — 2026-12-02（页面局部自刷新、切换不串数据与错误说明原因）
+
+这一版整理了网页与服务端之间的接口：后台改动之后，开着的页面只刷新受影响的那部分；快速切换时不再串数据；出错时按界面语言说明原因，不再显示服务端的内部报错原文。阅读器与系列页改用同一份书序与分卷。
+
+**升级须知**
+
+- 自己写脚本调用浏览器用的 `/api` JSON 接口的，这一版有大量不兼容改动：错误答复改用稳定的 `code`，可空值改为值或 `null`，结果改为枚举，成功状态码统一，查询参数给错一律回 400，刷新帧改为带作用域的 `refresh:{json}`，还删除了几个接口。升级前请对照下面「`/api` 脚本」一节修改。
+- Mihon 扩展、OPDS、KOReader 同步与 MCP 的协议不变。唯一的例外是读页图或下载出错时：Mihon 与 OPDS 拿到的答复体改用 `code` 判别，取代原来的 `reason`，状态码不变。
+- 部分系列的书序与分卷会变化，比如日文「巻」的卷名、带年份的卷名，详见下面「改进」的第二条。无需重新扫描。
 
 **改进**
 
@@ -82,7 +90,7 @@
   - 应用一条提案回 `{review_id, outcome, applied_fields, remaining_fields}`，`outcome` 为 `applied`、`partial`、`locked_skipped`、`no_changes`，去掉 `success`、`applied`、`review` 与系列行 `series`；拒绝一条提案回 `{review_id}`，去掉 `success`、`review`；批量应用、拒绝去掉 `success`。AI 分组的裁决都带操作后的整条审核 `review`：应用一条候选回 `{review, created_collection_id}`，应用整条回 `{review, applied, skipped}`（`collections` 改名 `applied`），驳回回 `{review}`；去掉 `success`、`review_id`、`collection_id`。审核与候选的 `status` 只会是 `pending`、`applied`、`rejected`。
   - 回被操作对象的标识，取代 `{"status": …}`：改关联、删关联回 `{id}`；删阅读清单、重排条目回清单的 `{id}`，移除条目回条目的 `{id}`；改合集、删合集回 `{id}`，从合集移除系列回 `{collection_id, series_id}`，删智能书架回 `{id}`；删书签回 `{bookmark_id}`；打开系列文件夹（`POST /api/series/{id}/open-dir`）回 `{series_id}`，不再是 `{"success":true}`；书的 ComicInfo 写回（`POST /api/books/{id}/comicinfo`）回 `{book_id}`；标签改名回 `{id, name}`，合并回 `{source_id, target_id}`，删除回 `{id}`。任务中心的暂停、恢复、取消回 `{run_id}`，禁用、启用回 `{task_id, disabled}`，重试回 `{task_id}`。
   - 回改完之后的样子：删短评（`DELETE /api/series/{id}/review`）回删除后的短评（`exists: false`）；保存自定义字段（`PUT /api/series/{id}/custom-fields`）回保存后的字段列表；`PUT /api/series/info/{id}` 回系列视图；手动重建作品群（`POST /api/system/rebuild-franchises`）回重建后的作品群状态（与 `GET /api/franchise-state` 相同），取代 `{"status":"success"}`。
-  - 其余：`rebuild-initials` 由 `{"status":"success"}` 改为与其它重建相同的 `{message}`；清空页缓存的结果去掉 `message`；`POST /api/books/remove` 没选书时也回 `{removed, trashed, failed}`，不再只有 `removed`；批量编辑失败时什么都没提交，只回 500 `{"code":"internal"}`，不再带 `updated`、`committed` 等字段，成功的结果去掉 `error`；书架批量收藏（`POST /api/series/bulk-update`）回 `{updated}`，取代英文 `message`，写入出错回 500，此前照样回成功。阅读时长上报照旧免 CSRF、要会话、回 `{"status":"ok"}`。
+  - 其余：`rebuild-initials` 由 `{"status":"success"}` 改为与其它重建相同的 `{message}`；清空页缓存的结果去掉 `message`；`POST /api/books/remove` 没选书时也回 `{removed, trashed, failed}`，不再只有 `removed`；批量编辑失败时什么都没提交，只回 500 `{"code":"internal"}`，不再带 `updated`、`committed` 等字段，成功的结果去掉 `error`；书架批量收藏（`POST /api/series/bulk-update`）回 `{updated}`，取代英文 `message`，写入出错回 500，此前照样回成功。阅读时长上报照旧免 CSRF、要会话。
 - **成功状态码**：创建回 201，启动后台运行回 202，其余回 200；一条接口有几种结局时由响应体的枚举区分，不换状态码。与此前不同的：
   - 由 200 改为 201：建首个管理员（`POST /api/auth/setup`）、建账户（`POST /api/users`）、签发 MCP 凭据（`POST /api/mcp/credentials`）、建关联（不论新建还是两部系列早已关联）、往阅读清单加系列、往合集加系列（`POST /api/collections/{id}/series`）、保存书签（`POST /api/books/{id}/bookmarks`，同一页再存是改笔记）。
   - 由 200 改为 202：识别预取（`POST /api/identification/prefetch`）与重搜（`POST /api/identification/series/{id}/research`）、`rebuild-index`、`rebuild-thumbnails`、`cleanup-thumbnails`、资料库扫描与清理、系列重扫；外部库传输不论有没有书要复制都回 202，此前所选系列已全部在外部库时回 200。
