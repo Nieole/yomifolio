@@ -58,6 +58,9 @@ func TestRelocationRepairEditedRootRequiresExplicitSourceAndPreservesReading(t *
 	if op.Status != "completed" {
 		t.Fatalf("repair: %+v", op)
 	}
+	// The page read below takes a lease on the library, which the repair's run holds until its
+	// terminal status.
+	awaitRunTerminal(t, c, op.RunID)
 	again := submitRelocation(t, c, plan.ID)
 	if again.ID != op.ID {
 		t.Fatal("duplicate repair created another operation")
