@@ -12,12 +12,8 @@ import { useInsightPanel } from './insights/useInsightPanel';
 import { InsightNotice } from './insights/InsightNotice';
 import { useI18n } from '../i18n/LocaleProvider';
 import { STATS_REFRESH } from '../session/refreshScopes';
+import type { PeriodStats, ReadingStreak, ReadingTimeStats } from '../api/generated';
 
-interface StreakResponse { current: number; longest: number }
-interface BookReadingTime { book_id: number; book_name: string; book_title: string; series_id: number; series_name: string; total_seconds: number }
-interface ReadingTimeResponse { total_seconds: number; top: BookReadingTime[] }
-interface PeriodTopSeries { series_id: number; series_name: string; pages: number }
-interface PeriodResponse { pages: number; read_seconds: number; active_days: number; books_touched: number; books_completed: number; top_series: PeriodTopSeries[] }
 
 const cardClass = 'bg-komgaSurface border border-gray-800 rounded-2xl p-5';
 
@@ -31,10 +27,10 @@ function StatsContent() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(0); // 0 = 全年
-  const streakPanel = useInsightPanel<StreakResponse>('/api/stats/streak', { refresh: STATS_REFRESH });
-  const timePanel = useInsightPanel<ReadingTimeResponse>('/api/stats/reading-time?limit=10', { refresh: STATS_REFRESH });
+  const streakPanel = useInsightPanel<ReadingStreak>('/api/stats/streak', { refresh: STATS_REFRESH });
+  const timePanel = useInsightPanel<ReadingTimeStats>('/api/stats/reading-time?limit=10', { refresh: STATS_REFRESH });
   const q = month > 0 ? `year=${year}&month=${month}` : `year=${year}`;
-  const periodPanel = useInsightPanel<PeriodResponse>(`/api/stats/period?${q}`, { refresh: STATS_REFRESH });
+  const periodPanel = useInsightPanel<PeriodStats>(`/api/stats/period?${q}`, { refresh: STATS_REFRESH });
   const streak = streakPanel.data;
   const readingTime = timePanel.data;
   const period = periodPanel.data;

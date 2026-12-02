@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type { ReadingBookmark } from './types';
+import type { ReadingBookmark } from '../../api/generated';
 
 interface UseReaderBookmarksOptions {
   bookId?: string;
@@ -40,9 +40,9 @@ export function useReaderBookmarks({
     return read.run(async (signal) => {
       const res = await fetch(`/api/books/${bookId}/bookmarks`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return (await res.json()) as ReadingBookmark[] | null;
+      return (await res.json()) as ReadingBookmark[];
     }, {
-      onSuccess: (items) => setBookmarks(items || []),
+      onSuccess: setBookmarks,
       onError: (err) => {
         console.error('Failed to load reading bookmarks', err);
         setBookmarks([]);

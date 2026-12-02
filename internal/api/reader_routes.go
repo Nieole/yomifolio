@@ -17,14 +17,7 @@ func (c *ReaderHTTP) SetupRoutes(r chi.Router) {
 }
 
 func (c *ReaderHTTP) setupRootRoutes(r chi.Router) {
-	r.Get("/recommendations", c.getRecommendations)
-	r.Get("/stats/dashboard", c.getDashboardStats)
-	r.Get("/stats/activity-heatmap", c.getActivityHeatmap)
-	r.Get("/stats/recent-read", c.getRecentReadAll)
-	r.Get("/stats/recommendations", c.getRecommendations)
-	r.Get("/stats/streak", c.getReadingStreak)
-	r.Get("/stats/reading-time", c.getReadingTimeStats)
-	r.Get("/stats/period", c.getPeriodStats)
+	c.mountInsights(r)
 	c.mountBookInfoViews(r)
 }
 
@@ -67,14 +60,14 @@ func (c *ReaderHTTP) mountBookViews(r chi.Router) {
 	jsonBodyRoute(r, http.MethodPost, "/{bookId}/progress", http.StatusOK, readerRefusals, c.updateBookProgress)
 	jsonBodyRoute(r, http.MethodPost, "/bulk-progress", http.StatusOK, readerRefusals, c.bulkUpdateBookProgress)
 	jsonBodyRoute(r, http.MethodPost, "/bulk-progress/sync", http.StatusOK, readerRefusals, c.bulkSyncBookProgress)
+	jsonBodyRoute(r, http.MethodPost, "/{bookId}/reading-time", http.StatusOK, readerRefusals, c.addBookReadingTime)
+	jsonRoute(r, http.MethodGet, "/{bookId}/bookmarks", http.StatusOK, readerRefusals, c.listReadingBookmarks)
+	jsonBodyRoute(r, http.MethodPost, "/{bookId}/bookmarks", http.StatusCreated, readerRefusals, c.upsertReadingBookmark)
+	jsonRoute(r, http.MethodDelete, "/{bookId}/bookmarks/{bookmarkId}", http.StatusOK, readerRefusals, c.deleteReadingBookmark)
 }
 
 func (c *ReaderHTTP) setupBooksRoutes(r chi.Router) {
 	c.mountBookViews(r)
-	r.Post("/{bookId}/reading-time", c.addBookReadingTime)
-	r.Get("/{bookId}/bookmarks", c.listReadingBookmarks)
-	r.Post("/{bookId}/bookmarks", c.upsertReadingBookmark)
-	r.Delete("/{bookId}/bookmarks/{bookmarkId}", c.deleteReadingBookmark)
 }
 
 // mountTagViews serves the reader family's typed routes under /api/tags.
