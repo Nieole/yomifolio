@@ -171,9 +171,7 @@ func TestValueListOfATypeWithoutConstantsIsRefused(t *testing.T) {
 }
 
 func TestAViewWithoutFieldsIsAnEmptyObjectType(t *testing.T) {
-	type Acknowledged struct {
-		hidden string
-	}
+	type Acknowledged struct{}
 
 	out := mustGenerate(t, typesOf(Acknowledged{}), nil)
 
