@@ -86,7 +86,7 @@ func TestAMetadataLookupSaysWhetherTheSourceFoundTheTitle(t *testing.T) {
 	c.useSource(source)
 
 	var found MetadataMatch
-	admin.call(http.MethodGet, "/api/metadata/search?q=Alpha&provider=controlled", nil, http.StatusOK, &found)
+	admin.call(http.MethodGet, "/api/metadata/search?q=Alpha&provider=anilist", nil, http.StatusOK, &found)
 	if !found.Found || found.Provider != "controlled" || found.Title != "Found Title" || found.SourceID != 7 || found.SourceURL != "https://example.test/7" || source.query != "Alpha" {
 		t.Fatalf("found=%+v query=%q", found, source.query)
 	}
@@ -120,7 +120,7 @@ func TestScrapeCandidatesSearchTheSeriesTitleUnlessAskedOtherwise(t *testing.T) 
 	c.useSource(source)
 
 	var candidates ScrapeCandidates
-	admin.call(http.MethodGet, seriesPath(series.ID, "/scrape-search?provider=controlled"), nil, http.StatusOK, &candidates)
+	admin.call(http.MethodGet, seriesPath(series.ID, "/scrape-search?provider=mangadex"), nil, http.StatusOK, &candidates)
 	if source.query != series.Name || candidates.Provider != "controlled" || candidates.Total != 72 || candidates.Limit != 20 || candidates.Offset != 0 ||
 		len(candidates.Results) != 1 || candidates.Results[0].Title != "Candidate" {
 		t.Fatalf("candidates=%+v query=%q", candidates, source.query)
@@ -275,4 +275,25 @@ func TestScrapingASeriesIsRefusedForAMissingSeriesOrAFailedSource(t *testing.T) 
 	admin.refused(http.MethodPost, "/api/series/999999/scrape", nil, http.StatusNotFound, "series_not_found")
 	admin.refused(http.MethodPost, seriesPath(series.ID, "/scrape"), nil, http.StatusInternalServerError, "metadata_source_failed")
 	admin.refused(http.MethodPost, seriesPath(series.ID, "/scrape?force=sometimes"), nil, http.StatusBadRequest, "invalid_query")
+}
+
+// TestAnUnknownSourceIsRefusedRatherThanAskingTheDefault: a provider the server does not know is a
+// mistake, never a quiet search of Bangumi.
+func TestAnUnknownSourceIsRefusedRatherThanAskingTheDefault(t *testing.T) {
+	c, admin, series := scrapeRoutes(t)
+	source := &controlledSource{result: sourceEntry(), results: []*metadata.SeriesMetadata{sourceEntry()}, total: 1}
+	c.useSource(source)
+
+	admin.refused(http.MethodGet, "/api/metadata/search?q=Alpha&provider=nowhere", nil, http.StatusBadRequest, "invalid_query")
+	admin.refused(http.MethodGet, seriesPath(series.ID, "/scrape-search?provider=nowhere"), nil, http.StatusBadRequest, "invalid_query")
+	admin.refused(http.MethodPost, seriesPath(series.ID, "/scrape-apply?provider=nowhere"), sourceEntry(), http.StatusBadRequest, "invalid_query")
+	admin.refused(http.MethodPost, seriesPath(series.ID, "/scrape"), map[string]string{"provider": "nowhere"}, http.StatusBadRequest, "invalid_body")
+	if source.query != "" {
+		t.Fatalf("an unknown source still asked one for %q", source.query)
+	}
+
+	// Spellings the server resolves are sources: a model alias, a key in another case, a catalogue spelling.
+	for _, known := range []string{"ollama", "AniList", "mal", "comic-vine", "bgm"} {
+		admin.call(http.MethodGet, "/api/metadata/search?q=Alpha&provider="+known, nil, http.StatusOK, nil)
+	}
 }

@@ -90,7 +90,11 @@ func (c *providerHTTP) searchMetadata(r *http.Request) (MetadataMatch, error) {
 	if query == "" {
 		return MetadataMatch{}, fmt.Errorf("%w: q is required", errInvalidQuery)
 	}
-	provider := c.getMetadataFetcher(r.URL.Query().Get("provider"))
+	name, err := querySourceName(r)
+	if err != nil {
+		return MetadataMatch{}, err
+	}
+	provider := c.getMetadataFetcher(name)
 	result, err := provider.FetchSeriesMetadata(requestContextWithLocale(r), query)
 	if err != nil {
 		return MetadataMatch{}, metadataSourceFailure(r.Context(), provider.Name(), err)
@@ -140,7 +144,11 @@ func (c *providerHTTP) scrapeSearchMetadata(r *http.Request) (ScrapeCandidates, 
 	if err != nil {
 		return ScrapeCandidates{}, err
 	}
-	provider := c.getMetadataSearcher(r.URL.Query().Get("provider"))
+	name, err := querySourceName(r)
+	if err != nil {
+		return ScrapeCandidates{}, err
+	}
+	provider := c.getMetadataSearcher(name)
 	searchTitle := r.URL.Query().Get("q")
 	if searchTitle == "" {
 		series, err := c.seriesOf(r.Context(), seriesID)
@@ -174,6 +182,17 @@ func scrapeSearchPage(r *http.Request) (limit, offset int, err error) {
 		return 0, 0, fmt.Errorf("%w: limit %d offset %d", errInvalidQuery, limit, offset)
 	}
 	return min(limit, maxScrapeSearchLimit), min(offset, maxScrapeSearchOffset), nil
+}
+
+// querySourceName reads the provider query parameter: a source the server knows (see
+// metadata.IsSourceName), or empty for the default. Any other name is invalid_query, never a quiet
+// fallback to the default source.
+func querySourceName(r *http.Request) (string, error) {
+	name := r.URL.Query().Get("provider")
+	if !metadata.IsSourceName(name) {
+		return "", fmt.Errorf("%w: provider %q", errInvalidQuery, name)
+	}
+	return name, nil
 }
 
 // seriesSearchTitle is what a scrape searches the sources for: the series' title, or its name
@@ -216,7 +235,7 @@ type ScrapeResult struct {
 	FieldCount int           `json:"field_count"`
 }
 
-// ScrapeRequest names the source a scrape asks; empty asks the default.
+// ScrapeRequest names the source a scrape asks (see metadata.IsSourceName); empty asks the default.
 type ScrapeRequest struct {
 	Provider string `json:"provider"`
 }
@@ -253,11 +272,15 @@ func (c *providerHTTP) applyScrapedMetadata(r *http.Request, entry metadata.Seri
 	if err != nil {
 		return ScrapeResult{}, err
 	}
+	providerName, err := querySourceName(r)
+	if err != nil {
+		return ScrapeResult{}, err
+	}
 	series, err := c.seriesOf(r.Context(), seriesID)
 	if err != nil {
 		return ScrapeResult{}, err
 	}
-	queued, err := c.proposals.Queue(r.Context(), series, &entry, r.URL.Query().Get("provider"), series.Name,
+	queued, err := c.proposals.Queue(r.Context(), series, &entry, providerName, series.Name,
 		proposal.QueueOptions{IgnoreRejected: forced})
 	if err != nil {
 		return ScrapeResult{}, err
@@ -275,6 +298,9 @@ func (c *providerHTTP) scrapeSeriesMetadata(r *http.Request, in ScrapeRequest) (
 	forced, err := parseQueryBool(r, "force")
 	if err != nil {
 		return ScrapeResult{}, err
+	}
+	if !metadata.IsSourceName(in.Provider) {
+		return ScrapeResult{}, fmt.Errorf("%w: provider %q", errInvalidBody, in.Provider)
 	}
 	series, err := c.seriesOf(r.Context(), seriesID)
 	if err != nil {
