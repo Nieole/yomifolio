@@ -8,12 +8,13 @@ set -uo pipefail
 usage() {
   cat >&2 <<'EOF'
 用法：scripts/stress-web-tests.sh [--base <ref>] [--rounds <n>] [测试文件…]
-不给文件时，挑相对 <ref>（默认环境变量 STRESS_BASE，再退到 main）分叉以来改过或新增的前端测试文件。
+不给文件时，挑相对 <ref> 分叉以来改过或新增的前端测试文件。<ref> 依次取 --base、环境变量 STRESS_BASE、
+本分支记下的基点（scripts/new-worktree.sh 建分支时写进 branch.<分支>.stressBase），最后退到 main。
 EOF
   exit 2
 }
 
-base=${STRESS_BASE:-main}
+base=${STRESS_BASE:-}
 rounds=${STRESS_ROUNDS:-5}
 burners=${STRESS_BURNERS:-4}
 files=()
@@ -29,6 +30,15 @@ done
 
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
+if [[ -z $base ]]; then
+  # 从集成分支切出的票分支要比它的基点，比 main 就会把整条集成分支改过的测试都压一遍。
+  branch=$(git symbolic-ref --quiet --short HEAD) && base=$(git config "branch.$branch.stressBase")
+  if [[ -n $base ]] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+    echo "本分支记下的基点 $base 已不存在，改比 main"
+    base=
+  fi
+  base=${base:-main}
+fi
 done_with() { echo "STRESS DONE exit=$1"; exit "$1"; }
 
 command -v taskset >/dev/null 2>&1 || { echo "需要 taskset（Linux 的 util-linux）把进程钉到一个核上"; done_with 2; }
