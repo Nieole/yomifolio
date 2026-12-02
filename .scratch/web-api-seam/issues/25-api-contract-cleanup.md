@@ -17,3 +17,11 @@
 - [ ] mm-adr-0019、mm-adr-0020 的状态不在本票改动，由用户审阅后决定。
 - [ ] 门禁通过：`scripts/check.sh --full`。
 - 2026-12-01 主会话定（15 交接）：`authGate` 自己回的 401/403（`login_required`、`csrf_invalid`、`admin_required`、`password_change_required`）目前只有 `error`，由本票补上稳定的 `code`。依据是用户故事 30；只在答复体里加字段，鉴权模型与状态码不变，前端「会话过期」判断不受影响。
+
+## Comments
+
+- 2026-12-01 用户决定（13 遗留）：`PUT /api/relations/{id}` 改不存在的关联时回 404 `relation_not_found`（SQL 要检查影响行数），写进 CHANGELOG。
+- 2026-12-01 用户决定（13 遗留）：作品群图页 `franchise-graph/index.tsx` 的取数接到原语上，失败时显示本地化提示。
+- 2026-12-01 用户决定（19 遗留）：前端 `useExternalLibrary.clearExternalSession` 调的 `DELETE …/external-libraries/session/{sessionId}` 在后端不存在，删掉这次调用。
+- 2026-12-01 用户决定：给了但不合法的查询参数一律回 400 `invalid_query`。本票清扫已合入的各家庭，凡是还在静默回落默认值的都改过来，写进 CHANGELOG。又建又改的路由一律回 201，同样核对一遍。
+- 2026-12-01 清理（09、18、19 交接）：`web/src/api/contracts.ts` 已没有导入方，`cmd/tsgen` 的 `nullTypeNames` 随之可删；`ListSeriesByLibrary` 这条 SQL 已没有生产调用方；`writeTaskLaunchError` 若已没有调用方就删除。
