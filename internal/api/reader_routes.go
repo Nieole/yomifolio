@@ -62,7 +62,7 @@ func (c *ReaderHTTP) mountBookViews(r chi.Router) {
 	jsonBodyRoute(r, http.MethodPost, "/bulk-progress/sync", http.StatusOK, readerRefusals, c.bulkSyncBookProgress)
 	jsonBodyRoute(r, http.MethodPost, "/{bookId}/reading-time", http.StatusOK, readerRefusals, c.addBookReadingTime)
 	jsonRoute(r, http.MethodGet, "/{bookId}/bookmarks", http.StatusOK, readerRefusals, c.listReadingBookmarks)
-	jsonBodyRoute(r, http.MethodPost, "/{bookId}/bookmarks", http.StatusOK, readerRefusals, c.upsertReadingBookmark)
+	jsonBodyRoute(r, http.MethodPost, "/{bookId}/bookmarks", http.StatusCreated, readerRefusals, c.upsertReadingBookmark)
 	jsonRoute(r, http.MethodDelete, "/{bookId}/bookmarks/{bookmarkId}", http.StatusOK, readerRefusals, c.deleteReadingBookmark)
 }
 

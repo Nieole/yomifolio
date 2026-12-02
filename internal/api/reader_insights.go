@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -117,16 +116,6 @@ func (c *ReaderHTTP) mountInsights(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/stats/period", http.StatusOK, readerRefusals, c.getPeriodStats)
 }
 
-// queryIntOr reads the query parameter name as an integer, fallback when it is absent or not one:
-// the panels' parameters are lenient.
-func queryIntOr(r *http.Request, name string, fallback int) int {
-	value, err := strconv.Atoi(r.URL.Query().Get(name))
-	if err != nil {
-		return fallback
-	}
-	return value
-}
-
 func (c *ReaderHTTP) getDashboardStats(r *http.Request) (DashboardStats, error) {
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
@@ -143,11 +132,12 @@ func (c *ReaderHTTP) getDashboardStats(r *http.Request) (DashboardStats, error) 
 	return DashboardStats{TotalSeries: stats.TotalSeries, TotalBooks: stats.TotalBooks, ReadBooks: stats.ReadBooks, TotalPages: stats.TotalPages, ActiveDays7: stats.ActiveDays7, LibrarySizes: sizes}, nil
 }
 
-// getActivityHeatmap answers the reader's pages per day over the last weeks (1 to 52, 16 otherwise).
+// getActivityHeatmap answers the reader's pages per day over the last weeks (1 to 52, 16 when not
+// given).
 func (c *ReaderHTTP) getActivityHeatmap(r *http.Request) ([]ActivityDay, error) {
-	weeks := queryIntOr(r, "weeks", 16)
-	if weeks <= 0 || weeks > 52 {
-		weeks = 16
+	weeks, err := parseQueryIntIn(r, "weeks", 16, 1, 52)
+	if err != nil {
+		return nil, err
 	}
 	offset := fmt.Sprintf("-%d days", weeks*7)
 	// A signed-in reader reads their own activity; without accounts the global activity stands in.
@@ -188,9 +178,13 @@ func (c *ReaderHTTP) getReadingStreak(r *http.Request) (ReadingStreak, error) {
 	return ReadingStreak{Current: current, Longest: longest}, nil
 }
 
-// getReadingTimeStats answers the reader's reading time with the limit (1 to 100, 10 otherwise)
+// getReadingTimeStats answers the reader's reading time with the limit (1 to 100, 10 when not given)
 // books they spent most of it on; without accounts there is none.
 func (c *ReaderHTTP) getReadingTimeStats(r *http.Request) (ReadingTimeStats, error) {
+	limit, err := parseQueryIntIn(r, "limit", 10, 1, 100)
+	if err != nil {
+		return ReadingTimeStats{}, err
+	}
 	uid := c.currentUserID(r)
 	if uid == 0 {
 		return ReadingTimeStats{}, nil
@@ -198,10 +192,6 @@ func (c *ReaderHTTP) getReadingTimeStats(r *http.Request) (ReadingTimeStats, err
 	total, err := c.store.GetUserTotalReadingTime(r.Context(), uid)
 	if err != nil {
 		return ReadingTimeStats{}, fmt.Errorf("load reading time of user %d: %w", uid, err)
-	}
-	limit := queryIntOr(r, "limit", 10)
-	if limit <= 0 || limit > 100 {
-		limit = 10
 	}
 	top, err := c.store.GetUserBookReadingTimeTop(r.Context(), uid, limit)
 	if err != nil {
@@ -214,18 +204,19 @@ func (c *ReaderHTTP) getReadingTimeStats(r *http.Request) (ReadingTimeStats, err
 	return out, nil
 }
 
-// getPeriodStats reviews the reader's year, or one month of it (1 to 12; 0 or anything else is the
-// whole year); without a year it is the current one by the server's local calendar.
+// getPeriodStats reviews the reader's year (1 to 9999, the current one by the server's local calendar
+// when not given), or one month of it (1 to 12; 0 or not given is the whole year).
 func (c *ReaderHTTP) getPeriodStats(r *http.Request) (PeriodStats, error) {
-	year := queryIntOr(r, "year", 0)
-	month := queryIntOr(r, "month", 0)
-	if year <= 0 {
-		// The local calendar, like the activity dates: in UTC the first hours of New Year's Day
-		// east of UTC and the last of New Year's Eve west of it fall in the wrong year.
-		year, _ = database.CurrentPeriod()
+	// The local calendar, like the activity dates: in UTC the first hours of New Year's Day east of
+	// UTC and the last of New Year's Eve west of it fall in the wrong year.
+	current, _ := database.CurrentPeriod()
+	year, err := parseQueryIntIn(r, "year", current, 1, 9999)
+	if err != nil {
+		return PeriodStats{}, err
 	}
-	if month < 0 || month > 12 {
-		month = 0
+	month, err := parseQueryIntIn(r, "month", 0, 0, 12)
+	if err != nil {
+		return PeriodStats{}, err
 	}
 	uid := c.currentUserID(r)
 	if uid == 0 {
@@ -242,16 +233,19 @@ func (c *ReaderHTTP) getPeriodStats(r *http.Request) (PeriodStats, error) {
 	return out, nil
 }
 
-// getRecentReadAll answers the reader's most recently read books (limit, at most maxListLimit),
-// followed by sequels of series read to the end. Sequels follow the library's completion, not one
-// reader's.
+// getRecentReadAll answers the reader's most recently read books (limit, 1 to maxListLimit, 20 when
+// not given), followed by sequels of series read to the end. Sequels follow the library's
+// completion, not one reader's.
 func (c *ReaderHTTP) getRecentReadAll(r *http.Request) ([]ContinueReadingItem, error) {
-	limit := int64(queryLimit(r, "limit", 20, maxListLimit))
+	limit, err := parseQueryIntIn(r, "limit", 20, 1, maxListLimit)
+	if err != nil {
+		return nil, err
+	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
 		return nil, err
 	}
-	recent, err := reading.RecentBooks(r.Context(), c.store, subject, limit)
+	recent, err := reading.RecentBooks(r.Context(), c.store, subject, int64(limit))
 	if err != nil {
 		return nil, fmt.Errorf("load recent reading: %w", err)
 	}

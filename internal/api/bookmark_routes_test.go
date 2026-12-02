@@ -43,7 +43,7 @@ func TestBookmarksAreSavedOnePerPageAndDeleted(t *testing.T) {
 	if data := session.call(http.MethodGet, bookmarksPath(book.ID), nil, http.StatusOK, nil); string(data) != "[]\n" {
 		t.Fatalf("a book without bookmarks lists %s, want []", data)
 	}
-	saved := answerOf(t, session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 999, "note": "  私人备注  "}, http.StatusOK, nil))
+	saved := answerOf(t, session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 999, "note": "  私人备注  "}, http.StatusCreated, nil))
 	fields := []string{}
 	for field := range saved {
 		fields = append(fields, field)
@@ -57,11 +57,11 @@ func TestBookmarksAreSavedOnePerPageAndDeleted(t *testing.T) {
 	}
 
 	var again ReadingBookmark
-	session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 12, "note": ""}, http.StatusOK, &again)
+	session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 12, "note": ""}, http.StatusCreated, &again)
 	if again.ID != int64(saved["id"].(float64)) || again.Note != "" {
 		t.Fatalf("saving the same page again answered %+v, want bookmark %v with its note cleared", again, saved["id"])
 	}
-	session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 3, "note": "third page"}, http.StatusOK, nil)
+	session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 3, "note": "third page"}, http.StatusCreated, nil)
 	if got := notesOf(bookmarksOf(t, session, book.ID)); !reflect.DeepEqual(got, []string{"third page", ""}) {
 		t.Fatalf("the book's bookmarks read %q, want the third page's and the last page's in page order", got)
 	}
@@ -84,9 +84,9 @@ func TestBookmarksArePrivateToTheirReader(t *testing.T) {
 	bob, bobUser := readerAt(t, server, store, "bob")
 
 	var bobs ReadingBookmark
-	bob.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 5, "note": "bob's note"}, http.StatusOK, &bobs)
+	bob.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 5, "note": "bob's note"}, http.StatusCreated, &bobs)
 	var alices ReadingBookmark
-	alice.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 5, "note": "alice's note", "user_id": bobUser.ID, "book_id": other.ID, "id": bobs.ID}, http.StatusOK, &alices)
+	alice.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 5, "note": "alice's note", "user_id": bobUser.ID, "book_id": other.ID, "id": bobs.ID}, http.StatusCreated, &alices)
 	if alices.ID == bobs.ID || alices.BookID != book.ID {
 		t.Fatalf("the body's identity overrode the reader's: %+v", alices)
 	}
@@ -109,7 +109,7 @@ func TestBookmarkRefusals(t *testing.T) {
 	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 12)
 	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
 	var saved ReadingBookmark
-	session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 2}, http.StatusOK, &saved)
+	session.call(http.MethodPost, bookmarksPath(book.ID), map[string]any{"page": 2}, http.StatusCreated, &saved)
 	const invalidID, invalidIDEN = "参数无效：ID 不是有效的编号。", "Invalid parameter: the ID is not a valid number."
 	cases := []struct {
 		name, method, path string

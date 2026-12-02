@@ -191,15 +191,37 @@ func TestReadingStatsAreTheReadersOwn(t *testing.T) {
 	}
 }
 
-func TestHeatmapWeeksOutsideAYearFallBackToTheDefault(t *testing.T) {
+func TestHeatmapCoversTheWeeksAskedForOrSixteen(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	_, _, book := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "book.cbz", 10)
 	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
 	readPage(t, session, book.ID, 4)
-	for _, query := range []string{"?weeks=1", "?weeks=52", "?weeks=100", "?weeks=0", "?weeks=abc"} {
+	for _, query := range []string{"", "?weeks=", "?weeks=1", "?weeks=52"} {
 		if days := heatmapOf(t, session, query); len(days) != 1 || days[0].PageCount != 4 {
-			t.Fatalf("the heatmap for %s is %+v, want today's 4 pages", query, days)
+			t.Fatalf("the heatmap for %q is %+v, want today's 4 pages", query, days)
 		}
+	}
+}
+
+func TestInsightQueryParametersOutOfRangeAreRefused(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
+	for _, path := range []string{
+		"/api/stats/activity-heatmap?weeks=abc", "/api/stats/activity-heatmap?weeks=0", "/api/stats/activity-heatmap?weeks=53",
+		"/api/stats/reading-time?limit=abc", "/api/stats/reading-time?limit=0", "/api/stats/reading-time?limit=101",
+		"/api/stats/period?year=abc", "/api/stats/period?year=0", "/api/stats/period?year=10000",
+		"/api/stats/period?year=2026&month=abc", "/api/stats/period?month=-1", "/api/stats/period?year=2026&month=13",
+		"/api/stats/recent-read?limit=abc", "/api/stats/recent-read?limit=0", "/api/stats/recent-read?limit=501",
+	} {
+		t.Run(path, func(t *testing.T) {
+			answer := session.refused(http.MethodGet, path, nil, http.StatusBadRequest, "invalid_query")
+			if answer.ZH != "参数无效：查询参数的取值不对。" || answer.EN != "Invalid parameter: a query parameter has an invalid value." {
+				t.Fatalf("messages zh=%q en=%q", answer.ZH, answer.EN)
+			}
+		})
+	}
+	for _, path := range []string{"/api/stats/reading-time?limit=100", "/api/stats/period?year=2026&month=0", "/api/stats/period?year=2026&month=12", "/api/stats/recent-read?limit=500"} {
+		session.call(http.MethodGet, path, nil, http.StatusOK, nil)
 	}
 }
 
