@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"yomifolio/internal/api"
 	"yomifolio/internal/bootstrap"
 	"yomifolio/internal/database"
 
@@ -73,11 +74,11 @@ func TestOrganizationHTTPThroughProductionHost(t *testing.T) {
 		t.Fatalf("missing committed member: %s", listed.Body.String())
 	}
 	saved := request(http.MethodPut, fmt.Sprintf("/series/info/%d", series.ID), `{"title":"Edited"}`, http.StatusOK)
-	var updated database.Series
+	var updated api.SeriesView
 	if err := json.Unmarshal(saved.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.Title.String != "Edited" || !updated.Title.Valid {
+	if updated.Title == nil || *updated.Title != "Edited" {
 		t.Fatalf("metadata projection: %s", saved.Body.String())
 	}
 	request(http.MethodPost, "/series/bulk-edit", fmt.Sprintf(`{"series_ids":[%d],"add_tags":["Host tag"]}`, series.ID), http.StatusOK)

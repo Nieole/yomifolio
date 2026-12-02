@@ -40,6 +40,20 @@ func parseQueryInt(r *http.Request, name string, fallback int) (int, error) {
 	return value, nil
 }
 
+// parseQueryBool reads the query parameter name as a yes or no: 1, true, yes or on, and 0, false, no
+// or off, in any case. An absent or blank value is no; anything else is errInvalidQuery, which a typed
+// route answers as the invalid_query refusal.
+func parseQueryBool(r *http.Request, name string) (bool, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	switch strings.ToLower(raw) {
+	case "", "0", "false", "no", "off":
+		return false, nil
+	case "1", "true", "yes", "on":
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: %s %q", errInvalidQuery, name, raw)
+}
+
 // requiredQueryInt64 reads the query parameter name as an integer the request must carry. A missing
 // or unreadable value is errInvalidQuery, which a typed route answers as the invalid_query refusal.
 func requiredQueryInt64(r *http.Request, name string) (int64, error) {

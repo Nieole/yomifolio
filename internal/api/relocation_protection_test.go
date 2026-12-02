@@ -133,7 +133,10 @@ func TestProtectedRelocationRejectsPreviouslyCheckedSeriesResume(t *testing.T) {
 	c.store = delayed
 	c.assembleScanUseCases()
 	result := make(chan error, 1)
-	go func() { result <- c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed) }()
+	go func() {
+		_, err := c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed)
+		result <- err
+	}()
 	<-delayed.entered
 	op := acceptRelocationAnomalies(t, c, plan.ID)
 	close(delayed.resume)
@@ -204,7 +207,7 @@ func TestRelocationAcceptsMissingBookAndProtectsEveryRecord(t *testing.T) {
 	if _, err = c.families.library.startLibraryScanRun(gotLib, false, task.TriggerScheduled); err == nil {
 		t.Fatal("protected automatic scan admitted")
 	}
-	if err = c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed); err == nil {
+	if _, err = c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed); err == nil {
 		t.Fatal("protected series resume admitted")
 	}
 	body, _ := json.Marshal(map[string]any{"name": "renamed", "path": target, "scan_mode": "watch", "scan_formats": "cbz"})

@@ -221,7 +221,7 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	}
 }
 
-func TestProductionSourceErrorsAreVisibleOverHTTP(t *testing.T) {
+func TestProductionSourceErrorsAreNamedOverHTTP(t *testing.T) {
 	store, cfg := fixture(t)
 	source := &controlledSource{fetch: func(context.Context, string) (*metadata.SeriesMetadata, error) {
 		return nil, fmt.Errorf("controlled upstream unavailable")
@@ -232,8 +232,9 @@ func TestProductionSourceErrorsAreVisibleOverHTTP(t *testing.T) {
 	}
 	defer process.Close()
 	request := sourceHTTP(t, process)
+	// The source's failure is named; its own words stay in the server log.
 	rec := request("GET", "/metadata/search?provider=llm&q=Example", "", 500)
-	if !strings.Contains(rec.Body.String(), "controlled upstream unavailable") {
+	if !strings.Contains(rec.Body.String(), `"code":"metadata_source_failed"`) || strings.Contains(rec.Body.String(), "controlled upstream unavailable") {
 		t.Fatal(rec.Body.String())
 	}
 }

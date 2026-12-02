@@ -202,6 +202,11 @@ func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
 func (c *organizationHTTP) setupSeriesRoutes(r chi.Router) {
 	r.Get("/{seriesId}/metadata-review", c.listSeriesMetadataReview)
 	r.Post("/bulk-edit", c.bulkEditSeries)
-	r.Put("/info/{seriesId}", c.updateSeriesInfo)
+	c.mountSeriesEditing(r)
 	c.mountSeriesRelations(r)
+}
+
+// mountSeriesEditing serves the metadata editor's save inside the shared /api/series subrouter.
+func (c *organizationHTTP) mountSeriesEditing(r chi.Router) {
+	jsonBodyRoute(r, http.MethodPut, "/info/{seriesId}", http.StatusOK, seriesEditRefusals, c.updateSeriesInfo)
 }

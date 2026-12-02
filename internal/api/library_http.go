@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"net/http"
 
 	"yomifolio/internal/application/diskjobs"
 	"yomifolio/internal/application/intelligence"
@@ -67,10 +66,6 @@ type removalHTTP struct {
 	invalidateDashboardStatsCache func(string)
 }
 
-func (c *removalHTTP) guardLibraryRead(w http.ResponseWriter, id int64) (func(), bool) {
-	return guardLibraryRead(w, id, c.engine)
-}
-
 type relocationHTTP struct {
 	store interface {
 		LibraryRelocationProtection(context.Context, int64) (*database.LibraryRelocationProtection, error)
@@ -131,16 +126,4 @@ func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snaps
 		storage:     &storageHTTP{store: d.Queries, currentConfig: snapshot, taskEngine: projection},
 		runs:        &runsHTTP{taskEngine: projection, currentConfig: snapshot},
 	}
-}
-
-func guardLibraryRead(w http.ResponseWriter, libraryID int64, engine *task.Engine) (func(), bool) {
-	release, err := engine.AcquireLibraryRead(libraryID)
-	if err != nil {
-		writeLibraryUnavailable(w)
-		return nil, false
-	}
-	return release, true
-}
-func (c *diskHTTP) guardBookRead(w http.ResponseWriter, r *http.Request, bookID int64) (func(), bool) {
-	return guardContentRead(w, r, bookID, c.content, c.engine)
 }

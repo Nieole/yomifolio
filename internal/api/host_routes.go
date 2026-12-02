@@ -23,44 +23,33 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		f.relocation.mountRelocation(r)
 		f.disk.mountExternalLibraries(r)
 		r.Post("/libraries/{libraryId}/ai-grouping", f.maintenance.aiGroupingLibrary)
-		r.Get("/metadata/search", c.providers.searchMetadata)
-		r.Get("/metadata/providers", c.providers.listProviders)
+		c.providers.mountMetadataSources(r)
 
 		r.Route("/series", func(r chi.Router) {
 			c.reader.setupSeriesRoutes(r)
+			c.providers.mountSeriesScrape(r)
 			r.Post("/bulk-update", c.catalogue.bulkUpdateSeries)
 			c.organizationHTTP.setupSeriesRoutes(r)
-			r.Post("/{seriesId}/open-dir", c.catalogue.openSeriesDirectory)
-			r.Post("/{seriesId}/rescan", f.library.scanSeries)
-			r.Post("/{seriesId}/scrape", c.providers.scrapeSeriesMetadata)
-			r.Get("/{seriesId}/scrape-search", c.providers.scrapeSearchMetadata)
-			r.Post("/{seriesId}/scrape-apply", c.providers.applyScrapedMetadata)
-
-			r.Put("/{seriesId}/custom-fields", c.catalogue.replaceSeriesCustomFields)
+			c.catalogue.mountSeriesMaintenance(r)
+			f.library.mountSeriesScan(r)
+			f.disk.mountSeriesComicInfo(r)
 
 			r.Get("/{seriesId}/comicinfo.zip", f.disk.exportSeriesComicInfoArchive)
-			r.Post("/{seriesId}/comicinfo", f.disk.writeSeriesComicInfo)
 		})
 
 		r.Route("/books", func(r chi.Router) {
 			c.reader.setupBooksRoutes(r)
-			r.Get("/duplicates", f.removal.getDuplicateBooks)
-			r.Post("/remove", f.removal.removeBooks)
+			f.removal.mountBookRemoval(r)
+			f.disk.mountBookComicInfo(r)
+			c.covers.mountCovers(r)
 
 			r.Get("/{bookId}/comicinfo.xml", f.disk.exportBookComicInfo)
-			r.Post("/{bookId}/comicinfo", f.disk.writeBookComicInfo)
-			r.Post("/{bookId}/cover", c.covers.setBookCoverFromPage)
-			r.Post("/{bookId}/cover/upload", c.covers.uploadBookCover)
 			r.Get("/{bookId}/file", c.content.serveBookFile)
-
 		})
 
 		r.Route("/tags", func(r chi.Router) {
 			c.reader.mountTagViews(r)
-
-			r.Patch("/{tagId}", c.catalogue.renameTag)
-			r.Post("/{tagId}/merge", c.catalogue.mergeTag)
-			r.Delete("/{tagId}", c.catalogue.deleteTag)
+			c.catalogue.mountTagEdits(r)
 		})
 
 		r.Route("/authors", c.reader.mountAuthorViews)
