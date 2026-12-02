@@ -4,6 +4,8 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"reflect"
 	"sort"
@@ -134,6 +136,28 @@ func checkDetailType(t *testing.T, code string, detail reflect.Type) {
 		name, _, _ := strings.Cut(detail.Field(i).Tag.Get("json"), ",")
 		if name == "code" || name == "error" {
 			t.Errorf("code %q details a field named %q, which the answer's own field would hide", code, name)
+		}
+	}
+}
+
+// TestNoRefusalAnswersAMissingRowOfAnyQuery keeps sql.ErrNoRows out of the refusal tables: a row for
+// it answers every missing row anywhere in the call chain with one "not found", so the use case that
+// knows which thing is missing returns its domain error (as database.ErrLibraryNotFound) and the
+// table answers that. relocation_not_found is the one exception: the relocation store's lookups return
+// sql.ErrNoRows as they are, and that refusal's text names the library, the check and the operation
+// alike.
+func TestNoRefusalAnswersAMissingRowOfAnyQuery(t *testing.T) {
+	tables := []refusalTable{sharedRefusals}
+	routes := []string{"shared"}
+	for _, mounted := range typedRoutesOf(servedRoutes(t)) {
+		tables = append(tables, mounted.route.refusals)
+		routes = append(routes, routeKey(mounted.Method, mounted.Pattern))
+	}
+	for i, table := range tables {
+		for _, row := range table {
+			if errors.Is(row.err, sql.ErrNoRows) && row.code != "relocation_not_found" {
+				t.Errorf("%s answers sql.ErrNoRows with %s; answer the use case's domain error instead", routes[i], row.code)
+			}
 		}
 	}
 }

@@ -53,7 +53,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 - `sharedRefusals` 是请求层的拒绝：`authGate` 在路由之前的 401 `login_required`（没有有效会话）、403 `csrf_invalid`（写请求的 `X-CSRF-Token` 不对）、403 `admin_required`（普通账号碰管理员路由）、403 `password_change_required`（初始密码还没改），`authGate` 经 `writeRefusal` 答出同样的 `{code, error}`；以及 `invalid_id`、`invalid_body`、`invalid_query`，版本前提的 428 `version_required` 与 409 `version_changed`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`，详情 `conflicts` 列出占着资料库的阅读与运行，资料库因删除、迁移等别的操作关闭时为空数组），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。
 - 哪张表都没有命名的错误答 500 `{code: "internal"}`，不带 `error`，原错误经带 ctx 的 slog 记进服务端日志；前端落到调用处自带的本地化兜底。经 adapter 的路由不把 `err.Error()` 发给用户，视图里也不带：后台工作的失败按原因归类成枚举（外部库会话的 `failure`、作品群状态的 `status`），原文只记日志。
-- 拒绝表映射领域错误，不映射 `sql.ErrNoRows`：资料库不存在是 `database.ErrLibraryNotFound`（查库结果经 `database.LibraryFound` 得出），别的记录查不到不会被答成资料库不存在。
+- 拒绝表映射领域错误，不映射 `sql.ErrNoRows`：资料库不存在是 `database.ErrLibraryNotFound`（查库结果经 `database.LibraryFound` 得出），别的记录查不到不会被答成资料库不存在。例外是迁移的 `relocation_not_found`：迁移存储的查询原样返回 `sql.ErrNoRows`，这条拒绝的文案同时指资料库、检查与操作（核对入口 `TestNoRefusalAnswersAMissingRowOfAnyQuery`）。
 - `code` 在整个包里只对应一种状态码、一个文案键和一种详情类型（含「没有详情」）。详情是结构体，不用 `code`、`error` 作字段名。
 - 文案键在后端消息表里，按 `X-App-Locale`／`Accept-Language` 取中英文案（`apiText`）。家庭自己的拒绝文案放在自己的消息表里、紧挨它的拒绝表，并登记进 `messageTables`；一个键只在一张表里，中英两版都要有。
 
