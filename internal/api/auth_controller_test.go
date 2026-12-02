@@ -215,7 +215,7 @@ func TestProtocolBasicAuth(t *testing.T) {
 	}
 
 	// 建账户后锁定。
-	hash, _ := hashPassword("password1")
+	hash, _ := testPasswordHash("password1")
 	if _, err := store.CreateUser(ctx, database.CreateUserParams{Username: "reader", PasswordHash: hash, Role: database.RoleRegular}); err != nil {
 		t.Fatalf("create user: %v", err)
 	}

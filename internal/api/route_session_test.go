@@ -193,7 +193,7 @@ func (c *apiFixture) signedIn(t *testing.T, user database.User, req *http.Reques
 // serveAsAdmin serves req like serve in a fresh session of a new administrator.
 func (c *apiFixture) serveAsAdmin(t *testing.T, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
-	hash, err := hashPassword("password1")
+	hash, err := testPasswordHash("password1")
 	if err != nil {
 		t.Fatal(err)
 	}

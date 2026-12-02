@@ -63,7 +63,7 @@ func TestSetupRoutesEnforcesSession(t *testing.T) {
 	}
 
 	// 建首个管理员 → 站点锁定。
-	adminHash, _ := hashPassword("password1")
+	adminHash, _ := testPasswordHash("password1")
 	if _, err := store.CreateUser(ctx, database.CreateUserParams{Username: "admin", PasswordHash: adminHash, Role: database.RoleAdmin}); err != nil {
 		t.Fatalf("create admin: %v", err)
 	}
@@ -188,11 +188,11 @@ func TestAuthGateRoles(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	ctx := context.Background()
 
-	adminHash, _ := hashPassword("password1")
+	adminHash, _ := testPasswordHash("password1")
 	if _, err := store.CreateUser(ctx, database.CreateUserParams{Username: "admin", PasswordHash: adminHash, Role: database.RoleAdmin}); err != nil {
 		t.Fatalf("create admin: %v", err)
 	}
-	regHash, _ := hashPassword("password1")
+	regHash, _ := testPasswordHash("password1")
 	if _, err := store.CreateUser(ctx, database.CreateUserParams{Username: "reg", PasswordHash: regHash, Role: database.RoleRegular}); err != nil {
 		t.Fatalf("create regular: %v", err)
 	}

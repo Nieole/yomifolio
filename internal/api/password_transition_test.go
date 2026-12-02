@@ -32,7 +32,7 @@ func (s *pausedCredentialRead) GetUserByUsername(ctx context.Context, name strin
 func TestPasswordCommitPreventsOldInFlightBasicCredentialsFromRepopulatingCache(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	ctx := context.Background()
-	hash, _ := hashPassword("password1")
+	hash, _ := testPasswordHash("password1")
 	user, err := store.CreateUser(ctx, database.CreateUserParams{Username: "reader", PasswordHash: hash})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestPasswordCommitPreventsOldInFlightBasicCredentialsFromRepopulatingCache(
 
 func TestPasswordChangeRollsBackWhenSessionRevocationFails(t *testing.T) {
 	c, store, _, _ := newTestController(t)
-	hash, _ := hashPassword("password1")
+	hash, _ := testPasswordHash("password1")
 	user, err := store.CreateUser(context.Background(), database.CreateUserParams{Username: "Exact", PasswordHash: hash})
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestPasswordChangeRollsBackWhenSessionRevocationFails(t *testing.T) {
 }
 func TestPasswordChangeSessionFailureReportsCommittedAndRejectsOldCredentials(t *testing.T) {
 	c, store, _, _ := newTestController(t)
-	hash, _ := hashPassword("password1")
+	hash, _ := testPasswordHash("password1")
 	user, err := store.CreateUser(context.Background(), database.CreateUserParams{Username: " Exact ", PasswordHash: hash})
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestPasswordResetAuthorizationAndProtocolEligibility(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	ctx := context.Background()
 	admin := mkTestUser(t, store, "admin", "admin")
-	hash, _ := hashPassword("password1")
+	hash, _ := testPasswordHash("password1")
 	target, err := store.CreateUser(ctx, database.CreateUserParams{Username: "Target", PasswordHash: hash})
 	if err != nil {
 		t.Fatal(err)

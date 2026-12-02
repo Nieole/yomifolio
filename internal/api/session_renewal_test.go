@@ -34,7 +34,7 @@ func newSlidingSessionFixture(t *testing.T, cookieSecure string) (*apiFixture, d
 	config.NormalizeConfig(&cfg)
 	c.config.Replace(&cfg)
 
-	hash, err := hashPassword(slidingRenewalPassword)
+	hash, err := testPasswordHash(slidingRenewalPassword)
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
