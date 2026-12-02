@@ -21,3 +21,5 @@
 
 - 2026-12-01 用户决定：经 adapter 登记的路由，成功状态码创建类统一 201、入队类统一 202，其余 200；与现状不同的，在 CHANGELOG 给写 `/api` 脚本的人那一条里列出。
 - 2026-12-01 归属补充：`POST /api/books/{bookId}/cover`、`POST /api/books/{bookId}/cover/upload`（multipart，只登记响应视图）、`POST /api/books/remove`、`POST /api/series/{seriesId}/rescan` 归本票。
+- 2026-12-01 用户决定：又建又改（upsert）的路由一律算创建，回 201。
+- 2026-12-01 用户决定：给了但不合法的查询参数一律回 400 `invalid_query`，没给的照旧用默认值。
