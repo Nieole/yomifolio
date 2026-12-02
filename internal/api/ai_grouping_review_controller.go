@@ -15,11 +15,11 @@ import (
 type AIGroupingStatus string
 
 const (
-	// AIGroupingPending waits for an administrator's decision.
+	// AIGroupingPending waits for an administrator's decision; a review does while any candidate does.
 	AIGroupingPending AIGroupingStatus = "pending"
-	// AIGroupingApplied created its collection; a review is applied once any candidate was.
+	// AIGroupingApplied created its collection; a review settles applied when at least one candidate was.
 	AIGroupingApplied AIGroupingStatus = "applied"
-	// AIGroupingRejected was turned down; a review is rejected once every candidate was.
+	// AIGroupingRejected was turned down; a review settles rejected when every candidate was.
 	AIGroupingRejected AIGroupingStatus = "rejected"
 )
 

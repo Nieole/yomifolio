@@ -37,8 +37,8 @@ export default function ReviewCenter() {
       return (await res.json()) as ReviewInboxSummary;
     }, {
       onSuccess: (data) => {
-        setMetadataCount(data.counts.metadata);
-        setAiGroupingCount(data.counts.ai_grouping);
+        setMetadataCount(data?.counts?.metadata ?? 0);
+        setAiGroupingCount(data?.counts?.ai_grouping ?? 0);
       },
     });
     void pendingRequest.run(async (signal) => {

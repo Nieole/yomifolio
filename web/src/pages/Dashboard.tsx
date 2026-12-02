@@ -79,7 +79,7 @@ function DashboardContent() {
     const recentReads = recentPanel.data ?? [];
     const recommendations = recommendationsPanel.data ?? [];
     const heatmapData = heatmapPanel.data;
-    const reviewPending = reviewPanel.data?.counts.total ?? 0;
+    const reviewPending = reviewPanel.data?.counts?.total ?? 0;
     const loading = librariesPanel.pending && !libraries;
     const recsLoading = recommendationsRequested && recommendationsPanel.pending;
     const retryRecommendations = recommendationsPanel.retry;
