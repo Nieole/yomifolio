@@ -15,7 +15,7 @@
 - [x] 前端系列编辑、批量编辑、刮削、标签管理消费处改用生成类型，`features/series-metadata` 里手写的类型删除。
 - [x] 后端测试穿过 `Host.SetupRoutes`；前端渲染测试照旧通过。
 - [x] CHANGELOG 给写 `/api` 脚本的人记一条：刮削应用的结果改为枚举。
-- [ ] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 门禁通过：`go test ./...`、`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
 
 ## Comments
 
