@@ -4,8 +4,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { REQUEST_TIMEOUT_MS } from '../api/http';
-import { refreshScopeList, useLibraryRefresh, useSessionActive, type LibraryRefreshScopes } from '../session/ApplicationSessionProvider';
+import { isAbortFailure, REQUEST_TIMEOUT_MS } from '../api/http';
+import { refreshScopeKey, useLibraryRefresh, useSessionActive, type LibraryRefreshScopes } from '../session/ApplicationSessionProvider';
 
 /**
  * Load 是一次取数：把 signal 原样交给 fetch，`fetch(url, { signal, headers: localeHeaders() })`。
@@ -33,6 +33,20 @@ export interface LatestRequest {
   follow: <T>(load: Load<T>, handlers?: LatestRequestHandlers<T>) => Promise<T | undefined>;
   /** invalidate 作废并中止在飞的全部请求，用在选中项被清空、没有后继请求的地方。 */
   invalidate: () => void;
+  /**
+   * isCurrent 报告这个 LatestRequest 所属的作用域是否仍然有效：组件仍挂着、scope 没换、应用会话也没换。
+   * 不走 run 的写请求写完之后据此决定还要不要刷新、提示；失效广播照发，那是已经提交的事实。
+   */
+  isCurrent: () => boolean;
+}
+
+/**
+ * LatestRequestOptions：scope 是这批请求所属的对象，比如系列 id。每个 scope 拿到各自的 LatestRequest：
+ * scope 一换，旧的那个在飞的请求作废并中止，它之后的 run 与 follow 一出生就作废、不取代新 scope 的请求，
+ * isCurrent 也变成 false。别的字段声明刷新订阅（RefreshSubscription）。
+ */
+export interface LatestRequestOptions extends Partial<RefreshSubscription> {
+  scope?: string | number;
 }
 
 /**
@@ -46,7 +60,8 @@ export interface RefreshSubscription {
 }
 
 /**
- * useLatestRequest 返回一个稳定的 LatestRequest，可以直接放进 effect 依赖。有效期检查永远开启，没有关闭选项。
+ * useLatestRequest 返回一个稳定的 LatestRequest（scope 换了才换一个），可以直接放进 effect 依赖。
+ * 有效期检查永远开启，没有关闭选项。
  *
  *     const request = useLatestRequest({ refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(); } });
  *     const load = useCallback(() => request.run(async (signal) => {
@@ -56,12 +71,16 @@ export interface RefreshSubscription {
  *     }, { onSuccess: setContext, onError: (err) => showToast(getApiErrorMessage(err, t('…')), 'error') }), [request, seriesId]);
  *     useEffect(() => { void load(); }, [load]);
  */
-export function useLatestRequest(subscription?: RefreshSubscription): LatestRequest {
+export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequest {
   const isSessionActive = useSessionActive();
-  useRefreshSubscription(subscription);
+  useRefreshSubscription(options);
   const generationRef = useRef(0);
   const mounted = useRef(true);
   const inFlight = useRef(new Set<AbortController>());
+  // 这批请求属于哪个作用域。渲染时就换：换了 scope 之后、effect 跑到之前迟到的响应，也认得出是旧作用域的。
+  const activeScope = useRef({ scope: options.scope });
+  if (activeScope.current.scope !== options.scope) activeScope.current = { scope: options.scope };
+  const owner = activeScope.current;
 
   const invalidate = useCallback(() => {
     generationRef.current += 1;
@@ -74,6 +93,14 @@ export function useLatestRequest(subscription?: RefreshSubscription): LatestRequ
       invalidate();
     };
   }, [invalidate]);
+  useEffect(() => {
+    activeScope.current = owner;
+    // 换了作用域：旧作用域在飞的请求作废并中止。
+    return invalidate;
+  }, [owner, invalidate]);
+
+  const scopeLive = useCallback(() => mounted.current && activeScope.current === owner, [owner]);
+  const isCurrent = useCallback(() => scopeLive() && isSessionActive(), [scopeLive, isSessionActive]);
 
   const settle = useCallback(
     async <T>(generation: number, load: Load<T>, handlers: LatestRequestHandlers<T>) => {
@@ -82,7 +109,7 @@ export function useLatestRequest(subscription?: RefreshSubscription): LatestRequ
       inFlight.current.add(controller);
       const timer = setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
       // 会话结束会卸载整棵会话子树，这里另查会话，是为了堵住会话已结束、卸载清理还没跑到的那一段。
-      const current = () => mounted.current && generation === generationRef.current && isSessionActive();
+      const current = () => generation === generationRef.current && isCurrent();
       // 卸载或会话结束之后才发起的（比如写完接着读）一出生就作废：load 照样调用，写请求不接 signal 所以照常发出。
       if (!current()) controller.abort();
       try {
@@ -101,42 +128,41 @@ export function useLatestRequest(subscription?: RefreshSubscription): LatestRequ
         if (current()) handlers.onSettled?.();
       }
     },
-    [isSessionActive],
+    [isCurrent],
   );
 
+  // 旧作用域或卸载之后发起的 run 不取代谁：它按一个永远不会是当前的世代结算，一出生就作废。
   const run = useCallback(
     <T>(load: Load<T>, handlers: LatestRequestHandlers<T> = {}) => {
+      if (!scopeLive()) return settle(STALE_GENERATION, load, handlers);
       invalidate();
       return settle(generationRef.current, load, handlers);
     },
-    [invalidate, settle],
+    [invalidate, settle, scopeLive],
   );
 
   const follow = useCallback(
-    <T>(load: Load<T>, handlers: LatestRequestHandlers<T> = {}) => settle(generationRef.current, load, handlers),
-    [settle],
+    <T>(load: Load<T>, handlers: LatestRequestHandlers<T> = {}) => settle(scopeLive() ? generationRef.current : STALE_GENERATION, load, handlers),
+    [settle, scopeLive],
   );
 
-  return useMemo(() => ({ run, follow, invalidate }), [run, follow, invalidate]);
+  return useMemo(() => ({ run, follow, invalidate, isCurrent }), [run, follow, invalidate, isCurrent]);
 }
 
-// isAbortFailure 按 name 认中止失败：jsdom 与 iframe 里的 DOMException 来自另一个 realm，instanceof 认不出。
-function isAbortFailure(error: unknown): boolean {
-  const name = typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined;
-  return name === 'AbortError' || name === 'TimeoutError';
-}
+// STALE_GENERATION 不会等于任何世代：世代号从 0 起只增不减。
+const STALE_GENERATION = -1;
 
-function useRefreshSubscription(subscription: RefreshSubscription | undefined) {
-  const scope = subscription?.refresh;
+function useRefreshSubscription(subscription: Partial<RefreshSubscription>) {
+  const scope = subscription.refresh;
   const watermark = useLibraryRefresh(scope);
-  const scopeKey = scope ? refreshScopeList(scope).map((s) => [s.area ?? 'catalog', s.libraryId ?? '', s.seriesId ?? ''].join('\0')).join('\n') : '';
-  const onRefresh = useRef(subscription?.onRefresh);
-  onRefresh.current = subscription?.onRefresh;
+  const scopeKey = scope ? refreshScopeKey(scope) : '';
+  const onRefresh = useRef(subscription.onRefresh);
+  onRefresh.current = subscription.onRefresh;
   const seen = useRef({ scopeKey, watermark });
   useEffect(() => {
     const previous = seen.current;
     seen.current = { scopeKey, watermark };
-    // 换了作用域时水位换成另一组键的和，数字变了也不是刷新。
+    // 读的水位键换了，前后两个水位不可比，数字变了也不是刷新。
     if (!scopeKey || previous.scopeKey !== scopeKey || previous.watermark === watermark) return;
     onRefresh.current?.();
   }, [scopeKey, watermark]);

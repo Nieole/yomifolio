@@ -107,7 +107,7 @@ export interface LibraryRefreshScope {
 export type LibraryRefreshScopes = LibraryRefreshScope | readonly LibraryRefreshScope[];
 
 /** refreshScopeList 把一个或几个作用域统一成列表。 */
-export function refreshScopeList(scopes: LibraryRefreshScopes): readonly LibraryRefreshScope[] {
+function refreshScopeList(scopes: LibraryRefreshScopes): readonly LibraryRefreshScope[] {
   return Array.isArray(scopes) ? scopes : [scopes as LibraryRefreshScope];
 }
 
@@ -124,15 +124,27 @@ function addWatermarkKeys(scope: LibraryRefreshScope, keys: Set<string>) {
   }
 }
 
+function watermarkKeys(scopes: LibraryRefreshScopes): Set<string> {
+  const keys = new Set(['*']);
+  for (const scope of refreshScopeList(scopes)) addWatermarkKeys(scope, keys);
+  return keys;
+}
+
+/**
+ * refreshScopeKey 是这些作用域读的那组水位键。键相同的两次声明读的是同一个水位，前后两个值可以比较；
+ * 键不同时水位换成了另一组键的和，数字变了也不是刷新。
+ */
+export function refreshScopeKey(scopes: LibraryRefreshScopes): string {
+  return [...watermarkKeys(scopes)].sort().join('\n');
+}
+
 /**
  * 只发布失效水位，查询结果和视图草稿始终由功能消费者持有。几个作用域合成一个水位：它们命中的键取并集，
  * 所以一次失效无论命中其中几个，水位都只变一次。
  */
 export function useLibraryRefresh(scopes: LibraryRefreshScopes = {}) {
   const versions = useContext(SessionContext)?.refresh ?? {};
-  const keys = new Set(['*']);
-  for (const scope of refreshScopeList(scopes)) addWatermarkKeys(scope, keys);
-  return [...keys].reduce((total, key) => total + (versions[key] ?? 0), 0);
+  return [...watermarkKeys(scopes)].reduce((total, key) => total + (versions[key] ?? 0), 0);
 }
 
 export function useSessionRunPush(onPush: (frame: RunPush) => void) {

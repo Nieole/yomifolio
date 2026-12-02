@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ApplicationSessionProvider, useLibraryRefresh, useSessionRunPush, useSessionRecovery, useLibraryInvalidation } from './ApplicationSessionProvider';
+import { ApplicationSessionProvider, refreshScopeKey, useLibraryRefresh, useSessionRunPush, useSessionRecovery, useLibraryInvalidation } from './ApplicationSessionProvider';
 
 class Source {
   static CLOSED = 2;
@@ -142,4 +142,11 @@ it.each([
   act(() => Source.instances[0].onopen?.());
   expect(watermarks()).toEqual({ library1: 1, library2: 1, series5: 1, series6: 1, reviews: 1 });
   expect(recover).toHaveBeenCalledTimes(isAdmin ? 1 : 0);
+});
+
+it('keys a subscription by the watermarks it reads, so only scopes reading the same ones compare', () => {
+  expect(refreshScopeKey({ seriesId: '5' })).toBe(refreshScopeKey({ seriesId: '5', area: 'catalog' }));
+  expect(refreshScopeKey([{ area: 'stats' }, { area: 'reviews' }])).toBe(refreshScopeKey([{ area: 'reviews' }, { area: 'stats' }]));
+  expect(refreshScopeKey({ seriesId: '5' })).not.toBe(refreshScopeKey({ seriesId: '6' }));
+  expect(refreshScopeKey({ libraryId: '1' })).not.toBe(refreshScopeKey({ libraryId: '1', area: 'stats' }));
 });

@@ -21,13 +21,8 @@ interface UseSeriesEditParams {
 
 export function useSeriesEdit({ seriesId, series, tags, authors, links, metadataVersion, reload, showToast, t }: UseSeriesEditParams) {
   const invalidateLibrary = useLibraryInvalidation();
-  const activeScope = useRef({ seriesId });
-  if (activeScope.current.seriesId !== seriesId) activeScope.current = { seriesId };
-  const scope = activeScope.current;
-  useEffect(() => {
-    activeScope.current = scope;
-    return () => { if (activeScope.current === scope) activeScope.current = { seriesId: undefined }; };
-  }, [scope]);
+  // 保存写完之后，只在仍是这个系列的页面上收起表单、刷新与提示。
+  const lifetime = useLatestRequest({ scope: seriesId });
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<SeriesEditForm>({});
   const [lockedFields, setLockedFields] = useState<Set<string>>(new Set());
@@ -156,20 +151,20 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       });
       await throwIfNotOk(res);
       try {
-        if (activeScope.current !== scope) return;
+        if (!lifetime.isCurrent()) return;
         setHasConflict(false);
         setIsEditing(false);
         try {
           await reload(true);
         } catch {
-          if (activeScope.current === scope) showToast(t('series.toast.savedRefreshFailed'), 'error');
+          if (lifetime.isCurrent()) showToast(t('series.toast.savedRefreshFailed'), 'error');
         }
       } finally {
         // Publish even after refresh failure or a target switch, but never supersede our awaited refresh.
         invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
       }
     } catch (err) {
-      if (activeScope.current !== scope) return;
+      if (!lifetime.isCurrent()) return;
       // 编辑期间服务端被别的途径写过（刮削应用了提案、另一个标签页保存、另一个用户改了）。
       // 弹窗与用户敲进去的内容一律不动——保存没成功，输入就不该消失；把服务端给的最新版本记为
       // 新基线，用户看过提示后再点一次保存即以自己这份为准。
@@ -183,7 +178,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       console.error('Failed to update metadata', err);
       showToast(`${t('series.toast.saveFailed')}: ${getApiErrorMessage(err, t('series.toast.saveFailed'))}`, 'error');
     }
-  }, [series, seriesId, editForm, lockedFields, reload, showToast, t, scope, invalidateLibrary]);
+  }, [series, seriesId, editForm, lockedFields, reload, showToast, t, lifetime, invalidateLibrary]);
 
   return {
     isEditing,
