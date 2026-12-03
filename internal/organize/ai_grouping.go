@@ -33,12 +33,29 @@ type AIGroupingStore interface {
 // AIGrouping owns generated collection suggestions and their explicit adjudication, independently of series metadata proposals.
 type AIGrouping struct {
 	store   AIGroupingStore
-	refresh func()
+	decided func(AIGroupingDecided)
 }
 
-// NewAIGrouping publishes refresh only after a successful durable collection application.
-func NewAIGrouping(store AIGroupingStore, refresh func()) *AIGrouping {
-	return &AIGrouping{store: store, refresh: refresh}
+// AIGroupingDecided is what a committed application or rejection changed, as decided hears it.
+type AIGroupingDecided struct {
+	// Applied is candidates made collections; otherwise they were rejected.
+	Applied bool
+	// Whole is the review's pending candidates decided at once rather than one of them.
+	Whole bool
+	// Settled is the review leaving the pending queue: none of its candidates is pending any more.
+	Settled bool
+	// LibraryID is the library whose series the review grouped.
+	LibraryID int64
+}
+
+// NewAIGrouping calls decided only after an application or rejection commits.
+func NewAIGrouping(store AIGroupingStore, decided func(AIGroupingDecided)) *AIGrouping {
+	return &AIGrouping{store: store, decided: decided}
+}
+
+// decision is what the committed outcome of an action says it changed.
+func decision(outcome *AIGroupingReview, applied, whole bool) AIGroupingDecided {
+	return AIGroupingDecided{Applied: applied, Whole: whole, Settled: outcome.Review.Status != "pending", LibraryID: outcome.Review.LibraryID}
 }
 
 type AIGroupingReview struct {
@@ -116,7 +133,7 @@ func (s *AIGrouping) applyCollection(ctx context.Context, reviewID, collectionID
 	if err != nil {
 		return 0, err
 	}
-	s.refresh()
+	s.decided(decision(outcome, true, false))
 	return id, nil
 }
 
@@ -163,7 +180,7 @@ func (s *AIGrouping) applyReview(ctx context.Context, reviewID int64, outcome *A
 	if result.Applied == 0 && result.Skipped > 0 {
 		return result, ErrAIGroupingSeriesGone
 	}
-	s.refresh()
+	s.decided(decision(outcome, true, true))
 	return result, nil
 }
 
@@ -214,7 +231,7 @@ func (s *AIGrouping) EditCollection(ctx context.Context, reviewID, collectionID 
 }
 
 func (s *AIGrouping) rejectCollection(ctx context.Context, reviewID, collectionID int64, outcome *AIGroupingReview) error {
-	return s.store.WithAIGroupingWrite(ctx, func(q database.AIGroupingWrite) error {
+	err := s.store.WithAIGroupingWrite(ctx, func(q database.AIGroupingWrite) error {
 		if _, _, err := pendingAICollection(ctx, q, reviewID, collectionID); err != nil {
 			return err
 		}
@@ -226,10 +243,15 @@ func (s *AIGrouping) rejectCollection(ctx context.Context, reviewID, collectionI
 		}
 		return captureAIGroupingOutcome(ctx, q, reviewID, outcome)
 	})
+	if err != nil {
+		return err
+	}
+	s.decided(decision(outcome, false, false))
+	return nil
 }
 
 func (s *AIGrouping) rejectReview(ctx context.Context, reviewID int64, outcome *AIGroupingReview) error {
-	return s.store.WithAIGroupingWrite(ctx, func(q database.AIGroupingWrite) error {
+	err := s.store.WithAIGroupingWrite(ctx, func(q database.AIGroupingWrite) error {
 		if _, err := pendingAIGrouping(ctx, q, reviewID); err != nil {
 			return err
 		}
@@ -241,6 +263,11 @@ func (s *AIGrouping) rejectReview(ctx context.Context, reviewID int64, outcome *
 		}
 		return captureAIGroupingOutcome(ctx, q, reviewID, outcome)
 	})
+	if err != nil {
+		return err
+	}
+	s.decided(decision(outcome, false, true))
+	return nil
 }
 func AIGroupingSeriesIDs(raw string) []int64 {
 	var ids []int64
