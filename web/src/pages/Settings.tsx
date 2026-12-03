@@ -4,10 +4,8 @@ import { AlertTriangle, FolderOpen, HardDrive, LayoutDashboard, Link2, Palette, 
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useAuth } from '../auth/AuthProvider';
-import { SettingsProvider, useSettings } from '../features/settings-editor';
+import { isDraftSection, SettingsProvider, useSettings, type SettingsSectionKey } from '../features/settings-editor';
 import { SettingsPublicationNotice } from './settings/SettingsPublicationNotice';
-
-type SettingsSectionKey = 'overview' | 'appearance' | 'library' | 'media' | 'ai' | 'koreader' | 'connections' | 'tags' | 'users' | 'mcp' | 'metadata-operations' | 'maintenance';
 
 function getSectionKey(pathname: string): SettingsSectionKey {
   if (pathname.startsWith('/settings/appearance')) return 'appearance';
@@ -35,7 +33,7 @@ function SettingsLayoutInner() {
   const [pendingTransition, setPendingTransition] = useState<null | { retry: () => void }>(null);
 
   const currentSection = getSectionKey(location.pathname);
-  const editableSection = currentSection === 'library' || currentSection === 'media' || currentSection === 'ai' || currentSection === 'koreader' ? currentSection : null;
+  const draftSection = isDraftSection(currentSection) ? currentSection : null;
   const currentHasUnsaved = hasSectionChanges(currentSection);
 
   useEffect(() => {
@@ -140,7 +138,7 @@ function SettingsLayoutInner() {
                     {item.icon}
                     {item.label}
                   </span>
-                  {hasSectionChanges(item.key) ? <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> : null}
+                  {hasSectionChanges(item.key) ? <span role="img" aria-label={t('settings.nav.unsaved')} className="h-2.5 w-2.5 rounded-full bg-amber-400" /> : null}
                 </button>
               );
             })}
@@ -170,10 +168,10 @@ function SettingsLayoutInner() {
         </div>
 
         <SettingsPublicationNotice />
-        {editableSection && hasSectionConflict(editableSection) ? (
+        {draftSection && hasSectionConflict(draftSection) ? (
           <div role="alert" className="mb-4 space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
             <p>{t('settings.editor.conflict')}</p>
-            <button type="button" onClick={() => void discardSection(editableSection)} className="rounded-lg border border-amber-400/40 px-3 py-2 hover:bg-amber-500/10">
+            <button type="button" onClick={() => void discardSection(draftSection)} className="rounded-lg border border-amber-400/40 px-3 py-2 hover:bg-amber-500/10">
               {t('settings.editor.reloadSection')}
             </button>
           </div>

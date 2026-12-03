@@ -4,13 +4,15 @@ import type { ClientConnectionEndpoint, ClientConnectionsResponse } from '../../
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { Activity, AlertTriangle, CheckCircle2, Clock3, Copy, ExternalLink, Layers3, Link2, PlugZap, QrCode, RefreshCw, Server, TabletSmartphone, Wifi, XCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
+import { useToast } from '../../components/ToastProvider';
 import { useSettings } from '../../features/settings-editor';
 import { copyFailureKey } from '../../utils/clipboard';
 import { SettingsPageIntro, sectionClassName } from './shared';
 
 export function SettingsConnectionsPage() {
   const { t } = useI18n();
-  const { config, saveProtocols, isSectionSaving, showToast } = useSettings();
+  const { config, saveProtocols, isSectionSaving } = useSettings();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [copying, setCopying] = useState<string | null>(null);
   const [savingProtocol, setSavingProtocol] = useState<'opds' | 'mihon' | null>(null);
@@ -113,6 +115,12 @@ export function SettingsConnectionsPage() {
       // `{...config, protocols}` 再整份 POST——基底是活的草稿，用户在别的分区改了
       // 没保存的东西会被这一下开关顺手写进后端。
       const result = await saveProtocols(protocol, enabled);
+      if (result.reloaded) {
+        // 开关落在别处改过的版本上：配置已经重读，连接概览也跟着重取，请用户照新状态再操作一次。
+        showToast(t('settings.connections.reloadedAfterConflict'), 'error');
+        await loadConnections();
+        return;
+      }
       if (!result.committed) return;
       showToast(
         t(enabled ? 'settings.connections.protocolEnabledToast' : 'settings.connections.protocolDisabledToast', {

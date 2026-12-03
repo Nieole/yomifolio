@@ -1,11 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * 守连接页的读取生命周期：离开页面时中止还在途的连接读取，它迟到的失败不提示。
+ * 守连接页的读取生命周期：离开页面时中止还在途的连接读取，它迟到的失败不提示；
+ * 协议开关撞上配置已在别处改过时，重读配置并请用户再操作一次。
  */
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { ToastProvider } from '../../components/ToastProvider';
 import { SettingsProvider } from '../../features/settings-editor';
@@ -62,4 +63,45 @@ it('aborts the connection read when the page is left and never reports its late 
 
   expect(request.signal?.aborted).toBe(true);
   expect(screen.queryByText(zhCN['settings.connections.loadFailed'])).toBeNull();
+});
+
+it('reloads the configuration and asks to try again when a protocol toggle hits a version changed elsewhere', async () => {
+  const connections = (opds: boolean) => ({ base_url: 'http://localhost', endpoints: [], status: { opds_enabled: opds, mihon_enabled: false, koreader_enabled: false, koreader_account_count: 0, koreader_enabled_accounts: 0, koreader_match_mode: 'binary_hash' } });
+  const stub = fetchStub()
+    .on('GET', '/api/system/config', jsonResponse({ config: CONFIG, validation: { valid: true, issues: [] }, capabilities: {} }, { headers: { ETag: '"one"' } }))
+    .on('GET', '/api/system/koreader', KOREADER)
+    .on('GET', '/api/system/koreader/accounts', [])
+    .on('GET', '/api/system/client-connections', connections(true))
+    .on('POST', '/api/system/config', jsonResponse({ code: 'version_changed', error: '设置已在别处保存过（比如另一个标签页），请重新载入后再改。' }, { status: 409 }));
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(
+      <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+        <ToastProvider><SettingsProvider><SettingsConnectionsPage /></SettingsProvider></ToastProvider>
+      </LocaleProvider>,
+    );
+    const mihon = await screen.findByRole('button', { name: 'Mihon' });
+    await waitFor(() => expect(stub.requests('GET', '/api/system/client-connections')).toHaveLength(1));
+    // 别处已经关掉了 OPDS、打开了 Mihon：重读之后开关照服务端的新值显示。
+    const moved = { ...CONFIG, protocols: { opds: { enabled: false }, mihon: { enabled: true } } };
+    stub.on('GET', '/api/system/config', jsonResponse({ config: moved, validation: { valid: true, issues: [] }, capabilities: {} }, { headers: { ETag: '"two"' } }));
+    stub.on('GET', '/api/system/client-connections', connections(false));
+
+    fireEvent.click(mihon);
+
+    expect(await screen.findByText(zhCN['settings.connections.reloadedAfterConflict'])).toBeTruthy();
+    expect(screen.queryByText(zhCN['settings.toast.configSaveFailed'])).toBeNull();
+    await waitFor(() => expect(mihon.getAttribute('aria-pressed')).toBe('true'));
+    expect(screen.getByRole('button', { name: 'OPDS' }).getAttribute('aria-pressed')).toBe('false');
+    await waitFor(() => expect(stub.requests('GET', '/api/system/client-connections')).toHaveLength(2));
+
+    // 再操作一次时以重读到的新版本为前提。
+    stub.on('POST', '/api/system/config', jsonResponse({ validation: { valid: true, issues: [] } }, { headers: { ETag: '"three"' } }));
+    await waitFor(() => expect((mihon as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(mihon);
+    await waitFor(() => expect(stub.requests('POST', '/api/system/config')).toHaveLength(2));
+    const retry = stub.requests('POST', '/api/system/config')[1];
+    expect(retry.headers.get('If-Match')).toBe('"two"');
+    expect(retry.body).toEqual(expect.objectContaining({ protocols: { opds: { enabled: false }, mihon: { enabled: false } } }));
+  } finally { log.mockRestore(); }
 });

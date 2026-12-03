@@ -5,10 +5,10 @@ import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { ConfigRejection, FieldEffect, KOReaderSystemResponse, Publication, SystemConfigResponse, SystemConfigSaved, ValidationResult } from '../../api/generated';
 import type { Capabilities, Config } from './types';
-import { applySectionSnapshot, type ConfigSectionKey, type EditorSectionKey } from './sections';
+import { applySectionSnapshot, isDraftSection, type ConfigSectionKey, type DraftSectionKey, type EditorSectionKey } from './sections';
 import { EditSession } from './EditSession';
 
-export type SettingsSectionKey = EditorSectionKey | 'overview' | 'appearance' | 'tags' | 'users' | 'mcp' | 'metadata-operations' | 'maintenance';
+export type SettingsSectionKey = EditorSectionKey | 'overview' | 'appearance' | 'tags' | 'users' | 'metadata-operations' | 'maintenance';
 
 interface EditorValue {
   config: Config | null;
@@ -23,11 +23,15 @@ interface EditorValue {
   isSectionSaving: (section: EditorSectionKey) => boolean;
   fieldErrors: (field: string) => string[];
   saveConfig: (section: ConfigSectionKey, successMessage?: string) => Promise<void>;
-  saveProtocols: (protocol: 'opds' | 'mihon', enabled: boolean) => Promise<{ committed: boolean }>;
+  /**
+   * saveProtocols 即时保存一个协议开关。版本已在别处变了时不抛出：重读配置换上新版本，答复 reloaded，
+   * 由调用方请用户再操作一次；重读也失败时已按版本冲突提示过。其余失败原样抛出，交给调用方分类提示。
+   */
+  saveProtocols: (protocol: 'opds' | 'mihon', enabled: boolean) => Promise<{ committed: boolean; reloaded: boolean }>;
+  /** hasSectionChanges 报告这个设置分区有没有未保存的草稿；不在草稿名单里的分区总是 false。 */
   hasSectionChanges: (section: SettingsSectionKey) => boolean;
-  hasSectionConflict: (section: EditorSectionKey) => boolean;
-  discardSection: (section: EditorSectionKey) => Promise<void>;
-  showToast: (text: string, type?: 'success' | 'error') => void;
+  hasSectionConflict: (section: DraftSectionKey) => boolean;
+  discardSection: (section: DraftSectionKey) => Promise<void>;
   koreaderReloadVersion: number;
   koreaderForm: Config['koreader'] | null;
   setKOReaderForm: React.Dispatch<React.SetStateAction<Config['koreader'] | null>>;
@@ -162,7 +166,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
 
   const saveProtocols = useCallback<EditorValue['saveProtocols']>(async (protocol, enabled) => {
     const request = session.prepare('connections');
-    if (!request || pending.current.has('connections')) return { committed: false };
+    if (!request || pending.current.has('connections')) return { committed: false, reloaded: false };
     const server = session.server!;
     const draft = { ...server, protocols: { ...server.protocols, [protocol]: { ...server.protocols?.[protocol], enabled } } };
     const payload = applySectionSnapshot(server, draft, 'connections');
@@ -170,12 +174,20 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const saved = await saves.follow(() => saveVersioned<SystemConfigSaved>('/api/system/config', payload, request.version), {
       onSuccess: (answer) => acceptSavedConfig('connections', request.sent, payload, request.version, answer),
     });
+    let failure = saved.status === 'failed' ? saved.error : undefined;
+    let reloaded = false;
     if (saved.status === 'landed') await refreshAfterSave();
+    else if (errorCode(failure) === 'version_changed') {
+      // 连接分区没有草稿要保住，版本过时就换上服务端的新版本；别的分区的草稿照重读的规则留着。
+      const conflict = failure;
+      failure = undefined;
+      reloaded = (await fetchConfig(getApiErrorMessage(conflict, t('settings.toast.configChanged')))).status === 'landed';
+    }
     markSaving('connections', false);
-    // 失败交给调用方分类提示。
-    if (saved.status === 'failed') throw saved.error;
-    return { committed: saved.status === 'landed' };
-  }, [saves, markSaving, refreshAfterSave, session, acceptSavedConfig]);
+    // 其余失败交给调用方分类提示。
+    if (failure !== undefined) throw failure;
+    return { committed: saved.status === 'landed', reloaded };
+  }, [saves, markSaving, refreshAfterSave, fetchConfig, session, acceptSavedConfig, t]);
 
   const setKOReaderForm = useCallback<EditorValue['setKOReaderForm']>((update) => {
     if (!session.draft) return;
@@ -220,12 +232,12 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     saving: savingSections.size > 0, isSectionSaving: (section) => savingSections.has(section),
     fieldErrors: (field) => validation.issues.filter((issue) => issue.field === field).map((issue) => issue.message),
     saveConfig, saveProtocols,
-    hasSectionChanges: (section) => ['library', 'media', 'ai', 'connections', 'koreader'].includes(section) && session.dirty(section as EditorSectionKey),
-    hasSectionConflict: (section) => session.conflicted(section), discardSection, showToast,
+    hasSectionChanges: (section) => isDraftSection(section) && session.dirty(section),
+    hasSectionConflict: (section) => session.conflicted(section), discardSection,
     koreaderReloadVersion, koreaderForm: config?.koreader ?? null, setKOReaderForm, koreaderValidation,
     koreaderFieldErrors: (field) => koreaderValidation.issues.filter((issue) => issue.field === field).map((issue) => issue.message),
     saveKOReader,
-  }), [koreaderReloadVersion, config, setConfig, validation, capabilities, fieldEffects, configPublication, lastPublication, loading, savingSections, saveConfig, saveProtocols, session, discardSection, showToast, setKOReaderForm, koreaderValidation, saveKOReader]);
+  }), [koreaderReloadVersion, config, setConfig, validation, capabilities, fieldEffects, configPublication, lastPublication, loading, savingSections, saveConfig, saveProtocols, session, discardSection, setKOReaderForm, koreaderValidation, saveKOReader]);
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
 }
 
