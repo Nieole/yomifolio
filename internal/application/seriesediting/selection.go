@@ -26,8 +26,9 @@ type SelectionResult struct {
 	Updated   int
 	Committed bool
 	SeriesIDs []int64
-	// LibraryIDs are the libraries holding the committed series, each once, read in the edit's
-	// transaction: the caller announces whose catalogue changed.
+	// LibraryIDs are the library of each committed series, alongside SeriesIDs and so repeating
+	// a library that holds several, read in the edit's transaction: the caller announces whose
+	// catalogue changed.
 	LibraryIDs       []int64
 	RefreshFailedIDs []int64
 }
@@ -61,13 +62,9 @@ func (s *SelectionService) Edit(ctx context.Context, ids []int64, input seriesme
 	if err != nil {
 		return result, err
 	}
-	seenLibrary := make(map[int64]bool)
 	for _, series := range edited {
 		result.SeriesIDs = append(result.SeriesIDs, series.ID)
-		if !seenLibrary[series.LibraryID] {
-			seenLibrary[series.LibraryID] = true
-			result.LibraryIDs = append(result.LibraryIDs, series.LibraryID)
-		}
+		result.LibraryIDs = append(result.LibraryIDs, series.LibraryID)
 	}
 	result.Committed = true
 	result.Updated = len(ids)
