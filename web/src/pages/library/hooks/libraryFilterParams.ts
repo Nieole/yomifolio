@@ -1,8 +1,6 @@
 /**
- * 本文件是资料库筛选参数的纯逻辑层，从 useLibraryFilters 抽出，负责 URL query 与
- * 高级筛选模型（阅读状态/评分/进度/加入天数）之间的解析与序列化，以及排序方向、游标分页字段的判定。
- * 抽成无 React/router 依赖的叶子模块后，这些边界解析规则可被单元测试直接覆盖，防止后续重构静默改坏
- * URL 兼容性与筛选语义。
+ * 资料库筛选的 URL 编码：parseFiltersFromSearch 与 writeFiltersToSearch 成对，键名与「等于默认值不写」
+ * 的规则只在这一处，两边须同改，否则分享出去的链接读不回原样。资料库与智能书架共用的高级筛选模型也在这里。
  */
 
 import { DEFAULT_PAGE_SIZE } from '../types';
@@ -45,7 +43,7 @@ export function parseIdentificationParam(v: string | null): string | null {
   return v && (IDENTIFICATION_STATUSES as readonly string[]).includes(v) ? v : null;
 }
 
-export const VALID_SORT_DIRS = new Set(['asc', 'desc']);
+const VALID_SORT_DIRS = new Set(['asc', 'desc']);
 // 需与后端 seriesSearchSort.supportsCursor() 保持一致。books/volumes/pages 为 NOT NULL 整数列，
 // 方向匹配的 *_desc 索引 + (name,id) tie-break 使 keyset 前滚稳定；rating 可空、read 为每用户派生值，故不纳入。
 const SUPPORTS_CURSOR_FIELDS = new Set(['name', 'updated', 'created', 'favorite', 'books', 'volumes', 'pages']);
@@ -54,7 +52,7 @@ export function supportsCursorPagination(field: string) {
   return SUPPORTS_CURSOR_FIELDS.has(field);
 }
 
-export function setOrDelete(params: URLSearchParams, key: string, value: string | null) {
+function setOrDelete(params: URLSearchParams, key: string, value: string | null) {
   if (value && value !== '') {
     params.set(key, value);
   } else {
@@ -62,7 +60,8 @@ export function setOrDelete(params: URLSearchParams, key: string, value: string 
   }
 }
 
-export function parseFiltersFromSearch(params: URLSearchParams): {
+/** 资料库筛选在 URL 上的那份值：parseFiltersFromSearch 读出、writeFiltersToSearch 写回。 */
+export interface LibraryUrlFilters {
   activeTag: string | null;
   activeAuthor: string | null;
   activeStatus: string | null;
@@ -74,8 +73,10 @@ export function parseFiltersFromSearch(params: URLSearchParams): {
   advanced: AdvancedFilters;
   page: number;
   pageSize: number;
-} | null {
-  // 至少有一个 query 参数才认为 URL 携带了完整意图（避免覆盖服务端 settings）
+}
+
+export function parseFiltersFromSearch(params: URLSearchParams): LibraryUrlFilters | null {
+  // 出现任意一个筛选键，URL 就是完整意图；一个都没有时返回 null，由调用方改读本地存档
   const hasAny = ['tag', 'author', 'status', 'ident', 'letter', 'q', 'sort', 'dir', 'size', 'page', 'read', 'rmin', 'rmax', 'pmin', 'pmax', 'days'].some((k) =>
     params.has(k),
   );
@@ -102,6 +103,29 @@ export function parseFiltersFromSearch(params: URLSearchParams): {
     pageSize: Number.isFinite(sizeRaw) && sizeRaw > 0 ? sizeRaw : DEFAULT_PAGE_SIZE,
     page: Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1,
   };
+}
+
+/** 把筛选写进 base 的一份副本并返回它，base 里与筛选无关的键原样保留。 */
+export function writeFiltersToSearch(base: URLSearchParams, filters: LibraryUrlFilters): URLSearchParams {
+  const { advanced } = filters;
+  const next = new URLSearchParams(base);
+  setOrDelete(next, 'tag', filters.activeTag);
+  setOrDelete(next, 'author', filters.activeAuthor);
+  setOrDelete(next, 'status', filters.activeStatus);
+  setOrDelete(next, 'ident', filters.activeIdentification);
+  setOrDelete(next, 'letter', filters.activeLetter);
+  setOrDelete(next, 'q', filters.keyword.trim());
+  setOrDelete(next, 'sort', filters.sortByField === 'name' ? null : filters.sortByField);
+  setOrDelete(next, 'dir', VALID_SORT_DIRS.has(filters.sortDir) && filters.sortDir !== 'asc' ? filters.sortDir : null);
+  setOrDelete(next, 'size', filters.pageSize === DEFAULT_PAGE_SIZE ? null : String(filters.pageSize));
+  setOrDelete(next, 'page', filters.page === 1 ? null : String(filters.page));
+  setOrDelete(next, 'read', advanced.readState);
+  setOrDelete(next, 'rmin', advanced.minRating !== null ? String(advanced.minRating) : null);
+  setOrDelete(next, 'rmax', advanced.maxRating !== null ? String(advanced.maxRating) : null);
+  setOrDelete(next, 'pmin', advanced.minProgress !== null ? String(advanced.minProgress) : null);
+  setOrDelete(next, 'pmax', advanced.maxProgress !== null ? String(advanced.maxProgress) : null);
+  setOrDelete(next, 'days', advanced.addedWithinDays !== null ? String(advanced.addedWithinDays) : null);
+  return next;
 }
 
 export function parseReadStateParam(v: string | null): string | null {

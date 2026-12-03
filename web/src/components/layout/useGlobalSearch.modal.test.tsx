@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ModalShell } from '../ui/ModalShell';
+import { MemoryRouter } from 'react-router-dom';
 import { useGlobalSearch } from './useGlobalSearch';
 
 // ModalShell 依赖 useI18n 取关闭按钮的 aria-label；这里只需要一个能返回 key 的桩。
@@ -19,7 +20,7 @@ afterEach(cleanup);
 
 describe('useGlobalSearch 的 Ctrl+K', () => {
   it('没有弹窗时，Ctrl+K 打开搜索', () => {
-    const { result } = renderHook(() => useGlobalSearch());
+    const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
 
     act(() => {
       fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
@@ -29,7 +30,7 @@ describe('useGlobalSearch 的 Ctrl+K', () => {
   });
 
   it('弹窗打开时，Ctrl+K 与 ⌘K 都不打开搜索', () => {
-    const { result } = renderHook(() => useGlobalSearch());
+    const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
     render(
       <ModalShell open onClose={() => {}} title="弹窗">
         <button type="button">里面</button>

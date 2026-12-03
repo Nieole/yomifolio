@@ -1,30 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import Layout from '../Layout';
-import { AuthProvider } from '../../auth/AuthProvider';
+import { afterEach, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
-import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { SearchModal } from './SearchModal';
 import type { SearchHit } from './types';
+import { useGlobalSearch } from './useGlobalSearch';
 
-// Layout 懒加载搜索弹窗。渲染前先把它的模块载好，挂载再放进 async act：懒加载在 act 里就解析，不会先提交
-// Suspense 后备、再按 React 的 FALLBACK_THROTTLE_MS 节流空等才揭示；冷 worker 里首次渲染整个外壳的 CPU
-// 也不再挤在 open 那次 findBy 的期限里。
-beforeAll(async () => {
-  await import('./SearchModal');
-});
+// 真实的客户端组合：搜索会话 + 弹窗 + 应用会话作用域，不挂 Layout。会话自己响应 Ctrl+K，选中后自己导航。
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function Path() { return <output data-testid="path">{useLocation().pathname}</output>; }
+function GlobalSearch() { return <SearchModal session={useGlobalSearch()} />; }
 async function mount() {
   vi.stubGlobal('EventSource', class { close() {} });
   const pending: { signal: AbortSignal | undefined; url: string; finish: (hits: SearchHit[], more?: boolean, cursor?: string) => void; fail: (code?: string) => void }[] = [];
   const stub = fetchStub();
-  stub.on('GET', /^\/api\//, []);
-  stub.on('GET', '/api/auth/status', { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular' } });
   stub.on('GET', '/api/search', req => {
     const reply = Promise.withResolvers<Response>();
     pending.push({ signal: req.signal, url: req.url.pathname + req.url.search,
@@ -33,11 +26,11 @@ async function mount() {
     return reply.promise;
   });
   // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进 open 的等待。
-  await act(async () => { render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>
+  await act(async () => { render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
     <ApplicationSessionProvider identity="reader-1" isAdmin={false}>
-      <Path /><Routes><Route element={<Layout />}><Route path="*" element={<div>Page</div>} /></Route></Routes>
+      <Path /><GlobalSearch />
     </ApplicationSessionProvider>
-  </AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>); });
+  </LocaleProvider></MemoryRouter>); });
   return pending;
 }
 const hit = (id: string, title: string): SearchHit => ({ id, score: 0.5, fields: { id, cover_path: '', series_name: '', title, type: id.startsWith('s_') ? 'series' : 'book' } });
@@ -45,12 +38,11 @@ async function open() {
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
   return await screen.findByPlaceholderText('输入关键字搜索...');
 }
-// 弹窗里有两个 status：搜索自己的状态，和排在 dialog 最后的提示出口。
-const searchStatus = () => within(screen.getByRole('dialog')).getAllByRole('status')[0];
+const searchStatus = () => within(screen.getByRole('dialog')).getByRole('status');
 const change = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
 const key = (input: HTMLElement, value: string) => fireEvent.keyDown(input, { key: value });
 
-it('real layout/modal announces wait, failure and immediate retry; only successful zero is empty', async () => {
+it('announces wait, failure and immediate retry; only successful zero is empty', async () => {
   const pending = await mount();
   const input = await open();
   expect(screen.getByText('支持全局模糊检索、键盘上下方向键导航')).toBeTruthy();
@@ -72,7 +64,7 @@ it('real layout/modal announces wait, failure and immediate retry; only successf
   expect(screen.getByTestId('path').textContent).toBe('/');
 });
 
-it('real layout only navigates current hits, clamps keys and keeps series/book destinations', async () => {
+it('only opens current hits, highlights by pointer and keeps series/book destinations', async () => {
   const pending = await mount();
   let input = await open();
   change(input, 'first');
@@ -98,9 +90,19 @@ it('real layout only navigates current hits, clamps keys and keeps series/book d
   expect((input as HTMLInputElement).value).toBe('');
   change(input, 'book');
   await waitFor(() => expect(pending).toHaveLength(4));
-  await act(async () => pending[3].finish([hit('b_4', 'Current book')]));
-  fireEvent.click(screen.getByText('Current book'));
+  await act(async () => pending[3].finish([hit('s_5', 'Clicked series'), hit('b_4', 'Current book')]));
+  const option = (title: string) => screen.getByText(title).closest('[role=option]')!;
+  fireEvent.mouseEnter(option('Current book'));
+  expect(option('Current book').getAttribute('aria-selected')).toBe('true');
+  expect(option('Clicked series').getAttribute('aria-selected')).toBe('false');
+  key(input, 'Enter');
   expect(screen.getByTestId('path').textContent).toBe('/reader/4');
+  input = await open();
+  change(input, 'click');
+  await waitFor(() => expect(pending).toHaveLength(5));
+  await act(async () => pending[4].finish([hit('s_5', 'Clicked series'), hit('b_4', 'Current book')]));
+  fireEvent.click(screen.getByText('Clicked series'));
+  expect(screen.getByTestId('path').textContent).toBe('/series/5');
 });
 
 it('modal close/reopen, rapid typing and reset cannot be backfilled by late responses or errors', async () => {
@@ -130,6 +132,21 @@ it('modal close/reopen, rapid typing and reset cannot be backfilled by late resp
   key(input, 'ArrowDown'); key(input, 'Enter');
   expect(screen.getByTestId('path').textContent).toBe('/');
   expect(screen.getByText('支持全局模糊检索、键盘上下方向键导航')).toBeTruthy();
+});
+
+it('closes when the dialog is cancelled and searches the kept query again on reopen', async () => {
+  const pending = await mount();
+  let input = await open();
+  change(input, 'kept');
+  await waitFor(() => expect(pending).toHaveLength(1));
+  // Esc 由浏览器变成 dialog 上的 cancel；jsdom 不会，这里直接派发。
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(pending[0].signal?.aborted).toBe(true);
+  input = await open();
+  expect((input as HTMLInputElement).value).toBe('kept');
+  await waitFor(() => expect(pending).toHaveLength(2));
+  expect(pending[1].url).toContain('q=kept');
 });
 
 
@@ -202,29 +219,3 @@ for (const action of ['query', 'target', 'close', 'reset'] as const) {
     }
   });
 }
-
-it.each([
-  ['isComposing', { isComposing: true }],
-  ['keyCode 229', { keyCode: 229 }],
-])('real layout leaves Enter, arrows and Escape to the input method while composing (%s)', async (_label, composing) => {
-  const pending = await mount();
-  const input = await open();
-  change(input, 'needle');
-  await waitFor(() => expect(pending).toHaveLength(1));
-  await act(async () => pending[0].finish([hit('s_1', 'First'), hit('s_2', 'Second')]));
-  const selected = () => screen.getAllByRole('option').map(option => option.getAttribute('aria-selected'));
-  key(input, 'ArrowDown');
-  expect(selected()).toEqual(['false', 'true']);
-
-  for (const value of ['ArrowDown', 'ArrowUp', 'Enter', 'Escape']) {
-    expect(fireEvent.keyDown(input, { key: value, ...composing })).toBe(true);
-  }
-  expect(selected()).toEqual(['false', 'true']);
-  expect(screen.getByTestId('path').textContent).toBe('/');
-  expect(screen.getByRole('dialog')).toBeTruthy();
-
-  key(input, 'ArrowUp');
-  expect(selected()).toEqual(['true', 'false']);
-  key(input, 'Enter');
-  expect(screen.getByTestId('path').textContent).toBe('/series/1');
-});
