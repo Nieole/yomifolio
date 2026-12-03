@@ -13,6 +13,7 @@ import type { SeriesListItem } from '../../../api/generated';
 import { seriesListItem } from '../../../test/fixtures';
 import type { ExternalSeriesCoverage, ExternalSession } from '../types';
 import { useLibraryTransfer } from '../../../features/external-library/useLibraryTransfer';
+import type { FollowOutcome } from '../../../hooks/useLatestRequest';
 
 // 库内该系列有几本书 / 其中几本已经在外部库里，两者共同决定覆盖状态与「需复制」的数量。
 const BOOK_COUNT: Record<number, number> = { 1: 3, 2: 2, 3: 3, 4: 4, 5: 2 };
@@ -57,10 +58,9 @@ function setup(selectedSeries: number[], options: { queryFails?: boolean; queryR
   const startExternalTransfer = vi.fn(async (_ids: number[], onSuccess: () => void) => {
     onSuccess();
   });
-  const queryExternalSeriesStatus = vi.fn(async (ids: number[]) => {
-    if (options.queryFails) throw new Error('external session gone');
-    if (options.queryReturnsNothing) return [] as ExternalSeriesCoverage[];
-    return ids.map(statusOf);
+  const queryExternalSeriesStatus = vi.fn(async (ids: number[]): Promise<FollowOutcome<ExternalSeriesCoverage[]>> => {
+    if (options.queryFails) return { status: 'failed', error: new Error('external session gone') };
+    return { status: 'landed', own: true, value: options.queryReturnsNothing ? [] : ids.map(statusOf) };
   });
   const externalSeriesMap: Record<number, ExternalSeriesCoverage> = {};
   CURRENT_PAGE.forEach((id) => {

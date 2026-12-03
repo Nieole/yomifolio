@@ -18,11 +18,10 @@ import { ExternalLibraryDrawer } from './ExternalLibraryDrawer';
 import { LibraryScrapeModal } from './LibraryScrapeModal';
 import { TransferConfirmModal } from './TransferConfirmModal';
 import type { SeriesListItem } from '../../api/generated';
-import { type PaginationMode, type ViewMode } from './types';
-import { useLibraryFilters, supportsCursorPagination, hasAdvancedFilters } from './hooks/useLibraryFilters';
-import { useResetPageOnFilterChange } from './hooks/useResetPageOnFilterChange';
+import { type ViewMode } from './types';
+import { hasAdvancedFilters, viewOf } from './hooks/libraryQuery';
+import { useLibraryBrowseQuery } from './hooks/useLibraryBrowseQuery';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
-import { useLibrarySeries } from './hooks/useLibrarySeries';
 import { useLibrarySelection } from './hooks/useLibrarySelection';
 import { useLibraryKeyboard } from './hooks/useLibraryKeyboard';
 import { useExternalLibrary } from '../../features/external-library/useExternalLibrary';
@@ -30,7 +29,7 @@ import { useSeriesScraping } from './hooks/useSeriesScraping';
 import { ownerPickMessage } from '../../features/identification/ownerPick';
 import { scrapeNotice } from '../../features/series-metadata/scrape';
 import { useSmartFilters } from './hooks/useSmartFilters';
-import { smartFilterToSnapshot } from './hooks/smartFilterNormalize';
+import { smartFilterView } from './hooks/smartFilterNormalize';
 import { useLibraryFilterOptions } from './hooks/useLibraryFilterOptions';
 import { useLibraryCardActions } from './hooks/useLibraryCardActions';
 import { useLibraryTransfer } from '../../features/external-library/useLibraryTransfer';
@@ -38,7 +37,6 @@ import { useLibraryTransfer } from '../../features/external-library/useLibraryTr
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 
 const ALL_STATUSES = ['completed', 'ongoing', 'cancelled', 'hiatus'];
-const PAGINATION_MODE_KEY = PREFERENCE_KEYS.paginationMode;
 const VIEW_MODE_KEY = PREFERENCE_KEYS.libraryViewMode;
 
 export default function LibraryPage() {
@@ -48,48 +46,13 @@ export default function LibraryPage() {
   const { isAdmin } = useAuth();
   const invalidateLibrary = useLibraryInvalidation();
 
-  // 资料库页面的筛选状态需要同时满足三件事：URL 可回放、后端查询可复现、浏览器刷新后用户选择不丢失。
-  // 因此筛选、排序、分页和智能视图都集中在 hook 层管理，页面只负责把它们编排到工具栏、列表和分页控件。
-  const filters = useLibraryFilters({ libId });
+  // 浏览查询持有筛选、排序、分页、关键词与它们在 URL 和本地存档里的样子，连同取回来的列表；页面只负责编排。
+  const browse = useLibraryBrowseQuery({ libId, canFilterIdentification: isAdmin });
+  const { query, update, reset, applyView, goToPage } = browse;
+  const { activeTag, activeAuthor, activeStatus, activeIdentification, activeLetter, advanced, sortByField, sortDir, keyword, page, pageSize, paginationMode } = query;
   const scrapeProviders = useScrapeProviders();
-  const {
-    activeTag,
-    activeAuthor,
-    activeStatus,
-    activeIdentification,
-    activeLetter,
-    advanced,
-    sortByField,
-    sortDir,
-    keyword,
-    page,
-    pageSize,
-    settingsReady,
-    setActiveTag,
-    setActiveAuthor,
-    setActiveStatus,
-    setActiveIdentification,
-    setActiveLetter,
-    setAdvancedFilters,
-    setSortByField,
-    setSortDir,
-    setKeyword,
-    setPage,
-    setPageSize,
-    applySnapshot,
-    resetAll,
-  } = filters;
 
-  // 分页模式是纯前端体验偏好，不能影响后端数据契约；后端仍以 page/pageSize/cursor 返回稳定结果。
-  const [paginationMode, setPaginationMode] = useState<PaginationMode>(() => {
-    const stored = readPreference(PAGINATION_MODE_KEY);
-    return stored === 'infinite' ? 'infinite' : 'paged';
-  });
-  useEffect(() => {
-    writePreference(PAGINATION_MODE_KEY, paginationMode);
-  }, [paginationMode]);
-
-  // 视图密度也是纯前端体验偏好，与分页模式同样只影响渲染布局，不改后端契约。
+  // 视图密度是纯前端体验偏好，只影响渲染布局，不改后端契约。
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const stored = readPreference(VIEW_MODE_KEY);
     return stored === 'compact' || stored === 'list' ? stored : 'grid';
@@ -103,45 +66,9 @@ export default function LibraryPage() {
   const [showBulkEditModal, setShowBulkEditModal] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null!);
 
-  // 防抖：输入停止 300ms 后才更新 keyword 触发后端查询
-  const [debouncedKeyword, setDebouncedKeyword] = useState('');
-  useEffect(() => {
-    const id = window.setTimeout(() => setDebouncedKeyword(keyword.trim()), 300);
-    return () => window.clearTimeout(id);
-  }, [keyword]);
-
   const showError = useCallback((messageKey: string) => showToast(t(messageKey), 'error'), [showToast, t]);
 
-  // ===== series 数据 =====
-  // 这里是资料库主查询的唯一入口，所有筛选项都要在这里汇聚，避免列表、分页器和批量操作读取到不同版本的数据。
-  const seriesData = useLibrarySeries({
-    libId,
-    page,
-    pageSize,
-    activeTag,
-    activeAuthor,
-    activeStatus,
-    // 识别状态筛选只给管理员；普通账号即便 URL 里带着也不发给服务端。
-    activeIdentification: isAdmin ? activeIdentification : null,
-    activeLetter,
-    advanced,
-    sortByField,
-    sortDir,
-    enabled: settingsReady && debouncedKeyword === keyword.trim(),
-    keyword: debouncedKeyword,
-    appendMode: paginationMode === 'infinite',
-  });
-  const { allSeries, totalSeries, loading, error: seriesError, pageCursorMap, resetPagination, refreshLoadedSeries, retry: retrySeries, patchSeries } = seriesData;
-
-  useResetPageOnFilterChange(filters, resetPagination);
-
-  // 切换分页模式时回到第 1 页：无限滚动应从头开始累积，避免带着分页模式的中间页码进入追加流。
-  useEffect(() => {
-    if (!settingsReady) return;
-    setPage(1);
-    resetPagination();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paginationMode]);
+  const { allSeries, totalSeries, loading, error: seriesError, refreshLoadedSeries, retry: retrySeries, patchSeries } = browse.result;
 
   // ===== 选择 =====
   const selection = useLibrarySelection({
@@ -161,7 +88,7 @@ export default function LibraryPage() {
     onSaved: () => showToast(t('home.smartFilters.saved'), 'success'),
     onError: showError,
     onApplied: (filter) => {
-      applySnapshot(smartFilterToSnapshot(filter));
+      applyView(smartFilterView(filter));
       if (filter.id !== 'reset') {
         showToast(t('home.smartFilters.applied', { name: filter.name }), 'success');
       }
@@ -248,13 +175,9 @@ export default function LibraryPage() {
 
   // ===== 键盘 =====
   useLibraryKeyboard({
-    enabled: settingsReady,
     onFocusSearch: () => searchInputRef.current?.focus(),
-    onJumpFirst: () => setPage(1),
-    onJumpLast: () => {
-      const totalPages = Math.max(1, Math.ceil(totalSeries / pageSize));
-      setPage(totalPages);
-    },
+    onJumpFirst: () => goToPage(1),
+    onJumpLast: () => goToPage(Math.max(1, Math.ceil(totalSeries / pageSize))),
     onToggleSelection: selection.toggleSelectionMode,
     onEscape: () => {
       if (externalDrawerOpen) setExternalDrawerOpen(false);
@@ -273,7 +196,6 @@ export default function LibraryPage() {
     );
   }
 
-  const supportsCursor = supportsCursorPagination(sortByField);
   const totalPages = Math.max(1, Math.ceil(totalSeries / pageSize));
   const hasMore = paginationMode === 'infinite' && allSeries.length < totalSeries;
 
@@ -293,11 +215,11 @@ export default function LibraryPage() {
         externalSessionActive={Boolean(externalLib.externalSession)}
         canUseExternal={isAdmin}
         viewMode={viewMode}
-        onSearchChange={setKeyword}
+        onSearchChange={(value) => update({ keyword: value })}
         onToggleSelectionMode={selection.toggleSelectionMode}
         onToggleSelectCurrentPage={selection.toggleSelectCurrentPage}
-        onSortFieldChange={setSortByField}
-        onToggleSortDir={() => setSortDir(sortDir === 'asc' ? 'desc' : 'asc')}
+        onSortFieldChange={(value) => update({ sortByField: value })}
+        onToggleSortDir={() => update({ sortDir: sortDir === 'asc' ? 'desc' : 'asc' })}
         onOpenExternal={() => setExternalDrawerOpen(true)}
         onViewModeChange={setViewMode}
       />
@@ -305,18 +227,7 @@ export default function LibraryPage() {
       <LibrarySavedViews
         views={smartFilters.savedSmartFilters}
         hasAnyFilter={hasAnyFilter}
-        onSave={(name) =>
-          smartFilters.saveSmartFilter(name, {
-            activeTag,
-            activeAuthor,
-            activeStatus,
-            activeLetter,
-            advanced,
-            sortByField,
-            sortDir,
-            pageSize,
-          })
-        }
+        onSave={(name) => smartFilters.saveSmartFilter(name, viewOf(query))}
         onApply={smartFilters.applySmartFilter}
         onDelete={smartFilters.deleteSmartFilter}
         onExpand={smartFilters.ensureLoaded}
@@ -335,18 +246,18 @@ export default function LibraryPage() {
         filterOptionsLoading={filterOptionsLoading}
         smartFilterChips={smartFilterChips}
         hasAnyFilter={hasAnyFilter}
-        onStatusChange={setActiveStatus}
-        onTagChange={setActiveTag}
-        onAuthorChange={setActiveAuthor}
-        onLetterChange={setActiveLetter}
-        onAdvancedChange={setAdvancedFilters}
-        onResetFilters={resetAll}
+        onStatusChange={(value) => update({ activeStatus: value })}
+        onTagChange={(value) => update({ activeTag: value })}
+        onAuthorChange={(value) => update({ activeAuthor: value })}
+        onLetterChange={(value) => update({ activeLetter: value })}
+        onAdvancedChange={(patch) => update({ advanced: patch })}
+        onResetFilters={reset}
         onFiltersOpen={loadFilterOptions}
         onTagSearch={searchTagOptions}
         onAuthorSearch={searchAuthorOptions}
         showIdentification={isAdmin}
         activeIdentification={activeIdentification}
-        onIdentificationChange={setActiveIdentification}
+        onIdentificationChange={(value) => update({ activeIdentification: value })}
       />
 
       {seriesError !== null && (
@@ -387,7 +298,7 @@ export default function LibraryPage() {
         scrapeProviders={scrapeProviders}
         canManage={isAdmin}
         onLoadMore={() => {
-          if (paginationMode === 'infinite' && page < totalPages) setPage(page + 1);
+          if (paginationMode === 'infinite' && page < totalPages) goToPage(page + 1);
         }}
       />
 
@@ -397,22 +308,16 @@ export default function LibraryPage() {
           totalSeries={totalSeries}
           page={page}
           pageSize={pageSize}
-          pageCursorMap={pageCursorMap}
-          supportsCursor={supportsCursor}
-          lastLoadedPage={page}
-          onChangePageSize={setPageSize}
-          onChangePage={setPage}
-          onTogglePaginationMode={() =>
-            setPaginationMode((mode) => (mode === 'paged' ? 'infinite' : 'paged'))
-          }
-          onResetCursor={resetPagination}
+          onChangePageSize={(value) => update({ pageSize: value })}
+          onChangePage={goToPage}
+          onTogglePaginationMode={() => update({ paginationMode: paginationMode === 'paged' ? 'infinite' : 'paged' })}
         />
       )}
       {paginationMode === 'infinite' && totalSeries > 0 && (
         <div className="mt-8 flex items-center justify-center gap-3 border-t border-gray-800 pt-6 text-xs text-gray-500">
           <span>{t('home.pagination.totalSeries', { count: totalSeries })}</span>
           <button
-            onClick={() => setPaginationMode('paged')}
+            onClick={() => update({ paginationMode: 'paged' })}
             className="rounded-md border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:border-komgaPrimary hover:text-komgaPrimary transition-colors"
           >
             {t('library.pagination.switchToPaged')}
@@ -466,7 +371,6 @@ export default function LibraryPage() {
           seriesIds={selection.selectedSeries}
           onClose={() => setShowCollectionModal(false)}
           onSuccess={() => {
-            invalidateLibrary({ areas: ['collections'] });
             showToast(t('home.selection.addToCollectionSuccess', { count: selection.selectedSeries.length }), 'success');
             selection.clearSelection();
           }}

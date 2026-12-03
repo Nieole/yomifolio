@@ -1,28 +1,31 @@
 import { useEffect, useState } from 'react';
 import type { LibraryDeletion } from '../../api/generated';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, refusalDetail, sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { LIBRARIES_CHANGED } from './constants';
 import { LibraryConflictList } from './LibraryConflictList';
 
 interface LibraryTarget { id: number; name: string }
 // DeleteFailure 是一次没删成的删除：后端按界面语言给出的说明，和它取消、等待与占用的事实。
 interface DeleteFailure { message: string; facts?: LibraryDeletion }
 
-async function deleteLibrary(id: number): Promise<LibraryDeletion> {
-  const res = await fetch(`/api/libraries/${id}`, {
-    method: 'DELETE',
-    headers: { ...localeHeaders(), ...csrfHeaders() },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as LibraryDeletion;
-}
-
 // deletionFacts 读出带着删除事实的那几种拒绝的详情。
 function deletionFacts(error: unknown): LibraryDeletion | undefined {
   return refusalDetail(error, 'library_busy') ?? refusalDetail(error, 'library_delete_cancelled') ?? refusalDetail(error, 'library_delete_failed');
+}
+
+// deleteLibrary 删掉资料库。删掉了、只是之后的收尾出错（拒绝详情里 deleted 为真）也按删掉兑现：删除已经提交，
+// 失效要照发，警告随答复交给调用方。
+async function deleteLibrary(id: number, signal: AbortSignal): Promise<LibraryDeletion> {
+  try {
+    return await sendJSON<LibraryDeletion>('DELETE', `/api/libraries/${id}`, { signal });
+  } catch (error) {
+    const facts = deletionFacts(error);
+    if (facts?.deleted) return facts;
+    throw error;
+  }
 }
 
 export function DeleteLibraryDialog({ library, onClose, onDeleted }: {
@@ -31,27 +34,23 @@ export function DeleteLibraryDialog({ library, onClose, onDeleted }: {
   onDeleted: (library: LibraryTarget, warnings: string[]) => void;
 }) {
   const { t } = useI18n();
-  const request = useLatestRequest();
+  // 删除目标是弹窗里的选择：换了目标或关掉弹窗，迟到的结果不落地，已经发出的删除照常走完、照样失效。
+  const request = useLatestRequest({ scope: library?.id });
   const [deleting, setDeleting] = useState(false);
   const [failure, setFailure] = useState<DeleteFailure | null>(null);
   useEffect(() => {
     setDeleting(false);
     setFailure(null);
-    return () => request.invalidate();
-  }, [library?.id, request]);
+  }, [library?.id]);
 
   const confirm = () => {
     if (!library) return;
     setDeleting(true);
     setFailure(null);
-    // 删除是写请求，不接原语的 signal：换了目标或关掉弹窗只丢弃迟到的结果，已经发出的删除照常走完。
-    void request.run(() => deleteLibrary(library.id), {
+    void request.write(signal => deleteLibrary(library.id, signal), {
+      invalidates: LIBRARIES_CHANGED,
       onSuccess: response => onDeleted(library, response.warnings ?? []),
-      onError: error => {
-        const facts = deletionFacts(error);
-        if (facts?.deleted) { onDeleted(library, facts.warnings ?? []); return; }
-        setFailure({ message: getApiErrorMessage(error, t('layout.toast.deleteFailed')), facts });
-      },
+      onError: error => setFailure({ message: getApiErrorMessage(error, t('layout.toast.deleteFailed')), facts: deletionFacts(error) }),
       onSettled: () => setDeleting(false),
     });
   };

@@ -5,11 +5,12 @@ import { fetchStub, jsonResponse, networkError } from '../../test/fetchStub';
 import { libraryConflict, libraryDeletion, refusal } from '../../test/libraryFixtures';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/zh-CN';
+import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 import { DeleteLibraryDialog } from './DeleteLibraryDialog';
 
 const BUSY = '资料库正在使用，未删除。请结束列出的工作后重试。';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function dialog(onDeleted: (...args: unknown[]) => void) {
  return render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><DeleteLibraryDialog library={{ id: 7, name: 'Library seven' }} onClose={vi.fn()} onDeleted={onDeleted} /></LocaleProvider>);
 }
@@ -102,5 +103,31 @@ it.each([
  dialog(deleted);
  confirmDelete();
  expect(await screen.findByText(text)).toBeTruthy();
+ expect(deleted).not.toHaveBeenCalled();
+});
+
+// 删除提交了（包括删掉之后收尾出错的那种），资料库列表、别的资料库页与审核都要刷新：失效不看弹窗还在不在。
+it.each([
+ ['deleted cleanly', libraryDeletion({ deleted: true, library_id: 7 })],
+ ['deleted, though later work failed', jsonResponse(refusal('library_delete_failed', '删除资料库失败，资料库未删除。', libraryDeletion({ library_id: 7, deleted: true, warnings: ['access_retirement_failed'] })), { status: 500 })],
+] as const)('refreshes the library list and the review queues once the library is %s, even after the dialog closed', async (_case, reply) => {
+ vi.stubGlobal('EventSource', class { close() {} });
+ const answer = Promise.withResolvers<Response>();
+ fetchStub().on('DELETE', '/api/libraries/7', () => answer.promise);
+ const deleted = vi.fn();
+ function Revisions() {
+  return <output data-testid="revisions">{`${useLibraryRefresh({ area: 'catalog' })}/${useLibraryRefresh({ area: 'reviews' })}`}</output>;
+ }
+ const page = (open: boolean) => <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+  <ApplicationSessionProvider identity="1:admin" isAdmin>
+   <Revisions />
+   <DeleteLibraryDialog library={open ? { id: 7, name: 'Library seven' } : null} onClose={vi.fn()} onDeleted={deleted} />
+  </ApplicationSessionProvider>
+ </LocaleProvider>;
+ const view = render(page(true));
+ confirmDelete();
+ view.rerender(page(false));
+ act(() => answer.resolve(reply instanceof Response ? reply : jsonResponse(reply)));
+ await waitFor(() => expect(screen.getByTestId('revisions').textContent).toBe('1/1'));
  expect(deleted).not.toHaveBeenCalled();
 });

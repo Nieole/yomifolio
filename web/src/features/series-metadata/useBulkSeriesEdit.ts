@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
-import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import type { SeriesSelectionEdit } from '../../api/generated';
-import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
+import type { LatestRequest, LatestRequestHandlers } from '../../hooks/useLatestRequest';
 
 export interface SelectionEdit {
   seriesIds: number[];
@@ -18,27 +18,23 @@ export interface SelectionOutcome {
 }
 
 /**
- * A selection edit commits the whole selection or none of it: a refused edit throws, and only a
- * committed one declares its effects.
+ * useBulkSeriesEdit 在调用方的取数原语实例上发批量编辑，handler 与结局照 write。A selection edit commits the
+ * whole selection or none of it: a refused edit fails, and only a committed one declares its effects.
  */
-export function useBulkSeriesEdit() {
-  const invalidateLibrary = useLibraryInvalidation();
-  return useCallback(async (input: SelectionEdit): Promise<SelectionOutcome> => {
-    const res = await fetch('/api/series/bulk-edit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({
-        series_ids: input.seriesIds,
-        add_tags: input.addTags,
-        remove_tags: input.removeTags,
-        status: input.status,
-        publisher: input.publisher,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    await throwIfNotOk(res);
-    const data = (await res.json()) as SeriesSelectionEdit;
-    if (data.committed) invalidateLibrary({ areas: ['catalog'] });
-    return { committed: data.committed, updated: data.committed_series_ids.length, refreshFailed: data.refresh_failed_series_ids.length > 0 };
-  }, [invalidateLibrary]);
+export function useBulkSeriesEdit(request: LatestRequest) {
+  return useCallback((input: SelectionEdit, handlers: LatestRequestHandlers<SelectionOutcome> = {}) =>
+    request.write(async (signal): Promise<SelectionOutcome> => {
+      const data = await sendJSON<SeriesSelectionEdit>('POST', '/api/series/bulk-edit', {
+        body: {
+          series_ids: input.seriesIds,
+          add_tags: input.addTags,
+          remove_tags: input.removeTags,
+          status: input.status,
+          publisher: input.publisher,
+        },
+        signal,
+      });
+      return { committed: data.committed, updated: data.committed_series_ids.length, refreshFailed: data.refresh_failed_series_ids.length > 0 };
+    }, { ...handlers, invalidates: (outcome) => (outcome.committed ? { areas: ['catalog'] } : null) }),
+  [request]);
 }

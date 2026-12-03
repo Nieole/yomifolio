@@ -8,12 +8,12 @@ import {
   supportsCursorPagination,
   writeFiltersToSearch,
   type AdvancedFilters,
-  type LibraryUrlFilters,
-} from './libraryFilterParams';
+  type PersistedQuery,
+} from './libraryQuery';
 import { DEFAULT_PAGE_SIZE } from '../types';
 
 // 资料库首访时的筛选：每个维度都是默认值。
-const DEFAULTS: LibraryUrlFilters = {
+const DEFAULTS: PersistedQuery = {
   activeTag: null,
   activeAuthor: null,
   activeStatus: null,
@@ -28,7 +28,7 @@ const DEFAULTS: LibraryUrlFilters = {
 };
 
 // 每个维度都取非默认值的一份筛选，往返时任何一个键丢了都会露出来。
-const EVERY_KEY_SET: LibraryUrlFilters = {
+const EVERY_KEY_SET: PersistedQuery = {
   activeTag: 'action',
   activeAuthor: '尾田',
   activeStatus: 'ongoing',

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 import type { LibrarySaveResult, SystemCapabilitiesResponse } from '../../api/generated';
-import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, localeHeaders, refusalDetail, sendJSON, throwIfNotOk } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
-import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
-import { DEFAULT_SCAN_FORMATS, DEFAULT_SCAN_INTERVAL } from './constants';
+import { useLatestRequest, type LatestRequestHandlers } from '../../hooks/useLatestRequest';
+import { DEFAULT_SCAN_FORMATS, DEFAULT_SCAN_INTERVAL, LIBRARIES_CHANGED } from './constants';
 import { libraryFormPayload, useLibraryForm, type LibraryFormValues, type LibrarySaveFailure } from './useLibraryForm';
 import { useDirectoryBrowser } from './useDirectoryBrowser';
 import type { Library } from './types';
@@ -23,16 +22,6 @@ async function fetchCapabilities(signal: AbortSignal): Promise<SystemCapabilitie
   await throwIfNotOk(res);
   return (await res.json()) as SystemCapabilitiesResponse;
 }
-async function saveLibrary(method: 'POST' | 'PUT', url: string, values: LibraryFormValues): Promise<LibrarySaveResult> {
-  const res = await fetch(url, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-    body: JSON.stringify(libraryFormPayload(values)),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as LibrarySaveResult;
-}
 
 // saveFailure 是保存被拒时表单弹窗里的说明：后端按界面语言给的话（拿不到时用 fallback），
 // 以及拒绝详情里的字段问题与占着资料库的阅读和运行。
@@ -47,8 +36,7 @@ function saveFailure(error: unknown, fallback: string): LibrarySaveFailure {
 export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number, path: string) => void) {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const invalidate = useLibraryInvalidation();
-  // 目录刷新只重取资料库列表，不重置表单与目录浏览器。
+  // 目录刷新只重取资料库列表，不重置表单与目录浏览器。保存也发在这个实例上：会话结束之后才答复的不落地。
   const navigation = useLatestRequest({ refresh: { area: 'catalog' }, onRefresh: () => { void fetchLibraries(); } });
   const capabilities = useLatestRequest();
   const [libraries, setLibraries] = useState<Library[]>([]);
@@ -106,8 +94,12 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
     setRecentLibraryPaths(next);
     try { writePreference(PREFERENCE_KEYS.recentLibraryPaths, JSON.stringify(next)); } catch { /* The save remains committed if local preferences cannot be written. */ }
   };
+  // saveLibrary 发出一次保存：提交即声明资料库改动，被拒时把说明交给表单；结局只给之后的列表刷新用。
+  const saveLibrary = (method: 'POST' | 'PUT', path: string, values: LibraryFormValues, handlers: LatestRequestHandlers<LibrarySaveResult>) =>
+    navigation.write((signal) => sendJSON<LibrarySaveResult>(method, path, { body: libraryFormPayload(values), signal }), { invalidates: LIBRARIES_CHANGED, ...handlers });
+  // afterSave 记下路径并等列表刷新：保存要知道的是列表最终刷没刷出来，刷不出来才提示，警告排在其后。
   const afterSave = async (result: LibrarySaveResult, path: string) => {
-    rememberPath(path); invalidate();
+    rememberPath(path);
     const refreshed = await fetchLibraries();
     if (refreshed.status === 'void') return;
     if (refreshed.status === 'failed') showToast(t('librarySave.refreshFailed'), 'error');
@@ -115,29 +107,28 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
   };
   const handleAddLibrary = async (event: React.FormEvent) => {
     event.preventDefault(); addForm.setSubmitting(true); addForm.setFailure(null);
-    let result: LibrarySaveResult;
-    try {
-      result = await saveLibrary('POST', '/api/libraries', addForm.values);
-    } catch (error) {
-      addForm.setFailure(saveFailure(error, t('layout.toast.addLibraryFailed')));
-      return;
-    } finally { addForm.setSubmitting(false); }
-    setShowAddModal(false); addForm.reset(EMPTY);
-    await afterSave(result, addForm.values.path);
+    const values = addForm.values;
+    const saved = await saveLibrary('POST', '/api/libraries', values, {
+      onSuccess: () => { setShowAddModal(false); addForm.reset(EMPTY); },
+      onError: (error) => addForm.setFailure(saveFailure(error, t('layout.toast.addLibraryFailed'))),
+      onSettled: () => addForm.setSubmitting(false),
+    });
+    if (saved.status === 'done') await afterSave(saved.value, values.path);
   };
   const handleEditLibrarySubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (editLibId === null) return;
     editForm.setSubmitting(true); editForm.setFailure(null);
-    let result: LibrarySaveResult;
-    try {
-      result = await saveLibrary('PUT', `/api/libraries/${editLibId}`, editForm.values);
-    } catch (error) {
-      if (errorCode(error) === 'relocation_required') { setShowEditModal(false); onRelocation(editLibId, editForm.values.path); showToast(t('relocation.editRedirect')); }
-      else editForm.setFailure(saveFailure(error, t('layout.toast.editLibraryFailed')));
-      return;
-    } finally { editForm.setSubmitting(false); }
-    setShowEditModal(false); await afterSave(result, editForm.values.path);
+    const values = editForm.values;
+    const saved = await saveLibrary('PUT', `/api/libraries/${editLibId}`, values, {
+      onSuccess: () => setShowEditModal(false),
+      onError: (error) => {
+        if (errorCode(error) === 'relocation_required') { setShowEditModal(false); onRelocation(editLibId, values.path); showToast(t('relocation.editRedirect')); }
+        else editForm.setFailure(saveFailure(error, t('layout.toast.editLibraryFailed')));
+      },
+      onSettled: () => editForm.setSubmitting(false),
+    });
+    if (saved.status === 'done') await afterSave(saved.value, values.path);
   };
   return { libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, ...directory };
 }

@@ -6,12 +6,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, BookOpen, CheckCircle2, ExternalLink, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import type { Escalation, EvidenceCandidate, OwnerIdentified, AwaitingSeries, ResearchResult, SeriesIdentification } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useLatestRequest, type Load } from '../../hooks/useLatestRequest';
 import { sourceLabel } from '../../features/identification/sources';
 import { categoryLabel, waitingEscalations } from './labels';
 
@@ -30,7 +30,7 @@ interface PendingSeriesCardProps {
 export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
   const { t, formatDateTime } = useI18n();
   const { showToast } = useToast();
-  // 卡片上的决定与重读各报各的，互不取代；卡片换走或会话结束之后回来的结果一律不画、不提示。
+  // 卡片上的决定（写）与重读（读）各报各的，互不取代；卡片换走或会话结束之后回来的结果一律不画、不提示。
   const request = useLatestRequest();
   const [identification, setIdentification] = useState<SeriesIdentification>(item.identification);
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,10 +58,12 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
       return (await res.json()) as SeriesIdentification;
     }, { onSuccess: setIdentification, onSettled: then });
 
-  const decide = (key: string, write: () => Promise<SeriesIdentification>, success: string) => {
+  // decide 发一个决定，以答复的识别重绘；系列已在别处变化时提示服务端的说明并重读，读完才放开按钮。
+  // settled 在决定落定时调用，不等重读。
+  const decide = (key: string, send: Load<SeriesIdentification>, success: string, settled?: () => void) => {
     setBusy(key);
     let rereading = false;
-    return request.follow(write, {
+    void request.write(send, {
       onSuccess: (next) => {
         setIdentification(next);
         setSelected({});
@@ -80,90 +82,32 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
       },
       onSettled: () => {
         if (!rereading) setBusy(null);
+        settled?.();
       },
     });
   };
 
   const pick = (ids: string[]) =>
-    decide('pick', async () => {
-      const res = await fetch(`${seriesPath}/identify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ candidate_ids: ids }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return ((await res.json()) as OwnerIdentified).identification;
-    }, t('identification.pending.picked'));
+    decide('pick', async (signal) => (await sendJSON<OwnerIdentified>('POST', `${seriesPath}/identify`, { body: { candidate_ids: ids }, signal })).identification, t('identification.pending.picked'));
   const exclude = (id: string) =>
-    decide(`exclude:${id}`, async () => {
-      const res = await fetch(`${seriesPath}/exclusions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ candidate_id: id }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, t('identification.pending.excluded'));
+    decide(`exclude:${id}`, (signal) => sendJSON<SeriesIdentification>('POST', `${seriesPath}/exclusions`, { body: { candidate_id: id }, signal }), t('identification.pending.excluded'));
   const concludeNotFound = () =>
-    decide('not-found', async () => {
-      const res = await fetch(`${seriesPath}/not-found`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, t('identification.pending.notFoundDone')).finally(() =>
+    decide('not-found', (signal) => sendJSON<SeriesIdentification>('POST', `${seriesPath}/not-found`, { signal }), t('identification.pending.notFoundDone'), () =>
       setConfirmingNotFound(false),
     );
   const setOwnerReviewed = () =>
-    decide('owner-review', async () => {
-      const res = await fetch(`${seriesPath}/owner-review`, {
-        method: 'PUT',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, t('identification.pending.ownerReviewed'));
+    decide('owner-review', (signal) => sendJSON<SeriesIdentification>('PUT', `${seriesPath}/owner-review`, { signal }), t('identification.pending.ownerReviewed'));
   const keepIdentification = () =>
-    decide('keep', async () => {
-      const res = await fetch(`${seriesPath}/keep-identification`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, t('identification.pending.kept'));
+    decide('keep', (signal) => sendJSON<SeriesIdentification>('POST', `${seriesPath}/keep-identification`, { signal }), t('identification.pending.kept'));
   const closeNote = (note: Escalation) =>
-    decide(`note:${note.id}`, async () => {
-      const res = await fetch(`${seriesPath}/notes/${note.id}/close`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, t('identification.pending.noteClosed'));
+    decide(`note:${note.id}`, (signal) => sendJSON<SeriesIdentification>('POST', `${seriesPath}/notes/${note.id}/close`, { signal }), t('identification.pending.noteClosed'));
 
-  const research = async () => {
+  const research = () => {
     const term = query.trim();
     if (!term) return;
     setBusy('research');
     let rereading = false;
-    await request.follow(async () => {
-      const res = await fetch(`${seriesPath}/research`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ query: term }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as ResearchResult;
-    }, {
+    void request.write((signal) => sendJSON<ResearchResult>('POST', `${seriesPath}/research`, { body: { query: term }, signal }), {
       onSuccess: (data) => {
         switch (data.status) {
           case 'completed':
@@ -420,7 +364,7 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
                 className="flex flex-col gap-2 sm:flex-row"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void research();
+                  research();
                 }}
               >
                 <input
@@ -451,7 +395,7 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
         tone="warning"
         loading={busy === 'not-found'}
         onClose={() => setConfirmingNotFound(false)}
-        onConfirm={() => void concludeNotFound()}
+        onConfirm={concludeNotFound}
       />
     </article>
   );

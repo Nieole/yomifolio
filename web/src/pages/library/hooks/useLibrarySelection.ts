@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { SeriesListItem } from '../../../api/generated';
+import { sendJSON } from '../../../api/http';
+import type { BulkUpdateSeriesRequest, SeriesListItem } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 
@@ -39,9 +38,8 @@ export function useLibrarySelection({
   onChanged,
   onError,
 }: UseLibrarySelectionParams): UseLibrarySelectionResult {
-  const invalidateLibrary = useLibraryInvalidation();
-  // 批量写完之后，只在页面仍挂着、会话也没换时刷新列表、收起选择与提示；失效广播照发，那是已经提交的事实。
-  const lifetime = useLatestRequest();
+  // 批量写完之后，只在页面仍挂着、会话也没换时刷新列表、收起选择与提示；声明的失效照发，那是已经提交的事实。
+  const writes = useLatestRequest();
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   // 内部以 Set 承载选择态：成员判定 O(1)，大选择集下逐卡判断不再是 O(n²)。selectedSeries 数组按需派生。
   const [selectedSet, setSelectedSet] = useState<Set<number>>(() => new Set());
@@ -94,27 +92,25 @@ export function useLibrarySelection({
   const bulkFavorite = useCallback(
     async (isFav: boolean) => {
       if (selectedSeries.length === 0) return;
-      try {
-        const res = await fetch('/api/series/bulk-update', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-          body: JSON.stringify({ series_ids: selectedSeries, is_favorite: isFav }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        invalidateLibrary({ areas: ['catalog'] });
-        if (!lifetime.isCurrent()) return;
-        clearSelection();
-        onChanged();
-      } catch (err) {
-        console.error('Bulk favorite failed', err);
-        if (lifetime.isCurrent()) onError('home.bulkFavoriteFailed');
-      }
+      await writes.write(
+        (signal) => sendJSON('POST', '/api/series/bulk-update', { body: { series_ids: selectedSeries, is_favorite: isFav } satisfies BulkUpdateSeriesRequest, signal }),
+        {
+          invalidates: { areas: ['catalog'] },
+          onSuccess: () => {
+            clearSelection();
+            onChanged();
+          },
+          onError: (err) => {
+            console.error('Bulk favorite failed', err);
+            onError('home.bulkFavoriteFailed');
+          },
+        },
+      );
     },
-    [selectedSeries, clearSelection, onChanged, onError, lifetime, invalidateLibrary],
+    [selectedSeries, clearSelection, onChanged, onError, writes],
   );
 
-  const { markSeries } = useReadStateMutation(lifetime);
+  const { markSeries } = useReadStateMutation(writes);
   const bulkProgress = useCallback(
     async (isRead: boolean) => {
       if (selectedSeries.length === 0) return;

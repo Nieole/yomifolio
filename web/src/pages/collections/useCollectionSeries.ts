@@ -123,9 +123,11 @@ export function useCollectionSeries(
   }, [applyItems, requestSmartPage, requestManualSeries]);
 
   const refresh = useCallback((c: CollectionView) => {
+    if (c.kind !== 'smart') requestManualSeries(c);
+    // 第一页还没落地就没有已载入的范围（比如刚改完筛选重开）：照打开时那样取第一页。
+    else if (!cursorRef.current) requestSmartPage(c, 0, FALLBACK_PAGE_SIZE);
     // 重取已经载入的这些，但一页不超过服务端的上限；超出的部分之后再「加载更多」。
-    if (c.kind === 'smart') requestSmartPage(c, 0, Math.min(MAX_SMART_PAGE, Math.max(itemsRef.current.length, cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE)), true);
-    else requestManualSeries(c);
+    else requestSmartPage(c, 0, Math.min(MAX_SMART_PAGE, Math.max(itemsRef.current.length, cursorRef.current.pageSize)), true);
   }, [requestSmartPage, requestManualSeries]);
 
   const loadMore = useCallback(() => {

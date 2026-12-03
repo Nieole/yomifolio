@@ -7,7 +7,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../api/http';
 import type { TagUsageView } from '../api/generated';
-import { useBulkSeriesEdit, type SelectionOutcome } from '../features/series-metadata/useBulkSeriesEdit';
+import { useBulkSeriesEdit } from '../features/series-metadata/useBulkSeriesEdit';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Tags, Loader2, X } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
@@ -26,7 +26,6 @@ const STATUS_OPTIONS = ['completed', 'ongoing', 'cancelled', 'hiatus'] as const;
 
 export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onError }: Props) {
   const { t } = useI18n();
-  const editSelection = useBulkSeriesEdit();
   const [allTags, setAllTags] = useState<string[]>([]);
   const [addTags, setAddTags] = useState<string[]>([]);
   const [removeTags, setRemoveTags] = useState<string[]>([]);
@@ -35,8 +34,10 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
   const [status, setStatus] = useState('');
   const [publisher, setPublisher] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // 标签候选随弹窗挂载读取，关掉弹窗就中止；取不到就不给候选。
+  // 标签候选随弹窗挂载读取，关掉弹窗就中止；取不到就不给候选。提交也发在这个实例上：关掉弹窗之后才答复的
+  // 不报成功也不提示，已提交的照样失效目录。
   const tagOptions = useLatestRequest();
+  const editSelection = useBulkSeriesEdit(tagOptions);
 
   useEffect(() => {
     void tagOptions.run(async (signal) => {
@@ -74,30 +75,30 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
   const handleApply = async () => {
     if (!hasChanges) return;
     setSubmitting(true);
-    let outcome: SelectionOutcome;
-    try {
-      outcome = await editSelection({
-        seriesIds,
-        addTags,
-        removeTags,
-        status: status !== '' ? status : undefined,
-        publisher: publisher.trim() !== '' ? publisher.trim() : undefined,
-      });
-    } catch (err) {
-      onError(getApiErrorMessage(err, t('bulkEdit.failed')));
-      return;
-    } finally {
-      setSubmitting(false);
-    }
-    onClose();
-    if (!outcome.committed) return;
-    try {
-      onSuccess(outcome.updated);
-    } catch {
-      onError(t('bulkEdit.savedRefreshFailed'));
-      return;
-    }
-    if (outcome.refreshFailed) onError(t('bulkEdit.savedRefreshFailed'));
+    await editSelection({
+      seriesIds,
+      addTags,
+      removeTags,
+      status: status !== '' ? status : undefined,
+      publisher: publisher.trim() !== '' ? publisher.trim() : undefined,
+    }, {
+      onSuccess: (outcome) => {
+        setSubmitting(false);
+        onClose();
+        if (!outcome.committed) return;
+        try {
+          onSuccess(outcome.updated);
+        } catch {
+          onError(t('bulkEdit.savedRefreshFailed'));
+          return;
+        }
+        if (outcome.refreshFailed) onError(t('bulkEdit.savedRefreshFailed'));
+      },
+      onError: (err) => {
+        setSubmitting(false);
+        onError(getApiErrorMessage(err, t('bulkEdit.failed')));
+      },
+    });
   };
 
   const renderChips = (list: string[], setList: (v: string[]) => void) => (
