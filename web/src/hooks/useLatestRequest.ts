@@ -10,7 +10,7 @@ import { useLibraryInvalidation, useLibraryRefresh, useSessionActive } from '../
 import { refreshScopeKey, type LibraryChange, type LibraryRefreshScopes } from '../session/refreshHits';
 
 /**
- * Load 是一次请求：把 signal 原样交给 fetch。run 与 follow 的 signal 在被取代、invalidate、卸载、换作用域、
+ * Load 是一次请求：把 signal 原样交给 sendJSON。run 与 follow 的 signal 在被取代、invalidate、卸载、换作用域、
  * 会话结束或超过 REQUEST_TIMEOUT_MS 时中止；write 的 signal 只在超时时中止。都不必再自挂 AbortSignal.timeout。
  */
 export type Load<T> = (signal: AbortSignal) => Promise<T>;
@@ -111,11 +111,10 @@ export interface RefreshSubscription {
  * 有效期检查永远开启，没有关闭选项。
  *
  *     const request = useLatestRequest({ refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(); } });
- *     const load = useCallback(() => request.run(async (signal) => {
- *       const res = await fetch(`/api/series/${seriesId}/context`, { signal, headers: localeHeaders() });
- *       await throwIfNotOk(res);
- *       return (await res.json()) as SeriesContextResponse;
- *     }, { onSuccess: setContext, onError: (err) => showToast(getApiErrorMessage(err, t('…')), 'error') }), [request, seriesId]);
+ *     const load = useCallback(() => request.run(
+ *       (signal) => sendJSON<SeriesContextResponse>('GET', `/api/series/${seriesId}/context`, { signal }),
+ *       { onSuccess: setContext, onError: (err) => showToast(getApiErrorMessage(err, t('…')), 'error') },
+ *     ), [request, seriesId]);
  *     useEffect(() => { void load(); }, [load]);
  *
  *     const saved = await request.write((signal) => saveSeries(seriesId, draft, signal), {

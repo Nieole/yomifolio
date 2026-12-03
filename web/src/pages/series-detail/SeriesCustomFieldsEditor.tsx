@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { SeriesCustomFieldsRequest, SeriesCustomFieldView } from '../../api/generated';
 import { Loader2, Plus, Save, X } from 'lucide-react';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -31,11 +31,7 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
       return;
     }
     setLoading(true);
-    void request.run(async (signal) => {
-      const res = await fetch(`/api/series/${seriesId}/custom-fields`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesCustomFieldView[];
-    }, {
+    void request.run((signal) => sendJSON<SeriesCustomFieldView[]>('GET', `/api/series/${seriesId}/custom-fields`, { signal }), {
       onSuccess: setRows,
       onError: () => setRows([]),
       onSettled: () => setLoading(false),

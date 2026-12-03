@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { Loader2, Star } from 'lucide-react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { SeriesReviewInput, SeriesReviewView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -28,11 +28,7 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
     // 用户点保存会把旧内容写到新系列（跨系列串写）。
     setRating(null);
     setReview('');
-    void request.run(async (signal) => {
-      const res = await fetch(`/api/series/${seriesId}/review`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesReviewView;
-    }, {
+    void request.run((signal) => sendJSON<SeriesReviewView>('GET', `/api/series/${seriesId}/review`, { signal }), {
       onSuccess: (data) => {
         setRating(data.rating);
         setReview(data.review);

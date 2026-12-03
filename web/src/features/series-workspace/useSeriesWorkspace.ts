@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type {
   AuthorView,
   BookView,
@@ -96,11 +96,7 @@ export function useSeriesWorkspace({ seriesId }: UseSeriesWorkspaceParams): Seri
       if (!silent) setLoading(true);
       setError(null);
       return request.run(
-        async (signal) => {
-          const res = await fetch(`/api/series/${seriesId}/context`, { headers: localeHeaders(), signal });
-          await throwIfNotOk(res);
-          return (await res.json()) as SeriesContextResponse;
-        },
+        (signal) => sendJSON<SeriesContextResponse>('GET', `/api/series/${seriesId}/context`, { signal }),
         {
           onSuccess: (data) => {
             setSeries(data.series);
