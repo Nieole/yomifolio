@@ -1,7 +1,6 @@
 /**
- * 本文件是前端阅读器总装页面，把书籍数据、图片缓存、阅读偏好、离线缓存和进度同步串成完整阅读体验。
- * 它是分页阅读、条漫阅读、下一卷跳转、书签、快捷键和设置面板的编排层，本身尽量不直接承载底层请求细节。
- * 维护时应关注当前书籍 ID、页面索引、本地缓存 URL 和后端进度写回之间的一致性，避免切书或切模式时串页。
+ * 阅读器页面：阅读会话（useReadingSession）持有这本书，本文件只把它接到渲染层，外加书签、本书离线下载、阅读时长、
+ * 返回与面板这些页面级的事。一次挂载就是一本书，换书是新的页面实例（mm-adr-0021）。
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -14,124 +13,45 @@ import { ReaderProgressTray } from './book-reader/ReaderProgressTray';
 import { ReaderSettingsDrawer } from './book-reader/ReaderSettingsDrawer';
 import { ReaderErrorState, ReaderEyeProtectionOverlay, ReaderLoadingState } from './book-reader/ReaderStateViews';
 import { ReaderTopBar } from './book-reader/ReaderTopBar';
-import { usePageImageCache } from './book-reader/usePageImageCache';
-import { useReaderBookData } from './book-reader/useReaderBookData';
 import { useReaderBookmarks } from './book-reader/useReaderBookmarks';
 import { useReaderImmersive } from './book-reader/useReaderImmersive';
 import { useReaderKeyboardShortcuts } from './book-reader/useReaderKeyboardShortcuts';
 import { useReaderOffline } from '../features/offline/useReaderOffline';
-import { useReaderPageNavigation } from './book-reader/useReaderPageNavigation';
 import { useReaderPointerDrag } from './book-reader/useReaderPointerDrag';
 import { useReaderPreferences } from './book-reader/useReaderPreferences';
-import { useReaderProgressPipeline } from './book-reader/useReaderProgressPipeline';
-import { useReaderProgressIndicator } from './book-reader/useReaderProgressIndicator';
 import { useReaderReadingTime } from './book-reader/useReaderReadingTime';
+import { useReadingSession } from './book-reader/useReadingSession';
 import { computeReaderBack } from './book-reader/readerNavigation';
 import { pageIndexToNumber } from './book-reader/readerPageNavigation';
-import { useReaderSiblings } from './book-reader/useReaderSiblings';
-import { useReaderTargetSize } from './book-reader/useReaderTargetSize';
 import { useI18n } from '../i18n/LocaleProvider';
 
 export default function BookReader() {
     const { t } = useI18n();
-    const { bookId } = useParams();
+    const { bookId = '' } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
     // 进入阅读器时历史栈里是否还有站内来源页。location.key === 'default' 表示这是会话首个路由（深链/新标签直达）。
-    // 用 ref 在首次挂载时定格——阅读器内「自动翻到下一本」用的是 replace（会换 location.key），不应改变此判断。
+    // 在挂载时定格：阅读器内「打开下一本」用的是 replace（会换 location.key），不应改变此判断。
     const hadInAppHistoryRef = useRef(location.key !== 'default');
 
-    // 阅读器偏好是跨书籍保留的用户配置，后续 hook 都会把这些配置转换为图片 URL 参数、布局模式或交互行为。
-    // 新增偏好时需要同时检查设置面板、缓存 key、离线缓存和进度恢复，避免同一页在不同参数下复用旧图。
+    // 阅读器偏好是跨书籍保留的设备配置，整份交给阅读会话与设置抽屉。
     const preferences = useReaderPreferences();
+    const { readMode, readDirection, doublePage, scaleMode, imageFilter, autoCrop, readerImageFormat, readerImageQuality, eyeProtection } = preferences;
     const {
-        readMode, readDirection, doublePage, scaleMode, imageFilter, autoCrop, preloadCount,
-        readerImageFormat, readerImageQuality, eyeProtection, w2xScale, w2xNoise, w2xFormat,
-    } = preferences;
-    const readModeRef = useRef(readMode);
-    const tRef = useRef(t);
+        loading, error, title, volume, seriesId, pageIndex, pageCount, nextBookId, siblings, progress,
+        next, prev, first, last, jumpToPage: jumpSessionToPage, reportVisiblePage, reportRenderedRange,
+        pageImage, pageImageUrl, openBook,
+    } = useReadingSession({ bookId, preferences });
     const webtoonReaderRef = useRef<WebtoonReaderHandle>(null);
 
-    useEffect(() => {
-        readModeRef.current = readMode;
-    }, [readMode]);
-
-    useEffect(() => {
-        tRef.current = t;
-    }, [t]);
-
-    useEffect(() => {
-        currentBookIdRef.current = bookId ?? null;
-    }, [bookId]);
-
-    // 页面级 UI 状态只描述当前阅读会话，不直接写入后端；真正需要持久化的偏好和阅读进度分别交给专用 hook 处理。
-    // 这样切换书籍时可以精确重置页码和浮层，同时保留用户长期偏好的阅读模式。
     const [showSettings, setShowSettings] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
-    const [currentPageIndex, setCurrentPageIndex] = useState(0);
-    // 底部进度条本地状态，用于解耦拖拽 UI 与核心渲染
+    // 滑块与悬停是渲染层的事：拖动时先只动滑块，松手才跳页。
     const [sliderValue, setSliderValue] = useState(1);
     const [hoverPage, setHoverPage] = useState<number | null>(null);
     const [hoverX, setHoverX] = useState(0);
-    const currentBookIdRef = useRef<string | null>(bookId ?? null);
-    // 重采样滤镜是缩放的插值核：不把显示尺寸下发给服务端，六个滤镜就都是空操作。
-    // 档位化 + 防抖收在这个 hook 里，阅读器只拿结果。
-    const readerTarget = useReaderTargetSize({ readMode, scaleMode, doublePage });
-    // 图片缓存 hook 负责把同一本书、同一套图像参数下的 Object URL 生命周期管住；缓存本身是阅读器级的，
-    // 切书时留给下一个实例，离开阅读器才清空（readerBookCaches）。
-    // 阅读器只声明“当前窗口需要哪些页”，释放策略由 hook 统一处理，防止长时间阅读后浏览器内存持续增长。
-    const {
-        cachedPageImageUrls,
-        setCachedPageImageUrls,
-        getBookCache,
-        getImageUrlForBook,
-        getImageUrl,
-        cachedImageUrlsForBook,
-        retainBookCaches,
-        releasePageImagesOutsideWindow,
-        ensurePageImageLoaded,
-        isPagedImageReady,
-    } = usePageImageCache({
-        bookId,
-        imageFilter,
-        w2xScale,
-        w2xNoise,
-        w2xFormat,
-        autoCrop,
-        readerImageFormat,
-        readerImageQuality,
-        targetWidth: readerTarget.width,
-        targetHeight: readerTarget.height,
-    });
-    // 书籍数据 hook 是后端阅读接口的入口：先拿页清单和书籍信息，再根据当前书籍身份更新系列跳转、下一卷和标题。
-    // currentBookIdRef 用于丢弃过期请求结果，解决快速切书时旧请求覆盖新页面的问题。
-    const {
-        pages,
-        activePages,
-        loading,
-        loadError,
-        bookTitle,
-        bookVolume,
-        nextBookId,
-        pagesBelongToCurrentBook,
-        readerLoading,
-        pagesBookIdRef,
-        seriesIdRef,
-        nextBookIdRef,
-        fetchPagesForBook,
-        fetchBookInfoForBook,
-    } = useReaderBookData({
-        bookId,
-        currentBookIdRef,
-        tRef,
-        getBookCache,
-        setCachedPageImageUrls,
-        cachedImageUrlsForBook,
-        retainBookCaches,
-        setCurrentPageIndex,
-        setSliderValue,
-    });
-    const currentPageNumber = pageIndexToNumber(currentPageIndex);
+    const currentPageNumber = pageIndexToNumber(pageIndex);
+
     const {
         bookmarks,
         bookmarkNote,
@@ -140,42 +60,26 @@ export default function BookReader() {
         currentBookmark,
         saveBookmark: handleSaveBookmark,
         deleteBookmark: handleDeleteBookmark,
-    } = useReaderBookmarks({
-        bookId,
-        currentBookIdRef,
-        activePageCount: activePages.length,
-        currentPageNumber,
-    });
+    } = useReaderBookmarks({ bookId, pageCount, currentPageNumber });
     const {
-        isOnline,
         offlineSupported,
         offlineStatus,
         offlineCaching,
         offlineDeleting,
         offlineCachedPages,
-        offlineQueuedPage,
         offlineCacheError,
-        queueProgress: queueOfflineReaderProgress,
         cacheBookOffline: handleCacheBookOffline,
         deleteBookOffline: handleDeleteOfflineBook,
     } = useReaderOffline({
         bookId,
-        bookTitle,
-        pages: activePages,
+        bookTitle: title,
+        pageCount,
+        pageImageUrl,
         imageFilter,
         autoCrop,
         readerImageFormat,
         readerImageQuality,
-        getImageUrlForBook,
         t,
-    });
-    const progressIndicator = useReaderProgressIndicator({
-        bookId,
-        pagesBookIdRef,
-        loading,
-        isOnline,
-        offlineQueuedPage,
-        queueOfflineReaderProgress,
     });
     // 统计每本书的活跃阅读时长（第 6 项）。仅登录用户会真正落库（后端按 currentUserID 判定）。
     useReaderReadingTime({ bookId });
@@ -190,8 +94,8 @@ export default function BookReader() {
 
     const handleBackToSeries = useCallback(() => {
         const action = computeReaderBack({
-            seriesId: seriesIdRef.current,
-            bookVolume,
+            seriesId,
+            bookVolume: volume,
             hasInAppHistory: hadInAppHistoryRef.current,
         });
         if (action.kind === 'history') {
@@ -203,100 +107,43 @@ export default function BookReader() {
         } else {
             navigate('/', { replace: true });
         }
-    // seriesIdRef.current 在加载书本信息时被命令式赋值，无需进入依赖数组
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [bookVolume, navigate]);
-    const handleOpenBook = useCallback((targetBookId: number) => {
-        navigate(`/reader/${targetBookId}`, { replace: true });
-    }, [navigate]);
+    }, [navigate, seriesId, volume]);
     const toggleHelp = useCallback(() => {
         setShowHelp((value) => !value);
     }, []);
-    // 条漫模式按可见区间动态保留前后缓冲页，业务目标是在滚动阅读时保持连续，同时及时释放已经远离视口的图片。
-    const handleWebtoonRenderRangeChange = useCallback((startIndex: number, endIndex: number) => {
-        if (!bookId || readModeRef.current !== 'webtoon') return;
-        const keepStart = Math.max(0, startIndex - Math.max(2, preloadCount));
-        const keepEnd = Math.min(activePages.length - 1, endIndex + Math.max(2, preloadCount));
-        const keepPages: number[] = [];
-        for (let index = keepStart; index <= keepEnd; index += 1) {
-            const page = activePages[index];
-            if (page) {
-                keepPages.push(page.number);
-            }
-        }
-        releasePageImagesOutsideWindow(bookId, keepPages);
-    }, [activePages, bookId, preloadCount, releasePageImagesOutsideWindow]);
+    // 条漫按下标滚动，跳页后要让它滚到那一页。
+    const jumpToPage = useCallback((pageNumber: number) => {
+        const index = jumpSessionToPage(pageNumber);
+        if (readMode !== 'paged') webtoonReaderRef.current?.scrollToIndex(index);
+    }, [jumpSessionToPage, readMode]);
     const handleWebtoonRenderedImageCountChange = useCallback((count: number) => {
         if (typeof window === 'undefined') return;
         window.dispatchEvent(new CustomEvent('manga-reader:webtoon-dom-images', {
             detail: {
                 bookId,
                 count,
-                pageCount: activePages.length,
+                pageCount,
             },
         }));
-    }, [activePages.length, bookId]);
+    }, [bookId, pageCount]);
 
-    useReaderProgressPipeline({
-        bookId,
-        loading,
-        pages,
-        pagesBelongToCurrentBook,
-        currentPageIndex,
-        readMode,
-        doublePage,
-        preloadCount,
-        nextBookId,
-        pagesBookIdRef,
-        getBookCache,
-        getImageUrlForBook,
-        ensurePageImageLoaded,
-        fetchPagesForBook,
-        fetchBookInfoForBook,
-        retainBookCaches,
-        updateProgress: progressIndicator.updateProgress,
-    });
-
-    const {
-        jumpToPage,
-        handleNext,
-        handlePrev,
-        firstPage,
-        lastPage,
-    } = useReaderPageNavigation({
-        activePages,
-        doublePage,
-        readModeRef,
-        nextBookIdRef,
-        setCurrentPageIndex,
-        setSliderValue,
-        onScrollToWebtoonIndex: (index) => webtoonReaderRef.current?.scrollToIndex(index),
-        onOpenBook: handleOpenBook,
-    });
-
-    const siblings = useReaderSiblings({
-        bookId,
-        seriesIdRef,
-        bookVolume,
-        loading,
-    });
     const immersive = useReaderImmersive({
         forcedVisible: showSettings || showHelp,
     });
 
-    // 同步 sliderValue 与全局状态（当通过按钮翻页时）
+    // 滑块跟着当前页走（翻页、跳页、条漫滚动都会换当前页）。
     useEffect(() => {
-        setSliderValue(pageIndexToNumber(currentPageIndex));
-    }, [currentPageIndex]);
+        setSliderValue(pageIndexToNumber(pageIndex));
+    }, [pageIndex]);
 
     useReaderKeyboardShortcuts({
         readMode,
         readDirection,
-        activePageCount: activePages.length,
-        onNext: handleNext,
-        onPrev: handlePrev,
-        onFirstPage: firstPage,
-        onLastPage: lastPage,
+        activePageCount: pageCount,
+        onNext: next,
+        onPrev: prev,
+        onFirstPage: first,
+        onLastPage: last,
         onToggleHelp: toggleHelp,
         onSaveBookmark: handleSaveBookmark,
     });
@@ -305,12 +152,12 @@ export default function BookReader() {
         <div className="absolute inset-0 bg-komgaDark flex flex-col z-50 overflow-hidden">
             <div className="flex-1 w-full relative overflow-hidden ReaderScrollContainer">
                 {eyeProtection && <ReaderEyeProtectionOverlay />}
-                {readerLoading ? (
+                {loading ? (
                     <ReaderLoadingState />
-                ) : loadError ? (
+                ) : error ? (
                     <ReaderErrorState
                         t={t}
-                        message={loadError}
+                        message={error}
                         onRetry={() => window.location.reload()}
                         onBackToSeries={handleBackToSeries}
                     />
@@ -318,36 +165,34 @@ export default function BookReader() {
                     <WebtoonReader
                         ref={webtoonReaderRef}
                         t={t}
-                        bookId={bookId}
-                        pages={activePages}
-                        currentPageIndex={currentPageIndex}
-                        cachedPageImageUrls={cachedPageImageUrls}
+                        pageCount={pageCount}
+                        currentPageIndex={pageIndex}
+                        pageImage={pageImage}
+                        pageImageUrl={pageImageUrl}
                         imageFilter={imageFilter}
                         scaleMode={scaleMode}
                         doublePage={doublePage}
                         nextBookId={nextBookId}
                         nextBookLabel={siblings.next?.title ?? null}
-                        getImageUrl={getImageUrl}
-                        onVisiblePageChange={setCurrentPageIndex}
-                        onRenderRangeChange={handleWebtoonRenderRangeChange}
+                        onVisiblePageChange={reportVisiblePage}
+                        onRenderRangeChange={reportRenderedRange}
                         onRenderedImageCountChange={handleWebtoonRenderedImageCountChange}
-                        onOpenNextBook={handleOpenBook}
+                        onOpenNextBook={openBook}
                         onCenterTap={immersive.toggle}
                     />
                 ) : (
                     <PagedReader
-                        pages={activePages}
-                        currentPageIndex={currentPageIndex}
+                        pageCount={pageCount}
+                        currentPageIndex={pageIndex}
                         doublePage={doublePage}
                         readDirection={readDirection}
                         scaleMode={scaleMode}
                         imageFilter={imageFilter}
                         isDragging={isDragging}
                         containerRef={containerRef}
-                        cachedPageImageUrls={cachedPageImageUrls}
-                        isPagedImageReady={isPagedImageReady}
-                        onPrev={handlePrev}
-                        onNext={handleNext}
+                        pageImage={pageImage}
+                        onPrev={prev}
+                        onNext={next}
                         onCenterTap={immersive.toggle}
                         onMouseDown={handleMouseDown}
                         onMouseLeave={handleMouseLeave}
@@ -362,18 +207,18 @@ export default function BookReader() {
                         <>
                             <ReaderTopBar
                                 t={t}
-                                bookTitle={bookTitle}
-                                bookVolume={bookVolume}
+                                bookTitle={title}
+                                bookVolume={volume}
                                 isBookmarked={Boolean(currentBookmark)}
                                 savingBookmark={savingBookmark}
                                 loading={loading}
                                 showHelp={showHelp}
                                 showSettings={showSettings}
-                                progressStatus={progressIndicator.status}
+                                progressStatus={progress.status}
                                 allInVolume={siblings.allInVolume}
-                                currentBookId={bookId ? Number(bookId) : null}
+                                currentBookId={Number(bookId)}
                                 currentPageNumber={currentPageNumber}
-                                onOpenBook={handleOpenBook}
+                                onOpenBook={openBook}
                                 onBack={handleBackToSeries}
                                 onSaveBookmark={handleSaveBookmark}
                                 onToggleHelp={toggleHelp}
@@ -386,16 +231,16 @@ export default function BookReader() {
                                 <ReaderSettingsDrawer
                                     t={t}
                                     preferences={preferences}
-                                    isOnline={isOnline}
+                                    isOnline={progress.online}
                                     offlineSupported={offlineSupported}
                                     offlineStatus={offlineStatus}
                                     offlineCaching={offlineCaching}
                                     offlineDeleting={offlineDeleting}
                                     offlineCachedPages={offlineCachedPages}
-                                    activePageCount={activePages.length}
-                                    offlineQueuedPage={offlineQueuedPage}
+                                    activePageCount={pageCount}
+                                    offlineQueuedPage={progress.queuedPage}
                                     offlineCacheError={offlineCacheError}
-                                    readerLoading={readerLoading}
+                                    readerLoading={loading}
                                     onCacheBook={handleCacheBookOffline}
                                     onDeleteOfflineBook={handleDeleteOfflineBook}
                                     bookmarks={bookmarks}
@@ -416,8 +261,8 @@ export default function BookReader() {
                         <ReaderProgressTray
                             t={t}
                             readDirection={readDirection}
-                            currentPageIndex={currentPageIndex}
-                            pageCount={activePages.length}
+                            currentPageIndex={pageIndex}
+                            pageCount={pageCount}
                             sliderValue={sliderValue}
                             hoverPage={hoverPage}
                             hoverX={hoverX}
@@ -427,7 +272,7 @@ export default function BookReader() {
                             onHoverPageChange={setHoverPage}
                             onHoverXChange={setHoverX}
                             onCommitPage={jumpToPage}
-                            onOpenBook={handleOpenBook}
+                            onOpenBook={openBook}
                         />
                     }
                 />

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, Bookmark, CircleHelp, Download, Ellipsis, ImagePlus, ListOrdered, Loader2, Settings } from 'lucide-react';
-import type { ProgressSyncStatus } from './useReaderProgressIndicator';
+import type { ProgressSyncStatus } from './useReadingProgress';
 import type { VolumeBookEntry } from './useReaderSiblings';
 import { downloadBookFile } from '../../utils/download';
 import { setBookCoverFromPage } from '../../utils/cover';

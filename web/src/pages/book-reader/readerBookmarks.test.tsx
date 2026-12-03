@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { useRef } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import { readingBookmark } from '../../test/fixtures';
@@ -19,8 +18,7 @@ const t = (key: string) => key;
 const LIST_TEXT_ONLY = { ignore: 'script, style, textarea' };
 
 function ReaderBookmarks({ bookId = '1' }: { bookId?: string }) {
-  const currentBookIdRef = useRef<string | null>(bookId);
-  const state = useReaderBookmarks({ bookId, currentBookIdRef, activePageCount: 12, currentPageNumber: 5 });
+  const state = useReaderBookmarks({ bookId, pageCount: 12, currentPageNumber: 5 });
   return <BookmarkPanel t={t} {...state} loading={false} currentPageNumber={5}
     onBookmarkNoteChange={state.setBookmarkNote} onSaveBookmark={state.saveBookmark}
     onDeleteBookmark={state.deleteBookmark} onJumpToPage={() => {}} />;
@@ -61,42 +59,12 @@ it('shows an empty list and creates a bookmark with the returned identity', asyn
   await waitFor(() => expect(stub.requests('DELETE', SAVED_BOOKMARK)).toHaveLength(1));
 });
 
-it('ignores an old save after leaving a book and returning to the same book', async () => {
-  const save = Promise.withResolvers<typeof saved>();
-  const stub = fetchStub()
-    .on('GET', /^\/api\/books\/[12]\/bookmarks$/, [])
-    .on('POST', BOOKMARKS, () => save.promise);
-  const reader = renderHook(({ bookId }) => {
-    const currentBookIdRef = useRef<string | null>(bookId);
-    currentBookIdRef.current = bookId;
-    return useReaderBookmarks({ bookId, currentBookIdRef, activePageCount: 12, currentPageNumber: 5 });
-  }, { initialProps: { bookId: '1' } });
-  await act(async () => {});
-  const oldSave = reader.result.current.saveBookmark;
-  const oldDelete = reader.result.current.deleteBookmark;
-  act(() => oldSave());
-  reader.rerender({ bookId: '2' });
-  act(() => { oldSave(); oldDelete(saved); });
-  expect(stub.requests('POST', /bookmarks$/)).toHaveLength(1);
-  expect(stub.requests('DELETE', /./)).toHaveLength(0);
-  reader.rerender({ bookId: '1' });
-  await act(async () => { save.resolve(saved); });
-  expect(reader.result.current.bookmarks).toEqual([]);
-});
-
-it('aborts the previous book bookmark read when the reader switches books', async () => {
-  const stub = fetchStub()
-    .on('GET', BOOKMARKS, () => new Promise(() => {}))
-    .on('GET', '/api/books/2/bookmarks', [readingBookmark(42, 5, { book_id: 2, note: 'second book note' })]);
-  const reader = renderHook(({ bookId }) => {
-    const currentBookIdRef = useRef<string | null>(bookId);
-    currentBookIdRef.current = bookId;
-    return useReaderBookmarks({ bookId, currentBookIdRef, activePageCount: 12, currentPageNumber: 5 });
-  }, { initialProps: { bookId: '1' } });
+it('aborts the bookmark read when the reader leaves the book', async () => {
+  const stub = fetchStub().on('GET', BOOKMARKS, () => new Promise(() => {}));
+  const reader = renderHook(() => useReaderBookmarks({ bookId: '1', pageCount: 12, currentPageNumber: 5 }));
   await waitFor(() => expect(stub.requests('GET', BOOKMARKS)).toHaveLength(1));
 
-  reader.rerender({ bookId: '2' });
+  reader.unmount();
 
-  await waitFor(() => expect(reader.result.current.bookmarks.map((item) => item.note)).toEqual(['second book note']));
   expect(stub.requests('GET', BOOKMARKS)[0].signal?.aborted).toBe(true);
 });

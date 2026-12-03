@@ -1,42 +1,38 @@
 import { describe, expect, it } from 'vitest'
-import { getPagedImages, getScaleClasses, getFilterStyle } from './helpers'
-import type { ImageFilter, Page } from './types'
+import { pagedSpread, getScaleClasses, getFilterStyle } from './helpers'
+import type { ImageFilter } from './types'
 
-const page = (n: number): Page => ({ number: n })
-
-describe('getPagedImages', () => {
-  const pages = [page(1), page(2), page(3), page(4)]
-
+describe('pagedSpread', () => {
   it('returns empty when there are no pages', () => {
-    expect(getPagedImages([], 0, true, 'ltr')).toEqual([])
+    expect(pagedSpread(0, 0, true, 'ltr')).toEqual([])
   })
 
   it('single-page mode returns only the current page', () => {
-    expect(getPagedImages(pages, 1, false, 'ltr')).toEqual([page(2)])
+    expect(pagedSpread(4, 1, false, 'ltr')).toEqual([1])
   })
 
   it('double-page ltr returns [current, next] in left-to-right order', () => {
-    expect(getPagedImages(pages, 0, true, 'ltr')).toEqual([page(1), page(2)])
+    expect(pagedSpread(4, 0, true, 'ltr')).toEqual([0, 1])
   })
 
   it('double-page rtl swaps to [next, current] for right-to-left order', () => {
-    expect(getPagedImages(pages, 0, true, 'rtl')).toEqual([page(2), page(1)])
+    expect(pagedSpread(4, 0, true, 'rtl')).toEqual([1, 0])
   })
 
   it('double-page on the last page returns only the current page (no partner)', () => {
-    expect(getPagedImages(pages, 3, true, 'ltr')).toEqual([page(4)])
+    expect(pagedSpread(4, 3, true, 'ltr')).toEqual([3])
   })
 
   it('double-page rtl on the last page still returns only the current page', () => {
-    expect(getPagedImages(pages, 3, true, 'rtl')).toEqual([page(4)])
+    expect(pagedSpread(4, 3, true, 'rtl')).toEqual([3])
   })
 
   it('double-page rtl in the middle swaps the pair order', () => {
-    expect(getPagedImages(pages, 2, true, 'rtl')).toEqual([page(4), page(3)])
+    expect(pagedSpread(4, 2, true, 'rtl')).toEqual([3, 2])
   })
 
   it('single-page mode returns the last page unchanged', () => {
-    expect(getPagedImages(pages, 3, false, 'rtl')).toEqual([page(4)])
+    expect(pagedSpread(4, 3, false, 'rtl')).toEqual([3])
   })
 })
 
