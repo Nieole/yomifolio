@@ -257,6 +257,9 @@ jobs:
           ref: ${{ inputs.ref || '' }}
       - name: Check documentation style
         run: ./scripts/check-doc-style.sh
+      - name: Check third-party notice snapshot
+        # Dependency files select this job, so a dependency bump without refreshed notices fails here.
+        run: python3 scripts/check-license-notices.py
 
   workflows:
     name: Workflows / regression tests and actionlint
@@ -274,9 +277,7 @@ jobs:
           go-version: "1.27.4"
           cache: true
       - name: Test CI selection and workflow contracts
-        run: |
-          python3 scripts/check-license-notices.py
-          python3 -B -m unittest discover -s scripts -p '*_test.py' -v
+        run: python3 -B -m unittest discover -s scripts -p '*_test.py' -v
       - name: Check workflow syntax
         env:
           GOTOOLCHAIN: auto
