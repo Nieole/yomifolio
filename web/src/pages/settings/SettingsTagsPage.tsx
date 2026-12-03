@@ -6,15 +6,19 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import { Check, GitMerge, Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
 import type { TagMergeRequest, TagRenameRequest, TagUsageView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import type { LibraryChange } from '../../session/refreshHits';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SettingsPageIntro, sectionClassName, inputClassName } from './shared';
 import { isImeComposing } from '../../utils/keyboard';
+
+// 标签改名、合并与删除改的是许多系列的标签，即整个目录。
+const TAGS_CHANGED = { areas: ['catalog'] } as const satisfies LibraryChange;
 
 export function SettingsTagsPage() {
   const { t } = useI18n();
@@ -29,9 +33,8 @@ export function SettingsTagsPage() {
   const [deleteTarget, setDeleteTarget] = useState<TagUsageView | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  // 列表只认最新一次读取；改名、合并、删除只 follow，离开页面之后迟到的结果不提示。写请求不接 follow 的 signal。
+  // 列表只认最新一次读取；改名、合并、删除是同一实例上的写，离开页面之后迟到的结果不提示。
   const list = useLatestRequest();
-  const writes = useLatestRequest();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -66,15 +69,8 @@ export function SettingsTagsPage() {
       return;
     }
     setBusyId(tag.id);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/tags/${tag.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ name } satisfies TagRenameRequest),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    void list.write((signal) => sendJSON('PATCH', `/api/tags/${tag.id}`, { body: { name } satisfies TagRenameRequest, signal }), {
+      invalidates: TAGS_CHANGED,
       onSuccess: () => {
         showToast(t('settingsTags.renamed'), 'success');
         setEditingId(null);
@@ -92,15 +88,8 @@ export function SettingsTagsPage() {
       return;
     }
     setBusyId(tag.id);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/tags/${tag.id}/merge`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ target_id: target.id } satisfies TagMergeRequest),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    void list.write((signal) => sendJSON('POST', `/api/tags/${tag.id}/merge`, { body: { target_id: target.id } satisfies TagMergeRequest, signal }), {
+      invalidates: TAGS_CHANGED,
       onSuccess: () => {
         showToast(t('settingsTags.merged', { source: tag.name, target: target.name }), 'success');
         setMergingId(null);
@@ -116,14 +105,8 @@ export function SettingsTagsPage() {
     if (!deleteTarget) return;
     const target = deleteTarget;
     setBusyId(target.id);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/tags/${target.id}`, {
-        method: 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    void list.write((signal) => sendJSON('DELETE', `/api/tags/${target.id}`, { signal }), {
+      invalidates: TAGS_CHANGED,
       onSuccess: () => {
         showToast(t('settingsTags.deleted'), 'success');
         setDeleteTarget(null);

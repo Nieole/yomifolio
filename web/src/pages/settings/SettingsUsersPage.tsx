@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, ShieldCheck, Trash2, UserPlus, KeyRound } from 'lucide-react';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -32,9 +32,8 @@ export function SettingsUsersPage() {
   const [resetPassword, setResetPassword] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  // 列表只认最新一次读取；各项写操作只 follow，离开页面之后迟到的结果不提示。写请求不接 follow 的 signal。
+  // 列表只认最新一次读取；各项写操作是同一实例上的写，离开页面或换了用户之后迟到的结果不提示。
   const list = useLatestRequest();
-  const writes = useLatestRequest();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -58,7 +57,7 @@ export function SettingsUsersPage() {
   // 改的是自己的账户时，重新读一遍登录态；读不到单独提示，写入本身已经成功。
   const refreshOwnAccount = (id: number) => {
     if (currentUser?.id !== id) return;
-    void writes.follow(() => refreshAuth(), {
+    void list.follow(() => refreshAuth(), {
       onError: () => showToast(t('settingsUsers.refreshAfterSaveFailed'), 'error'),
     });
   };
@@ -68,21 +67,15 @@ export function SettingsUsersPage() {
     if (creating) return;
     if (!form.username.trim() || form.password.length < 8) return;
     setCreating(true);
-    void writes.follow(async () => {
-      const res = await fetch('/api/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({
-          username: form.username,
-          password: form.password,
-          display_name: form.display_name.trim(),
-          role: form.role,
-        } satisfies AccountCreateRequest),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as UserRow;
-    }, {
+    void list.write((signal) => sendJSON<UserRow>('POST', '/api/users', {
+      body: {
+        username: form.username,
+        password: form.password,
+        display_name: form.display_name.trim(),
+        role: form.role,
+      } satisfies AccountCreateRequest,
+      signal,
+    }), {
       onSuccess: (data) => {
         showToast(t('settingsUsers.created'), 'success');
         setForm({ username: '', password: '', display_name: '', role: 'regular' });
@@ -96,16 +89,10 @@ export function SettingsUsersPage() {
   const changeRole = (u: UserRow, role: UserRole) => {
     if (u.role === role) return;
     setBusyId(u.id);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/users/${u.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ display_name: u.display_name, role } satisfies AccountUpdateRequest),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as UserRow;
-    }, {
+    void list.write((signal) => sendJSON<UserRow>('PATCH', `/api/users/${u.id}`, {
+      body: { display_name: u.display_name, role } satisfies AccountUpdateRequest,
+      signal,
+    }), {
       onSuccess: (data) => {
         setUsers((current) => current.map((item) => item.id === data.id ? data : item));
         refreshOwnAccount(data.id);
@@ -118,16 +105,10 @@ export function SettingsUsersPage() {
   const submitReset = () => {
     if (!resetTarget || resetPassword.length < 8) return;
     setBusyId(resetTarget.id);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/users/${resetTarget.id}/password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ password: resetPassword } satisfies PasswordResetRequest),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as PasswordReset;
-    }, {
+    void list.write((signal) => sendJSON<PasswordReset>('POST', `/api/users/${resetTarget.id}/password`, {
+      body: { password: resetPassword } satisfies PasswordResetRequest,
+      signal,
+    }), {
       onSuccess: (data) => {
         setUsers((current) => current.map((item) => item.id === data.user.id ? data.user : item));
         showToast(t('settingsUsers.resetSuccess'), 'success');
@@ -144,14 +125,7 @@ export function SettingsUsersPage() {
     if (!deleteTarget) return;
     const target = deleteTarget;
     setBusyId(target.id);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/users/${target.id}`, {
-        method: 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    void list.write((signal) => sendJSON('DELETE', `/api/users/${target.id}`, { signal }), {
       onSuccess: () => {
         showToast(t('settingsUsers.deleted'), 'success');
         setDeleteTarget(null);

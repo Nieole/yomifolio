@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { localeHeaders, query, sendJSON, throwIfNotOk, type QueryValue } from '../../api/http';
 import type { RunEventsResponse, RunSamplesResponse, RunLive, RunSnapshot, TaskSummary } from '../../api/generated';
 import type { TaskAction, TaskCenterFilters, TaskRunHistory, RunDetailView } from './types';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -22,12 +22,11 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   const [history, setHistory] = useState<TaskRunHistory | undefined>(undefined);
   const [detail, setDetail] = useState<RunDetailView | undefined>(undefined);
   const [bulkPauseBusy, setBulkPauseBusy] = useState(false);
-  // 四份投影各自最新者胜；控制动作只 follow，彼此不取代，卸载或会话结束后迟到的结果不再提示、也不再重取。
+  // 四份投影各自最新者胜；控制动作经 tasksRequest 的 write 发出，不取代任何读，卸载或会话结束后迟到的结果既不提示也不重取。
   const liveRequest = useLatestRequest();
   const tasksRequest = useLatestRequest();
   const historyRequest = useLatestRequest();
   const detailRequest = useLatestRequest();
-  const actionRequest = useLatestRequest();
 
   const buildTaskQuery = useCallback(() => query({
     limit: 50,
@@ -180,24 +179,15 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     return () => window.clearInterval(poll);
   }, [fetchLive, fetchTasks]);
 
-  // control 发一次控制写请求并提示结果，成功时返回 true，调用方据此重取。写请求不接 follow 的 signal：
-  // 已经发出的控制不因离开页面半路断开；离开之后迟到的结果既不提示，也不再重取。
-  const control = (url: string, method: 'POST' | 'DELETE', successKey: string | undefined, failureKey: string) =>
-    actionRequest.follow(async () => {
-      const res = await fetch(url, {
-        method,
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return true;
-    }, {
+  // control 发一次控制写请求并提示结果，成功时返回 true，调用方据此重取；离开之后迟到的结果既不提示也不重取。
+  const control = (path: string, method: 'POST' | 'DELETE', successKey: string | undefined, failureKey: string, params?: Record<string, QueryValue>) =>
+    tasksRequest.write((signal) => sendJSON(method, path, { query: params, signal }), {
       onSuccess: () => { if (successKey) showToast(t(successKey)); },
       onError: (error) => {
         console.error(error);
         showToast(t(failureKey), 'error');
       },
-    }).then((outcome) => outcome.status === 'landed');
+    }).then((outcome) => outcome.status === 'done');
 
   // 三个控制动作作用在**运行**上，按运行 id 寻址；重试作用在**任务**上，按**任务 id** 寻址。
   // 同一个任务此刻可以有两条仍会变化的运行（一条在跑、一条排队），按任务发控制请求就答不出
@@ -241,12 +231,12 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   const clearTasks = async (status?: 'completed' | 'failed', useCurrentFilters = false) => {
     // 只有按当前筛选清理时才带上筛选；「全部」不算筛选。
     const current = (value: string) => (useCurrentFilters && value !== 'ALL' ? value : undefined);
-    const done = await control(`/api/system/tasks${query({
+    const done = await control('/api/system/tasks', 'DELETE', undefined, 'organize.toast.actionFailed', {
       status: status ?? current(runStatusFilter),
       type: current(taskTypeFilter),
       scope: current(taskScopeFilter),
       scope_id: (useCurrentFilters && appliedTaskScopeId.trim()) || undefined,
-    })}`, 'DELETE', undefined, 'organize.toast.actionFailed');
+    });
     if (done) await Promise.all([fetchTasks(), fetchLive()]);
   };
 

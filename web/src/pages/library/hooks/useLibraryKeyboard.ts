@@ -4,7 +4,6 @@ import { isAnyModalOpen } from '../../../components/ui/openModals';
 import { isImeComposing } from '../../../utils/keyboard';
 
 interface UseLibraryKeyboardParams {
-  enabled: boolean;
   onFocusSearch: () => void;
   onJumpFirst: () => void;
   onJumpLast: () => void;
@@ -21,7 +20,6 @@ interface UseLibraryKeyboardParams {
  *   Escape → 退出选择模式 / 关闭抽屉
  */
 export function useLibraryKeyboard({
-  enabled,
   onFocusSearch,
   onJumpFirst,
   onJumpLast,
@@ -29,7 +27,6 @@ export function useLibraryKeyboard({
   onEscape,
 }: UseLibraryKeyboardParams) {
   useEffect(() => {
-    if (!enabled) return;
     const handler = (event: KeyboardEvent) => {
       // 组字中的按键归输入法：在搜索框里组字时按的 Esc 只取消候选，不关抽屉、不清多选。
       if (isImeComposing(event)) return;
@@ -70,7 +67,7 @@ export function useLibraryKeyboard({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [enabled, onFocusSearch, onJumpFirst, onJumpLast, onToggleSelection, onEscape]);
+  }, [onFocusSearch, onJumpFirst, onJumpLast, onToggleSelection, onEscape]);
 }
 
 function isEditable(el: HTMLElement) {

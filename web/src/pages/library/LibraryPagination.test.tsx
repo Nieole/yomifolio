@@ -22,13 +22,9 @@ function renderPagination() {
         totalSeries={300}
         page={1}
         pageSize={30}
-        pageCursorMap={{}}
-        supportsCursor={false}
-        lastLoadedPage={1}
         onChangePageSize={vi.fn()}
         onChangePage={onChangePage}
         onTogglePaginationMode={vi.fn()}
-        onResetCursor={vi.fn()}
       />
     </LocaleProvider>,
   );

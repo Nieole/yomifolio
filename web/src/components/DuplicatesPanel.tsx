@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../api/http';
 import { Copy, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import type { BookRemoval, BookRemovalRequest, DuplicateGroup, DuplicateGroups } from '../api/generated';
 import { useLatestRequest } from '../hooks/useLatestRequest';
@@ -30,9 +30,8 @@ export function DuplicatesPanel() {
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
 
-  // 分组只认最新一次读取；移除只 follow，离开面板之后迟到的结果不提示。写请求不接 follow 的 signal。
+  // 分组只认最新一次读取；离开面板之后迟到的读与移除都不提示，已经发出的移除照常走完。
   const list = useLatestRequest();
-  const writes = useLatestRequest();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -63,16 +62,10 @@ export function DuplicatesPanel() {
   const doRemove = () => {
     setConfirming(false);
     setRemoving(true);
-    void writes.follow(async () => {
-      const res = await fetch('/api/books/remove', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ book_ids: [...selected], move_to_trash: moveToTrash } satisfies BookRemovalRequest),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as BookRemoval;
-    }, {
+    void list.write((signal) => sendJSON<BookRemoval>('POST', '/api/books/remove', {
+      body: { book_ids: [...selected], move_to_trash: moveToTrash } satisfies BookRemovalRequest,
+      signal,
+    }), {
       onSuccess: (outcome) => {
         showToast(t('dedup.removed', { count: outcome.removed }), outcome.failed ? 'error' : 'success');
         setSelected(new Set());

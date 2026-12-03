@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { LibraryFilterBar } from './LibraryFilterBar';
-import { EMPTY_ADVANCED_FILTERS } from './hooks/libraryFilterParams';
+import { EMPTY_ADVANCED_FILTERS } from './hooks/libraryQuery';
 
 function renderBar(props: { activeIdentification: string | null; showIdentification: boolean; onIdentificationChange?: (v: string | null) => void }) {
   render(

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Ban, BadgeCheck, BookImage, Building2, CheckCircle2, Download, Edit, FolderOpen, Globe, Info, Lock, Replace, Sparkles, Star } from 'lucide-react';
-import type { SeriesIdentification, SeriesMetadata, SeriesView, TagView } from '../../api/generated';
+import type { SeriesMetadata, TagView } from '../../api/generated';
+import type { ManualSearchDialog } from '../../features/manual-search/useManualSearch';
 import { isSameEntry } from '../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../features/identification/sources';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -9,32 +10,10 @@ import { modalInputClass, modalPrimaryButtonClass, modalSecondaryButtonClass, mo
 import { useI18n } from '../../i18n/LocaleProvider';
 import { isImeComposing } from '../../utils/keyboard';
 
-/** SeriesSearchSubject 是弹窗拿来与来源结果逐项对比的系列字段。 */
-export type SeriesSearchSubject = Pick<SeriesView, 'name' | 'title' | 'summary' | 'publisher' | 'status' | 'rating'>;
-
 interface SeriesSearchModalProps {
-  open: boolean;
+  /** 手动搜索会话：弹窗只读它，搜索、选中与应用都经它。目录来源的条目挑中即记为人工确认的识别，其余来源生成提案。 */
+  session: ManualSearchDialog;
   providerLabel: string;
-  /** 搜索的来源。目录来源的条目挑中即记为人工确认的识别；其余来源（LLM）仍生成提案。 */
-  provider?: string;
-  /** 系列此刻的识别，用来提示撤换、标出当前识别与排除候选；读不到时为 null。 */
-  identification?: SeriesIdentification | null;
-  modalSearchQuery: string;
-  isScraping: boolean;
-  searchResults: SeriesMetadata[];
-  currentOffset: number;
-  searchTotal: number;
-  /** 下一页从哪条开始（服务端的 next_offset）；没有下一页、或下一页超出搜索能翻到的范围时为 null。 */
-  nextOffset: number | null;
-  currentSeries: SeriesSearchSubject | null;
-  currentTags: TagView[];
-  lockedFields: Set<string>;
-  selectedResult: SeriesMetadata | null;
-  onClose: () => void;
-  onSearchQueryChange: (value: string) => void;
-  onReSearch: (offset?: number) => void;
-  onSelectMetadata: (metadata: SeriesMetadata | null) => void;
-  onApplyMetadata: (metadata: SeriesMetadata) => void;
 }
 
 interface PreviewField {
@@ -54,31 +33,32 @@ function confidenceLabel(value: number | undefined) {
   return `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
 }
 
-export function SeriesSearchModal({
-  open,
-  providerLabel,
-  provider = '',
-  identification = null,
-  modalSearchQuery,
-  isScraping,
-  searchResults,
-  currentOffset,
-  searchTotal,
-  nextOffset,
-  currentSeries,
-  currentTags,
-  lockedFields,
-  selectedResult,
-  onClose,
-  onSearchQueryChange,
-  onReSearch,
-  onSelectMetadata,
-  onApplyMetadata,
-}: SeriesSearchModalProps) {
+export function SeriesSearchModal({ session, providerLabel }: SeriesSearchModalProps) {
   const { t } = useI18n();
   // 挑中排除候选要先确认：这是之前否决过的条目，挑中会解除排除。
   const [confirmingExcluded, setConfirmingExcluded] = useState<SeriesMetadata | null>(null);
-  if (!open) return null;
+  if (!session.open) return null;
+
+  const {
+    open,
+    source: provider,
+    identification,
+    query: modalSearchQuery,
+    busy: isScraping,
+    results: searchResults,
+    offset: currentOffset,
+    total: searchTotal,
+    nextOffset,
+    series: currentSeries,
+    tags: currentTags,
+    lockedFields,
+    selected: selectedResult,
+    close: onClose,
+    setQuery: onSearchQueryChange,
+    select: onSelectMetadata,
+  } = session;
+  const onReSearch = (offset: number) => void session.search(offset);
+  const onApplyMetadata = (metadata: SeriesMetadata) => void session.apply(metadata);
 
   const identifying = isIdentificationSource(provider);
   // 同一来源已有的识别：挑中别的条目就是撤换它。

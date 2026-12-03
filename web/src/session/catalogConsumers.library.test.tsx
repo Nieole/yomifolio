@@ -2,9 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { useLibrarySeries } from '../pages/library/hooks/useLibrarySeries';
+import { useLibraryBrowseQuery } from '../pages/library/hooks/useLibraryBrowseQuery';
 import { useLibrarySelection } from '../pages/library/hooks/useLibrarySelection';
-import { EMPTY_ADVANCED_FILTERS } from '../pages/library/hooks/libraryFilterParams';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
 import { readMarkResult, seriesListItem, seriesPage } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
@@ -29,8 +28,10 @@ it('library query retries and projection patches preserve filters and selection 
   vi.stubGlobal('EventSource', Source);
   const page = seriesPage([seriesListItem(8, { name: 'Filtered series' })]);
   const stub = fetchStub().on('GET', '/api/series/search', page).on('GET', '/api/auth/status', SIGNED_OUT);
+  // 资料库 1 上次停在「chosen」标签上：浏览查询从本地存档恢复它。
+  localStorage.setItem('library:1:settings', JSON.stringify({ activeTag: 'chosen' }));
   const view = renderHook(() => {
-    const list = useLibrarySeries({ libId: '1', page: 1, pageSize: 30, activeTag: 'chosen', activeAuthor: null, activeStatus: null, activeLetter: null, advanced: EMPTY_ADVANCED_FILTERS, sortByField: 'name', sortDir: 'asc', enabled: true });
+    const list = useLibraryBrowseQuery({ libId: '1', canFilterIdentification: true }).result;
     const selection = useLibrarySelection({ allSeries: list.allSeries, onChanged: list.refreshLoadedSeries, onError: () => {} });
     return { list, selection, revision: useLibraryRefresh({ area: 'stats' }) };
   }, { wrapper });

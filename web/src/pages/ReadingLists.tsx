@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
-import { useLatestRequest } from '../hooks/useLatestRequest';
+import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../api/http';
+import { useLatestRequest, type Load, type WriteHandlers } from '../hooks/useLatestRequest';
+import type { LibraryChange } from '../session/refreshHits';
 import { ArrowDown, ArrowUp, BookOpen, ListOrdered, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
 import { ModalShell } from '../components/ui/ModalShell';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -10,6 +11,9 @@ import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import type { ReadingListItemView, ReadingListSummary, ReadingListView, SearchHit, SearchResult } from '../api/generated';
+
+// 清单的增删改与成员增删改动阅读清单区域：左栏订阅它，重取换掉选中项对象，右栏随之重取。
+const READING_LISTS_CHANGED: LibraryChange = { areas: ['reading-lists'] };
 
 export default function ReadingLists() {
   const { t } = useI18n();
@@ -32,12 +36,11 @@ export default function ReadingLists() {
   const [listProgress, setListProgress] = useState<Record<number, { read: number; total: number }>>({});
   // 阅读清单区域刷新时重取左栏；重取换掉了选中项对象，右栏随之重取。
   const listsRequest = useLatestRequest({ refresh: { area: 'reading-lists' }, onRefresh: () => { void loadLists(); } });
-  // 右栏只认最新一次取数：切清单时上一个清单迟到的成员不能落到界面上。
-  const itemsRequest = useLatestRequest();
+  // 右栏的取数与页面上的写都挂在选中清单的作用域上：切清单之后，上一个清单迟到的成员不落到界面上，
+  // 迟到的写不再改界面、不再提示，声明的失效照发。
+  const itemsRequest = useLatestRequest({ scope: selected?.id });
   // 系列搜索被新输入打断的静默放弃，超时与其他失败按失败提示。
   const searchRequest = useLatestRequest();
-  // 清单的增删改各自落地，只用 follow：互不取代，离开页面或换了会话之后迟到的结果不再提示。
-  const writeRequest = useLatestRequest();
 
   const loadLists = useCallback(() => {
     setLoading(true);
@@ -134,120 +137,77 @@ export default function ReadingLists() {
     setShowEdit(true);
   };
 
-  // 写入不接原语的 signal，照旧自带超时：已经发出的写不该因为界面换了目标就半路断开。
-  const write = <T,>(send: () => Promise<T>, onSuccess: (value: T) => void, fallbackKey: string) => {
-    void writeRequest.follow(send, {
-      onSuccess,
-      onError: (error) => showToast(getApiErrorMessage(error, t(fallbackKey)), 'error'),
+  // write 发一次清单页的写，失败按 fallbackKey 提示；handlers 照写动词，onError 在提示之前调用。
+  const write = <T,>(load: Load<T>, fallbackKey: string, handlers: WriteHandlers<T> = {}) => {
+    void itemsRequest.write(load, {
+      ...handlers,
+      onError: (error) => {
+        handlers.onError?.(error);
+        showToast(getApiErrorMessage(error, t(fallbackKey)), 'error');
+      },
     });
   };
 
   const saveCreate = () => {
     if (!name.trim()) return;
-    write(async () => {
-      const res = await fetch('/api/reading-lists/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ name, description }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as ReadingListView;
-    }, (created) => {
-      setShowCreate(false);
-      setSelected(created);
-      void loadLists();
-    }, 'readingLists.toast.createFailed');
+    write((signal) => sendJSON<ReadingListView>('POST', '/api/reading-lists/', { body: { name, description }, signal }), 'readingLists.toast.createFailed', {
+      invalidates: READING_LISTS_CHANGED,
+      onSuccess: (created) => {
+        setShowCreate(false);
+        setSelected(created);
+      },
+    });
   };
 
   const saveEdit = () => {
     if (!selected || !name.trim()) return;
-    const id = selected.id;
-    write(async () => {
-      const res = await fetch(`/api/reading-lists/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ name, description }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as ReadingListView;
-    }, (saved) => {
-      setShowEdit(false);
-      setSelected(saved);
-      void loadLists();
-    }, 'readingLists.toast.updateFailed');
+    write((signal) => sendJSON<ReadingListView>('PUT', `/api/reading-lists/${selected.id}`, { body: { name, description }, signal }), 'readingLists.toast.updateFailed', {
+      invalidates: READING_LISTS_CHANGED,
+      onSuccess: (saved) => {
+        setShowEdit(false);
+        setSelected(saved);
+      },
+    });
   };
 
   const deleteList = () => {
     if (!pendingDelete) return;
     const target = pendingDelete;
-    write(async () => {
-      const res = await fetch(`/api/reading-lists/${target.id}`, {
-        method: 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, () => {
-      setSelected((current) => (current?.id === target.id ? null : current));
-      setPendingDelete(null);
-      void loadLists();
-    }, 'readingLists.toast.deleteFailed');
+    write((signal) => sendJSON('DELETE', `/api/reading-lists/${target.id}`, { signal }), 'readingLists.toast.deleteFailed', {
+      invalidates: READING_LISTS_CHANGED,
+      onSuccess: () => {
+        setSelected((current) => (current?.id === target.id ? null : current));
+        setPendingDelete(null);
+      },
+    });
   };
 
+  // 加入之后由失效重取左栏，选中项对象随之换掉，右栏跟着重取。
   const addSeries = (hit: SearchHit) => {
     if (!selected) return;
     const id = Number((hit.id || hit.fields?.id || '').replace('s_', ''));
     if (!id) return;
-    // 这条重取也整份覆盖右栏，同样只认最新一次：加完这一步用户可能已经切走了。用 follow 而不是 run
-    // ——它该被后发的切换作废，却不该反过来作废右栏正在取的那一份。
-    // 写入不接原语的 signal：已经发出的添加不该因为用户切走就半路断开。
-    void itemsRequest.follow(
-      async (signal) => {
-        const added = await fetch(`/api/reading-lists/${selected.id}/items`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-          body: JSON.stringify({ series_id: id }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(added);
+    write((signal) => sendJSON('POST', `/api/reading-lists/${selected.id}/items`, { body: { series_id: id }, signal }), 'readingLists.toast.addFailed', {
+      invalidates: READING_LISTS_CHANGED,
+      onSuccess: () => {
         setSeriesQuery('');
         setSeriesResults([]);
-        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as ReadingListItemView[];
       },
-      {
-        onSuccess: (data) => {
-          setItems(data);
-          void loadLists();
-        },
-        onError: (error) => {
-          showToast(getApiErrorMessage(error, t('readingLists.toast.addFailed')), 'error');
-        },
-      },
-    );
+    });
   };
 
   // 后端对「条目不在这个清单里」返回 404，所以这里不能再无条件把它从列表里划掉：
   // 划掉再刷新它又回来，正是要修的那种「时灵时不灵」。失败时留在原位并报错。
   const removeItem = (item: ReadingListItemView) => {
     if (!selected) return;
-    fetch(`/api/reading-lists/${selected.id}/items/${item.id}`, {
-      method: 'DELETE',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
-      setItems((prev) => prev.filter((entry) => entry.id !== item.id));
-      void loadLists();
-    }).catch((error) => {
-      showToast(getApiErrorMessage(error, t('readingLists.toast.removeFailed')), 'error');
+    write((signal) => sendJSON('DELETE', `/api/reading-lists/${selected.id}/items/${item.id}`, { signal }), 'readingLists.toast.removeFailed', {
+      invalidates: READING_LISTS_CHANGED,
+      onSuccess: () => setItems((prev) => prev.filter((entry) => entry.id !== item.id)),
     });
   };
 
   // 乐观换位后若后端整批回滚（列表里混进了别的清单的条目），必须把顺序退回去，
-  // 否则界面显示的是一个没存下来的排序。
+  // 否则界面显示的是一个没存下来的排序。换位不改清单摘要，不声明失效。
   const reorder = (index: number, direction: -1 | 1) => {
     if (!selected) return;
     const nextIndex = index + direction;
@@ -256,16 +216,9 @@ export default function ReadingLists() {
     const next = [...items];
     [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
     setItems(next);
-    fetch(`/api/reading-lists/${selected.id}/items/reorder`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ item_ids: next.map((item) => item.id) }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk)
-      .catch((error) => {
-        setItems(previous);
-        showToast(getApiErrorMessage(error, t('readingLists.toast.reorderFailed')), 'error');
-      });
+    write((signal) => sendJSON('POST', `/api/reading-lists/${selected.id}/items/reorder`, { body: { item_ids: next.map((item) => item.id) }, signal }), 'readingLists.toast.reorderFailed', {
+      onError: () => setItems(previous),
+    });
   };
 
   if (loading) {

@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { downloadBookFile } from '../../utils/download';
 import { uploadBookCover } from '../../utils/cover';
 import { getApiErrorMessage } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useAuth } from '../../auth/AuthProvider';
 import { useToast } from '../../components/ToastProvider';
 import { AnchoredPopover } from '../../components/ui/AnchoredPopover';
@@ -44,15 +45,17 @@ export function SeriesBookCard({
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
+  // 卡片卸下之后才答复的上传不提示。
+  const coverWrite = useLatestRequest();
   const handleCoverUpload = async (file: File | undefined) => {
     if (!file) return;
-    try {
-      await uploadBookCover(book.id, file);
-      setCoverBust(Date.now());
-      showToast(t('series.book.coverUploaded'), 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('series.book.coverUploadFailed')), 'error');
-    }
+    await coverWrite.write((signal) => uploadBookCover(book.id, file, signal), {
+      onSuccess: () => {
+        setCoverBust(Date.now());
+        showToast(t('series.book.coverUploaded'), 'success');
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('series.book.coverUploadFailed')), 'error'),
+    });
   };
 
   const { completed: isFinished, readPages: readPage } = bookReadingState(book);

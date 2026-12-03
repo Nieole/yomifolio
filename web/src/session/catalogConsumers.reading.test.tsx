@@ -11,7 +11,7 @@ import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
-import { useSeriesContext } from '../features/series-context/useSeriesContext';
+import { useSeriesWorkspace } from '../features/series-workspace/useSeriesWorkspace';
 import { bookView, readMarkResult, seriesContext } from '../test/fixtures';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { STATS_REFRESH } from './refreshScopes';
@@ -24,6 +24,8 @@ class Source {
   close() {}
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+// toasts 读出提示出口里此刻的提示文字。
+function toasts() { return Array.from(document.querySelectorAll('[role="status"][aria-live] span'), (el) => el.textContent); }
 function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 it('publishes known partial reading commits and retains the retry identity', async () => {
   vi.stubGlobal('EventSource', Source);
@@ -53,11 +55,10 @@ it('marking a book read broadcasts once and lands the series projection without 
     .on('GET', '/api/auth/status', getReply)
     .on('GET', '/api/series/8/context', getReply)
     .on('POST', '/api/books/bulk-progress', () => { read = true; return readMarkResult([7]); });
-  const showToast = vi.fn();
   const statsRefreshed = vi.fn();
   const view = renderHook(() => {
-    const ctx = useSeriesContext({ seriesId: '8' });
-    const progress = useSeriesProgress({ reload: ctx.reload, showToast, t: key => key });
+    const ctx = useSeriesWorkspace({ seriesId: '8' });
+    const progress = useSeriesProgress(ctx);
     useLatestRequest({ refresh: STATS_REFRESH, onRefresh: statsRefreshed });
     return { ctx, progress };
   }, { wrapper });
@@ -67,7 +68,7 @@ it('marking a book read broadcasts once and lands the series projection without 
 
   expect(view.result.current.ctx.books[0]?.is_read).toBe(true);
   expect(statsRefreshed).toHaveBeenCalledTimes(1);
-  expect(showToast).toHaveBeenCalledWith('series.toast.statusUpdated', 'success');
+  expect(toasts()).toEqual([messages['series.toast.statusUpdated']]);
   expect(view.result.current.progress.busy).toBe(false);
 });
 
@@ -83,16 +84,14 @@ it('reading commits survive a failed detail refresh without reporting a failed w
     .on('GET', '/api/auth/status', getReply)
     .on('GET', '/api/series/8/context', getReply)
     .on('POST', '/api/books/bulk-progress', () => { committed = true; return readMarkResult([7]); });
-  const showToast = vi.fn();
   const view = renderHook(() => {
-    const ctx = useSeriesContext({ seriesId: '8' });
-    const progress = useSeriesProgress({ reload: ctx.reload, showToast, t: key => key });
+    const ctx = useSeriesWorkspace({ seriesId: '8' });
+    const progress = useSeriesProgress(ctx);
     return { ctx, progress };
   }, { wrapper });
   await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
   await act(async () => view.result.current.progress.quickToggleBook(7, true));
-  expect(showToast).toHaveBeenCalledWith('series.toast.statusUpdated / series.content.loadFailed', 'error');
-  expect(showToast).not.toHaveBeenCalledWith('series.toast.actionFailed', 'error');
+  expect(toasts()).toEqual([`${messages['series.toast.statusUpdated']} / ${messages['series.content.loadFailed']}`]);
 });
 
 it('failed reading requests without committed identities leave other projections unchanged', async () => {
