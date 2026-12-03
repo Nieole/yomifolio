@@ -6,6 +6,7 @@
 
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { getApiErrorMessage } from '../../api/http';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { AuthShell, authInputClassName, authLabelClassName } from './AuthShell';
@@ -26,7 +27,7 @@ export default function LoginPage() {
     try {
       await login(username, password);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.error.generic'));
+      setError(getApiErrorMessage(err, t('auth.error.generic')));
       setSubmitting(false);
     }
   };

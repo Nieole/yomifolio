@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
 
-import { sendJSON, type HttpMethod } from '../api/http';
+import { getApiErrorMessage, sendJSON, type HttpMethod } from '../api/http';
 import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import { getCsrfToken } from '../utils/apiAuth';
 import { AuthProvider, useAuth } from './AuthProvider';
@@ -75,7 +75,7 @@ function ChangePasswordProbe() {
   const { user, loading, changePassword } = useAuth();
   const [request, setRequest] = useState('idle');
   const send = () => {
-    changePassword('old', 'new-password').catch((error: Error) => setRequest(error.message));
+    changePassword('old', 'new-password').catch((error: unknown) => setRequest(getApiErrorMessage(error, 'failed')));
   };
   return (
     <div>

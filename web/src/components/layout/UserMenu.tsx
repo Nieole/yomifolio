@@ -6,6 +6,7 @@
 
 import { useState } from 'react';
 import { LogOut, KeyRound, UserCircle2, ShieldCheck } from 'lucide-react';
+import { getApiErrorMessage } from '../../api/http';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../ToastProvider';
@@ -44,7 +45,7 @@ export function UserMenu() {
       setPwOpen(false);
       setCurrent(''); setNext(''); setConfirm('');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('auth.error.generic'), 'error');
+      showToast(getApiErrorMessage(err, t('auth.error.generic')), 'error');
     } finally {
       setSaving(false);
     }

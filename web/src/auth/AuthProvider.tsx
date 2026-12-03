@@ -7,7 +7,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { errorCode, getApiErrorMessage, onUnauthorized, sendJSON } from '../api/http';
+import { errorCode, onUnauthorized, sendJSON } from '../api/http';
 import { reconcileOfflineOwner } from '../features/offline/offlineReader';
 import { endOfflineSession } from '../features/offline/offlineSession';
 import { isBackendUnreachable } from './offlineAccess';
@@ -34,6 +34,7 @@ interface AuthContextValue {
    * 的调用方。后端答「未登录」不算读不到，照 refresh 收下。
    */
   refreshAccount: () => Promise<void>;
+  // setup / login / changePassword 失败时原样抛出请求错误；给用户看的那句话由调用方经 getApiErrorMessage 配本地化兜底得出。
   setup: (username: string, password: string, displayName: string) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -125,23 +126,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCsrfToken('');
         setSetupNotice('session');
       }
-      // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始错误里。
-      throw new Error(getApiErrorMessage(error, 'setup failed'), { cause: error });
+      throw error;
     }
   }, [applySession]);
 
   const login = useCallback(async (username: string, password: string) => {
-    try {
-      const data = await sendJSON<BrowserSession>('POST', '/api/auth/login', { body: { username, password } });
-      applySession(data);
-      setSetupNotice(null);
-      setPasswordLoginRequired(false);
-    } catch (error) {
-      // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始错误里。
-      throw new Error(getApiErrorMessage(error, 'login failed'), { cause: error });
-    }
+    const data = await sendJSON<BrowserSession>('POST', '/api/auth/login', { body: { username, password } });
+    applySession(data);
+    setSetupNotice(null);
+    setPasswordLoginRequired(false);
   }, [applySession]);
 
   const logout = useCallback(async () => {
@@ -164,9 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setBackendUnreachable(false);
         setPasswordLoginRequired(true);
       }
-      // 原始错误挂到 cause 上：getApiErrorMessage 只取出给用户看的那句话，
-      // 而状态码、响应体这些排查要用的信息都在原始错误里。
-      throw new Error(getApiErrorMessage(error, 'change password failed'), { cause: error });
+      throw error;
     }
   }, [applySession]);
 
