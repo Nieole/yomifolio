@@ -20,17 +20,6 @@ import { bookView, seriesContext } from '../../test/fixtures';
 
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
 
-// 离线那一层整层替掉：本文件测的是页图缓存，不需要 Cache Storage。
-vi.mock('../../features/offline/offlineReader', () => ({
-  supportsOfflineReaderCache: () => false,
-  cacheBookForOffline: vi.fn(),
-  deleteOfflineBook: vi.fn(),
-  getOfflineBookStatus: async () => null,
-  getQueuedOfflineProgress: () => null,
-  queueOfflineProgress: () => {},
-  syncQueuedOfflineProgress: async () => ({ synced: 0, failed: 0, remaining: 0 }),
-}));
-
 // 系列 7 里四本书依次相接，每本两页。
 const LAST_BOOK = 4;
 const PAGE_IMAGE = /^\/api\/pages\/(\d+)\/(\d+)/;

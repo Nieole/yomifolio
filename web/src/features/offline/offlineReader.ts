@@ -1,4 +1,4 @@
-import type { BulkSyncProgressItem, BulkSyncProgressResult, PageView, SyncStatus, UpdateProgressRequest } from '../../api/generated';
+import type { BulkSyncProgressItem, BulkSyncProgressResult, SyncStatus, UpdateProgressRequest } from '../../api/generated';
 import { sendJSON } from '../../api/http';
 import { randomId } from '../../utils/randomId';
 
@@ -54,9 +54,9 @@ export interface OfflineProgressSyncResult {
 export interface CacheOfflineBookOptions {
   bookId: string;
   title: string;
-  pages: PageView[];
+  /** pageImageUrls 是按阅读顺序的每一页页图地址，带着读者选的取图参数；页数就是它的长度。 */
+  pageImageUrls: string[];
   imageProfile: string;
-  imageUrlForPage: (page: PageView) => string;
   onProgress?: (cachedPages: number, pageCount: number) => void;
 }
 
@@ -235,9 +235,8 @@ async function abandonDownload(cache: Cache, bookId: string, writtenKeys: string
 export async function cacheBookForOffline({
   bookId,
   title,
-  pages,
+  pageImageUrls,
   imageProfile,
-  imageUrlForPage,
   onProgress,
 }: CacheOfflineBookOptions): Promise<OfflineBookStatus | null> {
   if (!supportsOfflineReaderCache()) {
@@ -251,8 +250,7 @@ export async function cacheBookForOffline({
     `/api/book-info/${bookId}`,
     `/reader/${bookId}`,
   ].map((url) => ({ requestUrl: url, cacheKey: absoluteURL(url), isPage: false }));
-  for (const page of pages) {
-    const requestUrl = imageUrlForPage(page);
+  for (const requestUrl of pageImageUrls) {
     downloads.push({ requestUrl, cacheKey: pageImageCacheKey(requestUrl), isPage: true });
   }
   const cacheKeys = downloads.map((item) => item.cacheKey);
@@ -268,7 +266,7 @@ export async function cacheBookForOffline({
   pendingMeta[bookId] = {
     bookId,
     title,
-    pageCount: pages.length,
+    pageCount: pageImageUrls.length,
     cachedPages: 0,
     cachedAt: startedAt,
     imageProfile,
@@ -294,7 +292,7 @@ export async function cacheBookForOffline({
       written.push(item.cacheKey);
       if (item.isPage) {
         cachedPages += 1;
-        onProgress?.(cachedPages, pages.length);
+        onProgress?.(cachedPages, pageImageUrls.length);
       }
     }
   } catch (err) {
@@ -447,7 +445,7 @@ export function releaseOfflineOwner(): void {
 //
 // 为什么不能只挂在 logout 上：换人有三条路径不经过登出——login/setup 直接建立新会话、
 // 刷新页面走状态探测、共享设备上上一个人直接关窗口。而新用户只要打开任意一个阅读器页面，
-// useReaderOffline 就会自动把队列里的进度同步上去，于是上一个人的阅读进度被写进了新账号。
+// 阅读会话就会自动把队列里的进度同步上去，于是上一个人的阅读进度被写进了新账号。
 export function reconcileOfflineOwner(userId: number): boolean {
   // 不给初值：try 里必然赋值，catch 里直接 return，那个 null 读不到。
   let previous: string | null;

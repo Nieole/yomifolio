@@ -15,8 +15,8 @@ export interface ReaderBookCache {
   pages?: Page[];
   bookInfo?: ReaderBook;
   nextBookId?: number | null;
-  // imagesQuery 是这批 Object URL 当初的取图参数；与当前参数不符即整批作废。
-  imagesQuery: string;
+  // imagesQuery 是这批 Object URL 当初的取图参数；与当前参数不符即整批作废。还没取过页图时为 undefined。
+  imagesQuery?: string;
   // generation 每作废一次加一，用于丢弃跨过作废点的在途响应。按书各算各的：
   // 共用一个计数器时，另一本书的作废会把这本刚发出的请求也判成迟到。
   generation: number;
@@ -77,24 +77,31 @@ export function peekReaderBook(bookId: string): ReaderBookCache | undefined {
   return books.get(bookId);
 }
 
-/**
- * openReaderBook 是按取图参数取到一本书缓存的入口：没有就建，参数与这批页图当初的不符就先整批作废，
- * 调用方拿到的条目因此必定属于当前参数。invalidated 说明这次是否作废过页图。
- */
-export function openReaderBook(bookId: string, imagesQuery: string): { cache: ReaderBookCache; invalidated: boolean } {
+/** readerBook 交出一本书的缓存，没有就建；不碰页图。页清单、书信息与下一本经它读写。 */
+export function readerBook(bookId: string): ReaderBookCache {
   let cache = books.get(bookId);
   if (!cache) {
     cache = {
-      imagesQuery,
       generation: 0,
       imageUrls: new Map(),
       imageRequests: new Map(),
       preloadedImageUrls: new Set(),
     };
     books.set(bookId, cache);
+  }
+  return cache;
+}
+
+/**
+ * openReaderBook 是按取图参数取到一本书缓存的入口：没有就建，参数与这批页图当初的不符就先整批作废，
+ * 调用方拿到的条目因此必定属于当前参数。invalidated 说明这次是否作废过页图。
+ */
+export function openReaderBook(bookId: string, imagesQuery: string): { cache: ReaderBookCache; invalidated: boolean } {
+  const cache = readerBook(bookId);
+  if (cache.imagesQuery === undefined || cache.imagesQuery === imagesQuery) {
+    cache.imagesQuery = imagesQuery;
     return { cache, invalidated: false };
   }
-  if (cache.imagesQuery === imagesQuery) return { cache, invalidated: false };
   cache.imagesQuery = imagesQuery;
   clearImages(cache);
   return { cache, invalidated: true };
