@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-28",
+  "date": "2026-12-02",
   "scope": "conservative legal-file inventory, not SBOM or full legal audit",
   "packages": [
     {
@@ -1837,29 +1837,29 @@
     {
       "ecosystem": "NPM",
       "name": "@types/node",
-      "version": "26.6.6",
+      "version": "26.6.11",
       "location": "node_modules/@types/node",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@types/node/-/node-26.6.6.tgz",
-      "integrity": "sha512-MzQj+8Kx3XI40OmUAE6Qoh58ZMNstNNMwn2nfd3qWsfe7nDNSqJNzes4njhz6AHwrSHOffSLwXU6yb474Q4aog==",
+      "source": "https://registry.npmjs.org/@types/node/-/node-26.6.11.tgz",
+      "integrity": "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==",
       "files": [
-        "LICENSES/npm/node_modules/@types/node/26.6.6/LICENSE"
+        "LICENSES/npm/node_modules/@types/node/26.6.11/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@types/react",
-      "version": "19.3.0",
+      "version": "19.3.3",
       "location": "node_modules/@types/react",
       "license": "MIT",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/@types/react/-/react-19.3.0.tgz",
-      "integrity": "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==",
+      "source": "https://registry.npmjs.org/@types/react/-/react-19.3.3.tgz",
+      "integrity": "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==",
       "files": [
-        "LICENSES/npm/node_modules/@types/react/19.3.0/LICENSE"
+        "LICENSES/npm/node_modules/@types/react/19.3.3/LICENSE"
       ]
     },
     {
@@ -1879,127 +1879,127 @@
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/eslint-plugin",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/eslint-plugin",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.72.2.tgz",
-      "integrity": "sha512-222PKFXKihmFpi/pS5njoBgdAqsPhj2/GBmFbrNw8Tq8gEG9Sv+kSlKFy4u2q+mJv9ZzJgM2Gkv/bUzRZwZw5g==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.74.0.tgz",
+      "integrity": "sha512-z3KXk1+Vm+d82ZRplOoC89ho4Rf1da5ju6sx8//92GnN532U62DGPjECXkkVqtYzIv0zoJlpO39SX2Z9tk6LVw==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "ignore",
-      "version": "7.0.14",
+      "version": "7.0.17",
       "location": "node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/ignore/-/ignore-7.0.14.tgz",
-      "integrity": "sha512-wCBiZ77u1tuWde6G/nfOtLaCTYcFDU5yCzARzK10y+rLhzYoL7a7yEemcopcc2Mzow7gZOIjnV2ym1NYmdiJOQ==",
+      "source": "https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz",
+      "integrity": "sha512-0c3zcBRlWmcKhcIQWckzkYncJRv5HHB8O32wO/FcWL8DDXWDJgiEF6SX9ThbTv5h/eZ+xJK+VvDjjQ+cQJhp3Q==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore/7.0.14/LICENSE-MIT"
+        "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore/7.0.17/LICENSE-MIT"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/parser",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/parser",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.72.2.tgz",
-      "integrity": "sha512-llP+T1YuJOLlxEciP6OyQGtz5SMxyn+9LA2BvZw5RmToGVa1y4beEDVQL6Gje7T5WFYh19WREjDCN9Ev4gm5AA==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.74.0.tgz",
+      "integrity": "sha512-ecr8AYdig7avVkxaHdQvxHnIJ/mOyliO4Gv/uWF8q69vBew/z3sexqBwHUZX5Vql+Ns0w4sH6gBLkICGbOvJkA==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/parser/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/parser/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/project-service",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/project-service",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.72.2.tgz",
-      "integrity": "sha512-6y5dLTZdHhI8Eh3yIQ/bfQhRKwn5e+TpJj64o18Cngc0iW/BCrVvrr6zGYqXPnYH31u6YXAYiFh0+qxX5mybJw==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.74.0.tgz",
+      "integrity": "sha512-z/mymuE+JlEeSFIv3Mo70EvgG1Zz74Hl0IDfExfXutARAP834bt+MppTD7mVAwmZO0GdxdOAi0jbTam749eH6g==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/project-service/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/project-service/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/scope-manager",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/scope-manager",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.72.2.tgz",
-      "integrity": "sha512-iIoMJ6/8c1/QpFNyFjU0d1YzPco4MsZjQw0k3V+vfzNWAFmUmvhlyMoYEoYYDQZXc+J6Gi1X5XcxlzW2taIIGQ==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.74.0.tgz",
+      "integrity": "sha512-kpOdpu4CpWN5U38ox3f727DwWRBtUAVhyUJtqTBYe5gf2wYoxac7PgKP14txrxN7ICVtcjlLdzjqfRgpSnDKvQ==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/scope-manager/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/scope-manager/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/tsconfig-utils",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/tsconfig-utils",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.72.2.tgz",
-      "integrity": "sha512-+h3iCgZXuTNtoLXcnnjP12ZUHLMqoUcIHPfQrFEXTUqvb9dF8QK9b5nv5VtSo5fLkdHuks8ehbTzZj3rImAm9w==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.74.0.tgz",
+      "integrity": "sha512-p07wAuaS6BjCYgOSXKJi4YhvTnAf7fiG37e9THcpnYaQEt2QiTTYZWKwUFNgeRiywiMudazhzgddAirZ0GgHtQ==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/tsconfig-utils/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/tsconfig-utils/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/type-utils",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/type-utils",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.72.2.tgz",
-      "integrity": "sha512-STfkR38qIdhfkLpgtXnUjAzsNy4xouqiBO0lrVc/Wpk9Kem5/aHXUx1J8dGC16zpdYN1+yc2ILQ28er1kXX7ag==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.74.0.tgz",
+      "integrity": "sha512-CV3Y3la8l3F9ANfxcfpgSSiQgJTe4IeLEoZV4O/gcW86Ugp8X6SKiQ0vm+QegXaRIbbDMokZZSF3A1CgiU/kPw==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/type-utils/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/type-utils/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/types",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/types",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.72.2.tgz",
-      "integrity": "sha512-Xfn37OLZx03+PCU7qWx9DTv2FCRh1E6fk2+wONeNY15HXIwtcwuveaSwVpGAUptkNmPQegRxW5JyRel9T7wrog==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.74.0.tgz",
+      "integrity": "sha512-MpnMrJCVNpP1iVL8NiHkQZgQqIMBH5ewDGUPBh1pqQXwFtMFjsl1M03QcYPXmv6stCKEiF0PN7CGbU1ZbXFzEA==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/types/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/types/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/typescript-estree",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/typescript-estree",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.72.2.tgz",
-      "integrity": "sha512-pQEGqIK/cqEvKivVWaFLYpe7XYejFxfuAOi4mu1oAWFvIo36aRHI9esRFTUxcIy/z8N482RJyH+LpZB0ZIU7Ow==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.74.0.tgz",
+      "integrity": "sha512-wL348k6l92DNG+kPP5rVpKwNBoz7a3xRZy3TPKc1uymQttd7u7gcMv3eENmcuh4CjC4mO3FTM0DYstFXMyDLuw==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/8.74.0/LICENSE"
       ]
     },
     {
@@ -2019,29 +2019,29 @@
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/utils",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/utils",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.72.2.tgz",
-      "integrity": "sha512-hv3eRYbpPbbpezuax1EfGrzpa3C4ySgNZkPUkLOWOAjU8HsOKowEDAr8C7nsNl1C+SBSKDpvno6VKHnlhvp9iA==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.74.0.tgz",
+      "integrity": "sha512-IpWXPxXXomzxyTcvjhZJexgdvtTR1TooLAPpuxzaGqQ8BHll1lf4Ysp/BTE/l0U5TJ+x1j7B4bEM8pLRrvY+XA==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/utils/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/utils/8.74.0/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@typescript-eslint/visitor-keys",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/@typescript-eslint/visitor-keys",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.72.2.tgz",
-      "integrity": "sha512-NAGrjn0Pitjqzq/GkgMC4kBYm233PQ8GffyQ9+kTA3AlNQYEzOf25EIM02BAHZv5FRJSpHpJk+OGUxVkOB93GQ==",
+      "source": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.74.0.tgz",
+      "integrity": "sha512-XSZmOtMUbWCBIM+2BK134FyMFxmll1mW2mPLk/PSwYQYzGIPMgJAqL929U4qXVizLv7Xq5b7r41/o7Ombuwk0g==",
       "files": [
-        "LICENSES/npm/node_modules/@typescript-eslint/visitor-keys/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/@typescript-eslint/visitor-keys/8.74.0/LICENSE"
       ]
     },
     {
@@ -2061,29 +2061,29 @@
     {
       "ecosystem": "NPM",
       "name": "@vitest/mocker",
-      "version": "5.1.0",
+      "version": "5.1.2",
       "location": "node_modules/@vitest/mocker",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.0.tgz",
-      "integrity": "sha512-5umB9/jlWcqVS6fsrFmv5Gdnpu6wAUio/lEOwAmvB7v+lFo/IW2B9FhAD0p19GCULTgMzLCdUmuCDCnAzWgppQ==",
+      "source": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz",
+      "integrity": "sha512-UGc97wUIy0Ji2+9GxzHEJiOhiwkaukgE7VYcUNnjpX3sWnwQ8XogmNXX4WyOukxYgKb8Nh2XFa7KId0ZjpmVhQ==",
       "files": [
-        "LICENSES/npm/node_modules/@vitest/mocker/5.1.0/LICENSE"
+        "LICENSES/npm/node_modules/@vitest/mocker/5.1.2/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@vitest/spy",
-      "version": "5.1.0",
+      "version": "5.1.2",
       "location": "node_modules/@vitest/spy",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.0.tgz",
-      "integrity": "sha512-2DPO5OMHWKrBngC+fCmTQqemNF0gidRhp3lxbBmRhW+M1XJrfgPpqNqWVevXtn2f2ufD5ZaR1B6B641aAlcX5A==",
+      "source": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz",
+      "integrity": "sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==",
       "files": [
-        "LICENSES/npm/node_modules/@vitest/spy/5.1.0/LICENSE"
+        "LICENSES/npm/node_modules/@vitest/spy/5.1.2/LICENSE"
       ]
     },
     {
@@ -2411,15 +2411,15 @@
     {
       "ecosystem": "NPM",
       "name": "cross-spawn",
-      "version": "7.0.6",
+      "version": "7.1.2",
       "location": "node_modules/cross-spawn",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
-      "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+      "source": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
       "files": [
-        "LICENSES/npm/node_modules/cross-spawn/7.0.6/LICENSE"
+        "LICENSES/npm/node_modules/cross-spawn/7.1.2/LICENSE"
       ]
     },
     {
@@ -3607,15 +3607,15 @@
     {
       "ecosystem": "NPM",
       "name": "lucide-react",
-      "version": "1.73.0",
+      "version": "1.80.0",
       "location": "node_modules/lucide-react",
       "license": "ISC",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.73.0.tgz",
-      "integrity": "sha512-fVOzGviL9mTfHenG1PbCfIceavyGlnpYNSYr+aGZHLRymAJ7DTP6KHuqt0uBkCKAoenr1UVkwSbDIYt2xIesEQ==",
+      "source": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.80.0.tgz",
+      "integrity": "sha512-f9cQkUMFp2ZrOek9FucpRqQVI67gT09clXcHs3yCvdhJnsK4RW4og/rqoC0YAHd6FV/GPkeiIR3Rdxr2pPRwHA==",
       "files": [
-        "LICENSES/npm/node_modules/lucide-react/1.73.0/LICENSE"
+        "LICENSES/npm/node_modules/lucide-react/1.80.0/LICENSE"
       ]
     },
     {
@@ -4014,43 +4014,43 @@
     {
       "ecosystem": "NPM",
       "name": "react-router",
-      "version": "7.18.5",
+      "version": "7.18.7",
       "location": "node_modules/react-router",
       "license": "MIT",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/react-router/-/react-router-7.18.5.tgz",
-      "integrity": "sha512-dTgvcXDOrLPrlLHrcZAqWveiK1hMSqN+rGAJzegP8HtmNkfRxOoshGWBNX3ZJ0cZjOHkRdlUJtaIhZMLLyGyPw==",
+      "source": "https://registry.npmjs.org/react-router/-/react-router-7.18.7.tgz",
+      "integrity": "sha512-nXl672FFobymVY/Ywbo0DnlXV/+VXOB5pOslCeuVqoegwwL7sau2yASdyGoWHvPRxAoqUBrAiFZRdli4nT7Wow==",
       "files": [
-        "LICENSES/npm/node_modules/react-router/7.18.5/LICENSE.md"
+        "LICENSES/npm/node_modules/react-router/7.18.7/LICENSE.md"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "react-router-dom",
-      "version": "7.18.5",
+      "version": "7.18.7",
       "location": "node_modules/react-router-dom",
       "license": "MIT",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/react-router-dom/-/react-router-dom-7.18.5.tgz",
-      "integrity": "sha512-9HcfDMU6JJ/fp6gJZYGwNE6RknVGS4kBjH1HkNw959mCJi70TVwdipQWv2FEol9uGpi+SZTFtVpJPtEQfayeOw==",
+      "source": "https://registry.npmjs.org/react-router-dom/-/react-router-dom-7.18.7.tgz",
+      "integrity": "sha512-EBWBKV1TjvScebAIvidowN0Bfh9Bg7p54IDBRVJkFXz0wBKTBblDNLxUvCewx/GdzTiC7VWV/MOjWqsLWEMygA==",
       "files": [
-        "LICENSES/npm/node_modules/react-router-dom/7.18.5/LICENSE.md"
+        "LICENSES/npm/node_modules/react-router-dom/7.18.7/LICENSE.md"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "react-virtuoso",
-      "version": "4.18.23",
+      "version": "4.18.24",
       "location": "node_modules/react-virtuoso",
       "license": "MIT",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/react-virtuoso/-/react-virtuoso-4.18.23.tgz",
-      "integrity": "sha512-J/FpyeLUbU6uEXiMsTKjlJaSMqpjxPCanjSYRxFKobLhP73Wo4gloFldDD7osmFUEv2VMF8Ki/YScofwa3ymyw==",
+      "source": "https://registry.npmjs.org/react-virtuoso/-/react-virtuoso-4.18.24.tgz",
+      "integrity": "sha512-vZsE3qrSrDMkGCv/xoFR0HvkdAYP7WFlZHRH9+uELwtSDM4PLNrPefusgEW7MepcHmwYnrHCdMth2EuJXI/0KA==",
       "files": [
-        "LICENSES/npm/node_modules/react-virtuoso/4.18.23/LICENSE"
+        "LICENSES/npm/node_modules/react-virtuoso/4.18.24/LICENSE"
       ]
     },
     {
@@ -4364,15 +4364,15 @@
     {
       "ecosystem": "NPM",
       "name": "typescript-eslint",
-      "version": "8.72.2",
+      "version": "8.74.0",
       "location": "node_modules/typescript-eslint",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.72.2.tgz",
-      "integrity": "sha512-c/+AKMW1KB81r28Sp0AAdcyXj5dzNmAsZFcsrxKbZTKmcBK2xIwBR31dcSYSDu3bKmzXe8GKrSxO+eDQ401Uzg==",
+      "source": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.74.0.tgz",
+      "integrity": "sha512-OsWQlsedt1ZpZXfZZMNK3m4SoQONFFcy4h/uRznsCeRfVuEic3gh4KGUs2pJJ5o0Jj0Jr7keUHQGN1Ns9aDw7Q==",
       "files": [
-        "LICENSES/npm/node_modules/typescript-eslint/8.72.2/LICENSE"
+        "LICENSES/npm/node_modules/typescript-eslint/8.74.0/LICENSE"
       ]
     },
     {
@@ -4448,15 +4448,15 @@
     {
       "ecosystem": "NPM",
       "name": "vitest",
-      "version": "5.1.0",
+      "version": "5.1.2",
       "location": "node_modules/vitest",
       "license": "MIT",
       "scope": "dev/build-only possible",
       "installed": true,
-      "source": "https://registry.npmjs.org/vitest/-/vitest-5.1.0.tgz",
-      "integrity": "sha512-MzmNFnrwa8v8lF1bLxw3UJ4EREwVOVb75VqJZmUDRjJ6EluK/x9th7qTbaeDk41WxE1GxWqmTXcdsfobfH5sOA==",
+      "source": "https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz",
+      "integrity": "sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==",
       "files": [
-        "LICENSES/npm/node_modules/vitest/5.1.0/LICENSE.md"
+        "LICENSES/npm/node_modules/vitest/5.1.2/LICENSE.md"
       ]
     },
     {
@@ -5799,18 +5799,18 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/@types/node/26.6.6/LICENSE",
+      "file": "LICENSES/npm/node_modules/@types/node/26.6.11/LICENSE",
       "bytes": 1141,
       "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "source": "https://registry.npmjs.org/@types/node/-/node-26.6.6.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@types/node/-/node-26.6.11.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@types/react/19.3.0/LICENSE",
+      "file": "LICENSES/npm/node_modules/@types/react/19.3.3/LICENSE",
       "bytes": 1141,
       "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "source": "https://registry.npmjs.org/@types/react/-/react-19.3.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@types/react/-/react-19.3.3.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/@types/react-dom/19.3.0/LICENSE",
@@ -5820,67 +5820,67 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore/7.0.14/LICENSE-MIT",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore/7.0.17/LICENSE-MIT",
       "bytes": 1095,
       "sha256": "9c94db23dc4b1e9aaee5d195668b916afc71efed54af226b66cf0ccc4389c1c0",
-      "source": "https://registry.npmjs.org/ignore/-/ignore-7.0.14.tgz!//LICENSE-MIT",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz!//LICENSE-MIT",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/parser/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/parser/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/project-service/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/project-service/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "053a75a14b7508a897466b65e12797201a06b0e9b5066d1223da72cac99601b5",
-      "source": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/scope-manager/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/scope-manager/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/tsconfig-utils/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/tsconfig-utils/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "053a75a14b7508a897466b65e12797201a06b0e9b5066d1223da72cac99601b5",
-      "source": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/type-utils/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/type-utils/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "f3c51ace7f159b21566d72535e84ff354505ae7ffdca835dac81fcdafbf9e879",
-      "source": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/types/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/types/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/node_modules/semver/7.8.6/LICENSE",
@@ -5890,18 +5890,18 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/utils/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/utils/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@typescript-eslint/visitor-keys/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/@typescript-eslint/visitor-keys/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/@vitejs/plugin-react/6.3.0/LICENSE",
@@ -5911,18 +5911,18 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/@vitest/mocker/5.1.0/LICENSE",
+      "file": "LICENSES/npm/node_modules/@vitest/mocker/5.1.2/LICENSE",
       "bytes": 1102,
       "sha256": "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551",
-      "source": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/@vitest/spy/5.1.0/LICENSE",
+      "file": "LICENSES/npm/node_modules/@vitest/spy/5.1.2/LICENSE",
       "bytes": 1102,
       "sha256": "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551",
-      "source": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/@xyflow/react/13.0.3/LICENSE",
@@ -6086,11 +6086,11 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/cross-spawn/7.0.6/LICENSE",
+      "file": "LICENSES/npm/node_modules/cross-spawn/7.1.2/LICENSE",
       "bytes": 1105,
       "sha256": "aaa78451b6fecd1b9c4594c796c133c0e90cad100372ff8bc6de615e9ef9adf1",
-      "source": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/csstype/3.2.3/LICENSE",
@@ -6618,11 +6618,11 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/lucide-react/1.73.0/LICENSE",
+      "file": "LICENSES/npm/node_modules/lucide-react/1.80.0/LICENSE",
       "bytes": 3208,
       "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
-      "source": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.73.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.80.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/lz-string/1.5.0/LICENSE",
@@ -6814,25 +6814,25 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/react-router/7.18.5/LICENSE.md",
+      "file": "LICENSES/npm/node_modules/react-router/7.18.7/LICENSE.md",
       "bytes": 1161,
       "sha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
-      "source": "https://registry.npmjs.org/react-router/-/react-router-7.18.5.tgz!//LICENSE.md",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/react-router/-/react-router-7.18.7.tgz!//LICENSE.md",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/react-router-dom/7.18.5/LICENSE.md",
+      "file": "LICENSES/npm/node_modules/react-router-dom/7.18.7/LICENSE.md",
       "bytes": 1161,
       "sha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
-      "source": "https://registry.npmjs.org/react-router-dom/-/react-router-dom-7.18.5.tgz!//LICENSE.md",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/react-router-dom/-/react-router-dom-7.18.7.tgz!//LICENSE.md",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/npm/node_modules/react-virtuoso/4.18.23/LICENSE",
+      "file": "LICENSES/npm/node_modules/react-virtuoso/4.18.24/LICENSE",
       "bytes": 1068,
       "sha256": "0c53d51ef7f29a43470f7c3132faf161fb72ea3b99ffa9e928981cd8681be6b8",
-      "source": "https://registry.npmjs.org/react-virtuoso/-/react-virtuoso-4.18.23.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/react-virtuoso/-/react-virtuoso-4.18.24.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/rolldown/1.2.19/LICENSE",
@@ -6982,11 +6982,11 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/typescript-eslint/8.72.2/LICENSE",
+      "file": "LICENSES/npm/node_modules/typescript-eslint/8.74.0/LICENSE",
       "bytes": 1097,
       "sha256": "2eb5c7a0bba9deb77a98c81bf6b9d3fb1c67118eebf968b6b1a787b3f8928ee0",
-      "source": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.72.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.74.0.tgz!//LICENSE",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/undici/8.12.4/LICENSE",
@@ -7024,11 +7024,11 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/vitest/5.1.0/LICENSE.md",
+      "file": "LICENSES/npm/node_modules/vitest/5.1.2/LICENSE.md",
       "bytes": 45247,
       "sha256": "7f3ddf93a2280ef07bddd352939f5a09d345e1ffe619c518c010021344f22312",
-      "source": "https://registry.npmjs.org/vitest/-/vitest-5.1.0.tgz!//LICENSE.md",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz!//LICENSE.md",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/npm/node_modules/w3c-xmlserializer/6.0.0/LICENSE.md",
@@ -7408,8 +7408,8 @@
   ],
   "inputs": {
     "go.mod": "5ca06fe4c5dc19cdc20481269a9eced71de3bee90edae81081954beae92b9250",
-    "web/package-lock.json": "da9ab5e05d7e73cff5073a2807e85b0bb633bdfc5c6cecb804de1e2fda7dd24b",
+    "web/package-lock.json": "bcafa96f28399e62f1b912dfdad867140a394ecbd9ed3c4aa0b551f43cab7be2",
     "go.sum": "f66af9e64a3f83ead3b55893eaa2702174da0cc16916f9854255c681138b507e",
-    "web/package.json": "0bf5b7f0b45e697ba484ce679c7073b1f73a458d7569c13c2f24fc936caa5779"
+    "web/package.json": "11b9017b994fe7df8d4787113b381b81712a115bab0d22ae84c37ea76dbf4e8e"
   }
 }

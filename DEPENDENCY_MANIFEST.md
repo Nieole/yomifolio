@@ -1,6 +1,6 @@
 # Collected dependency manifest
 
-Generated 2026-11-16; inventory revised 2026-11-28 with upstream texts retrieved 2026-11-23 and 2026-11-26. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
+Generated 2026-11-16; inventory revised 2026-12-02 with upstream texts retrieved 2026-11-23 and 2026-11-26. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
 
 Current inventory: 358 package entries (54 Go modules, 303 NPM dependency locations, one Go 1.27.4 runtime); 376 legal files including root LICENSE/NOTICE and four upstream codec texts. Superseded Go 1.26.10 runtime texts are not included. NPM `installed` records directory presence, not a complete installation; absent optional/platform locations carry no local verification.
 
@@ -160,24 +160,24 @@ Current inventory: 358 package entries (54 Go modules, 303 NPM dependency locati
 | NPM | @types/esrecurse 4.3.1 | dev/build-only possible | https://registry.npmjs.org/@types/esrecurse/-/esrecurse-4.3.1.tgz | [LICENSE](LICENSES/npm/node_modules/@types/esrecurse/4.3.1/LICENSE) |
 | NPM | @types/estree 1.0.10 | dev/build-only possible | https://registry.npmjs.org/@types/estree/-/estree-1.0.10.tgz | [LICENSE](LICENSES/npm/node_modules/@types/estree/1.0.10/LICENSE) |
 | NPM | @types/json-schema 7.0.15 | dev/build-only possible | https://registry.npmjs.org/@types/json-schema/-/json-schema-7.0.15.tgz | [LICENSE](LICENSES/npm/node_modules/@types/json-schema/7.0.15/LICENSE) |
-| NPM | @types/node 26.6.6 | dev/build-only possible | https://registry.npmjs.org/@types/node/-/node-26.6.6.tgz | [LICENSE](LICENSES/npm/node_modules/@types/node/26.6.6/LICENSE) |
-| NPM | @types/react 19.3.0 | production or optional transitive | https://registry.npmjs.org/@types/react/-/react-19.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/@types/react/19.3.0/LICENSE) |
+| NPM | @types/node 26.6.11 | dev/build-only possible | https://registry.npmjs.org/@types/node/-/node-26.6.11.tgz | [LICENSE](LICENSES/npm/node_modules/@types/node/26.6.11/LICENSE) |
+| NPM | @types/react 19.3.3 | production or optional transitive | https://registry.npmjs.org/@types/react/-/react-19.3.3.tgz | [LICENSE](LICENSES/npm/node_modules/@types/react/19.3.3/LICENSE) |
 | NPM | @types/react-dom 19.3.0 | production or optional transitive | https://registry.npmjs.org/@types/react-dom/-/react-dom-19.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/@types/react-dom/19.3.0/LICENSE) |
-| NPM | @typescript-eslint/eslint-plugin 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/8.72.2/LICENSE) |
-| NPM | ignore 7.0.14 | dev/build-only possible | https://registry.npmjs.org/ignore/-/ignore-7.0.14.tgz | [LICENSE-MIT](LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore/7.0.14/LICENSE-MIT) |
-| NPM | @typescript-eslint/parser 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/parser/8.72.2/LICENSE) |
-| NPM | @typescript-eslint/project-service 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/project-service/8.72.2/LICENSE) |
-| NPM | @typescript-eslint/scope-manager 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/scope-manager/8.72.2/LICENSE) |
-| NPM | @typescript-eslint/tsconfig-utils 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/tsconfig-utils/8.72.2/LICENSE) |
-| NPM | @typescript-eslint/type-utils 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/type-utils/8.72.2/LICENSE) |
-| NPM | @typescript-eslint/types 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/types/-/types-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/types/8.72.2/LICENSE) |
-| NPM | @typescript-eslint/typescript-estree 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/8.72.2/LICENSE) |
+| NPM | @typescript-eslint/eslint-plugin 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/8.74.0/LICENSE) |
+| NPM | ignore 7.0.17 | dev/build-only possible | https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz | [LICENSE-MIT](LICENSES/npm/node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore/7.0.17/LICENSE-MIT) |
+| NPM | @typescript-eslint/parser 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/parser/8.74.0/LICENSE) |
+| NPM | @typescript-eslint/project-service 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/project-service/8.74.0/LICENSE) |
+| NPM | @typescript-eslint/scope-manager 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/scope-manager/8.74.0/LICENSE) |
+| NPM | @typescript-eslint/tsconfig-utils 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/tsconfig-utils/8.74.0/LICENSE) |
+| NPM | @typescript-eslint/type-utils 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/type-utils/8.74.0/LICENSE) |
+| NPM | @typescript-eslint/types 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/types/-/types-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/types/8.74.0/LICENSE) |
+| NPM | @typescript-eslint/typescript-estree 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/8.74.0/LICENSE) |
 | NPM | semver 7.8.6 | dev/build-only possible | https://registry.npmjs.org/semver/-/semver-7.8.6.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/typescript-estree/node_modules/semver/7.8.6/LICENSE) |
-| NPM | @typescript-eslint/utils 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/utils/8.72.2/LICENSE) |
-| NPM | @typescript-eslint/visitor-keys 8.72.2 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/visitor-keys/8.72.2/LICENSE) |
+| NPM | @typescript-eslint/utils 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/utils/8.74.0/LICENSE) |
+| NPM | @typescript-eslint/visitor-keys 8.74.0 | dev/build-only possible | https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/@typescript-eslint/visitor-keys/8.74.0/LICENSE) |
 | NPM | @vitejs/plugin-react 6.3.0 | dev/build-only possible | https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-6.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/@vitejs/plugin-react/6.3.0/LICENSE) |
-| NPM | @vitest/mocker 5.1.0 | dev/build-only possible | https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.0.tgz | [LICENSE](LICENSES/npm/node_modules/@vitest/mocker/5.1.0/LICENSE) |
-| NPM | @vitest/spy 5.1.0 | dev/build-only possible | https://registry.npmjs.org/@vitest/spy/-/spy-5.1.0.tgz | [LICENSE](LICENSES/npm/node_modules/@vitest/spy/5.1.0/LICENSE) |
+| NPM | @vitest/mocker 5.1.2 | dev/build-only possible | https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz | [LICENSE](LICENSES/npm/node_modules/@vitest/mocker/5.1.2/LICENSE) |
+| NPM | @vitest/spy 5.1.2 | dev/build-only possible | https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz | [LICENSE](LICENSES/npm/node_modules/@vitest/spy/5.1.2/LICENSE) |
 | NPM | @xyflow/react 13.0.3 | production or optional transitive | https://registry.npmjs.org/@xyflow/react/-/react-13.0.3.tgz | [LICENSE](LICENSES/npm/node_modules/@xyflow/react/13.0.3/LICENSE) |
 | NPM | @xyflow/system 1.0.1 | production or optional transitive | https://registry.npmjs.org/@xyflow/system/-/system-1.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/@xyflow/system/1.0.1/LICENSE) |
 | NPM | @yui540/comimi 0.26.0 | production or optional transitive | https://registry.npmjs.org/@yui540/comimi/-/comimi-0.26.0.tgz | [LICENSE](LICENSES/npm/node_modules/@yui540/comimi/0.26.0/LICENSE) |
@@ -201,7 +201,7 @@ Current inventory: 358 package entries (54 Go modules, 303 NPM dependency locati
 | NPM | classcat 5.0.5 | production or optional transitive | https://registry.npmjs.org/classcat/-/classcat-5.0.5.tgz | [LICENSE.md](LICENSES/npm/node_modules/classcat/5.0.5/LICENSE.md) |
 | NPM | convert-source-map 2.0.0 | dev/build-only possible | https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz | [LICENSE](LICENSES/npm/node_modules/convert-source-map/2.0.0/LICENSE) |
 | NPM | cookie 1.1.1 | production or optional transitive | https://registry.npmjs.org/cookie/-/cookie-1.1.1.tgz | [LICENSE](LICENSES/npm/node_modules/cookie/1.1.1/LICENSE) |
-| NPM | cross-spawn 7.0.6 | dev/build-only possible | https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz | [LICENSE](LICENSES/npm/node_modules/cross-spawn/7.0.6/LICENSE) |
+| NPM | cross-spawn 7.1.2 | dev/build-only possible | https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz | [LICENSE](LICENSES/npm/node_modules/cross-spawn/7.1.2/LICENSE) |
 | NPM | csstype 3.2.3 | production or optional transitive | https://registry.npmjs.org/csstype/-/csstype-3.2.3.tgz | [LICENSE](LICENSES/npm/node_modules/csstype/3.2.3/LICENSE) |
 | NPM | d3-color 3.1.1 | production or optional transitive | https://registry.npmjs.org/d3-color/-/d3-color-3.1.1.tgz | [LICENSE](LICENSES/npm/node_modules/d3-color/3.1.1/LICENSE) |
 | NPM | d3-dispatch 3.0.2 | production or optional transitive | https://registry.npmjs.org/d3-dispatch/-/d3-dispatch-3.0.2.tgz | [LICENSE](LICENSES/npm/node_modules/d3-dispatch/3.0.2/LICENSE) |
@@ -288,7 +288,7 @@ Current inventory: 358 package entries (54 Go modules, 303 NPM dependency locati
 | NPM | lightningcss-win32-x64-msvc 1.33.0 | dev/build-only possible | https://registry.npmjs.org/lightningcss-win32-x64-msvc/-/lightningcss-win32-x64-msvc-1.33.0.tgz | [LICENSE](LICENSES/npm/node_modules/lightningcss-win32-x64-msvc/1.33.0/LICENSE) |
 | NPM | locate-path 6.0.0 | dev/build-only possible | https://registry.npmjs.org/locate-path/-/locate-path-6.0.0.tgz | [license](LICENSES/npm/node_modules/locate-path/6.0.0/license) |
 | NPM | lru-cache 5.1.1 | dev/build-only possible | https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz | [LICENSE](LICENSES/npm/node_modules/lru-cache/5.1.1/LICENSE) |
-| NPM | lucide-react 1.73.0 | production or optional transitive | https://registry.npmjs.org/lucide-react/-/lucide-react-1.73.0.tgz | [LICENSE](LICENSES/npm/node_modules/lucide-react/1.73.0/LICENSE) |
+| NPM | lucide-react 1.80.0 | production or optional transitive | https://registry.npmjs.org/lucide-react/-/lucide-react-1.80.0.tgz | [LICENSE](LICENSES/npm/node_modules/lucide-react/1.80.0/LICENSE) |
 | NPM | lz-string 1.5.0 | dev/build-only possible | https://registry.npmjs.org/lz-string/-/lz-string-1.5.0.tgz | [LICENSE](LICENSES/npm/node_modules/lz-string/1.5.0/LICENSE) |
 | NPM | magic-string 1.4.5 | dev/build-only possible | https://registry.npmjs.org/magic-string/-/magic-string-1.4.5.tgz | [LICENSE](LICENSES/npm/node_modules/magic-string/1.4.5/LICENSE) |
 | NPM | marked 18.3.0 | dev/build-only possible | https://registry.npmjs.org/marked/-/marked-18.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/marked/18.3.0/LICENSE) |
@@ -317,9 +317,9 @@ Current inventory: 358 package entries (54 Go modules, 303 NPM dependency locati
 | NPM | react-compiler-runtime 1.0.0 | production or optional transitive | https://registry.npmjs.org/react-compiler-runtime/-/react-compiler-runtime-1.0.0.tgz | [LICENSE](LICENSES/npm/node_modules/react-compiler-runtime/1.0.0/LICENSE) |
 | NPM | react-dom 19.3.1 | production or optional transitive | https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz | [LICENSE](LICENSES/npm/node_modules/react-dom/19.3.1/LICENSE) |
 | NPM | react-is 17.0.2 | dev/build-only possible | https://registry.npmjs.org/react-is/-/react-is-17.0.2.tgz | [LICENSE](LICENSES/npm/node_modules/react-is/17.0.2/LICENSE) |
-| NPM | react-router 7.18.5 | production or optional transitive | https://registry.npmjs.org/react-router/-/react-router-7.18.5.tgz | [LICENSE.md](LICENSES/npm/node_modules/react-router/7.18.5/LICENSE.md) |
-| NPM | react-router-dom 7.18.5 | production or optional transitive | https://registry.npmjs.org/react-router-dom/-/react-router-dom-7.18.5.tgz | [LICENSE.md](LICENSES/npm/node_modules/react-router-dom/7.18.5/LICENSE.md) |
-| NPM | react-virtuoso 4.18.23 | production or optional transitive | https://registry.npmjs.org/react-virtuoso/-/react-virtuoso-4.18.23.tgz | [LICENSE](LICENSES/npm/node_modules/react-virtuoso/4.18.23/LICENSE) |
+| NPM | react-router 7.18.7 | production or optional transitive | https://registry.npmjs.org/react-router/-/react-router-7.18.7.tgz | [LICENSE.md](LICENSES/npm/node_modules/react-router/7.18.7/LICENSE.md) |
+| NPM | react-router-dom 7.18.7 | production or optional transitive | https://registry.npmjs.org/react-router-dom/-/react-router-dom-7.18.7.tgz | [LICENSE.md](LICENSES/npm/node_modules/react-router-dom/7.18.7/LICENSE.md) |
+| NPM | react-virtuoso 4.18.24 | production or optional transitive | https://registry.npmjs.org/react-virtuoso/-/react-virtuoso-4.18.24.tgz | [LICENSE](LICENSES/npm/node_modules/react-virtuoso/4.18.24/LICENSE) |
 | NPM | rolldown 1.2.19 | dev/build-only possible | https://registry.npmjs.org/rolldown/-/rolldown-1.2.19.tgz | [LICENSE](LICENSES/npm/node_modules/rolldown/1.2.19/LICENSE) |
 | NPM | saxes 6.0.0 | dev/build-only possible | https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz | [LICENSE](LICENSES/npm/node_modules/saxes/6.0.0/LICENSE) |
 | NPM | scheduler 0.28.0 | production or optional transitive | https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz | [LICENSE](LICENSES/npm/node_modules/scheduler/0.28.0/LICENSE) |
@@ -342,13 +342,13 @@ Current inventory: 358 package entries (54 Go modules, 303 NPM dependency locati
 | NPM | tslib 2.9.1 | dev/build-only possible | https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz | [LICENSE.txt](LICENSES/npm/node_modules/tslib/2.9.1/LICENSE.txt) |
 | NPM | type-check 0.4.0 | dev/build-only possible | https://registry.npmjs.org/type-check/-/type-check-0.4.0.tgz | [LICENSE](LICENSES/npm/node_modules/type-check/0.4.0/LICENSE) |
 | NPM | typescript 6.0.3 | dev/build-only possible | https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz | [LICENSE.txt](LICENSES/npm/node_modules/typescript/6.0.3/LICENSE.txt) |
-| NPM | typescript-eslint 8.72.2 | dev/build-only possible | https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.72.2.tgz | [LICENSE](LICENSES/npm/node_modules/typescript-eslint/8.72.2/LICENSE) |
+| NPM | typescript-eslint 8.74.0 | dev/build-only possible | https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.74.0.tgz | [LICENSE](LICENSES/npm/node_modules/typescript-eslint/8.74.0/LICENSE) |
 | NPM | undici 8.12.4 | dev/build-only possible | https://registry.npmjs.org/undici/-/undici-8.12.4.tgz | [LICENSE](LICENSES/npm/node_modules/undici/8.12.4/LICENSE) |
 | NPM | undici-types 8.9.0 | dev/build-only possible | https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz | [LICENSE](LICENSES/npm/node_modules/undici-types/8.9.0/LICENSE) |
 | NPM | update-browserslist-db 1.3.4 | dev/build-only possible | https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.3.4.tgz | [LICENSE](LICENSES/npm/node_modules/update-browserslist-db/1.3.4/LICENSE) |
 | NPM | uri-js 4.4.1 | dev/build-only possible | https://registry.npmjs.org/uri-js/-/uri-js-4.4.1.tgz | [LICENSE](LICENSES/npm/node_modules/uri-js/4.4.1/LICENSE) |
 | NPM | vite 8.3.8 | dev/build-only possible | https://registry.npmjs.org/vite/-/vite-8.3.8.tgz | [LICENSE.md](LICENSES/npm/node_modules/vite/8.3.8/LICENSE.md) |
-| NPM | vitest 5.1.0 | dev/build-only possible | https://registry.npmjs.org/vitest/-/vitest-5.1.0.tgz | [LICENSE.md](LICENSES/npm/node_modules/vitest/5.1.0/LICENSE.md) |
+| NPM | vitest 5.1.2 | dev/build-only possible | https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz | [LICENSE.md](LICENSES/npm/node_modules/vitest/5.1.2/LICENSE.md) |
 | NPM | w3c-xmlserializer 6.0.0 | dev/build-only possible | https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-6.0.0.tgz | [LICENSE.md](LICENSES/npm/node_modules/w3c-xmlserializer/6.0.0/LICENSE.md) |
 | NPM | webidl-conversions 8.0.1 | dev/build-only possible | https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-8.0.1.tgz | [LICENSE.md](LICENSES/npm/node_modules/webidl-conversions/8.0.1/LICENSE.md) |
 | NPM | whatwg-mimetype 5.0.0 | dev/build-only possible | https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-5.0.0.tgz | [LICENSE.txt](LICENSES/npm/node_modules/whatwg-mimetype/5.0.0/LICENSE.txt) |
