@@ -943,7 +943,7 @@ export const messages: MessageCatalog = {
     'series.toast.relationUpdateFailed': '更新系列关系失败',
     'series.failedTasks.title': '与当前系列相关的失败任务',
     'series.failedTasks.retry': '重试',
-    'series.selection.selectedCount': '已选择 {{count}} 项',
+    'series.selection.selectedCount': '已选择 {{count}} 本',
     'series.selection.selectAll': '全选',
     'series.selection.unselectAll': '取消全选',
     'series.selection.markRead': '标为已读',
