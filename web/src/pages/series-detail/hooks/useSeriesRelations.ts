@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { SeriesListItem, SeriesPage, SeriesRelation } from '../../../api/generated';
+import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../../api/http';
+import type { CreateRelationRequest, SeriesListItem, SeriesPage, SeriesRelation, SeriesRelationCreation, SeriesRelationRef, UpdateRelationRequest } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
+import { useToast } from '../../../components/ToastProvider';
+import { useI18n } from '../../../i18n/LocaleProvider';
+import type { SeriesWorkspace } from '../../../features/series-workspace/useSeriesWorkspace';
+import { useCommandNotice } from './commandNotice';
 
-interface UseSeriesRelationsParams {
-  seriesId: string | undefined;
-  libraryId: number | undefined;
-  relations: SeriesRelation[];
-  setRelations: React.Dispatch<React.SetStateAction<SeriesRelation[]>>;
-  showToast: (message: string, level: 'success' | 'error') => void;
-  t: (key: string, params?: Record<string, unknown>) => string;
-}
-
-export function useSeriesRelations({ seriesId, libraryId, relations, setRelations, showToast, t }: UseSeriesRelationsParams) {
+/**
+ * useSeriesRelations 是侧栏「系列关系」：在本资料库里找候选，关系的增、改、删都是工作区上的命令，写完以重读的
+ * 上下文为准，不在本地修补关系列表。关系一变后端会重建作品群并推送全量刷新，它与命令的重读合并成一次。
+ */
+export function useSeriesRelations({ seriesId, series, relations, command }: Pick<SeriesWorkspace, 'seriesId' | 'series' | 'relations' | 'command'>) {
+  const { showToast } = useToast();
+  const { t } = useI18n();
+  const notice = useCommandNotice();
+  const libraryId = series?.library_id;
   const [relationType, setRelationType] = useState('sequel');
   const [relationSearch, setRelationSearch] = useState('');
   const [relationCandidates, setRelationCandidates] = useState<SeriesListItem[]>([]);
@@ -74,67 +77,43 @@ export function useSeriesRelations({ seriesId, libraryId, relations, setRelation
   const addRelation = useCallback(async () => {
     if (!seriesId || !selectedTargetId) return;
     setIsAdding(true);
-    try {
-      const created = await fetch(`/api/series/${seriesId}/relations`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ target_series_id: selectedTargetId, relation_type: relationType }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(created);
-      const res = await fetch(`/api/series/${seriesId}/relations`, {
-        headers: localeHeaders(),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      setRelations((await res.json()) as SeriesRelation[]);
-      setSelectedTargetId(null);
-      setRelationSearch('');
-      showToast(t('series.toast.relationAdded'), 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('series.toast.relationAddFailed')), 'error');
-    } finally {
-      setIsAdding(false);
-    }
-  }, [seriesId, selectedTargetId, relationType, setRelations, showToast, t]);
+    const body: CreateRelationRequest = { target_series_id: selectedTargetId, relation_type: relationType };
+    const added = await command((signal) => sendJSON<SeriesRelationCreation>('POST', `/api/series/${seriesId}/relations`, { body, signal }), {
+      invalidates: { seriesId },
+      onSuccess: () => {
+        setSelectedTargetId(null);
+        setRelationSearch('');
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('series.toast.relationAddFailed')), 'error'),
+    });
+    if (added.status === 'void') return;
+    setIsAdding(false);
+    if (added.status === 'done') notice('series.toast.relationAdded', added.refresh);
+  }, [seriesId, selectedTargetId, relationType, command, notice, showToast, t]);
 
   const deleteRelation = useCallback(
     async (relation: SeriesRelation) => {
-      try {
-        const res = await fetch(`/api/relations/${relation.id}`, {
-          method: 'DELETE',
-          headers: { ...localeHeaders(), ...csrfHeaders() },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        setRelations((prev) => prev.filter((item) => item.id !== relation.id));
-        showToast(t('series.toast.relationDeleted'), 'success');
-      } catch (err) {
-        showToast(getApiErrorMessage(err, t('series.toast.relationDeleteFailed')), 'error');
-      }
+      if (!seriesId) return;
+      const deleted = await command((signal) => sendJSON<SeriesRelationRef>('DELETE', `/api/relations/${relation.id}`, { signal }), {
+        invalidates: { seriesId },
+        onError: (err) => showToast(getApiErrorMessage(err, t('series.toast.relationDeleteFailed')), 'error'),
+      });
+      if (deleted.status === 'done') notice('series.toast.relationDeleted', deleted.refresh);
     },
-    [setRelations, showToast, t],
+    [seriesId, command, notice, showToast, t],
   );
 
   const updateRelation = useCallback(
     async (relation: SeriesRelation, newType: string) => {
-      try {
-        const res = await fetch(`/api/relations/${relation.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-          body: JSON.stringify({ relation_type: newType }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        setRelations((prev) =>
-          prev.map((item) => (item.id === relation.id ? { ...item, relation_type: newType } : item))
-        );
-        showToast(t('series.toast.relationUpdated'), 'success');
-      } catch (err) {
-        showToast(getApiErrorMessage(err, t('series.toast.relationUpdateFailed')), 'error');
-      }
+      if (!seriesId) return;
+      const body: UpdateRelationRequest = { relation_type: newType };
+      const updated = await command((signal) => sendJSON<SeriesRelationRef>('PUT', `/api/relations/${relation.id}`, { body, signal }), {
+        invalidates: { seriesId },
+        onError: (err) => showToast(getApiErrorMessage(err, t('series.toast.relationUpdateFailed')), 'error'),
+      });
+      if (updated.status === 'done') notice('series.toast.relationUpdated', updated.refresh);
     },
-    [setRelations, showToast, t],
+    [seriesId, command, notice, showToast, t],
   );
 
   return {

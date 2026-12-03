@@ -1,25 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, refusalDetail, throwIfNotOk } from '../../api/http';
-import type { AuthorView, SeriesContextResponse, SeriesLinkView, SeriesView, TagUsageView, TagView, UpdateSeriesRequest } from '../../api/generated';
-import { useLatestRequest, type ReadOutcome } from '../../hooks/useLatestRequest';
+import { getApiErrorMessage, localeHeaders, refusalDetail, sendJSON, throwIfNotOk } from '../../api/http';
+import type { AuthorView, TagUsageView, TagView, UpdateSeriesRequest } from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useToast } from '../../components/ToastProvider';
+import { useI18n } from '../../i18n/LocaleProvider';
+import type { SeriesWorkspace } from '../series-workspace/useSeriesWorkspace';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 export type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 
-interface UseSeriesEditParams {
-  seriesId: string | undefined;
-  series: SeriesView | null;
-  tags: TagView[];
-  authors: AuthorView[];
-  links: SeriesLinkView[];
-  metadataVersion: string | null;
-  reload: () => Promise<ReadOutcome<SeriesContextResponse>>;
-  showToast: (message: string, level: 'success' | 'error') => void;
-  t: (key: string, params?: Record<string, unknown>) => string;
-}
+/** SeriesEditTarget 是编辑器要的那部分系列工作区：表单从投影长出来，保存经命令发出。 */
+type SeriesEditTarget = Pick<SeriesWorkspace, 'seriesId' | 'series' | 'tags' | 'authors' | 'links' | 'metadataVersion' | 'command'>;
 
-export function useSeriesEdit({ seriesId, series, tags, authors, links, metadataVersion, reload, showToast, t }: UseSeriesEditParams) {
-  // 编辑候选的读与保存的写同一个作用域：保存写完之后，只在仍是这个系列的页面上收起表单、刷新与提示。
-  const request = useLatestRequest({ scope: seriesId });
+/**
+ * useSeriesEdit 是系列页的元数据编辑器：表单从工作区的投影长出来，保存是工作区上的命令，写完重读上下文。
+ */
+export function useSeriesEdit({ seriesId, series, tags, authors, links, metadataVersion, command }: SeriesEditTarget) {
+  const { showToast } = useToast();
+  const { t } = useI18n();
+  // 编辑候选的读：只认最新一次，退出编辑就作废。
+  const request = useLatestRequest();
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<SeriesEditForm>({});
   const [lockedFields, setLockedFields] = useState<Set<string>>(new Set());
@@ -29,21 +28,15 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
   // 用户确认后再点一次保存即以自己这份为准。
   const [hasConflict, setHasConflict] = useState(false);
 
-  // 表单里这份内容属于哪个系列。只能记在 ref 里：effect 读状态拿到的是上一轮渲染的闭包值。
-  const formSeriesIdRef = useRef<number | null>(null);
   // 表单这份内容是从哪个版本的服务端数据长出来的，保存时带回去做冲突检测。
   // 它必须与表单内容同进同出：编辑期间的后台刷新不重置表单，也就不能把基线偷偷换成新版本——
   // 换了就等于自动认领别人的改动，静默覆盖原样复发。
   const formVersionRef = useRef<string | null>(null);
 
-  // 表单重置：非编辑态跟随服务端最新值，编辑态只在换了系列时才跟。
-  // 两条判据缺一不可——只看 seriesId，任一后台任务完成引发的静默重取都会换掉 series/tags/
-  // authors/links 的引用（内容可以一模一样），把用户没保存的输入顶掉；只看 isEditing，
-  // 编辑期间切到别的系列就会把上一个系列的内容留在框里，保存时打到新系列头上。
+  // 表单重置：非编辑态跟随服务端最新值，编辑态不跟。任一后台任务完成引发的静默重取都会换掉 series/tags/
+  // authors/links 的引用（内容可以一模一样），编辑态跟了就会把用户没保存的输入顶掉。
   useEffect(() => {
-    if (!series) return;
-    if (isEditing && formSeriesIdRef.current === series.id) return;
-    formSeriesIdRef.current = series.id;
+    if (!series || isEditing) return;
     formVersionRef.current = metadataVersion;
     setHasConflict(false);
     setLockedFields(new Set(series.locked_fields ? series.locked_fields.split(',') : []));
@@ -119,34 +112,27 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
   }, []);
 
   const save = useCallback(async () => {
-    if (!series || !seriesId || series.id !== Number(seriesId)) return;
+    if (!series || !seriesId) return;
     // 保存必须携带草稿的版本；没有基线时不能发起无保护的全量覆盖。
     const expectedVersion = formVersionRef.current;
     if (!expectedVersion) {
       showToast(t('series.toast.saveNoVersion'), 'error');
       return;
     }
-    const saved = await request.write(async (signal) => {
-      const res = await fetch(`/api/series/info/${seriesId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({
-          title: editForm.title ?? '',
-          summary: editForm.summary ?? '',
-          publisher: editForm.publisher ?? '',
-          status: editForm.status ?? '',
-          rating: editForm.rating ?? 0,
-          language: editForm.language ?? '',
-          locked_fields: Array.from(lockedFields).join(','),
-          tags: editForm.tagsInput,
-          authors: editForm.authorsInput,
-          links: editForm.linksInput,
-          expected_version: expectedVersion,
-        } satisfies UpdateSeriesRequest),
-        signal,
-      });
-      await throwIfNotOk(res);
-    }, {
+    const body: UpdateSeriesRequest = {
+      title: editForm.title ?? '',
+      summary: editForm.summary ?? '',
+      publisher: editForm.publisher ?? '',
+      status: editForm.status ?? '',
+      rating: editForm.rating ?? 0,
+      language: editForm.language ?? '',
+      locked_fields: Array.from(lockedFields).join(','),
+      tags: editForm.tagsInput,
+      authors: editForm.authorsInput,
+      links: editForm.linksInput,
+      expected_version: expectedVersion,
+    };
+    const saved = await command((signal) => sendJSON('PUT', `/api/series/info/${seriesId}`, { body, signal }), {
       invalidates: { areas: ['catalog'] },
       onSuccess: () => {
         setHasConflict(false);
@@ -167,10 +153,9 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
         showToast(getApiErrorMessage(err, t('series.toast.saveFailed')), 'error');
       },
     });
-    if (saved.status !== 'done') return;
     // 保存已经提交，刷新失败另行提示；这次刷新被推送或别处的刷新取代时，看的是最后那次的结局。
-    if ((await reload()).status === 'failed') showToast(t('series.toast.savedRefreshFailed'), 'error');
-  }, [series, seriesId, editForm, lockedFields, reload, showToast, t, request]);
+    if (saved.status === 'done' && saved.refresh === 'failed') showToast(t('series.toast.savedRefreshFailed'), 'error');
+  }, [series, seriesId, editForm, lockedFields, command, showToast, t]);
 
   return {
     isEditing,
