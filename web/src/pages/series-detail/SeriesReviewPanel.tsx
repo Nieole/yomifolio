@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { Loader2, Star } from 'lucide-react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import type { SeriesReviewInput, SeriesReviewView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -19,9 +19,8 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
   const [review, setReview] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  // 保存只 follow：卸载或会话结束之后迟到的结果不提示。写请求不接 follow 的 signal。
-  const read = useLatestRequest();
-  const writes = useLatestRequest();
+  // 保存不宣告失效：短评是每用户私有的，只有这个面板在读。
+  const request = useLatestRequest();
 
   useEffect(() => {
     setLoading(true);
@@ -29,7 +28,7 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
     // 用户点保存会把旧内容写到新系列（跨系列串写）。
     setRating(null);
     setReview('');
-    void read.run(async (signal) => {
+    void request.run(async (signal) => {
       const res = await fetch(`/api/series/${seriesId}/review`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
       return (await res.json()) as SeriesReviewView;
@@ -41,19 +40,12 @@ export function SeriesReviewPanel({ seriesId }: { seriesId: number }) {
       onError: (err) => showToast(getApiErrorMessage(err, t('seriesReview.loadFailed')), 'error'),
       onSettled: () => setLoading(false),
     });
-  }, [seriesId, t, showToast, read]);
+  }, [seriesId, t, showToast, request]);
 
   const save = () => {
     setSaving(true);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/series/${seriesId}/review`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ rating, review: review.trim() } satisfies SeriesReviewInput),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    const body: SeriesReviewInput = { rating, review: review.trim() };
+    void request.write((signal) => sendJSON('PUT', `/api/series/${seriesId}/review`, { body, signal }), {
       onSuccess: () => showToast(t('seriesReview.saved'), 'success'),
       onError: (err) => showToast(getApiErrorMessage(err, t('seriesReview.saveFailed')), 'error'),
       onSettled: () => setSaving(false),

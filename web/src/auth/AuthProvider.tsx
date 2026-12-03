@@ -1,21 +1,13 @@
 /**
- * 本文件是前端多用户鉴权的全局状态层。应用启动时探测站点初始化与登录态（GET /api/auth/status），
- * 并提供 setup / login / logout / changePassword；探测连不上后端时另报 backendUnreachable。
+ * 本文件是前端多用户鉴权的全局状态层：启动时探测站点初始化与登录态（GET /api/auth/status），提供 setup / login /
+ * logout / changePassword，探测连不上后端时另报 backendUnreachable。请求都经 sendJSON 发出，不在取数原语的作用域里，用默认超时。
  * 登录成功后把后端下发的 CSRF 令牌交给 apiAuth（供改写类请求携带），会话本身走 HttpOnly Cookie。
- * 还经 onUnauthorized 接住 401：会话过期时清空登录态，交由 AuthGate 回到登录页。
+ * 经 onUnauthorized 接住 401：会话过期时清空登录态，交由 AuthGate 回到登录页。
  * 维护要点：CSRF 令牌只存内存；密码一律由用户在自己的界面输入，前端从不缓存明文。
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import {
-  csrfHeaders,
-  errorCode,
-  getApiErrorMessage,
-  localeHeaders,
-  onUnauthorized,
-  REQUEST_TIMEOUT_MS,
-  throwIfNotOk,
-} from '../api/http';
+import { errorCode, getApiErrorMessage, onUnauthorized, sendJSON } from '../api/http';
 import { reconcileOfflineOwner } from '../features/offline/offlineReader';
 import { endOfflineSession } from '../features/offline/offlineSession';
 import { isBackendUnreachable } from './offlineAccess';
@@ -63,12 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/status', {
-        headers: localeHeaders(),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as AuthStatus;
+      const data = await sendJSON<AuthStatus>('GET', '/api/auth/status');
       setBackendUnreachable(false);
       setSetupRequired(data.setup_required);
       if (data.authenticated && data.user) {
@@ -99,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   // 会话过期的全局兜底：任何请求返回 401（登录/状态探测除外）即清空登录态，回到登录页。
-  // throwIfNotOk 遇到这样的 401 时通知 onUnauthorized。
+  // 通知只由发请求 module 发出，这里只听，自己的请求答 401 也走同一条路。
   useEffect(
     () =>
       onUnauthorized(() => {
@@ -114,14 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setup = useCallback(async (username: string, password: string, displayName: string) => {
     try {
-      const res = await fetch('/api/auth/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ username, password, display_name: displayName }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      const data = await sendJSON<SetupSession>('POST', '/api/auth/setup', {
+        body: { username, password, display_name: displayName },
       });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as SetupSession;
       applySession(data);
       setSetupNotice(data.warnings.length ? 'claims' : null);
     } catch (error) {
@@ -140,14 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (username: string, password: string) => {
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ username, password }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as BrowserSession;
+      const data = await sendJSON<BrowserSession>('POST', '/api/auth/login', { body: { username, password } });
       applySession(data);
       setSetupNotice(null);
       setPasswordLoginRequired(false);
@@ -159,28 +134,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applySession]);
 
   const logout = useCallback(async () => {
-    await endOfflineSession(async () => {
-      const res = await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    });
+    await endOfflineSession(() => sendJSON('POST', '/api/auth/logout'));
     setCsrfToken('');
     setUser(null);
   }, []);
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      const data = await sendJSON<PasswordChanged>('POST', '/api/auth/change-password', {
+        body: { current_password: currentPassword, new_password: newPassword },
       });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as PasswordChanged;
       applySession(data);
     } catch (error) {
       // 新密码已生效、旧会话已撤，只是没能重新登录：回登录页用新密码登录。

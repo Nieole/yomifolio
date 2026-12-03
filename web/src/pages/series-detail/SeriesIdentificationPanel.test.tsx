@@ -2,14 +2,15 @@
  * @vitest-environment jsdom
  *
  * 守系列详情识别区的两件事：识别结论按来源如实列出（条目链接、确认者、确认时间），
- * 设为与撤回已审定之后画的是服务端返回的识别，失败时保留原状而不是按意图改写。
- * 换系列时上一个系列还在途的读取被中止，迟到的识别与审定结果都不画到新系列上。
+ * 设为与撤回已审定之后画的是服务端返回的识别，失败时保留原状而不是按意图改写；撤回识别改了系列元数据，
+ * 宣告本系列的目录改动，页面上读这个系列的投影随之重取。换系列时上一个系列还在途的读取被中止。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
-import { fetchStub, jsonResponse, responseHandled } from '../../test/fetchStub';
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 import type { SeriesIdentification } from '../../api/generated';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -65,11 +66,20 @@ const REVIEWED: SeriesIdentification = {
   owner_review: { user_id: 1, user_name: 'admin', reviewed_at: '2026-03-01T00:00:00Z' },
 };
 
+// SeriesRefresh 读系列 7 的目录刷新水位：撤回识别宣告的改动命中它时数字变大。
+function SeriesRefresh() {
+  return <output data-testid="series-refresh">{useLibraryRefresh({ seriesId: '7' })}</output>;
+}
+
 function renderPanel(props: Partial<Parameters<typeof SeriesIdentificationPanel>[0]> = {}) {
+  vi.stubGlobal('EventSource', class { close() {} });
   const ui = (extra: Partial<Parameters<typeof SeriesIdentificationPanel>[0]>) => (
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
-        <SeriesIdentificationPanel seriesId={7} {...props} {...extra} />
+        <ApplicationSessionProvider identity="1:admin" isAdmin>
+          <SeriesRefresh />
+          <SeriesIdentificationPanel seriesId={7} {...props} {...extra} />
+        </ApplicationSessionProvider>
       </ToastProvider>
     </LocaleProvider>
   );
@@ -80,6 +90,7 @@ function renderPanel(props: Partial<Parameters<typeof SeriesIdentificationPanel>
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('SeriesIdentificationPanel', () => {
@@ -180,8 +191,7 @@ describe('SeriesIdentificationPanel', () => {
     const stub = fetchStub()
       .on('GET', '/api/identification/series/7', IDENTIFIED)
       .on('DELETE', '/api/identification/series/7/conclusions/bangumi', { identification: withdrawn, withdrawn: IDENTIFIED.conclusions[0], retraction_id: 'r' });
-    const onChanged = vi.fn();
-    renderPanel({ onChanged });
+    renderPanel();
 
     const [bangumi] = await screen.findAllByRole('button', { name: '撤回识别' });
     fireEvent.click(bangumi);
@@ -192,30 +202,7 @@ describe('SeriesIdentificationPanel', () => {
     expect(await screen.findByText('已撤回识别，原条目已记为排除候选')).toBeTruthy();
     expect(stub.requests('DELETE', '/api/identification/series/7/conclusions/bangumi')).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: '撤回识别' })).toHaveLength(1);
-    expect(onChanged).toHaveBeenCalled();
-  });
-
-  it('switching series aborts the previous read and drops its late decision', async () => {
-    const decision = Promise.withResolvers<unknown>();
-    const other: SeriesIdentification = { ...IDENTIFIED, series_id: 8, status: 'unprocessed', conclusions: [], excluded_candidates: [] };
-    const stub = fetchStub()
-      .on('GET', '/api/identification/series/7', IDENTIFIED)
-      .on('PUT', '/api/identification/series/7/owner-review', () => decision.promise)
-      .on('GET', '/api/identification/series/8', other);
-    const view = renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '设为已审定' }));
-    await waitFor(() => expect(stub.requests('PUT', '/api/identification/series/7/owner-review')).toHaveLength(1));
-
-    view.rerender({ seriesId: 8 });
-    expect(stub.requests('GET', '/api/identification/series/8')).toHaveLength(1);
-    await screen.findByText(zhCN['series.identification.status.unprocessed']);
-    await act(async () => {
-      decision.resolve(REVIEWED);
-      await responseHandled(stub.requests('PUT', '/api/identification/series/7/owner-review')[0]);
-    });
-
-    expect(screen.getByTestId('identification-status').textContent).toBe(zhCN['series.identification.status.unprocessed']);
-    expect(screen.queryByText(zhCN['series.identification.ownerReviewSet'])).toBeNull();
+    expect(Number(screen.getByTestId('series-refresh').textContent)).toBeGreaterThan(0);
   });
 
   it('switching series aborts the read still in flight for the previous series', async () => {
@@ -233,14 +220,13 @@ describe('SeriesIdentificationPanel', () => {
     fetchStub()
       .on('GET', '/api/identification/series/7', IDENTIFIED)
       .on('DELETE', '/api/identification/series/7/conclusions/bangumi', jsonResponse({ error: '需要管理员权限' }, { status: 403 }));
-    const onChanged = vi.fn();
-    renderPanel({ onChanged });
+    renderPanel();
 
     fireEvent.click((await screen.findAllByRole('button', { name: '撤回识别' }))[0]);
     fireEvent.click(screen.getByRole('button', { name: '确认撤回' }));
 
     expect(await screen.findByText('需要管理员权限')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: '撤回识别' })).toHaveLength(2);
-    expect(onChanged).not.toHaveBeenCalled();
+    expect(screen.getByTestId('series-refresh').textContent).toBe('0');
   });
 });

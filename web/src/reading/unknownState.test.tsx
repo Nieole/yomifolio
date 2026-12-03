@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SeriesBookCard } from '../pages/series-detail/SeriesBookCard';
 import { SeriesVolumeGrid } from '../pages/series-detail/SeriesVolumeGrid';
-import { seriesVolumes } from '../features/series-context/volumes';
+import { seriesVolumes } from '../features/series-workspace/volumes';
 import { bookView, volumeSummary } from '../test/fixtures';
 
 vi.mock('../i18n/LocaleProvider',()=>({useI18n:()=>({t:(key:string)=>key})}));

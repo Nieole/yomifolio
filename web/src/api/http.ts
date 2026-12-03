@@ -95,8 +95,9 @@ const unauthorizedListeners = new Set<() => void>();
 const SESSION_PROBE_PATHS = ['/api/auth/login', '/api/auth/status'];
 
 /**
- * onUnauthorized 注册「会话被拒」的监听器，返回注销函数。throwIfNotOk 遇到 401 时先通知它们再抛错，
- * 登录与状态探测这两个端点的 401 除外。AuthProvider 借它在会话过期时回到登录页。
+ * onUnauthorized 注册「会话被拒」的监听器，返回注销函数。会话过期通知只从本 module 发出：sendJSON 与
+ * throwIfNotOk 遇到 401 时先通知它们再抛错，登录与状态探测这两个端点的 401 除外。AuthProvider 借它在会话
+ * 过期时回到登录页，自己不另发。
  */
 export function onUnauthorized(listener: () => void): () => void {
   unauthorizedListeners.add(listener);
