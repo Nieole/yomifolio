@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider, useI18n } from '../../i18n/LocaleProvider';
 import { messages as chinese } from '../../i18n/locales/zh-CN';
 import { messages as english } from '../../i18n/locales/en-US';
+import { collectionSeriesItem, collectionView, smartCollectionView, smartFilter } from '../../test/fixtures';
 import { CollectionDetailPanel } from './CollectionDetailPanel';
 
 type Props = Omit<ComponentProps<typeof CollectionDetailPanel>, 't'>;
@@ -19,9 +20,8 @@ afterEach(cleanup);
 function setup(locale: 'zh-CN' | 'en-US', name: string, overrides: Partial<Props> = {}) {
   const messages = locale === 'zh-CN' ? chinese : english;
   const props: Props = {
-    selected: { view_id: 'smart:7', kind: 'smart', id: 7, numeric_id: 7, name,
-      description: '', series_count: 1, source_type: 'smart_filter', created_at: '2026-01-01T00:00:00Z' },
-    seriesItems: [{ series_id: 201, series_name: 'Member series', cover_path: { String: '', Valid: false }, book_count: 1 }],
+    selected: smartCollectionView(smartFilter(7, { name }), { series_count: 1 }),
+    seriesItems: [collectionSeriesItem(201, { series_name: 'Member series' })],
     seriesTotal: 1, hasMore: false, loading: false, canManage: true,
     onLoadMore: vi.fn(), onEditCollection: vi.fn(), onOpenSmartEdit: vi.fn(), onOpenSnapshot: vi.fn(),
     onRemoveSeries: vi.fn(), onOpenSeries: vi.fn(), ...overrides,
@@ -80,8 +80,7 @@ it('retains smart edit, snapshot and series navigation callbacks', () => {
 });
 
 it('retains manual edit and member removal without opening the removed series', () => {
-  const selected: Props['selected'] = { view_id: 'collection:3', kind: 'collection', id: 3, numeric_id: 3,
-    name: names[2], description: '', series_count: 1, source_type: 'manual', created_at: '' };
+  const selected = collectionView(3, { name: names[2], series_count: 1 });
   const { props, messages } = setup('zh-CN', names[2], { selected });
   const edit = screen.getByRole('button', { name: messages['common.edit'] });
   expect(edit.classList.contains('shrink-0')).toBe(true);
@@ -94,8 +93,9 @@ it('retains manual edit and member removal without opening the removed series', 
 });
 
 it.each(['smart', 'collection'] as const)('keeps regular-user %s collections read-only', (kind) => {
-  const selected: Props['selected'] = { view_id: `${kind}:3`, kind, id: 3, numeric_id: 3,
-    name: names[0], description: '', series_count: 1, source_type: kind === 'smart' ? 'smart_filter' : 'manual', created_at: '' };
+  const selected = kind === 'smart'
+    ? smartCollectionView(smartFilter(3, { name: names[0] }), { series_count: 1 })
+    : collectionView(3, { name: names[0], series_count: 1 });
   const { props, messages } = setup('en-US', names[0], { canManage: false, selected });
   for (const name of [messages['common.edit'], messages['collections.snapshot'], messages['common.remove']]) {
     expect(screen.queryByRole('button', { name })).toBeNull();
@@ -105,8 +105,7 @@ it.each(['smart', 'collection'] as const)('keeps regular-user %s collections rea
 });
 
 it('keeps franchise badges intact and derived collections read-only even for administrators', () => {
-  const selected: Props['selected'] = { view_id: 'collection:3', kind: 'collection', id: 3, numeric_id: 3,
-    name: names[0], description: '', series_count: 1, source_type: 'system_franchise', created_at: '' };
+  const selected = collectionView(3, { name: names[0], series_count: 1, source_type: 'system_franchise' });
   const { messages } = setup('en-US', names[0], { selected });
   const readOnly = screen.getByText(messages['collections.readOnly']);
   expect(readOnly.getAttribute('title')).toBe(messages['collections.readOnlyHint']);
@@ -115,6 +114,15 @@ it('keeps franchise badges intact and derived collections read-only even for adm
   for (const name of [messages['common.edit'], messages['collections.snapshot'], messages['common.remove']]) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
+});
+
+it('defers member covers until they scroll near the viewport', () => {
+  setup('en-US', names[0], {
+    seriesItems: [collectionSeriesItem(201, { series_name: 'Member series', cover_path: 'series-201.jpg' })],
+  });
+  const cover = screen.getByRole('img', { name: 'Member series' });
+  expect(cover.getAttribute('src')).toBe('/api/thumbnails/series-201.jpg');
+  expect(cover.getAttribute('loading')).toBe('lazy');
 });
 
 it('preserves the loaded/total badge and pagination callback', () => {

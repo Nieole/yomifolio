@@ -13,7 +13,11 @@ references: [mm-adr-0014, mm-runtime]
 
 ## 外部来源接缝
 
-`Options.Sources` 仅替换外部客户端工厂，在恢复与开放输入之前固定到生产图。`Metadata` 覆盖按来源键获取和分页搜索（含 LLM 元数据别名），HTTP 与应用刮削使用同一工厂；`AI` 覆盖分组、推荐和连接测试。工厂接收调用时的当前配置或已解析连接参数，须支持并发调用；返回的来源可通过 context 协作取消。未提供的工厂保留现有生产来源选择，不替换应用用例、数据库、任务引擎或生命周期，也不提供运行期间更换工厂的入口。
+`Options.Sources` 仅替换外部客户端工厂，在恢复与开放输入之前固定到生产图。`Metadata` 覆盖按来源键获取和分页搜索（含 LLM 元数据别名），HTTP 与应用用例（含证据包预取与单系列重搜）使用同一工厂；`AI` 覆盖分组、推荐和连接测试；`Covers` 是证据包候选封面下载的 HTTP 传输，只搬运字节，域名、重定向、大小与内容检查仍由识别模块在传输之外执行，所以替身能验证请求从未发往界外。工厂接收调用时的当前配置或已解析连接参数，须支持并发调用；返回的来源可通过 context 协作取消。未提供的工厂保留现有生产来源选择，不替换应用用例、数据库、任务引擎或生命周期，也不提供运行期间更换工厂的入口。
+
+## 识别时钟接缝
+
+`Options.Clock` 只替换识别模块的当前时间：识别结论、上报、证据包与来源启用的时间戳，领取租约的签发与到期、证据包是否过期都按它计算。它与 `Options.Tasks` 里任务引擎自己的时钟无关，不影响任何其它模块；为 nil 时用真实时钟。测试推进它来验证租约到期和证据包过期，不靠等待。
 
 ## 开放与关闭
 
@@ -27,13 +31,12 @@ references: [mm-adr-0014, mm-runtime]
 
 ## MCP 能力绑定
 
-`Open` 用同一数据库构建 `delegated.SQLStore` 与 `delegated.Service`，并注入共享内容服务及同一 Runtime 的 Engine（内容准入）、Scans 和资料库窄查询能力，并绑定 `MatchingAccess` 到同一 Runs、数据库及调用时配置的来源工厂；经 `AdministrationDependencies.Delegated` 显式注入管理员 HTTP 及 MCP 协议适配。协议适配器不获得数据库、运行时或独立资源关闭权；请求开放与排空沿原有 Host 生命周期，不启动第二个应用运行时。
+`Open` 用同一数据库构建 `delegated.SQLStore` 与 `delegated.Service`，并注入共享内容服务及同一 Runtime 的 Engine（内容准入）、Scans 和资料库窄查询能力；经 `AdministrationDependencies.Delegated` 显式注入管理员 HTTP 及 MCP 协议适配。协议适配器不获得数据库、运行时或独立资源关闭权；请求开放与排空沿原有 Host 生命周期，不启动第二个应用运行时。
 
 
-`Open` 同时从同一数据库与 delegated 实例装配 `enrichment.Service`，经 `AdministrationDependencies.Enrichment` 显式绑定网页和 MCP；提交后通过现有效果端口失效统计及发布刷新，不创建独立运行时或后台维护任务。
+`Open` 同时从同一数据库装配 `enrichment.Service`，经 `AdministrationDependencies.Enrichment` 显式绑定网页和 MCP；提交后通过现有效果端口失效统计及发布刷新，不创建独立运行时或后台维护任务。
 
-内部模型额度操作另绑定 `ModelBudgetAccess` 到同一数据库、配置快照、`Runs.Start` 和 `ExternalSources.ConfiguredAI`（01 的生产 AI 工厂）；未注入替身时沿用既有 OpenAI Responses、Chat Completions 或 Ollama 来源，不新建付费客户端体系或运行时。AI 工厂替身属于可信外部边界，须遵守单次调用不隐藏重试的契约并响应 context 取消；生产 HTTP 来源额外执行每请求守卫。额度、不可变操作与故障语义归 `mm-application`。
-
+`Open` 再从同一数据库装配 `identification.Service`：绑定同一 delegated 实例（当前授权）、enrichment 实例（识别后的补充、撤回与改正）、Runtime 的 `identification.Prefetcher` 与识别时钟，并以 `WithIdentifiedSources(identification.SourceEvidence)` 把识别证据注入 enrichment 的作者校正。存量推导（`DeriveFromHistory`）与已启用来源的同步（`SyncSources`）在 `Start` 开放输入之前完成，失败则关闭已创建的应用、不返回宿主。扫描器的新增书与新建系列钩子在此绑定到待复核检查与增量预取请求。服务经 `AdministrationDependencies.Identification` 显式交给管理员 HTTP 与 MCP 协议适配。
 
 `enrichment.WithCovers` 绑定同一 delegated 实例及配置快照，复用现有图片/内容资格，不注入第二份图片宿主、运行时或网络客户端。不可变材料先准备/事务引用切换没有启动期文件重发或发布队列，故障与重开策略归 mm-application。
 

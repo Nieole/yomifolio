@@ -1,11 +1,8 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
@@ -15,221 +12,162 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-type externalLibrarySessionRequest struct {
+// mountExternalLibraries mounts the external library sessions of a library: comparing a directory
+// outside every library with it, the coverage of its series, and copying the missing books there.
+// Starting a scan or a transfer answers 202; the session answers are not cached.
+func (c *diskHTTP) mountExternalLibraries(r chi.Router) {
+	r.Group(func(r chi.Router) {
+		r.Use(noStore)
+		jsonBodyRoute(r, http.MethodPost, "/libraries/{libraryId}/external-libraries/session", http.StatusAccepted, externalRefusals, c.createExternalLibrarySession)
+		jsonRoute(r, http.MethodGet, "/libraries/{libraryId}/external-libraries/session/{sessionId}", http.StatusOK, externalRefusals, c.getExternalLibrarySession)
+		jsonRoute(r, http.MethodGet, "/libraries/{libraryId}/external-libraries/session/{sessionId}/series", http.StatusOK, externalRefusals, c.getExternalLibrarySeries)
+		jsonBodyRoute(r, http.MethodPost, "/libraries/{libraryId}/external-libraries/session/{sessionId}/transfer", http.StatusAccepted, externalRefusals, c.transferToExternalLibrary)
+	})
+}
+
+// ExternalSession is an external library session: the directory compared with the library, and how
+// far scanning it has matched the library's books.
+type ExternalSession external.SessionSnapshot
+
+// ExternalSeriesCoverage is how much of one series of the library the external library holds.
+type ExternalSeriesCoverage external.SeriesCoverage
+
+// ExternalSessionInput is the directory, outside every library, to compare with the library; with
+// ignore_extension a book matches a file of the same name in any format.
+type ExternalSessionInput struct {
 	ExternalPath    string `json:"external_path"`
 	IgnoreExtension bool   `json:"ignore_extension"`
 }
 
-type externalLibraryTransferRequest struct {
+// ExternalSessionStart answers a started session: the session, and the key of the run scanning it.
+type ExternalSessionStart struct {
+	Session ExternalSession `json:"session"`
+	TaskKey string          `json:"task_key"`
+}
+
+// ExternalTransferInput names the series whose missing books to copy into the external library.
+type ExternalTransferInput struct {
 	SeriesIDs []int64 `json:"series_ids"`
 }
 
-func externalLibraryScanTaskKey(libraryID int64, sessionID string) string {
-	return diskjobs.ExternalScanKey(libraryID, sessionID)
-}
-func externalLibraryTransferTaskKey(libraryID int64, sessionID string) string {
-	return diskjobs.ExternalTransferKey(libraryID, sessionID)
+// ExternalTransferOutcome says whether a transfer queued a run copying the missing books, or found
+// every book of the series already in the external library.
+type ExternalTransferOutcome string
+
+const (
+	ExternalTransferQueued         ExternalTransferOutcome = "queued"
+	ExternalTransferAlreadyPresent ExternalTransferOutcome = "already_present"
+)
+
+// ExternalTransferStart answers a transfer: its outcome and counts, and the key of the run copying the
+// missing books (absent when none were missing).
+type ExternalTransferStart struct {
+	Outcome       ExternalTransferOutcome `json:"outcome"`
+	SeriesCount   int                     `json:"series_count"`
+	MissingBooks  int                     `json:"missing_books"`
+	ExistingBooks int                     `json:"existing_books"`
+	TaskKey       string                  `json:"task_key,omitempty"`
 }
 
-func (c *diskHTTP) createExternalLibrarySession(w http.ResponseWriter, r *http.Request) {
+func (c *diskHTTP) createExternalLibrarySession(r *http.Request, in ExternalSessionInput) (ExternalSessionStart, error) {
 	libraryID, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return ExternalSessionStart{}, err
 	}
-	release, ok := c.guardLibraryRead(w, libraryID)
-	if !ok {
-		return
+	release, err := c.engine.AcquireLibraryRead(libraryID)
+	if err != nil {
+		return ExternalSessionStart{}, err
 	}
 	defer release()
-
-	var req externalLibrarySessionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
+	path := strings.TrimSpace(in.ExternalPath)
+	if path == "" {
+		return ExternalSessionStart{}, errExternalPathRequired
 	}
-	req.ExternalPath = strings.TrimSpace(req.ExternalPath)
-	if req.ExternalPath == "" {
-		jsonError(w, http.StatusBadRequest, "External path is required")
-		return
-	}
-
-	launch, err := c.diskJobs.CreateExternalSession(r.Context(), libraryID, req.ExternalPath, req.IgnoreExtension)
+	launch, err := c.diskJobs.CreateExternalSession(r.Context(), libraryID, path, in.IgnoreExtension)
 	if err != nil {
-		if errors.Is(err, external.ErrExternalPathInsideLibrary) {
-			jsonResponse(w, http.StatusBadRequest, map[string]string{"code": "external_root_overlap", "error": "External directory must be outside every registered library, and must not contain a library"})
-			return
-		}
-		if errors.Is(err, external.ErrPathUnresolvable) {
-			jsonResponse(w, http.StatusBadRequest, map[string]string{"code": "external_root_unresolvable", "error": "Cannot safely resolve the directory boundary; check paths and permissions"})
-			return
-		}
-		var launchErr *diskjobs.LaunchError
-		if errors.As(err, &launchErr) {
-			writeTaskLaunchError(w, err, "An external library scan is already running", "Failed to start external library scan")
-			return
-		}
-		if errors.Is(err, os.ErrNotExist) {
-			jsonError(w, http.StatusBadRequest, "External path does not exist")
-			return
-		}
-		jsonError(w, http.StatusBadRequest, fmt.Sprintf("Failed to create external session: %v", err))
-		return
+		return ExternalSessionStart{}, taskLaunchError(err)
 	}
-
-	session := launch.Session
-
-	jsonResponse(w, http.StatusAccepted, map[string]any{
-		"session":  session,
-		"task_key": externalLibraryScanTaskKey(libraryID, session.SessionID),
-	})
+	return ExternalSessionStart{Session: ExternalSession(launch.Session), TaskKey: diskjobs.ExternalScanKey(libraryID, launch.Session.SessionID)}, nil
 }
 
-func (c *diskHTTP) getExternalLibrarySession(w http.ResponseWriter, r *http.Request) {
+func (c *diskHTTP) getExternalLibrarySession(r *http.Request) (ExternalSession, error) {
 	libraryID, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return ExternalSession{}, err
 	}
-
-	sessionID := chi.URLParam(r, "sessionId")
-	if strings.TrimSpace(sessionID) == "" {
-		jsonError(w, http.StatusBadRequest, "Missing session ID")
-		return
-	}
-
-	session, err := c.external.GetSession(libraryID, sessionID)
-	if err != nil {
-		if errors.Is(err, external.ErrSessionNotFound) {
-			jsonError(w, http.StatusNotFound, "External session not found")
-			return
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to fetch external session")
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Pragma", "no-cache")
-	jsonResponse(w, http.StatusOK, session)
+	session, err := c.external.GetSession(libraryID, chi.URLParam(r, "sessionId"))
+	return ExternalSession(session), err
 }
 
-func (c *diskHTTP) getExternalLibrarySeries(w http.ResponseWriter, r *http.Request) {
+func (c *diskHTTP) getExternalLibrarySeries(r *http.Request) ([]ExternalSeriesCoverage, error) {
 	libraryID, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return nil, err
 	}
-	release, ok := c.guardLibraryRead(w, libraryID)
-	if !ok {
-		return
+	release, err := c.engine.AcquireLibraryRead(libraryID)
+	if err != nil {
+		return nil, err
 	}
 	defer release()
-
-	sessionID := chi.URLParam(r, "sessionId")
-	if strings.TrimSpace(sessionID) == "" {
-		jsonError(w, http.StatusBadRequest, "Missing session ID")
-		return
+	ids, err := externalSeriesIDs(r.URL.Query().Get("ids"))
+	if err != nil {
+		return nil, err
 	}
+	items, err := c.external.GetSeriesCoverage(libraryID, chi.URLParam(r, "sessionId"), ids)
+	if err != nil {
+		return nil, err
+	}
+	coverage := make([]ExternalSeriesCoverage, 0, len(items))
+	for _, item := range items {
+		coverage = append(coverage, ExternalSeriesCoverage(item))
+	}
+	return coverage, nil
+}
 
+// externalSeriesIDs reads the comma-separated series IDs of a coverage query; none asks for every
+// series of the session.
+func externalSeriesIDs(raw string) ([]int64, error) {
 	ids := make([]int64, 0)
-	if raw := strings.TrimSpace(r.URL.Query().Get("ids")); raw != "" {
-		for _, part := range strings.Split(raw, ",") {
-			if strings.TrimSpace(part) == "" {
-				continue
-			}
-			seriesID, parseErr := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
-			if parseErr != nil {
-				jsonError(w, http.StatusBadRequest, "Invalid series IDs")
-				return
-			}
-			ids = append(ids, seriesID)
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
 		}
-	}
-
-	items, err := c.external.GetSeriesCoverage(libraryID, sessionID, ids)
-	if err != nil {
-		if errors.Is(err, external.ErrSessionNotFound) {
-			jsonError(w, http.StatusNotFound, "External session not found")
-			return
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("%w: ids %q", errInvalidQuery, raw)
 		}
-		jsonError(w, http.StatusInternalServerError, "Failed to fetch external library coverage")
-		return
+		ids = append(ids, id)
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Pragma", "no-cache")
-	jsonResponse(w, http.StatusOK, items)
+	return ids, nil
 }
 
-func (c *diskHTTP) transferToExternalLibrary(w http.ResponseWriter, r *http.Request) {
+func (c *diskHTTP) transferToExternalLibrary(r *http.Request, in ExternalTransferInput) (ExternalTransferStart, error) {
 	libraryID, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid library ID")
-		return
+		return ExternalTransferStart{}, err
 	}
-	release, ok := c.guardLibraryRead(w, libraryID)
-	if !ok {
-		return
+	release, err := c.engine.AcquireLibraryRead(libraryID)
+	if err != nil {
+		return ExternalTransferStart{}, err
 	}
 	defer release()
-
-	sessionID := chi.URLParam(r, "sessionId")
-	if strings.TrimSpace(sessionID) == "" {
-		jsonError(w, http.StatusBadRequest, "Missing session ID")
-		return
-	}
-
-	var req externalLibraryTransferRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
-	if len(req.SeriesIDs) == 0 {
-		jsonError(w, http.StatusBadRequest, "series_ids is required")
-		return
-	}
+	switch {
+	case len(in.SeriesIDs) == 0:
+		return ExternalTransferStart{}, errExternalSeriesRequired
 	// 传输会把系列展开为书，少量系列 id 也可能涉及大量读盘与复制。
-	if len(req.SeriesIDs) > maxExternalTransferSeries {
-		jsonError(w, http.StatusBadRequest, "Too many series in one request")
-		return
+	case len(in.SeriesIDs) > maxExternalTransferSeries:
+		return ExternalTransferStart{}, errExternalTooManySeries
 	}
-
-	launch, err := c.diskJobs.TransferExternal(r.Context(), libraryID, sessionID, req.SeriesIDs)
+	sessionID := chi.URLParam(r, "sessionId")
+	launch, err := c.diskJobs.TransferExternal(r.Context(), libraryID, sessionID, in.SeriesIDs)
 	if err != nil {
-		var launchErr *diskjobs.LaunchError
-		if errors.As(err, &launchErr) {
-			writeTaskLaunchError(w, err, "An external library transfer is already running", "Failed to start external library transfer")
-			return
-		}
-		switch {
-		case errors.Is(err, external.ErrExternalPathInsideLibrary):
-			jsonResponse(w, http.StatusConflict, map[string]string{"code": "external_root_overlap", "error": "External directory overlaps a registered library; create a new session outside all libraries"})
-		case errors.Is(err, external.ErrPathUnresolvable):
-			jsonResponse(w, http.StatusConflict, map[string]string{"code": "external_root_unresolvable", "error": "Cannot safely resolve the external directory boundary"})
-		case errors.Is(err, external.ErrSessionNotFound):
-			jsonError(w, http.StatusNotFound, "External session not found")
-		case errors.Is(err, external.ErrSessionNotReady):
-			jsonError(w, http.StatusConflict, "External session is not ready")
-		default:
-			jsonError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to prepare transfer: %v", err))
-		}
-		return
+		return ExternalTransferStart{}, taskLaunchError(err)
 	}
-
 	plan := launch.Plan
-	if plan.MissingBooks == 0 {
-		jsonResponse(w, http.StatusOK, map[string]any{
-			"message":        "Selected series already exist in the external library",
-			"series_count":   plan.SeriesCount,
-			"missing_books":  0,
-			"existing_books": plan.ExistingBooks,
-		})
-		return
+	start := ExternalTransferStart{Outcome: ExternalTransferAlreadyPresent, SeriesCount: plan.SeriesCount, MissingBooks: plan.MissingBooks, ExistingBooks: plan.ExistingBooks}
+	if plan.MissingBooks > 0 {
+		start.Outcome, start.TaskKey = ExternalTransferQueued, diskjobs.ExternalTransferKey(libraryID, sessionID)
 	}
-
-	jsonResponse(w, http.StatusAccepted, map[string]any{
-		"message":        "External library transfer queued",
-		"series_count":   plan.SeriesCount,
-		"missing_books":  plan.MissingBooks,
-		"existing_books": plan.ExistingBooks,
-		"task_key":       externalLibraryTransferTaskKey(libraryID, sessionID),
-	})
+	return start, nil
 }

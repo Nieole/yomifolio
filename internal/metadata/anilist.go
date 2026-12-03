@@ -24,6 +24,7 @@ const anilistQuery = `query ($search: String, $page: Int, $perPage: Int) {
     media(search: $search, type: MANGA) {
       id
       title { romaji english native }
+      synonyms
       description(asHtml: false)
       coverImage { extraLarge large }
       averageScore
@@ -81,7 +82,8 @@ type anilistMedia struct {
 		English string `json:"english"`
 		Native  string `json:"native"`
 	} `json:"title"`
-	Description string `json:"description"`
+	Synonyms    []string `json:"synonyms"`
+	Description string   `json:"description"`
 	CoverImage  struct {
 		ExtraLarge string `json:"extraLarge"`
 		Large      string `json:"large"`
@@ -195,7 +197,7 @@ func (a *AniListProvider) SearchMetadata(ctx context.Context, title string, limi
 			decErr := json.NewDecoder(resp.Body).Decode(&result)
 			resp.Body.Close()
 			if decErr != nil {
-				return nil, 0, fmt.Errorf("anilist: failed to decode response: %w", decErr)
+				return nil, 0, malformedAnswer(fmt.Errorf("anilist: failed to decode response: %w", decErr))
 			}
 			break
 		}
@@ -221,11 +223,11 @@ func (a *AniListProvider) SearchMetadata(ctx context.Context, title string, limi
 		}
 
 		safeBody := logUpstreamFailure(ctx, "AniList API error", status, respBody, "", "url", a.Endpoint)
-		return nil, 0, fmt.Errorf("anilist: API returned status %d: %s", status, safeBody)
+		return nil, 0, &StatusError{Provider: "anilist", Status: status, Body: safeBody}
 	}
 
 	if len(result.Errors) > 0 {
-		return nil, 0, fmt.Errorf("anilist: GraphQL error: %s", result.Errors[0].Message)
+		return nil, 0, malformedAnswer(fmt.Errorf("anilist: GraphQL error: %s", result.Errors[0].Message))
 	}
 
 	if len(result.Data.Page.Media) == 0 {
@@ -293,6 +295,7 @@ func (a *AniListProvider) convertToSeriesMetadata(m anilistMedia, rank int) *Ser
 	return &SeriesMetadata{
 		Title:         displayTitle,
 		OriginalTitle: originalTitle,
+		Aliases:       aliasesOf(displayTitle, originalTitle, append([]string{m.Title.English, m.Title.Romaji, m.Title.Native}, m.Synonyms...)...),
 		Summary:       summary,
 		CoverURL:      coverURL,
 		Status:        anilistMapStatus(m.Status),

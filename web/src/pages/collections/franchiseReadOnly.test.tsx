@@ -9,38 +9,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub } from '../../test/fetchStub';
+import { collectionSeriesItem, collectionView, franchiseState } from '../../test/fixtures';
 import Collections from './index';
 
-const FRANCHISE_VIEW = {
-  view_id: 'collection:5',
-  kind: 'collection',
-  id: 5,
-  numeric_id: 5,
-  name: '孤独摇滚 Franchise',
-  description: '',
-  series_count: 2,
-  source_type: 'system_franchise',
-  created_at: '2026-01-01T00:00:00Z',
-};
-
-const MANUAL_VIEW = {
-  view_id: 'collection:3',
-  kind: 'collection',
-  id: 3,
-  numeric_id: 3,
-  name: '手工精选',
-  description: '',
-  series_count: 1,
-  source_type: 'manual',
-  created_at: '2026-01-01T00:00:00Z',
-};
+const FRANCHISE_VIEW = collectionView(5, { name: '孤独摇滚 Franchise', series_count: 2, source_type: 'system_franchise' });
+const MANUAL_VIEW = collectionView(3, { name: '手工精选', series_count: 1 });
 
 function member(id: number, name: string) {
-  return { series_id: id, series_name: name, cover_path: { String: '', Valid: false }, book_count: 1 };
+  return collectionSeriesItem(id, { series_name: name });
 }
 
 // 合集页的管理动作按 isAdmin 决定渲不渲染，本文件守的不是权限，故一律以管理员登录。
@@ -52,19 +32,12 @@ const ADMIN_STATUS = {
 };
 
 function mockApi() {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: ADMIN_STATUS });
-    if (url === '/api/collection-views') {
-      return Promise.resolve({ data: [FRANCHISE_VIEW, MANUAL_VIEW] });
-    }
-    if (url === '/api/collections/5/series') {
-      return Promise.resolve({ data: [member(101, '作品群系列 甲'), member(102, '作品群系列 乙')] });
-    }
-    if (url === '/api/collections/3/series') {
-      return Promise.resolve({ data: [member(201, '手工系列 甲')] });
-    }
-    return Promise.resolve({ data: [] });
-  }) as never);
+  fetchStub()
+    .on('GET', '/api/auth/status', ADMIN_STATUS)
+    .on('GET', '/api/collection-views', [FRANCHISE_VIEW, MANUAL_VIEW])
+    .on('GET', '/api/collections/5/series', [member(101, '作品群系列 甲'), member(102, '作品群系列 乙')])
+    .on('GET', '/api/collections/3/series', [member(201, '手工系列 甲')])
+    .on('GET', '/api/franchise-state', franchiseState());
 }
 
 // listRow 取左栏里某个合集所在的那一行，好把「有没有删除按钮」问到具体一行头上，

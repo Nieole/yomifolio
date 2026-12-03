@@ -1,14 +1,6 @@
-/** MetadataBulkResponse 是批量应用/拒绝的响应形状；每个桶都可能缺席（后端对空桶省略字段）。 */
-export interface MetadataBulkResponse {
-  applied?: number[];
-  rejected?: number[];
-  partial?: number[];
-  skipped?: number[];
-  conflict?: number[];
-  failed?: number[];
-}
+import type { MetadataReviewBatchResult } from '../api/generated';
 
-/** BulkOutcomeTotals 是汇总提示要的计数，桶与 MetadataBulkResponse 一一对应。 */
+/** BulkOutcomeTotals 是汇总提示要的计数，桶与批量裁决结果 MetadataReviewBatchResult 一一对应。 */
 export interface BulkOutcomeTotals {
   /** done 合并了 applied 与 rejected —— 两个端点各自只会填其中一个。 */
   done: number;
@@ -26,8 +18,6 @@ export const emptyBulkOutcome = (): BulkOutcomeTotals => ({
   failed: 0,
 });
 
-const count = (bucket?: number[]) => bucket?.length || 0;
-
 /** mergeBulkOutcomes 逐桶相加，用于把应用侧与拒绝侧的计数合成一条提示。 */
 export function mergeBulkOutcomes(a: BulkOutcomeTotals, b: BulkOutcomeTotals): BulkOutcomeTotals {
   return {
@@ -40,16 +30,16 @@ export function mergeBulkOutcomes(a: BulkOutcomeTotals, b: BulkOutcomeTotals): B
 }
 
 /** accumulateBulkOutcome 把一页响应折进累计值，返回新对象。 */
-export function accumulateBulkOutcome(totals: BulkOutcomeTotals, res: MetadataBulkResponse): BulkOutcomeTotals {
+export function accumulateBulkOutcome(totals: BulkOutcomeTotals, res: MetadataReviewBatchResult): BulkOutcomeTotals {
   return mergeBulkOutcomes(totals, {
-    done: count(res.applied) + count(res.rejected),
+    done: res.applied.length + res.rejected.length,
     // partial：写入了一部分提案，但整条审核仍留在收件箱里等着处理
     //（fill_empty 模式筛掉的、或已被锁定的字段）。不能并进 done，
     // 否则用户会以为这些条目已经消失了，刷新后又看到它们还在。
-    partial: count(res.partial),
-    skipped: count(res.skipped),
-    conflict: count(res.conflict),
-    failed: count(res.failed),
+    partial: res.partial.length,
+    skipped: res.skipped.length,
+    conflict: res.conflict.length,
+    failed: res.failed.length,
   });
 }
 

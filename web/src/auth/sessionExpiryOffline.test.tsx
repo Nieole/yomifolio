@@ -11,55 +11,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider, useAuth } from './AuthProvider';
 import { isOfflineReadableRoute } from './offlineAccess';
+import { csrfHeaders, localeHeaders, setRequestLocale, throwIfNotOk } from '../api/http';
 import { getQueuedOfflineProgress, hasOfflineOwner, queueOfflineProgress } from '../features/offline/offlineReader';
+import { fetchStub, jsonResponse, networkError, type FetchStub } from '../test/fetchStub';
 
 const PROGRESS_KEY = 'manga-manager:offline-progress';
 const BOOKS_KEY = 'manga-manager:offline-books';
 const OWNER_KEY = 'manga-manager:offline-owner';
 const BOOK_CACHE = 'manga-manager-offline-books-v1';
 
-const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  post: vi.fn(),
-  // 401 兜底挂在响应拦截器上：接住它才能在测试里模拟「后端拒绝了这次会话」。
-  rejected: { current: null as null | ((error: unknown) => unknown) },
-}));
-
-vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    interceptors: {
-      response: {
-        use: (_ok: unknown, onRejected: (error: unknown) => unknown) => {
-          mocks.rejected.current = onRejected;
-          return 1;
-        },
-        eject: () => {},
-      },
-    },
-  },
-  isAxiosError: (error: unknown) => Boolean(error && typeof error === 'object' && 'isAxiosError' in error),
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
-
-const networkError = { isAxiosError: true, message: 'Network Error' };
-const unauthorized = { isAxiosError: true, response: { status: 401 }, config: { url: '/api/books/1/progress' } };
-
-const UNAUTHENTICATED = { data: { setup_required: false, authenticated: false } };
+const UNAUTHENTICATED = { setup_required: false, authenticated: false };
 const AUTHENTICATED_A = {
-  data: {
-    setup_required: false,
-    authenticated: true,
-    user: { id: 1, username: 'a', role: 'regular', display_name: 'A', must_change_password: false },
-  },
+  setup_required: false,
+  authenticated: true,
+  user: { id: 1, username: 'a', role: 'regular', display_name: 'A', must_change_password: false },
 };
 const SESSION_B = {
-  data: {
-    csrf_token: 'csrf-b',
-    user: { id: 2, username: 'b', role: 'regular', display_name: 'B', must_change_password: false },
-  },
+  csrf_token: 'csrf-b',
+  user: { id: 2, username: 'b', role: 'regular', display_name: 'B', must_change_password: false },
 };
+
+let stub: FetchStub;
 
 // A 在这台设备上下载了 42 号书，并在断网时读到了第 77 页——那一页还没回传。
 function seedOwnedOfflineData() {
@@ -102,6 +74,11 @@ function Probe() {
   );
 }
 
+// 离线进度回传是离线阅读自己的 fetch，不带界面语言；登出的用例因此在「还没有界面语言」下跑。
+function withoutLocale() {
+  setRequestLocale('');
+}
+
 async function renderProvider() {
   render(<AuthProvider><Probe /></AuthProvider>);
   await waitFor(() => expect(screen.getByTestId('state').textContent).not.toBe('loading'));
@@ -109,9 +86,7 @@ async function renderProvider() {
 
 beforeEach(() => {
   localStorage.clear();
-  mocks.get.mockReset();
-  mocks.post.mockReset();
-  mocks.rejected.current = null;
+  stub = fetchStub();
 });
 
 afterEach(() => {
@@ -126,7 +101,7 @@ describe('会话过期不是换人', () => {
     // 清掉等于每次例行过期都把他自己下载的书和还没回传的进度删一遍。
     const deleted = stubCacheStorage();
     seedOwnedOfflineData();
-    mocks.get.mockResolvedValue(UNAUTHENTICATED);
+    stub.on('GET', '/api/auth/status', UNAUTHENTICATED);
 
     await renderProvider();
 
@@ -140,13 +115,15 @@ describe('会话过期不是换人', () => {
   it('任意请求收到 401 后，同样不动本机的离线数据', async () => {
     const deleted = stubCacheStorage();
     seedOwnedOfflineData();
-    mocks.get.mockResolvedValue(AUTHENTICATED_A);
+    stub.on('GET', '/api/auth/status', AUTHENTICATED_A);
 
     await renderProvider();
     expect(screen.getByTestId('state').textContent).toBe('a');
 
+    stub.on('GET', '/api/books/1/progress', jsonResponse({ error: 'unauthorized' }, { status: 401 }));
     await act(async () => {
-      await mocks.rejected.current?.(unauthorized).catch(() => {});
+      const res = await fetch('/api/books/1/progress', { headers: { ...localeHeaders(), ...csrfHeaders() } });
+      await throwIfNotOk(res).catch(() => {});
     });
 
     // 登录态照旧清空，回到登录页；离线数据不跟着陪葬。
@@ -162,7 +139,7 @@ describe('会话过期不是换人', () => {
     // 会话过期前它同样放行，所以保住 owner 标记不打开新缺口，只是不再把数据一起毁掉。
     stubCacheStorage();
     seedOwnedOfflineData();
-    mocks.get.mockResolvedValue(UNAUTHENTICATED);
+    stub.on('GET', '/api/auth/status', UNAUTHENTICATED);
 
     await renderProvider();
 
@@ -175,7 +152,7 @@ describe('断网时的既有行为不退化', () => {
   it('状态探测连不上后端时，本机离线数据一样不动', async () => {
     const deleted = stubCacheStorage();
     seedOwnedOfflineData();
-    mocks.get.mockRejectedValue(networkError);
+    stub.on('GET', '/api/auth/status', networkError());
 
     await renderProvider();
 
@@ -189,21 +166,12 @@ describe('断网时的既有行为不退化', () => {
 describe('显式登出交还这台设备', () => {
   it('先把队列回传上去，再清掉书目、字节与队列', async () => {
     // 队列是用户的劳动成果，登出这一刻会话还有效，是最后一次能传上去的机会。
-    const order: string[] = [];
     const deleted = stubCacheStorage();
-    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
-      order.push(`sync:${String(input)}`);
-      return {
-        ok: true,
-        json: async () => ({ results: [{ book_id: 42, status: 'updated' }] }),
-      } as unknown as Response;
-    }));
+    withoutLocale();
     seedOwnedOfflineData();
-    mocks.get.mockResolvedValue(AUTHENTICATED_A);
-    mocks.post.mockImplementation(async (url: string) => {
-      order.push(`post:${url}`);
-      return { data: {} };
-    });
+    stub.on('GET', '/api/auth/status', AUTHENTICATED_A);
+    stub.on('POST', '/api/books/bulk-progress/sync', { results: [{ book_id: 42, status: 'updated' }] });
+    stub.on('POST', '/api/auth/logout', {});
 
     await renderProvider();
     fireEvent.click(screen.getByText('logout'));
@@ -211,7 +179,7 @@ describe('显式登出交还这台设备', () => {
     await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('anonymous'));
     await waitFor(() => expect(localStorage.getItem(OWNER_KEY)).toBeNull());
 
-    expect(order).toEqual(['sync:/api/books/bulk-progress/sync', 'post:/api/auth/logout']);
+    expect(stub.calls.filter((req) => req.method === 'POST').map((req) => req.path)).toEqual(['/api/books/bulk-progress/sync', '/api/auth/logout']);
     expect(readBooks()).toEqual({});
     expect(readQueue()).toEqual({});
     expect(deleted).toEqual([BOOK_CACHE]);
@@ -224,8 +192,8 @@ describe('真正换用户时仍然清干净', () => {
     // 隔离的判定点是「谁登进来了」，不是「此刻没人登录」——这条不能因为上面的放宽而松动。
     const deleted = stubCacheStorage();
     seedOwnedOfflineData();
-    mocks.get.mockResolvedValue(UNAUTHENTICATED);
-    mocks.post.mockResolvedValue(SESSION_B);
+    stub.on('GET', '/api/auth/status', UNAUTHENTICATED);
+    stub.on('POST', '/api/auth/login', SESSION_B);
 
     await renderProvider();
     fireEvent.click(screen.getByText('login-b'));
@@ -243,10 +211,12 @@ describe('真正换用户时仍然清干净', () => {
 
 it('explicit logout releases offline ownership even when upload and server logout fail', async () => {
   stubCacheStorage();
+  withoutLocale();
   seedOwnedOfflineData();
-  vi.stubGlobal('fetch', async () => { throw new TypeError('offline'); });
-  mocks.get.mockResolvedValue(AUTHENTICATED_A);
-  mocks.post.mockRejectedValue(networkError);
+  stub.on('GET', '/api/auth/status', AUTHENTICATED_A);
+  // 批量回传失败后逐本回退，同样断网。
+  stub.on('POST', /^\/api\/books\//, networkError());
+  stub.on('POST', '/api/auth/logout', networkError());
   await renderProvider();
 
   fireEvent.click(screen.getByText('logout'));

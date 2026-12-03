@@ -11,28 +11,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
+import { fetchStub } from '../../test/fetchStub';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import type { SeriesContextResponse } from './types';
+import { bookView, runSnapshot, seriesContext } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
-const CONTEXT: SeriesContextResponse = {
-  series: {
-    id: 1,
-    name: '测试系列',
-    library_id: 1,
-    path: '/lib/1',
-    book_count: 1,
-    locked_fields: { String: '', Valid: false },
-  },
-  books: [{ id: 11, name: '书11', library_id: 1, volume: '', page_count: 10, last_read_page: { Valid: false, Int64: 0 } }],
-  tags: [],
-  authors: [],
-  links: [],
+const CONTEXT = seriesContext(1, {
+  series: { name: '测试系列' },
+  books: [bookView(11)],
   relations: [{ id: 5, target_series_id: 2, target_series_name: '续作系列', relation_type: 'sequel' }],
   metadata_review: {
     reviews: [
@@ -56,10 +46,8 @@ const CONTEXT: SeriesContextResponse = {
     ],
     provenance: [],
   },
-  failed_tasks: [
-    { task_id: 11, key: 'scrape_series_1', type: 'scrape', message: '刮削失败', retryable: true, updated_at: '2026-01-01T00:00:00Z' },
-  ],
-};
+  failed_tasks: [runSnapshot(31, { task_id: 11, type: 'scrape', message: '刮削失败', retryable: true })],
+});
 
 // 探针消费真的 useAuth，只用来把「鉴权已落地」变成一条可等待的判据：普通用户那侧全是
 // 「找不到」，不等这一步的话，鉴权还没回来时用例就跑完了，任何实现都能通过。
@@ -69,23 +57,19 @@ function AuthProbe() {
 }
 
 function mockApi(role: 'admin' | 'regular') {
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: role, role, display_name: role, must_change_password: false },
-        },
-      });
-    }
-    if (url.endsWith('/context')) return Promise.resolve({ data: CONTEXT });
-    if (url.endsWith('/review')) return Promise.resolve({ data: { exists: false, rating: null, review: '' } });
-    return Promise.resolve({ data: [] });
-  }) as never);
-  vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
-  vi.spyOn(apiClient, 'put').mockResolvedValue({ data: {} } as never);
+  const status = {
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: role, role, display_name: role, must_change_password: false },
+  };
+  fetchStub()
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/series/1/context', CONTEXT)
+    .on('GET', '/api/series/1/franchise', [])
+    .on('GET', '/api/series/1/review', { exists: false, rating: null, review: '' })
+    .on('GET', '/api/identification/series/1', { series_id: 1, library_id: 1, status: 'unprocessed', conclusions: [], excluded_candidates: [] });
 }
 
 async function renderPage(role: 'admin' | 'regular') {
@@ -127,7 +111,7 @@ function openBookMenu() {
   fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
 }
 
-// 侧栏挂着关系、提案与失败任务三块管理动作，同样要先点角标打开；角标默认落在失败任务页，
+// 侧栏挂着关系、提案、失败任务与识别四块管理动作，同样要先点角标打开；角标默认落在失败任务页，
 // 要看哪一块就再点哪个页签。页签只在侧栏内找——角标文案里也带着「失败任务」四个字。
 function openSidePanel(tab: string) {
   fireEvent.click(screen.getByRole('button', { name: /项待审/ }));
@@ -190,6 +174,9 @@ describe('系列详情页的管理员动作', () => {
     panelTab('失败任务');
     expect(action('重试')).toBeNull();
     expect(screen.getByText('刮削失败')).toBeTruthy();
+
+    // 识别区连读取都只给管理员：结论里带着凭据与账户归属。
+    expect(within(screen.getByRole('complementary')).queryByRole('button', { name: /识别/ })).toBeNull();
   });
 
   it('普通用户的每用户操作不受影响：阅读进度与短评照旧', async () => {
@@ -228,5 +215,8 @@ describe('系列详情页的管理员动作', () => {
     expect(action('拒绝')).toBeTruthy();
     panelTab('失败任务');
     expect(action('重试')).toBeTruthy();
+    panelTab('识别');
+    expect(await screen.findByRole('button', { name: '设为已审定' })).toBeTruthy();
+    expect(screen.getByTestId('identification-status').textContent).toBe('未处理');
   });
 });

@@ -1,14 +1,17 @@
 import { useCallback, useState, useEffect, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GitCompareArrows, Layers3, Loader2, ShieldCheck } from 'lucide-react';
+import { GitCompareArrows, Layers3, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
-import { apiClient } from '../api/client';
+import { localeHeaders, query, throwIfNotOk } from '../api/http';
+import type { AwaitingPage, ReviewInboxSummary } from '../api/generated';
+import { useLatestRequest } from '../hooks/useLatestRequest';
 
 const MetadataReviews = lazy(() => import('./MetadataReviews'));
 const AIGroupingReviews = lazy(() => import('./AIGroupingReviews'));
+const IdentificationPending = lazy(() => import('./identification-pending'));
 
-type TabKey = 'metadata' | 'ai-grouping';
+type TabKey = 'metadata' | 'ai-grouping' | 'identification';
 
 export default function ReviewCenter() {
   const { t } = useI18n();
@@ -16,23 +19,36 @@ export default function ReviewCenter() {
   const activeTab = (searchParams.get('tab') as TabKey) || 'metadata';
   const [metadataCount, setMetadataCount] = useState<number>(0);
   const [aiGroupingCount, setAiGroupingCount] = useState<number>(0);
+  const [pendingCount, setPendingCount] = useState<number>(0);
 
   const setTab = (tab: TabKey) => {
     setSearchParams({ tab }, { replace: true });
   };
 
+  // 两份计数各自只认最新一次：审核处理完连着刷新时，先发的计数晚到也不盖掉后发的。
+  // 取不到时不调任何 handler：请求失败不代表「没有待办」，清零会让角标消失，用户以为已处理完；
+  // 保留上一次的计数更接近真实状态。
+  const summaryRequest = useLatestRequest();
+  const pendingRequest = useLatestRequest();
   const refreshCounts = useCallback(() => {
-    // 走 apiClient 而非裸 fetch：后者绕过 401 全局登出与 locale 头。
-    apiClient.get('/api/reviews/inbox/summary')
-      .then(({ data }) => {
+    void summaryRequest.run(async (signal) => {
+      const res = await fetch('/api/reviews/inbox/summary', { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as ReviewInboxSummary;
+    }, {
+      onSuccess: (data) => {
         setMetadataCount(data?.counts?.metadata ?? 0);
         setAiGroupingCount(data?.counts?.ai_grouping ?? 0);
-      })
-      .catch(() => {
-        // 请求失败不代表「没有待办」。清零会让角标消失，用户以为已处理完；
-        // 保留上一次的计数更接近真实状态。
-      });
-  }, []);
+      },
+    });
+    void pendingRequest.run(async (signal) => {
+      const res = await fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as AwaitingPage;
+    }, {
+      onSuccess: (data) => setPendingCount(data.total),
+    });
+  }, [summaryRequest, pendingRequest]);
 
   // Fetch pending counts
   useEffect(() => {
@@ -42,6 +58,7 @@ export default function ReviewCenter() {
   const tabs: { key: TabKey; label: string; icon: typeof GitCompareArrows; count: number }[] = [
     { key: 'metadata', label: t('reviewCenter.tab.metadata'), icon: GitCompareArrows, count: metadataCount },
     { key: 'ai-grouping', label: t('reviewCenter.tab.aiGrouping'), icon: Layers3, count: aiGroupingCount },
+    { key: 'identification', label: t('reviewCenter.tab.identification'), icon: UserCheck, count: pendingCount },
   ];
 
   return (
@@ -93,7 +110,13 @@ export default function ReviewCenter() {
           </div>
         }
       >
-        {activeTab === 'metadata' ? <MetadataReviews embedded onReviewChange={refreshCounts} /> : <AIGroupingReviews embedded onReviewChange={refreshCounts} />}
+        {activeTab === 'metadata' ? (
+          <MetadataReviews embedded onReviewChange={refreshCounts} />
+        ) : activeTab === 'identification' ? (
+          <IdentificationPending onChange={refreshCounts} />
+        ) : (
+          <AIGroupingReviews embedded onReviewChange={refreshCounts} />
+        )}
       </Suspense>
     </PageShell>
   );

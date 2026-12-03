@@ -151,13 +151,6 @@ func (l *attemptLimiter) hasRoomLocked() bool {
 
 // respondTooManyAttempts 写 429 + Retry-After（秒，向上取整、至少 1）并返回本地化提示。
 func respondTooManyAttempts(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
-	secs := int(retryAfter / time.Second)
-	if retryAfter%time.Second != 0 {
-		secs++
-	}
-	if secs < 1 {
-		secs = 1
-	}
-	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
 	jsonError(w, http.StatusTooManyRequests, apiText(requestLocale(r), "auth.too_many_attempts"))
 }

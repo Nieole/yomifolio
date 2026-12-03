@@ -10,28 +10,22 @@ Run the frontend locally with `cd web && npm run dev`. Build the frontend with `
 # Use a repo-local cache directory (relative paths, works on any machine/OS):
 GOCACHE="$(pwd)/.gocache" GOTMPDIR="$(pwd)/.tmp" go test ./...
 ```
-本地门禁与 CI 对齐还差两步，`go test` 之外都要跑：`gofmt -l ./cmd ./internal`（输出必须为空）与
-`golangci-lint run`（必须 `0 issues.`）。两者都由 `.github/workflows/ci.yml` 执行，`.golangci.yml`
-的 `formatters` 开着 `gofmt`。**批量改名尤其会踩**：符号名变长或变短都会撑歪结构体 tag 的对齐，
-而 `go build` / `go vet` / `go test` 三关都看不见它。
+提交前跑 `scripts/check.sh`：它照 `.github/workflows/ci.yml` 在本地复现 CI 的检查，只打印失败步骤的
+摘要。`--full` 再加全量测试、race、CGO 构建与漏洞扫描，推 `main` 或交付一批票之前跑这一档；新写或改了
+前端测试时加 `--stress`，抓只在机器忙时才红的等待写法。长的档放后台跑、输出重定向进日志，再分段等它最后
+一行 `CHECK DONE exit=<n>`：每段 `timeout 170 sh -c 'until grep -q "CHECK DONE" <日志>; do sleep 10; done'`，
+没等到就再发一段。Claude Code 的前台命令跑满 3 分钟会被转到后台，每段要赶在那之前自己返回。
 
-并行开多个 `git worktree` 跑活时，另有三条这台机器上实撞过的坑：
-
-- **新工作树的 `go build ./...` 第一步就死。** `web/.gitignore` 忽略 `dist`，而 `web/web.go` 的
-  `//go:embed all:dist` 硬要它，报 `pattern all:dist: no matching files found`。建树后从主工作区
-  `cp -a web/dist <树>/web/dist`（要跑前端门禁的树连 `node_modules` 一起拷）。两者都被忽略，进不了提交。
-  真要改前端的活不能吃这份拷贝，得自己 `npm run build`。
-- **`golangci-lint` 的缓存跨工作树共享，且把路径烤了进去。** 它按内容命中别的树的结果、按那棵树的
-  路径回放；那棵树一删，`.golangci.yml` 里靠读源码行生效的机制（`exclusions.rules` 的 `source:`
-  谓词、`//nolint:` 注释）整片失效，刷出一屏假阳性而代码是干净的。每棵树给一个自己的
-  `GOLANGCI_LINT_CACHE`，或撞上了跑一次 `golangci-lint cache clean`。
-- **`GOCACHE` 相反，共享纯赚。** Go 构建缓存内容寻址且并发安全，多棵树指向同一份既省盘又省时间；
-  每树一份会很快涨到十几 GB。
+并行开多个 `git worktree` 时用 `scripts/new-worktree.sh` 建树，它把被忽略的 `web/dist` 拷进新树，
+否则 `go:embed` 让 `go build` 第一步就失败。树里照样跑 `scripts/check.sh`：它让各树共享 `GOCACHE`、
+各用一份 `golangci-lint` 缓存。直接跑 `golangci-lint` 也要每树一份 `GOLANGCI_LINT_CACHE`：共享的
+lint 缓存把路径烤进了结果，源树一删就回放出一屏假阳性。
 
 Use `./build.sh` for a full release-style build; it installs frontend dependencies, builds `web`, and cross-compiles binaries into `build/`. 升级前端依赖前读 `web/README.md`，复核 TypeScript/ESLint 兼容边界与安全 override，再对实际锁文件运行审计；不要用 `npm audit fix --force` 绕过兼容性检查。
 
 ## Coding Style & Naming Conventions
-Go code should stay `gofmt`-clean and package-oriented; keep handlers thin and push logic into `internal/*` services. React/TypeScript uses the existing Vite + ESLint setup, 2-space indentation, PascalCase for components (`SeriesHeader.tsx`), and `useX` for hooks (`useReaderPreferences.ts`). Prefer small, behavior-preserving refactors over broad rewrites. 跑在任务里的代码写日志用带 ctx 的
+Go code should stay `gofmt`-clean and package-oriented; keep handlers thin and push logic into `internal/*` services. React/TypeScript uses the existing Vite + ESLint setup, 2-space indentation, PascalCase for components (`SeriesHeader.tsx`), and `useX` for hooks (`useReaderPreferences.ts`). Prefer small, behavior-preserving refactors over broad rewrites. 前端用的浏览器 API 不得高于
+`docs/adr/0018-browser-support-floor.md` 定的兼容下限，超出的要特性检测并降级，不为此引入 polyfill 依赖。跑在任务里的代码写日志用带 ctx 的
 `slog.InfoContext(ctx, …)` 一族——运行标识与**任务键**由 ctx 注入的 handler 补上，包级函数拿不到它们，
 写成不带 ctx 的形式那一行就在「查看日志」里按运行过滤不到（不会变红，只会少一行）。请求处理与后台常驻
 那些不跑在任务里的代码不受此约束。
@@ -42,14 +36,7 @@ Go code should stay `gofmt`-clean and package-oriented; keep handlers thin and p
 定位或维护 ThinkRail 长期规格、写文件头、处置旧注释或判断内容归属时，见 `docs/agents/doc-style.md`；`scripts/check-doc-style.sh` 是配套检查器。
 
 ## Testing Guidelines
-Add or update `_test.go` files in the touched backend package, following the existing table-driven style in `internal/api/*_test.go` and `internal/scanner/*_test.go`. Frontend changes must pass `npm run test` (vitest) and `npm run build`. If you change SQL in `sql/query.sql` or `schema.sql`, regenerate the Go bindings with `sqlc generate` before testing. If you change a Go response struct that is a generated frontend contract (see `cmd/tsgen`'s `targets`, e.g. `api.RunSnapshot`), regenerate `web/src/api/generated.ts` with `go run ./cmd/tsgen` (CI checks it for drift).
-
-> **sqlc 必须在 PowerShell（或 cmd）里运行，不要用 Git Bash / MSYS。** `sqlc generate` 会向 stderr 打印一批 `mismatched input ...` 诊断——这些是非致命噪音，sqlc 会自行恢复并正常生成。在 PowerShell 下命令退出码为 0、产物与仓库一致；但在 Git Bash 下经 scoop shim 调用会返回**假的退出码 1**，看起来像“管线坏了”，其实文件没问题。判断 sqlc 是否成功以 PowerShell 的退出码和 `git status`（有无产物 diff）为准。
-
-> **`sql/query.sql` 只能写 ASCII，注释也是。** sqlc 替换 `sqlc.arg()` 用的是字节偏移，文件里一旦出现中文，
-> 从那里往后的每条查询都会被切错位置，报出一屏 `mismatched input` 并**整份生成失败**（退出码 1、产物无变化）。
-> 中文说明写到调用侧的 Go 文档里。另外 sqlc 看不见 `ON CONFLICT ... DO UPDATE SET` 里的绑定参数：写在那儿的
-> `?` 或 `sqlc.arg()` 会被静默丢掉、一个参数都不绑，运行期才炸——那里要分支就拆成两条查询。
+Add or update `_test.go` files in the touched backend package, following the existing table-driven style in `internal/api/*_test.go` and `internal/scanner/*_test.go`. Frontend changes must pass `npm run test` (vitest) and `npm run build`. If you change SQL in `sql/query.sql` or `schema.sql`, first read `sql/README.md` (sqlc pitfalls: ASCII-only queries, dropped `ON CONFLICT` parameters, false exit codes under Git Bash), then regenerate the Go bindings with `sqlc generate` before testing. If you change a Go response struct that is a generated frontend contract (`cmd/tsgen`'s `targets` and every struct they reference, e.g. `api.RunSnapshot`), regenerate `web/src/api/generated.ts` with `go run ./cmd/tsgen` (CI checks it for drift).
 
 ## Commit & Pull Request Guidelines
 Recent history uses Conventional Commit prefixes such as `feat:` and `fix:` with short imperative summaries. Keep commits scoped to one change set. For user-visible changes, update `CHANGELOG.md` in the same batch. Pull requests should describe the behavior change, list verification commands run, and include screenshots for UI work.

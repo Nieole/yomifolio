@@ -3,10 +3,10 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/en-US';
+import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub } from '../../test/fetchStub';
 import { RestorationModal } from './RestorationModal';
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock('../../api/client', () => ({ apiClient: { get, post, defaults: { headers: { common: {} } } }, isAxiosError: () => false }));
 afterEach(cleanup);
 
 it.each([
@@ -15,13 +15,14 @@ it.each([
   { status: 'pending', formats: 'cbz' },
   { status: 'pending', formats: undefined },
 ])('reopens a $status restoration with persisted formats $formats and selected settings locked', async ({ status, formats }) => {
-  get.mockReset(); post.mockReset();
+  const stub = fetchStub();
   const check = { id: 40, purpose: 'restoration', library_id: 1, library_root: '/new', status: 'consumed', operation_id: 50 };
-  get.mockImplementation((url: string) => Promise.resolve({ data: url.includes('operations')
+  stub.on('GET', /^\/api\//, (req) => req.path.includes('operations')
     ? { id: 50, library_id: 1, purpose: 'restoration', status, scan_mode: 'interval', scan_interval: 29, scan_formats: formats }
-    : url.includes('details') ? { items: [], total: 0 }
-      : { protection: status === 'completed' ? null : { operation_id: 30, scan_mode: 'watch', scan_interval: 17, scan_formats: 'cbz' }, check } }));
-  render(<LocaleProvider initialLocale="en-US" initialMessages={messages}>
+    : req.path.includes('details') ? { items: [], total: 0 }
+      : { protection: status === 'completed' ? null : { operation_id: 30, scan_mode: 'watch', scan_interval: 17, scan_formats: 'cbz' }, check });
+  // 兜底词条同步传入：缺了它 LocaleProvider 会在随后的等待里异步加载中文词条、再整棵重渲染一遍。
+  render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={zhCN}>
     <RestorationModal library={{ id: 1, name: 'Books', path: '/new' }} onClose={vi.fn()} />
   </LocaleProvider>);
   await waitFor(() => expect((screen.getByLabelText('Scan mode after release') as HTMLSelectElement).value).toBe('interval'));
@@ -30,5 +31,5 @@ it.each([
   expect((screen.getByLabelText('Scan formats (comma separated)') as HTMLInputElement).value).toBe(formats ?? '');
   expect(interval.closest('fieldset')?.disabled).toBe(true);
   expect((screen.getByRole('button', { name: 'Confirm protection release' }) as HTMLButtonElement).disabled).toBe(true);
-  expect(post).not.toHaveBeenCalled();
+  expect(stub.requests('POST', /^\/api\//)).toEqual([]);
 });

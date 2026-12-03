@@ -1,40 +1,80 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { fetchStub, hang, jsonResponse, networkError, responseHandled, type FetchStub } from '../../test/fetchStub';
 import { useLibraryManagement } from './useLibraryManagement';
 
-const { get, post, put, toast, invalidate, axiosError } = vi.hoisted(() => ({get:vi.fn(),post:vi.fn(),put:vi.fn(),toast:vi.fn(),invalidate:vi.fn(),axiosError:vi.fn()}));
-vi.mock('../../api/client',()=>({apiClient:{get,post,put},isAxiosError:axiosError}));
+const { toast, invalidate } = vi.hoisted(() => ({toast:vi.fn(),invalidate:vi.fn()}));
 vi.mock('../../components/ToastProvider',()=>({useToast:()=>({showToast:toast})}));
 vi.mock('../../i18n/LocaleProvider',()=>({useI18n:()=>({t:(key:string)=>key})}));
-vi.mock('../../session/ApplicationSessionProvider',()=>({useLibraryInvalidation:()=>invalidate,useLibraryRefresh:()=>0}));
-beforeEach(()=>{ vi.clearAllMocks(); axiosError.mockReturnValue(false); get.mockResolvedValue({data:[]}); });
+vi.mock('../../session/ApplicationSessionProvider',async(importOriginal)=>({...await importOriginal<typeof import('../../session/ApplicationSessionProvider')>(),useLibraryInvalidation:()=>invalidate,useLibraryRefresh:()=>0}));
+
+const submit = {preventDefault(){}} as React.FormEvent;
+let stub: FetchStub;
+beforeEach(()=>{ vi.clearAllMocks(); stub = fetchStub().on('GET','/api/libraries',[]); });
 
 it('keeps drafts and browser location after rejected save, then distinguishes committed save from failed navigation refresh',async()=>{
  const {result}=renderHook(()=>useLibraryManagement(false,vi.fn()));
  await waitFor(()=>expect(result.current.loading).toBe(false));
  act(()=>{result.current.setShowAddModal(true); result.current.addForm.bindings.onNameChange('New'); result.current.addForm.setPath('/books');});
- get.mockResolvedValueOnce({data:{current:'/chosen',parent:'/',dirs:[],drives:[]}});
- await act(()=>result.current.openDirectoryBrowser());
- post.mockRejectedValueOnce(new Error('save failed'));
- await act(()=>result.current.handleAddLibrary({preventDefault(){}} as React.FormEvent));
+ stub.on('GET','/api/browse-dirs',{current:'/chosen',parent:'/',dirs:[],drives:[]});
+ act(()=>result.current.openDirectoryBrowser());
+ await waitFor(()=>expect(result.current.browseCurrent).toBe('/chosen'));
+ stub.on('POST','/api/libraries',networkError());
+ await act(()=>result.current.handleAddLibrary(submit));
  expect(result.current.showAddModal).toBe(true); expect(result.current.addForm.values.path).toBe('/books');
  expect(result.current.browseCurrent).toBe('/chosen');
- post.mockResolvedValueOnce({data:{saved:true,id:4,initial_scan:{admitted:false},warnings:['initial_scan_not_admitted']}});
- get.mockRejectedValueOnce(new Error('refresh failed'));
- await act(()=>result.current.handleAddLibrary({preventDefault(){}} as React.FormEvent));
- expect(result.current.showAddModal).toBe(false); expect(result.current.addForm.values.path).toBe('');
+ expect(result.current.addForm.bindings.failure?.message).toBe('layout.toast.addLibraryFailed'); expect(toast).not.toHaveBeenCalled();
+ expect(stub.requests('POST','/api/libraries')[0].body).toMatchObject({name:'New',path:'/books'});
+ stub.on('POST','/api/libraries',{saved:true,id:4,initial_scan:{admitted:false},warnings:['initial_scan_not_admitted']});
+ stub.on('GET','/api/libraries',jsonResponse({error:'refresh failed'},{status:500}));
+ await act(()=>result.current.handleAddLibrary(submit));
+ expect(result.current.showAddModal).toBe(false); expect(result.current.addForm.values.path).toBe(''); expect(result.current.addForm.bindings.failure).toBeNull();
  expect(invalidate).toHaveBeenCalled(); expect(toast).toHaveBeenLastCalledWith('librarySave.refreshFailed','error');
 });
 
-it('keeps the edit draft and explains temporary occupancy from its API code',async()=>{
- get.mockResolvedValue({data:[{id:1,name:'Existing',path:'/original',scan_mode:'none',scan_formats:'cbz'}]});
+it('navigates the directory browser by path',async()=>{
  const {result}=renderHook(()=>useLibraryManagement(false,vi.fn()));
- await waitFor(()=>expect(result.current.libraries).toHaveLength(1));
- act(()=>{ result.current.openEditLibraryModal(1); });
- act(()=>{ result.current.editForm.setPath('/changed'); });
- axiosError.mockReturnValue(true); put.mockRejectedValueOnce({response:{data:{code:'library_unavailable',conflicts:[{reason:'wait_for_reads'}]}}});
- await act(()=>result.current.handleEditLibrarySubmit({preventDefault(){}} as React.FormEvent));
- expect(result.current.showEditModal).toBe(true); expect(result.current.editForm.values.path).toBe('/changed');
- expect(toast).toHaveBeenLastCalledWith('librarySave.unavailable','error');
+ await waitFor(()=>expect(result.current.loading).toBe(false));
+ stub.on('GET','/api/browse-dirs',req=>({current:req.query.get('path') ?? '/',parent:'/',dirs:[{name:'a b',path:'/media/a b'}],drives:[]}));
+ act(()=>result.current.navigateDirectoryBrowser('/media/a b'));
+ await waitFor(()=>expect(result.current.browseCurrent).toBe('/media/a b'));
+ expect(result.current.browseDirs).toEqual([{name:'a b',path:'/media/a b'}]);
+ // 打开时不带 path；按路径翻时空路径也照常写出 path=。
+ act(()=>result.current.openDirectoryBrowser());
+ act(()=>result.current.navigateDirectoryBrowser(''));
+ await waitFor(()=>expect(stub.requests('GET','/api/browse-dirs')).toHaveLength(3));
+ expect(stub.requests('GET','/api/browse-dirs').map(req=>req.query.get('path'))).toEqual(['/media/a b',null,'']);
 });
+
+it('fills default scan formats from server capabilities for an administrator',async()=>{
+ stub.on('GET','/api/system/capabilities',{default_scan_formats:'cbz,epub'});
+ const {result}=renderHook(()=>useLibraryManagement(true,vi.fn()));
+ await waitFor(()=>expect(result.current.supportedScanFormats).toBe('cbz,epub'));
+ expect(result.current.addForm.values.scanFormats).toBe('cbz,epub');
+});
+
+it('aborts the capability read and the directory listing still in flight when it unmounts',async()=>{
+ stub.on('GET','/api/system/capabilities',hang()).on('GET','/api/browse-dirs',hang());
+ const {result,unmount}=renderHook(()=>useLibraryManagement(true,vi.fn()));
+ await waitFor(()=>expect(stub.requests('GET','/api/system/capabilities')).toHaveLength(1));
+ act(()=>result.current.openDirectoryBrowser());
+ unmount();
+ expect(stub.requests('GET','/api/system/capabilities')[0].signal?.aborted).toBe(true);
+ expect(stub.requests('GET','/api/browse-dirs')[0].signal?.aborted).toBe(true);
+});
+
+it('shows only the latest directory when an earlier listing answers late',async()=>{
+ const {result}=renderHook(()=>useLibraryManagement(false,vi.fn()));
+ await waitFor(()=>expect(result.current.loading).toBe(false));
+ const slow=Promise.withResolvers<unknown>();
+ stub.on('GET','/api/browse-dirs',req=>req.query.get('path')==='/slow'?slow.promise:{current:req.query.get('path'),parent:'/',dirs:[],drives:[]});
+ act(()=>result.current.navigateDirectoryBrowser('/slow'));
+ act(()=>result.current.navigateDirectoryBrowser('/fast'));
+ await waitFor(()=>expect(result.current.browseCurrent).toBe('/fast'));
+ const [late]=stub.requests('GET','/api/browse-dirs');
+ expect(late.signal?.aborted).toBe(true);
+ await act(async()=>{ slow.resolve({current:'/slow',parent:'/',dirs:[],drives:[]}); await responseHandled(late); });
+ expect(result.current.browseCurrent).toBe('/fast');
+});
+

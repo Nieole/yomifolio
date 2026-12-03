@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -91,7 +92,7 @@ func (o *OpenAIProvider) sendRequest(ctx context.Context, prompt string, require
 		req.Header.Set("Authorization", "Bearer "+o.APIKey)
 	}
 
-	resp, err := modelRequest(o.client, req)
+	resp, err := o.client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("openai: request failed: %w", sanitizeTransportError(err))
 	}
@@ -99,12 +100,12 @@ func (o *OpenAIProvider) sendRequest(ctx context.Context, prompt string, require
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("openai: API returned status %d: %s", resp.StatusCode, truncateUpstreamBody(respBody))
+		return "", &StatusError{Provider: "openai", Status: resp.StatusCode, Body: truncateUpstreamBody(respBody)}
 	}
 
 	var aiResp openAIResponse
 	if err := json.NewDecoder(resp.Body).Decode(&aiResp); err != nil {
-		return "", fmt.Errorf("openai: failed to decode response: %w", err)
+		return "", malformedAnswer(fmt.Errorf("openai: failed to decode response: %w", err))
 	}
 
 	var finalOutput strings.Builder
@@ -120,7 +121,7 @@ func (o *OpenAIProvider) sendRequest(ctx context.Context, prompt string, require
 
 	result := finalOutput.String()
 	if result == "" {
-		return "", fmt.Errorf("openai: no output_text found in response output")
+		return "", malformedAnswer(errors.New("openai: no output_text found in response output"))
 	}
 
 	return result, nil

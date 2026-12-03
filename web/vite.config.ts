@@ -13,33 +13,25 @@ import { mcpDocsPlugin } from './vite-plugins/mcpDocs'
 export default defineConfig({
   plugins: [tailwindcss(), react(), mcpDocsPlugin()],
   build: {
-    rollupOptions: {
+    // 浏览器兼容下限，见 mm-adr-0018（docs/adr/0018-browser-support-floor.md）。写死而不用 Vite
+    // 的默认值：默认值会随 Vite 升级抬高。CSS 的 cssTarget 未单列，跟随这里。
+    target: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('/node_modules/')) {
-            return undefined
-          }
-          // 仅把自包含的 React 运行时核心单独成 chunk：它们彼此依赖但不依赖任何其他三方库，
-          // 因此其他 vendor 代码可以单向依赖它而不会形成跨 chunk 循环。
-          // 任何调用 React.forwardRef/createContext 的库（react-virtuoso、@yui540/comimi-react 等）
-          // 都必须留在 vendor，与 React 核心保持单向引用，
-          // 否则会复现 "Cannot read properties of undefined (reading 'forwardRef')" 白屏。
-          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) {
-            return 'react-core'
-          }
-          // 仅被特定懒加载路由使用的重型库单独成 chunk，随对应路由按需加载，从而缩小首屏 vendor。
-          // 它们都调用 forwardRef/createContext，但被隔离到各自 chunk 并单向依赖 react-core，
-          // 不放进 react-core，故不会触发白屏问题。
-          if (id.includes('/node_modules/@xyflow/')) {
-            return 'reactflow' // 仅系列关系图谱页（franchise-graph）
-          }
-          if (id.includes('/node_modules/@yui540/')) {
-            return 'comimi' // 仅阅读器的 Comimi 主题（BookReader）
-          }
-          if (id.includes('/node_modules/react-virtuoso/')) {
-            return 'virtuoso' // 仅阅读器的 Webtoon 虚拟滚动（BookReader）
-          }
-          return 'vendor'
+        // 分组按 priority 认领模块，且默认把组内模块的依赖一并收进该组（includeDependenciesRecursively）。
+        // 所以 React 运行时核心必须由优先级最高的 react-core 先认领：否则依赖 React 的库所在的组会把
+        // React 一起带走，首屏就得加载那个组。其余三方库都单向依赖 react-core；一旦形成跨 chunk 循环，
+        // 库会在 React 初始化前调用 React.forwardRef，白屏报 "reading 'forwardRef'"。
+        // vite.config.test.ts 在真实构建产物上守着首屏只装入口静态可达的模块。
+        codeSplitting: {
+          groups: [
+            { name: 'react-core', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+            // 只被特定懒加载路由用到的重型库各自成组，随路由按需加载。
+            { name: 'reactflow', test: /[\\/]node_modules[\\/]@xyflow[\\/]/, priority: 20 }, // 系列关系图谱页
+            { name: 'comimi', test: /[\\/]node_modules[\\/]@yui540[\\/]/, priority: 20 }, // 阅读器的 Comimi 主题
+            { name: 'virtuoso', test: /[\\/]node_modules[\\/]react-virtuoso[\\/]/, priority: 20 }, // 阅读器的 Webtoon 虚拟滚动
+            { name: 'vendor', test: /[\\/]node_modules[\\/]/, priority: 10 },
+          ],
         },
       },
     },

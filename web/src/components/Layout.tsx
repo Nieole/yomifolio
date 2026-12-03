@@ -2,7 +2,8 @@ import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
-import { apiClient, isAxiosError } from '../api/client';
+import type { LibraryRunStart } from '../api/generated';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { Library, SearchHit } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
@@ -16,10 +17,12 @@ import { SidebarGroup, SidebarLink } from './layout/SidebarNav';
 import { UserMenu } from './layout/UserMenu';
 import { LibraryActionsPopover } from './layout/LibraryActionsPopover';
 import { useTaskBubbles } from '../features/task-observation/useTaskBubbles';
+import { useEvidencePrefetch } from '../features/identification/useEvidencePrefetch';
 import { useLayoutShortcuts } from './layout/useLayoutShortcuts';
 
 import { DeleteLibraryDialog } from '../features/libraries/DeleteLibraryDialog';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
+import { isImeComposing } from '../utils/keyboard';
 
 const LibraryFormModal = lazy(() => import('../features/libraries/LibraryFormModal').then((module) => ({ default: module.LibraryFormModal })));
 const SearchModal = lazy(() => import('./layout/SearchModal').then((module) => ({ default: module.SearchModal })));
@@ -42,7 +45,7 @@ export default function Layout() {
     const { t } = useI18n();
     const [deleteLibraryTarget, setDeleteLibraryTarget] = useState<Library | null>(null);
     const [relocationTarget, setRelocationTarget] = useState<string | undefined>();
-    const [relocationLibraryID, setRelocationLibraryID] = useState<string | null>(null);
+    const [relocationLibraryID, setRelocationLibraryID] = useState<number | null>(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(() => {
         try {
@@ -115,6 +118,7 @@ export default function Layout() {
     const navigate = useNavigate();
     const location = useLocation();
     const { showToast } = useToast();
+    const startPrefetch = useEvidencePrefetch();
 
     const openConfirmDialog = (next: Omit<ConfirmDialogState, 'open'>) => {
         setConfirmDialog({ open: true, ...next });
@@ -134,6 +138,7 @@ export default function Layout() {
     };
 
     const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+        if (isImeComposing(e)) return;
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, searchResults.length - 1)));
@@ -162,7 +167,7 @@ export default function Layout() {
     useEffect(() => {
         const openAddLibrary = () => setShowAddModal(true);
         const openEditLibrary = (event: Event) => {
-            const customEvent = event as CustomEvent<{ libraryId?: string | number }>;
+            const customEvent = event as CustomEvent<{ libraryId?: number }>;
             if (customEvent.detail?.libraryId != null) {
                 openEditLibraryModal(customEvent.detail.libraryId);
             }
@@ -179,58 +184,63 @@ export default function Layout() {
 
     useLayoutShortcuts({
         onOpenSearch: () => setIsSearchModalOpen(true),
-        onToggleShortcuts: () => setShortcutsOpen((prev) => !prev),
-        onCloseShortcuts: () => setShortcutsOpen(false),
+        onOpenShortcuts: () => setShortcutsOpen(true),
         onToggleSidebar: toggleDesktopSidebar,
         onNavigate: navigate,
     });
 
-    const handleScanLibrary = async (id: string, force: boolean = false) => {
+    const handleScanLibrary = async (id: number, force: boolean = false) => {
         try {
-            const res = await apiClient.post(`/api/libraries/${id}/scan?force=${force}`);
+            const res = await fetch(`/api/libraries/${id}/scan${query({ force })}`, {
+                method: 'POST',
+                headers: { ...localeHeaders(), ...csrfHeaders() },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            await throwIfNotOk(res);
+            const data = (await res.json()) as LibraryRunStart;
             // 不必手动刷新界面，后端的 SSE 会通过 onmessage 广播数据到达
             // 后端带回一句话时以它为准：这个库已经排着一次扫描的话，本次强制重扫会被并进那一次，
             // 而那一次不是强制的——此时说「已提交」就是骗人。其余情况后端不带话，用本地这两句。
-            showToast(libraries.find((item) => String(item.id) === id)?.relocation_protected ? t('relocation.protection.manualScan') : res.data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success');
+            showToast(libraries.find((item) => item.id === id)?.relocation_protected ? t('relocation.protection.manualScan') : data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success');
         } catch (error) {
             console.error("Trigger scan failed", error);
-            showToast(t('layout.toast.scanFailed'), 'error');
+            showToast(getApiErrorMessage(error, t('layout.toast.scanFailed')), 'error');
         }
     };
 
-    const handleScrapeLibrary = async (id: string) => {
+    const handleCleanupLibrary = async (id: number) => {
         try {
-            await apiClient.post(`/api/libraries/${id}/scrape`, { provider: 'bangumi' });
-            showToast(t('layout.toast.scrapeQueued'), 'success');
-        } catch (error) {
-            console.error("Trigger scrape failed", error);
-            showToast(t('layout.toast.scrapeFailed'), 'error');
-        }
-    };
-
-    const handleCleanupLibrary = async (id: string) => {
-        try {
-            await apiClient.post(`/api/libraries/${id}/cleanup`);
+            const res = await fetch(`/api/libraries/${id}/cleanup`, {
+                method: 'POST',
+                headers: { ...localeHeaders(), ...csrfHeaders() },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            await throwIfNotOk(res);
             showToast(t('layout.toast.cleanupQueued'), 'success');
         } catch (error) {
             console.error("Trigger cleanup failed", error);
-            showToast(t(isAxiosError(error) && error.response?.data?.code === 'relocation_protected' ? 'relocation.protection.explanation' : 'layout.toast.cleanupFailed'), 'error');
+            showToast(getApiErrorMessage(error, t('layout.toast.cleanupFailed')), 'error');
         }
     };
 
-    const handleAIGrouping = async (id: string) => {
+    const handleAIGrouping = async (id: number) => {
         try {
-            await apiClient.post(`/api/libraries/${id}/ai-grouping`);
+            const res = await fetch(`/api/libraries/${id}/ai-grouping`, {
+                method: 'POST',
+                headers: { ...localeHeaders(), ...csrfHeaders() },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            await throwIfNotOk(res);
             showToast(t('layout.toast.aiGroupingQueued'), 'success');
         } catch (error) {
             console.error("Trigger AI grouping failed", error);
-            showToast(t('layout.toast.aiGroupingFailed'), 'error');
+            showToast(getApiErrorMessage(error, t('layout.toast.aiGroupingFailed')), 'error');
         }
     };
 
 
     return (
-        <div className="min-h-screen bg-komgaDark text-gray-200 font-sans flex flex-col relative">
+        <div className="min-h-dvh bg-komgaDark text-gray-200 font-sans flex flex-col relative">
             <header className="bg-komgaSurface shadow-md sticky top-0 z-20 px-4 sm:px-6 py-4 flex items-center justify-between border-b border-gray-800">
                 <div className="flex items-center">
                     <button
@@ -301,7 +311,7 @@ export default function Layout() {
                     />
                 )}
 
-                <aside className={`fixed inset-y-0 left-0 top-[73px] z-50 bg-komgaSurface border-r border-gray-800 flex flex-col pt-4 transform transition-all duration-300 ease-in-out md:relative md:top-0 md:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:h-[calc(100vh-73px)] ${isDesktopSidebarCollapsed ? 'w-64 md:w-[72px]' : 'w-64'}`}>
+                <aside className={`fixed inset-y-0 left-0 top-[73px] z-50 bg-komgaSurface border-r border-gray-800 flex flex-col pt-4 transform transition-all duration-300 ease-in-out md:relative md:top-0 md:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:h-[calc(100dvh-73px)] ${isDesktopSidebarCollapsed ? 'w-64 md:w-[72px]' : 'w-64'}`}>
                     {/* 折叠按钮与顶栏控制 */}
                     <div className={`mb-4 flex items-center text-xs font-semibold uppercase tracking-wider shrink-0 ${isDesktopSidebarCollapsed ? 'md:px-0 md:justify-center' : 'px-6 justify-between'}`}>
                         <span className={`transition-opacity duration-300 text-gray-500 ${isDesktopSidebarCollapsed ? 'md:hidden' : 'block'}`}>{t('layout.sidebar.menu')}</span>
@@ -531,7 +541,7 @@ export default function Layout() {
                                     to={`/library/${lib.id}`}
                                     onClick={() => setIsSidebarOpen(false)}
                                     title={isDesktopSidebarCollapsed ? lib.name : undefined}
-                                    className={`w-full flex justify-between items-center group px-3 py-2.5 rounded-lg transition-colors duration-200 ${libId === String(lib.id)
+                                    className={`w-full flex justify-between items-center group px-3 py-2.5 rounded-lg transition-colors duration-200 ${Number(libId) === lib.id
                                         ? 'bg-komgaPrimary/10 text-komgaPrimary font-medium'
                                         : 'text-gray-300 hover:bg-gray-800 hover:text-white'
                                         } ${isDesktopSidebarCollapsed ? 'md:justify-center md:px-0' : ''}`}
@@ -597,7 +607,7 @@ export default function Layout() {
                                                         e.stopPropagation();
                                                         setOpenLibraryMenu(null);
                                                         setRelocationTarget(undefined);
-                                                        setRelocationLibraryID(String(lib.id));
+                                                        setRelocationLibraryID(lib.id);
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-komgaPrimary hover:text-white transition-colors"
                                                 >
@@ -609,7 +619,7 @@ export default function Layout() {
                                                         e.preventDefault();
                                                         e.stopPropagation();
                                                         setOpenLibraryMenu(null);
-                                                        handleScanLibrary(String(lib.id), false);
+                                                        handleScanLibrary(lib.id, false);
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-komgaPrimary hover:text-white transition-colors"
                                                 >
@@ -626,7 +636,7 @@ export default function Layout() {
                                                             description: t('layout.libraryActions.confirmFullScanDescription'),
                                                             confirmLabel: t('layout.libraryActions.confirmRun'),
                                                             tone: 'warning',
-                                                            onConfirm: () => handleScanLibrary(String(lib.id), true),
+                                                            onConfirm: () => handleScanLibrary(lib.id, true),
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-orange-500 hover:text-white transition-colors"
@@ -640,17 +650,17 @@ export default function Layout() {
                                                         e.stopPropagation();
                                                         setOpenLibraryMenu(null);
                                                         openConfirmDialog({
-                                                            title: t('layout.libraryActions.confirmScrapeTitle'),
-                                                            description: t('layout.libraryActions.confirmScrapeDescription'),
-                                                            confirmLabel: t('layout.libraryActions.startScrape'),
+                                                            title: t('layout.libraryActions.confirmPrefetchTitle'),
+                                                            description: t('layout.libraryActions.confirmPrefetchDescription'),
+                                                            confirmLabel: t('layout.libraryActions.startPrefetch'),
                                                             tone: 'primary',
-                                                            onConfirm: () => handleScrapeLibrary(String(lib.id)),
+                                                            onConfirm: () => { void startPrefetch(lib.id); },
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-green-500 hover:text-white transition-colors"
                                                 >
                                                     <Download className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.scrape')}
+                                                    {t('layout.libraryActions.prefetch')}
                                                 </button>
                                                 <button
                                                     onClick={(e) => {
@@ -662,7 +672,7 @@ export default function Layout() {
                                                             description: t('layout.libraryActions.confirmCleanupDescription'),
                                                             confirmLabel: t('layout.libraryActions.confirmCleanup'),
                                                             tone: 'warning',
-                                                            onConfirm: () => handleCleanupLibrary(String(lib.id)),
+                                                            onConfirm: () => handleCleanupLibrary(lib.id),
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-yellow-500 hover:text-white transition-colors"
@@ -680,7 +690,7 @@ export default function Layout() {
                                                             description: t('layout.libraryActions.confirmAiGroupingDescription'),
                                                             confirmLabel: t('layout.libraryActions.startCompute'),
                                                             tone: 'warning',
-                                                            onConfirm: () => handleAIGrouping(String(lib.id)),
+                                                            onConfirm: () => handleAIGrouping(lib.id),
                                                         });
                                                     }}
                                                     className="w-full flex items-center px-4 py-2 text-sm text-komgaPrimary hover:bg-komgaPrimary hover:text-white transition-colors"
@@ -714,7 +724,7 @@ export default function Layout() {
                     </div>
                 </aside>
 
-                <div className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100vh-73px)]">
+                <div className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100dvh-73px)]">
                     <Outlet context={outletContext} />
                 </div>
 

@@ -6,11 +6,13 @@
  */
 
 import { Pencil, Camera, BookOpen, X, Search } from 'lucide-react';
-import { isReadOnlyCollection, type Collection, type CollectionSeriesItem, type TFunc } from './types';
+import type { CollectionView } from '../../api/generated';
+import { isReadOnlyCollection, type TFunc } from './types';
+import type { CollectionMember } from './useCollectionSeries';
 
 interface CollectionDetailPanelProps {
-  selected: Collection | null;
-  seriesItems: CollectionSeriesItem[];
+  selected: CollectionView | null;
+  seriesItems: CollectionMember[];
   // 命中总数，不是当前已加载条数——智能书架分页加载，两者在加载完之前并不相等。
   seriesTotal: number;
   hasMore: boolean;
@@ -100,12 +102,12 @@ export function CollectionDetailPanel({
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {seriesItems.map((item) => {
-                const coverUrl = item.cover_path?.Valid ? `/api/thumbnails/${item.cover_path.String}` : '';
+                const coverUrl = item.cover_path ? `/api/thumbnails/${item.cover_path}` : '';
                 return (
                   <div key={item.series_id} className="group relative cursor-pointer" onClick={() => onOpenSeries(item.series_id)}>
                     <div className="aspect-2/3 rounded-xl overflow-hidden bg-gray-900 border border-gray-800 group-hover:border-komgaPrimary/40 transition-all shadow-lg">
                       {coverUrl ? (
-                        <img src={coverUrl} alt={item.series_name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                        <img src={coverUrl} alt={item.series_name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-gray-700"><BookOpen className="w-8 h-8" /></div>
                       )}

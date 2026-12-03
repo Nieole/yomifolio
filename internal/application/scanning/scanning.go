@@ -40,7 +40,10 @@ type Effects struct {
 	InvalidateStats   func(string)
 	WarmStats         func(string)
 	Backfill          func(context.Context, string)
-	Publish           func(string)
+	// Prefetch follows every library scan that was not cancelled, delegated ones included, with
+	// the incremental evidence prefetch of that library. Nil chains nothing.
+	Prefetch func(ctx context.Context, libraryID int64)
+	Publish  func(application.Refresh)
 }
 
 // Service shares the application run entry and shares complete scan results with ingestion coordination.
@@ -69,13 +72,15 @@ func (c *Service) requireAutomaticProcessing(ctx context.Context, libraryID int6
 	return nil
 }
 
-// BatchEvent preserves statistics invalidation, completed-scan warming and semantic publication.
-func (c *Service) BatchEvent(action string) {
+// BatchEvent invalidates statistics on every ingestion write; a completed scan also warms them
+// and refreshes the written library's catalogue and statistics. Per-batch and per-cover writes
+// publish nothing: browsers would refetch once per batch.
+func (c *Service) BatchEvent(libraryID int64, action string) {
 	c.effects.InvalidateStats("scanner_" + action)
 	if action == "scan_completed" {
 		c.effects.WarmStats("scanner_" + action)
+		c.effects.Publish(application.Refresh{LibraryID: libraryID, Areas: []application.RefreshArea{application.RefreshCatalog, application.RefreshStats}})
 	}
-	c.effects.Publish(action)
 }
 
 // ScanLibrary starts a library scan with one identity across manual, scheduled and watcher inputs.
@@ -141,6 +146,10 @@ func (c *Service) scanLibrary(admission context.Context, lib database.Library, f
 		if completed != nil {
 			completed(outcome)
 		}
+		// The series a scan created are worth a packet even when some archives failed.
+		if c.effects.Prefetch != nil && outcome.Status != scanner.ScanCancelled && !errors.Is(err, context.Canceled) {
+			c.effects.Prefetch(ctx, lib.ID)
+		}
 		if err == nil {
 			err = outcome.Err()
 		}
@@ -168,17 +177,18 @@ func (c *Service) scanLibrary(admission context.Context, lib database.Library, f
 	return c.runs.Start(admission, spec, body)
 }
 
-// ScanSeries starts a series scan with its library policy and admission protection.
-func (c *Service) ScanSeries(seriesID int64, force bool, trigger task.Trigger) error {
+// ScanSeries starts a series scan with its library policy and admission protection, and answers the
+// run that does it.
+func (c *Service) ScanSeries(seriesID int64, force bool, trigger task.Trigger) (task.Launched, error) {
 	var automaticLibraryID int64
 	if trigger != task.TriggerManual {
 		series, err := c.store.GetSeries(context.Background(), seriesID)
 		if err != nil {
-			return err
+			return task.Launched{}, err
 		}
 		automaticLibraryID = series.LibraryID
 		if err = c.requireAutomaticProcessing(context.Background(), series.LibraryID); err != nil {
-			return err
+			return task.Launched{}, err
 		}
 	}
 	idParams := map[string]string{"id": strconv.FormatInt(seriesID, 10)}
@@ -229,9 +239,9 @@ func (c *Service) ScanSeries(seriesID int64, force bool, trigger task.Trigger) e
 	if series, err := c.store.GetSeries(context.Background(), seriesID); err == nil {
 		spec.LibraryIDs = []int64{series.LibraryID}
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return task.Launched{}, err
 	}
-	_, err := c.runs.Start(context.Background(), spec, func(ctx context.Context, handle *runhandle.Handle) (task.Result, error) {
+	return c.runs.Start(context.Background(), spec, func(ctx context.Context, handle *runhandle.Handle) (task.Result, error) {
 		defer c.effects.PurgeReadingPaths()
 		outcome, err := c.scanner.IngestSeries(ctx, seriesID, force, NewObserver(handle))
 		if err == nil {
@@ -250,7 +260,6 @@ func (c *Service) ScanSeries(seriesID int64, force bool, trigger task.Trigger) e
 		c.effects.Backfill(ctx, "scan_series")
 		return task.Result{Params: idParams}, nil
 	})
-	return err
 }
 
 // CleanupLibrary starts protected missing-record removal; shutdown does not interrupt its transaction.

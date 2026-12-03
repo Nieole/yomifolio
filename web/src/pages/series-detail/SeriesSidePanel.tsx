@@ -1,14 +1,17 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, GitCompareArrows, Loader2, RefreshCw, Repeat2, X } from 'lucide-react';
-import type { MetadataProvenance, MetadataReview, SeriesFailedTask, SeriesRelation, SeriesRelationCandidate } from './types';
+import type { RunSnapshot } from '../../api/generated';
+import type { SeriesListItem, SeriesRelation } from '../../api/generated';
+import type { MetadataProvenanceView, MetadataReviewView } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { SeriesRelationsPanel } from './SeriesRelationsPanel';
 import { SeriesMetadataReviewPanel } from './SeriesMetadataReviewPanel';
 import { SeriesReviewPanel } from './SeriesReviewPanel';
+import { SeriesIdentificationPanel } from './SeriesIdentificationPanel';
 
-export type SeriesSidePanelTab = 'relations' | 'metadata' | 'failed' | 'review';
+export type SeriesSidePanelTab = 'relations' | 'metadata' | 'identification' | 'failed' | 'review';
 
 interface SeriesSidePanelProps {
   open: boolean;
@@ -18,7 +21,7 @@ interface SeriesSidePanelProps {
   onTabChange: (tab: SeriesSidePanelTab) => void;
 
   relations: SeriesRelation[];
-  relationCandidates: SeriesRelationCandidate[];
+  relationCandidates: SeriesListItem[];
   relationType: string;
   relationSearch: string;
   selectedTargetId: number | null;
@@ -31,22 +34,31 @@ interface SeriesSidePanelProps {
   onUpdateRelation: (relation: SeriesRelation, newType: string) => void;
   onDeleteRelation: (relation: SeriesRelation) => void;
 
-  metadataReviews: MetadataReview[];
-  metadataProvenance: MetadataProvenance[];
+  metadataReviews: MetadataReviewView[];
+  metadataProvenance: MetadataProvenanceView[];
   busyMetadataReviewId: number | null;
   onApplyMetadataReview: (id: number) => void;
   onRejectMetadataReview: (id: number) => void;
 
-  failedTasks: SeriesFailedTask[];
+  failedTasks: RunSnapshot[];
   retryingTaskId: number | null;
   onRetryFailedTask: (taskId: number) => void;
   taskTypeLabel: (type: string) => string;
+
+  /** 识别区撤换某个来源的识别时打开该来源的手动搜索。 */
+  onReplaceIdentification: (source: string) => void;
+  /** 能手动搜索、因而能撤换识别的来源。 */
+  replaceableSources: string[];
+  /** 页面别处记下人工识别后递增，识别区随之重读。 */
+  identificationRevision: number;
+  /** 识别区撤回识别改了系列元数据之后调用。 */
+  onIdentificationChanged: () => void;
 }
 
 export function SeriesSidePanel(props: SeriesSidePanelProps) {
   const { t, formatDateTime } = useI18n();
   // 重试落在 POST /api/system/tasks/{taskID}/retry，整片 /api/system/ 后端都只给管理员；
-  // 失败任务本身是只读信息，仍留给普通用户看。
+  // 失败任务本身是只读信息，仍留给普通用户看。识别区连读取都只给管理员，页签随之隐藏。
   const { isAdmin } = useAuth();
 
   const counts = {
@@ -147,6 +159,14 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
               label={t('series.sidePanel.tabs.metadata')}
               count={counts.metadata}
             />
+            {isAdmin && (
+              <TabButton
+                active={props.activeTab === 'identification'}
+                onClick={() => props.onTabChange('identification')}
+                label={t('series.sidePanel.tabs.identification')}
+                count={0}
+              />
+            )}
             <TabButton
               active={props.activeTab === 'review'}
               onClick={() => props.onTabChange('review')}
@@ -195,6 +215,15 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
                 />
               )
             )}
+            {props.activeTab === 'identification' && isAdmin && (
+              <SeriesIdentificationPanel
+                seriesId={props.seriesId}
+                onReplace={props.onReplaceIdentification}
+                replaceableSources={props.replaceableSources}
+                revision={props.identificationRevision}
+                onChanged={props.onIdentificationChanged}
+              />
+            )}
             {props.activeTab === 'review' && (
               <SeriesReviewPanel seriesId={props.seriesId} />
             )}
@@ -206,7 +235,7 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
                   </div>
                 ) : (
                   props.failedTasks.map((task) => (
-                    <div key={task.key} className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
+                    <div key={task.run_id} className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
                       <div className="mb-2 flex items-center gap-2 text-xs text-red-200/70">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         <span>{props.taskTypeLabel(task.type)}</span>

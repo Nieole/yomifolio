@@ -6,14 +6,16 @@
  * 抽成无网络/无 React 依赖的纯函数后，这些兜底与字段映射规则可被单元测试直接覆盖。
  */
 
+import type { SmartFilter } from '../../../api/generated';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
 import type { AdvancedFilters } from './libraryFilterParams';
 import type { SavedLibrarySettings } from './useLibraryFilters';
 
-export function normalizeRemoteSmartFilter(item: SavedSmartFilter): SavedSmartFilter {
+/** normalizeRemoteSmartFilter 把服务端存下的视图转成本页的记录：id 记成字符串，与本地旧视图同形。 */
+export function normalizeRemoteSmartFilter(item: SmartFilter): SavedSmartFilter {
   return {
-    ...item,
     id: String(item.id),
+    name: item.name,
     activeTag: item.activeTag ?? null,
     activeAuthor: item.activeAuthor ?? null,
     activeStatus: item.activeStatus ?? null,

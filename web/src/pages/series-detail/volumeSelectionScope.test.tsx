@@ -11,49 +11,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
+import { fetchStub } from '../../test/fetchStub';
+import { bookView, readMarkResult, seriesContext } from '../../test/fixtures';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import type { Book, SeriesContextResponse } from './types';
 import SeriesDetailPage from './index';
 
-function makeBook(id: number, volume: string): Book {
-  return {
-    id,
-    name: `书${id}`,
-    library_id: 1,
-    volume,
-    page_count: 10,
-    last_read_page: { Valid: false, Int64: 0 },
-  };
-}
-
 // 一个既有卷、又有独立书的系列：卷视图只渲染第3卷的两本，全选不得越出这两本。
-const BOOKS: Book[] = [
-  makeBook(101, '第1卷'),
-  makeBook(102, '第1卷'),
-  makeBook(301, '第3卷'),
-  makeBook(302, '第3卷'),
-  makeBook(900, ''),
-];
-
-const CONTEXT: SeriesContextResponse = {
-  series: {
-    id: 1,
-    name: '测试系列',
-    library_id: 1,
-    path: '/lib/1',
-    book_count: BOOKS.length,
-    locked_fields: { String: '', Valid: false },
-  },
-  books: BOOKS,
-  tags: [],
-  authors: [],
-  links: [],
-};
+const CONTEXT = seriesContext(1, {
+  series: { name: '测试系列' },
+  books: [
+    bookView(101, { volume: '第1卷' }),
+    bookView(102, { volume: '第1卷' }),
+    bookView(301, { volume: '第3卷' }),
+    bookView(302, { volume: '第3卷' }),
+    bookView(900),
+  ],
+});
 
 // 页面上的动作按 isAdmin 决定渲不渲染，本文件守的是选择范围，故一律以管理员登录。
 function mockApi() {
@@ -63,11 +40,13 @@ function mockApi() {
     csrf_token: 'csrf',
     user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
   };
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: admin });
-    return Promise.resolve({ data: url.endsWith('/context') ? CONTEXT : [] });
-  }) as never);
-  return vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
+  const stub = fetchStub()
+    .on('GET', '/api/auth/status', admin)
+    .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/series/1/context', CONTEXT)
+    .on('GET', '/api/series/1/franchise', [])
+    .on('POST', '/api/books/bulk-progress', readMarkResult());
+  return () => stub.requests('POST', '/api/books/bulk-progress').map((req) => req.body);
 }
 
 // 词条同步传入，避免异步加载语言包让按钮文案在「键名」和「中文」之间抖动。
@@ -85,7 +64,9 @@ async function renderPage(search: string) {
       </ToastProvider>
     </LocaleProvider>,
   );
-  await screen.findByRole('button', { name: '进入批量选择' });
+  // 等页面落地按文本找：按角色找要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
+  // findBy 的期限。按钮的角色由 clickButton 里的 getByRole 同步再认一次。
+  await screen.findByText('进入批量选择');
 }
 
 function clickButton(name: string) {
@@ -107,15 +88,15 @@ afterEach(() => {
 
 describe('系列详情批量选择的范围', () => {
   it('在某一卷的视图里全选，只标记这一卷的书', async () => {
-    const post = mockApi();
+    const marks = mockApi();
     await renderPage('?volume=第3卷');
 
     enterSelectionAndPick('书301');
     clickButton('全选');
     clickButton('标为已读');
 
-    await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith('/api/books/bulk-progress', {
+    await waitFor(() => expect(marks()).toHaveLength(1));
+    expect(marks()).toContainEqual({
       book_ids: [301, 302],
       is_read: true,
       occurred_at: expect.any(String),
@@ -134,7 +115,7 @@ describe('系列详情批量选择的范围', () => {
   });
 
   it('系列总览里全选，仍覆盖整个系列的书并翻成「取消全选」', async () => {
-    const post = mockApi();
+    const marks = mockApi();
     await renderPage('');
 
     enterSelectionAndPick('书900');
@@ -142,8 +123,8 @@ describe('系列详情批量选择的范围', () => {
     expect(screen.getByRole('button', { name: '取消全选' })).toBeTruthy();
 
     clickButton('标为已读');
-    await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith('/api/books/bulk-progress', {
+    await waitFor(() => expect(marks()).toHaveLength(1));
+    expect(marks()).toContainEqual({
       book_ids: [101, 102, 301, 302, 900],
       is_read: true,
       occurred_at: expect.any(String),

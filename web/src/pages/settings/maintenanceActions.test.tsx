@@ -1,0 +1,71 @@
+/** @vitest-environment jsdom */
+/**
+ * 守维护页自己的请求：页面缓存的统计与清空、存储 I/O 诊断，以及通用维护动作的提示取自服务端。
+ */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SettingsMaintenancePage } from './SettingsMaintenancePage';
+import { LocaleProvider } from '../../i18n/LocaleProvider';
+import { ToastProvider } from '../../components/ToastProvider';
+import { messages } from '../../i18n/locales/en-US';
+import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
+import { refusal } from '../../test/libraryFixtures';
+
+let stub: FetchStub;
+
+beforeEach(() => {
+  stub = fetchStub();
+  stub.on('GET', '/api/system/page-cache', { path: '/cache/pages', file_size: 2048, file_count: 5 });
+  stub.on('GET', '/api/system/storage-io', { cache_volume: 'ssd-1', scheduler: [], libraries: [] });
+});
+
+afterEach(cleanup);
+
+function setup() {
+  render(
+    <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}>
+      <ToastProvider><SettingsMaintenancePage /></ToastProvider>
+    </LocaleProvider>,
+  );
+}
+
+it('shows the page cache and storage diagnostics, then clears the cache and reloads its stats', async () => {
+  stub.on('DELETE', '/api/system/page-cache', { status: 'ok' });
+  setup();
+  expect(await screen.findByText('/cache/pages')).toBeTruthy();
+  expect(screen.getByText('ssd-1')).toBeTruthy();
+  stub.on('GET', '/api/system/page-cache', { path: '/cache/pages', file_size: 0, file_count: 0 });
+
+  fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+
+  expect(await screen.findByText(messages['settings.maintenance.pageCacheClearSuccess'])).toBeTruthy();
+  expect(stub.requests('DELETE', '/api/system/page-cache')).toHaveLength(1);
+  await waitFor(() => expect(stub.requests('GET', '/api/system/page-cache')).toHaveLength(2));
+});
+
+it('reports failed diagnostics and a failed cache clear', async () => {
+  stub.on('GET', '/api/system/storage-io', jsonResponse({ error: 'storage probe failed' }, { status: 500 }));
+  stub.on('DELETE', '/api/system/page-cache', networkError());
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  setup();
+  expect(await screen.findByText(messages['settings.maintenance.storageIOFailed'])).toBeTruthy();
+  await screen.findByText('/cache/pages');
+
+  fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+
+  expect(await screen.findByText(messages['settings.maintenance.pageCacheClearFailed'])).toBeTruthy();
+});
+
+it('shows the server message for a started maintenance action and the action-specific failure otherwise', async () => {
+  stub.on('POST', '/api/system/rebuild-index', { message: 'Search index rebuilt' });
+  stub.on('POST', '/api/system/rebuild-franchises', jsonResponse(refusal('internal'), { status: 500 }));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  setup();
+  await screen.findByText('/cache/pages');
+
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(messages['settings.maintenance.rebuildIndex']) }));
+  expect(await screen.findByText('Search index rebuilt')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(messages['settings.maintenance.rebuildFranchises']) }));
+  expect(await screen.findByText(messages['settings.maintenance.rebuildFranchisesFailed'])).toBeTruthy();
+});

@@ -4,13 +4,13 @@
 
 import { Link } from 'react-router-dom';
 import { GitBranch, Link2, Plus, Trash2, X } from 'lucide-react';
-import type { SeriesRelation, SeriesRelationCandidate } from './types';
+import type { SeriesListItem, SeriesRelation } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface SeriesRelationsPanelProps {
   relations: SeriesRelation[];
-  candidates: SeriesRelationCandidate[];
+  candidates: SeriesListItem[];
   relationType: string;
   relationSearch: string;
   selectedTargetId: number | null;
@@ -153,9 +153,9 @@ export function SeriesRelationsPanel({
                   <div className="px-4 py-4 text-sm text-gray-500">{t('common.loading')}</div>
                 ) : candidates.length > 0 ? (
                   candidates.map((candidate) => {
-                    const displayTitle = candidate.title?.Valid ? candidate.title.String : candidate.name;
-                    const hasAlias = candidate.title?.Valid && candidate.title.String !== candidate.name;
-                    const coverUrl = candidate.cover_path?.Valid ? `/api/thumbnails/${candidate.cover_path.String}` : null;
+                    const displayTitle = candidate.title ?? candidate.name;
+                    const hasAlias = candidate.title !== null && candidate.title !== candidate.name;
+                    const coverUrl = candidate.cover_path ? `/api/thumbnails/${candidate.cover_path}` : null;
                     return (
                       <button
                         key={candidate.id}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -54,8 +55,7 @@ func TestRelocationCommitPreservesIdentityAndReadsNewLocation(t *testing.T) {
 	if plan.BlockerCount != 0 || plan.AnomalyCount != 0 {
 		t.Fatalf("preview: %+v", plan)
 	}
-	rec := httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(plan.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(`{}`))
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("commit: %d %s", rec.Code, rec.Body.String())
 	}
@@ -70,8 +70,7 @@ func TestRelocationCommitPreservesIdentityAndReadsNewLocation(t *testing.T) {
 			t.Fatalf("operation did not finish: %+v", result)
 		default:
 		}
-		rec = httptest.NewRecorder()
-		c.families.relocation.getRelocationOperation(rec, requestWithRouteParam(http.MethodGet, "/api/relocation-operations/1", nil, "operationId", strconv.FormatInt(result.ID, 10)))
+		rec = asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-operations/%d", result.ID), nil)
 		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("get operation: %d %s %v", rec.Code, rec.Body.String(), err)
 		}
@@ -86,6 +85,7 @@ func TestRelocationCommitPreservesIdentityAndReadsNewLocation(t *testing.T) {
 	if gotBook.Title != book.Title || gotSeries.Name != series.Name || result.PlanID != plan.ID || result.RunID == 0 {
 		t.Fatalf("preserved identity/result: %+v %+v", gotBook, result)
 	}
+	awaitRunTerminal(t, c, result.RunID)
 	read()
 	if err = c.launchExternalLibraryTransferTask(lib.ID, session.SessionID, transfer); !errors.Is(err, external.ErrSessionNotFound) {
 		t.Fatalf("migration retained old transfer plan: %v", err)
@@ -172,10 +172,9 @@ func TestRelocationCommitCanCancelBeforeWriting(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("revalidation not started")
 	}
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
 	close(resume)
-	if rec.Code != http.StatusAccepted {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("cancel before commit: %d %s", rec.Code, rec.Body.String())
 	}
 	op = awaitRelocationOperation(t, c, op.ID)
@@ -205,8 +204,7 @@ func TestLibraryRootEditingRequiresRelocationOnlyWhenPopulated(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(map[string]any{"name": "unconfirmed rename", "path": target, "scan_mode": "none", "scan_interval": 60})
-		rec := httptest.NewRecorder()
-		c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/api/libraries/1", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+		rec := signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 		got, _ := store.GetLibrary(context.Background(), lib.ID)
 		if populated {
 			if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte("relocation_required")) || got.Path != lib.Path || got.Name != lib.Name {
@@ -283,9 +281,8 @@ func TestRelocationQueuedCancellationSurvivesPrunedHistoryAndRestart(t *testing.
 		t.Fatal(err)
 	}
 	op := submitRelocation(t, c, plan.ID)
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
-	if rec.Code != http.StatusAccepted {
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
+	if rec.Code != http.StatusOK {
 		t.Fatalf("queued cancel: %d %s", rec.Code, rec.Body.String())
 	}
 	clearCancelledPreviewRuns(t, c)
@@ -447,24 +444,24 @@ func TestRelocationBlocksNewConflictingLibraryRootsUntilEffectsFinish(t *testing
 	case <-time.After(10 * time.Second):
 		t.Fatal("effects did not start")
 	}
+	admin := signedInRouter(t, c)
 	for _, create := range []bool{false, true} {
 		path := filepath.Join(target, "series", "new-child")
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(map[string]any{"name": "new root", "path": path, "scan_mode": "none", "scan_interval": 60})
-		rec := httptest.NewRecorder()
+		var rec *httptest.ResponseRecorder
 		if create {
-			c.families.library.createLibrary(rec, httptest.NewRequest(http.MethodPost, "/api/libraries", bytes.NewReader(body)))
+			rec = admin.send(http.MethodPost, "/api/libraries", body)
 		} else {
-			c.families.library.updateLibrary(rec, requestWithRouteParam(http.MethodPut, "/api/libraries/2", body, "libraryId", strconv.FormatInt(other.ID, 10)))
+			rec = admin.send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", other.ID), body)
 		}
 		if rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("conflicting root allowed create=%v: %d %s", create, rec.Code, rec.Body.String())
 		}
 	}
-	rec := httptest.NewRecorder()
-	c.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(op.RunID, 10)))
+	rec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(op.RunID, 10)+"/cancel")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("commit advertised cancellation after write: %d", rec.Code)
 	}
@@ -476,8 +473,7 @@ func TestRelocationBlocksNewConflictingLibraryRootsUntilEffectsFinish(t *testing
 
 func submitRelocation(t *testing.T, c *apiFixture, planID int64) RelocationOperation {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(planID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", planID), []byte(`{}`))
 	var op RelocationOperation
 	if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("submit: %d %s %v", rec.Code, rec.Body.String(), err)
@@ -518,8 +514,7 @@ func TestRelocationCommitRejectsChangedConfirmationFacts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			rec := httptest.NewRecorder()
-			c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{}`), "planId", strconv.FormatInt(plan.ID, 10)))
+			rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(`{}`))
 			if rec.Code != http.StatusAccepted {
 				t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
 			}
@@ -540,14 +535,35 @@ func TestRelocationCommitRejectsChangedConfirmationFacts(t *testing.T) {
 	}
 }
 
+// awaitRunTerminal waits until the engine records runID's terminal status. Relocation
+// saves plan and operation results inside the run that still occupies the library, and
+// that occupancy ends only with the terminal status, so a test must wait here before
+// its next step touches the library. Do not call it after a restart: a run left by
+// the previous controller need never become terminal.
+func awaitRunTerminal(t *testing.T, c *apiFixture, runID int64) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		run, err := c.taskEngine.runStore.LoadRun(context.Background(), runID)
+		if err == nil && run.Status.IsTerminal() {
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("run %d did not finish: %+v %v", runID, run, err)
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
 func awaitRelocationOperation(t *testing.T, c *apiFixture, id int64) RelocationOperation {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
 	for {
-		rec := httptest.NewRecorder()
-		c.families.relocation.getRelocationOperation(rec, requestWithRouteParam(http.MethodGet, "/api/relocation-operations/1", nil, "operationId", strconv.FormatInt(id, 10)))
+		rec := asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-operations/%d", id), nil)
 		var op RelocationOperation
 		if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("result: %d %s %v", rec.Code, rec.Body.String(), err)

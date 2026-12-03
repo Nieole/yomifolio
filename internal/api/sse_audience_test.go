@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/database"
 	"yomifolio/internal/runhandle"
 	"yomifolio/internal/task"
@@ -141,7 +142,7 @@ func newSSEAudienceRig(t *testing.T) *sseAudienceRig {
 		{"boss", database.RoleAdmin},
 		{"member", database.RoleRegular},
 	} {
-		hash, err := hashPassword("password1")
+		hash, err := testPasswordHash("password1")
 		if err != nil {
 			t.Fatalf("hashPassword: %v", err)
 		}
@@ -235,14 +236,14 @@ func TestServerEventsFiltersTaskFramesByRole(t *testing.T) {
 			stream := openEventStream(t, rig.loginClient(t, tc.username), rig.server.URL)
 			stream.waitReady(t, rig.controller)
 
-			rig.controller.PublishEvent("refresh")
+			rig.controller.sse.publishRefresh(application.Refresh{})
 			rig.runFailingTask(t, secretPath)
 			frames := stream.collectUntilSentinel(t, rig.controller)
 
 			var sawRefresh, sawTask, sawLive bool
 			for _, frame := range frames {
 				switch {
-				case frame == "refresh":
+				case strings.HasPrefix(frame, refreshFramePrefix):
 					sawRefresh = true
 				case strings.HasPrefix(frame, runSnapshotEventPrefix):
 					sawTask = true

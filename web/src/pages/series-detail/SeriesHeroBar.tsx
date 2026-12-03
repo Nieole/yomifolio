@@ -14,16 +14,16 @@ import {
   Star,
   Tag,
 } from 'lucide-react';
-import type { Author, MetaTag, Series, SeriesContinue, SeriesLink as SeriesLinkType } from './types';
+import type { AuthorView, SeriesContinue, SeriesLinkView, SeriesView, TagView } from '../../api/generated';
 import type { ContinueCta } from './hooks/useSeriesContinue';
 import { normalizeSeriesStatus } from '../../i18n/status';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface SeriesHeroBarProps {
-  series: Series | null;
-  tags: MetaTag[];
-  authors: Author[];
-  links: SeriesLinkType[];
+  series: SeriesView | null;
+  tags: TagView[];
+  authors: AuthorView[];
+  links: SeriesLinkView[];
   continueInfo: SeriesContinue | null;
   continueCta: ContinueCta | null;
   bookCount: number;
@@ -72,12 +72,12 @@ export function SeriesHeroBar({
   const navigate = useNavigate();
   const [tagsExpanded, setTagsExpanded] = useState(false);
 
-  const title = series?.title?.Valid && series.title.String ? series.title.String : series?.name || t('series.header.seriesOverview');
-  const status = series?.status?.Valid ? series.status.String : '';
+  const title = series?.title || series?.name || t('series.header.seriesOverview');
+  const status = series?.status ?? '';
   const statusLabel = status ? t(`status.${normalizeSeriesStatus(status)}`) : '';
-  const rating = series?.rating?.Valid ? series.rating.Float64 : 0;
-  const language = series?.language?.Valid ? series.language.String : '';
-  const publisher = series?.publisher?.Valid ? series.publisher.String : '';
+  const rating = series?.rating ?? 0;
+  const language = series?.language ?? '';
+  const publisher = series?.publisher ?? '';
 
   const totalPages = continueInfo?.total_pages ?? 0;
   const readPages = continueInfo?.read_pages ?? 0;
@@ -142,7 +142,7 @@ export function SeriesHeroBar({
               <div className="absolute -inset-4 rounded-4xl bg-linear-to-br from-komgaPrimary/30 to-komgaSecondary/30 blur-2xl opacity-70 group-hover:opacity-100 transition-opacity" />
               <div className="relative rounded-2xl overflow-hidden border border-white/10 bg-gray-900/50 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.8)] ring-1 ring-white/5 aspect-2/3">
                 {coverUrl ? (
-                  <img src={coverUrl} alt={t('common.cover')} className="w-full h-full object-cover" />
+                  <img src={coverUrl} alt={t('common.cover')} className="w-full h-full object-cover" fetchPriority="high" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-gray-900/50 backdrop-blur-sm">
                     <BookImage className="w-16 h-16 text-gray-600 opacity-50" />
@@ -187,9 +187,9 @@ export function SeriesHeroBar({
             </div>
 
             {/* Description */}
-            {series?.summary?.Valid && series.summary.String && (
+            {series?.summary && (
               <p className="text-sm sm:text-base text-gray-200 leading-relaxed line-clamp-3 hover:line-clamp-none transition-all cursor-pointer max-w-4xl mb-8 text-center sm:text-left drop-shadow-lg">
-                {series.summary.String}
+                {series.summary}
               </p>
             )}
 

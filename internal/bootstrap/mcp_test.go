@@ -48,7 +48,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		return w
 	}
 	setup := request("POST", "/api/auth/setup", `{"username":"admin","password":"password123"}`)
-	if setup.Code != 200 {
+	if setup.Code != 201 {
 		t.Fatalf("setup %d %s", setup.Code, setup.Body)
 	}
 	cookie = setup.Result().Cookies()[0]
@@ -74,8 +74,8 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		t.Fatal(err)
 	}
 	// Issuance is a separate administration action, not a browser session.
-	issued := request("POST", "/api/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"catalogue","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","internal_llm","cleanup"]}`, lib.ID))
-	if issued.Code != 200 {
+	issued := request("POST", "/api/mcp/credentials", fmt.Sprintf(`{"user_id":1,"name":"catalogue","library_ids":[%d],"capabilities":["read","metadata_write","scan_control","cleanup"]}`, lib.ID))
+	if issued.Code != 201 {
 		t.Fatalf("issue %d %s", issued.Code, issued.Body)
 	}
 	var credential struct {
@@ -128,7 +128,8 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 	assertLocalClues(t, session, store, lib.ID, series.ID, other.ID, hidden.ID, lib.Path)
 	assertImageEvidence(t, session, store, lib.ID, series.ID, lib.Path, config.ThumbnailDir(cfg.Snapshot()), func(book int64) {
 		assertMCPWireBudget(t, httpClient, server.URL+"/mcp", series.ID, book)
-		assertImageRequestRelease(t, session, process.Application.Engine, cfg.Snapshot(), lib.Path+"/evidence.cbz", lib.ID, series.ID, book, server.CloseClientConnections)
+		pages := &mcp.CallToolParams{Name: "library_get_page_thumbnails", Arguments: map[string]any{"series_id": series.ID, "book_id": book, "pages": []int{1}}}
+		assertImageRequestRelease(t, session, process.Application.Engine, cfg.Snapshot(), lib.Path+"/evidence.cbz", lib.ID, pages)
 	})
 	allowed, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "library_get_series", Arguments: map[string]any{"series_id": series.ID}})
 	if err != nil || allowed.IsError {
@@ -145,6 +146,11 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 	denied, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "library_get_series", Arguments: map[string]any{"series_id": 999}})
 	if err != nil || !denied.IsError {
 		t.Fatalf("guessed id %+v %v", denied, err)
+	}
+	// A refusal says where valid IDs come from, yet reads the same whether the target is missing
+	// or merely outside the credential.
+	if refusal := resultText(denied); refusal != resultText(outside) || !strings.Contains(refusal, "delegated access denied") || !strings.Contains(refusal, "library_find_series") {
+		t.Fatalf("refusals differ or give no next step: guessed %q, cross-library %q", refusal, resultText(outside))
 	}
 	expanded := request("PATCH", "/api/mcp/credentials/"+credential.ID, fmt.Sprintf(`{"user_id":1,"name":"catalogue","library_ids":[%d,%d],"capabilities":["read"]}`, lib.ID, other.ID))
 	if expanded.Code != 400 {
@@ -175,7 +181,7 @@ func testMCPDelegatedSeriesLifecycle(t *testing.T, tls bool) {
 		t.Fatalf("removed image permission: %+v %v", deniedImage, e)
 	}
 	// Cookie catalogue reading remains unaffected by MCP restrictions.
-	if web := request("GET", fmt.Sprintf("/api/series/%d", hidden.ID), ""); web.Code != 200 {
+	if web := request("GET", fmt.Sprintf("/api/series/info/%d", hidden.ID), ""); web.Code != 200 {
 		t.Fatalf("web catalogue changed %d %s", web.Code, web.Body)
 	}
 	revoked := request("DELETE", "/api/mcp/credentials/"+credential.ID, "")
@@ -257,21 +263,26 @@ func assertMCPToolDiscovery(t *testing.T, result *mcp.ListToolsResult, err error
 		t.Fatalf("tools %+v %v", result, err)
 	}
 	expected := map[string]bool{
-		"library_get_series_cover": true, "library_get_page_thumbnails": true,
+		"library_get_series_cover": true, "library_get_page_thumbnails": true, "library_get_identification_images": true,
 		"library_get_series": true, "library_find_series": true,
 		"library_list_books": true, "library_get_book_clues": true,
-		"library_search_sources": false, "library_get_source_search": true,
-		"library_propose_match": false, "library_get_match_proposal": true,
-		"library_get_enrichment_state": true,
-		"library_enrich_metadata":      false, "library_enrich_metadata_batch": false,
 		"library_get_metadata_operation": true, "library_list_metadata_operations": true,
 		"library_undo_metadata_operation":    false,
+		"library_add_series_relation":        false,
 		"library_cleanup_metadata_operation": false,
 		"library_start_metadata_cleanup":     false,
 		"library_get_metadata_cleanup":       true,
 		"library_start_scan":                 false, "library_get_run": true,
-		"library_assess_match": false, "library_get_model_operation": true,
 		"library_list_runs": true, "library_wait_run": true, "library_cancel_run": false,
+		"library_identification_progress": true,
+		"library_find_duplicate_series":   true,
+		"library_count_tags":              true,
+		"library_report_series":           false,
+		"library_claim_series":            false, "library_submit_verdicts": false,
+		"library_research_series": false,
+		"library_correct_authors": false, "library_improve_cover": false,
+		"library_get_series_authors":     true,
+		"library_replace_identification": false, "library_correct_series_field": false,
 	}
 	seen := map[string]bool{}
 	for _, tool := range result.Tools {
@@ -289,6 +300,17 @@ func assertMCPToolDiscovery(t *testing.T, result *mcp.ListToolsResult, err error
 			t.Errorf("missing tool %s", name)
 		}
 	}
+}
+
+// resultText joins the text blocks of a tool result.
+func resultText(result *mcp.CallToolResult) string {
+	var text strings.Builder
+	for _, block := range result.Content {
+		if content, ok := block.(*mcp.TextContent); ok {
+			text.WriteString(content.Text)
+		}
+	}
+	return text.String()
 }
 
 // offersTool reports whether a listing still advertises the named tool.

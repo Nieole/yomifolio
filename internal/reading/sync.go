@@ -7,12 +7,27 @@ import (
 	"log/slog"
 )
 
+// SyncStatus is how one report of a sync ended.
+type SyncStatus string
+
+const (
+	// SyncUpdated is a report that became the reader's position.
+	SyncUpdated SyncStatus = "updated"
+	// SyncSkippedStale is a report the server's newer position keeps out.
+	SyncSkippedStale SyncStatus = "skipped_stale"
+	// SyncSkippedUnchanged is a replay or the same position again.
+	SyncSkippedUnchanged SyncStatus = "skipped_unchanged"
+	// SyncNotFound is a report on a book that does not exist.
+	SyncNotFound SyncStatus = "not_found"
+	// SyncInvalid is a report without a book, or one that could not be recorded; the client keeps it.
+	SyncInvalid SyncStatus = "invalid"
+)
+
 // SyncResult retains one input's outcome without aborting independent later inputs.
 type SyncResult struct {
 	BookID   int64
-	Status   string
+	Status   SyncStatus
 	Page     int64
-	Message  string
 	Warnings []error
 }
 
@@ -22,22 +37,22 @@ func (s *Service) SyncPositions(ctx context.Context, positions []Position) []Syn
 	for _, position := range positions {
 		item := SyncResult{BookID: position.BookID}
 		if position.BookID <= 0 {
-			item.Status, item.Message = "invalid", "book_id is required"
+			item.Status = SyncInvalid
 		} else {
 			result, err := s.RecordPosition(ctx, position)
 			item.Page, item.Warnings = result.Page, result.Warnings
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
-				item.Status = "not_found"
+				item.Status = SyncNotFound
 			case err != nil:
 				slog.ErrorContext(ctx, "Reading position sync failed", "user_id", position.UserID, "book_id", position.BookID, "error", err)
-				item.Status, item.Message = "invalid", "update failed"
+				item.Status = SyncInvalid
 			case result.Applied:
-				item.Status = "updated"
+				item.Status = SyncUpdated
 			case result.Stale:
-				item.Status, item.Message = "skipped_stale", "server has newer progress"
+				item.Status = SyncSkippedStale
 			default:
-				item.Status = "skipped_unchanged"
+				item.Status = SyncSkippedUnchanged
 			}
 		}
 		results = append(results, item)

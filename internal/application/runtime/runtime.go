@@ -10,6 +10,7 @@ import (
 	"yomifolio/internal/application"
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/diskjobs"
+	"yomifolio/internal/application/identification"
 	"yomifolio/internal/application/intelligence"
 	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/application/maintenance"
@@ -34,7 +35,7 @@ import (
 
 // Effects supplies transport and derived-state leaf operations; lifecycle recipes stay here.
 type Effects struct {
-	Publish                   func(string)
+	Publish                   func(application.Refresh)
 	PurgeReadingPaths         func()
 	InvalidateStats           func(string)
 	WarmStats                 func(string)
@@ -45,6 +46,8 @@ type Effects struct {
 	TrimPageCache             func()
 	ObserveIdentity           func(context.Context, task.Identity) error
 	Sources                   intelligence.Sources
+	// Catalogue opens a catalogue source for the evidence prefetch; nil uses the production factory.
+	Catalogue func(config.Config, string) metadata.Provider
 }
 
 // ConfigWatch is the operating-system configuration subscription owned by this process.
@@ -73,6 +76,7 @@ type Runtime struct {
 	Maintenance       *maintenance.Service
 	Disk              *diskjobs.Service
 	Intelligence      *intelligence.Service
+	Prefetch          *identification.Prefetcher
 	Moves             *relocating.Service
 	KOReader          *koreader.Service
 	External          *external.Manager
@@ -105,7 +109,7 @@ func (d proposalStore) ExecTx(ctx context.Context, fn func(proposal.Queries) err
 func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, error) {
 	e := options.Effects
 	if e.Publish == nil {
-		e.Publish = func(string) {}
+		e.Publish = func(application.Refresh) {}
 	}
 	if e.PurgeReadingPaths == nil {
 		e.PurgeReadingPaths = func() {}
@@ -156,24 +160,27 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 	r.Relocation.ApplyConfig = r.Resources.Apply
 	r.KOReader = koreader.NewService(store, cfg, koreader.WithReadingPositions(reading.New(store, e.InvalidateReading)))
 	r.Relations = organize.NewRelations(store, func(work func()) {
-		r.Go(func() { work(); e.Publish("refresh") })
+		r.Go(func() { work(); e.Publish(application.Refresh{}) })
 	})
-	r.Scans = scanning.New(r.Runs, store, r.Scanner, cfg.Snapshot, scanning.Effects{PurgeReadingPaths: e.PurgeReadingPaths, InvalidateStats: e.InvalidateStats, WarmStats: e.WarmStats, Publish: e.Publish, Backfill: func(ctx context.Context, reason string) { r.Maintenance.ChainBookHashBackfill(ctx, reason) }})
-	r.Maintenance = maintenance.New(r.Runs, store, r.Scans, r.KOReader, cfg.Snapshot, maintenance.Effects{Publish: e.Publish, WarmStats: e.WarmStats})
-	r.Scanner.SetBatchCallback(func(action string) { r.Scans.BatchEvent(action) })
+	r.Scans = scanning.New(r.Runs, store, r.Scanner, cfg.Snapshot, scanning.Effects{PurgeReadingPaths: e.PurgeReadingPaths, InvalidateStats: e.InvalidateStats, WarmStats: e.WarmStats, Publish: e.Publish, Backfill: func(ctx context.Context, reason string) { r.Maintenance.ChainBookHashBackfill(ctx, reason) },
+		Prefetch: func(ctx context.Context, libraryID int64) { r.Prefetch.ChainIncremental(ctx, libraryID) }})
+	r.Maintenance = maintenance.New(r.Runs, store, r.Scans, r.KOReader, cfg.Snapshot, maintenance.Effects{WarmStats: e.WarmStats})
+	r.Scanner.SetBatchCallback(func(libraryID int64, action string) { r.Scans.BatchEvent(libraryID, action) })
 	r.Scanner.SetCoverRunLauncher(func(ctx context.Context, batch *scanner.CoverBatch) { r.Scans.DispatchCoverBatch(ctx, batch) })
 	r.Disk = diskjobs.New(r.Runs, store, r.External, diskjobs.Effects{Publish: e.Publish, PurgeReadingPaths: e.PurgeReadingPaths})
 	sources := e.Sources
-	if sources.Metadata == nil {
-		sources.Metadata = func(name string) metadata.Fetcher { return metadata.NewConfiguredProvider(cfg.Snapshot(), name) }
-	}
 	if sources.Grouping == nil {
 		sources.Grouping = func() intelligence.GroupingProvider {
 			c := cfg.Snapshot()
 			return metadata.NewAIProvider(c.LLM.Provider, c.LLM.APIMode, c.LLM.BaseURL, c.LLM.RequestPath, c.LLM.Model, c.LLM.APIKey, c.LLM.Timeout)
 		}
 	}
-	r.Intelligence = intelligence.New(r.Runs, store, r.Proposals, organize.NewAIGrouping(store, nil), sources, e.Publish)
+	r.Intelligence = intelligence.New(r.Runs, store, organize.NewAIGrouping(store, nil), sources, e.Publish)
+	catalogue := e.Catalogue
+	if catalogue == nil {
+		catalogue = metadata.NewConfiguredProvider
+	}
+	r.Prefetch = identification.NewPrefetcher(store.DB(), r.Runs.Start, r.Engine.Await, cfg.Snapshot, catalogue)
 	r.Watcher, r.WatcherError = scanner.NewFileWatcher(scanner.WatcherHooks{ScanLibrary: r.Scans.WatchIngestion, CleanupLibrary: r.Scans.WatchCleanupWhen, LibraryScanRunning: r.Scanner.LibraryScanActive})
 	var libraryWatcher libraries.Watcher
 	if r.Watcher != nil {
@@ -181,7 +188,10 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 	}
 	r.LibraryManagement = libraries.New(store, r.Engine, libraries.Effects{Watcher: libraryWatcher, GuardRoot: func(path string) (func(), error) { return r.Moves.GuardRoot(path) }, StartInitialScan: func(lib database.Library) (task.Launched, error) {
 		return r.Scans.ScanLibrary(lib, false, task.TriggerManual)
-	}, AfterSave: func() { e.InvalidateStats("library_saved"); e.Publish("refresh") }, AfterDelete: func(id int64) {
+	}, AfterSave: func(lib database.Library) {
+		e.InvalidateStats("library_saved")
+		e.Publish(application.Refresh{LibraryID: lib.ID, Areas: []application.RefreshArea{application.RefreshCatalog, application.RefreshStats}})
+	}, AfterDelete: func(id int64) {
 		r.Scans.DiscardCoverBatches(id)
 		e.InvalidateStats("library_deleted")
 		e.PurgeReadingPaths()
@@ -189,7 +199,8 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 		if e.InvalidateRecommendations != nil {
 			e.InvalidateRecommendations()
 		}
-		e.Publish("refresh")
+		// Deleting a library also drops its pending metadata and AI grouping reviews.
+		e.Publish(application.Refresh{LibraryID: id, Areas: []application.RefreshArea{application.RefreshCatalog, application.RefreshStats, application.RefreshReviews}})
 	}})
 	r.Moves = relocating.New(r.Relocation, r.Runs, r.Engine, r.Tasks, store, relocating.Effects{PurgeReadingPaths: e.PurgeReadingPaths, InvalidateStats: e.InvalidateStats, InvalidateExternal: r.External.InvalidateLibrary, Watcher: func() (relocating.Watcher, error) {
 		if r.Watcher == nil {
@@ -198,7 +209,12 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 		return r.Watcher, r.WatcherError
 	}})
 	r.Registry = newRegistry(r)
-	cfg.SetAfterUpdate(r.Engine.ReleaseQueued)
+	cfg.SetAfterUpdate(func() {
+		r.Engine.ReleaseQueued()
+		if err := r.Prefetch.SyncSources(context.Background()); err != nil {
+			slog.Warn("Enabled identification sources not recorded", "error", err)
+		}
+	})
 	return r, nil
 }
 

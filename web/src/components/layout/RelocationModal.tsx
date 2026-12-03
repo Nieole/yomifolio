@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { apiClient, isAxiosError } from '../../api/client';
+import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { RelocationSourceRoots, RelocationOperation, RelocationDetail, RelocationDetails, RelocationPlan, RelocationPolicy, RunLive, RunSnapshot } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
 import { modalGhostButtonClass, modalPrimaryButtonClass, modalSectionClass } from '../ui/modalStyles';
 import { DirectoryPicker } from '../../features/libraries/DirectoryPicker';
 import { useDirectoryBrowser } from '../../features/libraries/useDirectoryBrowser';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useRelocationOperation } from './useRelocationOperation';
 
 interface Props {
@@ -57,6 +58,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
   const [operation, setOperation] = useState<RelocationOperation | null>(null);
   const [commitRun, setCommitRun] = useState<RunSnapshot | null>(null);
   const [run, setRun] = useState<RunSnapshot | null>(null);
+  // error is a message key, or a refusal already in the interface language; t passes the latter through.
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -74,75 +76,100 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
   const canCommit = plan?.purpose !== 'restoration' && plan?.status === 'checked' && !plan.blocker_count && !operation && !plan?.operation_id && !needsRecheck;
   const busy = plan?.status === 'pending' || plan?.status === 'checking';
 
+  const sourceHintsRequest = useLatestRequest();
   useEffect(() => {
-    let active = true;
-    apiClient.get<RelocationSourceRoots>(`/api/libraries/${library.id}/relocation-source-roots`).then(({ data }) => {
-      if (!active) return;
-      setSourceHints(data);
-      if (data.records_outside_current_root) {
-        setEditingSource(true);
-        setSourceChoice((value) => value ?? '');
-      }
-    }).catch(() => { if (active) setSourceHintsError(true); });
-    return () => { active = false; };
-  }, [library.id]);
+    void sourceHintsRequest.run(async (signal) => {
+      const res = await fetch(`/api/libraries/${library.id}/relocation-source-roots`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as RelocationSourceRoots;
+    }, {
+      onSuccess: (data) => {
+        setSourceHints(data);
+        if (data.records_outside_current_root) {
+          setEditingSource(true);
+          setSourceChoice((value) => value ?? '');
+        }
+      },
+      onError: () => setSourceHintsError(true),
+    });
+  }, [library.id, sourceHintsRequest]);
 
+  const planRequest = useLatestRequest();
   useEffect(() => {
-    let active = true;
     const url = planID ? `/api/relocation-plans/${planID}` : `/api/libraries/${library.id}/relocation-plans/latest`;
-    apiClient.get<RelocationPlan>(url).then(({ data }) => {
-      if (!active) return;
-      if (data.library_id !== library.id) { setError('relocation.loadError'); return; }
-      if (data.purpose === 'restoration') { setError('restoration.useRestoration'); return; }
-      setPlan(data);
-      const previousRoot = !planID && data.library_root !== library.path && data.target_root !== library.path;
-      setSourceChoice(previousRoot ? '' : data.source_root);
-      if (!initialTarget) setTarget(previousRoot ? library.path : data.target_root);
-    }).catch((err: unknown) => {
-      if (active && (planID || !(isAxiosError(err) && err.response?.status === 404))) setError('relocation.loadError');
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [library.id, library.path, planID, initialTarget]);
+    void planRequest.run(async (signal) => {
+      const res = await fetch(url, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as RelocationPlan;
+    }, {
+      onSuccess: (data) => {
+        if (data.library_id !== library.id) { setError('relocation.loadError'); return; }
+        if (data.purpose === 'restoration') { setError('restoration.useRestoration'); return; }
+        setPlan(data);
+        const previousRoot = !planID && data.library_root !== library.path && data.target_root !== library.path;
+        setSourceChoice(previousRoot ? '' : data.source_root);
+        if (!initialTarget) setTarget(previousRoot ? library.path : data.target_root);
+      },
+      onError: (err) => {
+        if (planID || errorCode(err) !== 'relocation_not_found') setError('relocation.loadError');
+      },
+      onSettled: () => setLoading(false),
+    });
+  }, [library.id, library.path, planID, initialTarget, planRequest]);
 
+  const checkProgressRequest = useLatestRequest();
   useEffect(() => {
-    if (!busy || !id) return;
-    let active = true;
+    if (!busy || !id) {
+      checkProgressRequest.invalidate();
+      return;
+    }
     let timer: number | undefined;
-    const refresh = async () => {
-      await Promise.all([
-        apiClient.get<RelocationPlan>(`/api/relocation-plans/${id}`).then(({ data }) => {
-          if (active) { setPlan(data); setError(''); }
-        }).catch(() => { if (active) setError('relocation.loadError'); }),
-        apiClient.get<RunLive>('/api/system/tasks/live').then(({ data }) => {
-          if (active) setRun(data.runs?.find((item) => item.run_id === runID) || null);
-        }).catch(() => { /* A failed live request does not hide the persisted preview. */ }),
-      ]);
-      if (active) timer = window.setTimeout(refresh, 1000);
-    };
-    void refresh();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [busy, id, runID]);
+    const refresh = () => void checkProgressRequest.run((signal) => Promise.allSettled([
+      fetch(`/api/relocation-plans/${id}`, { headers: localeHeaders(), signal })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RelocationPlan; }),
+      fetch('/api/system/tasks/live', { headers: localeHeaders(), signal })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RunLive; }),
+    ]), {
+      onSuccess: ([checked, live]) => {
+        if (checked.status === 'fulfilled') { setPlan(checked.value); setError(''); } else setError('relocation.loadError');
+        // A failed live request does not hide the persisted preview.
+        if (live.status === 'fulfilled') setRun(live.value.runs?.find((item) => item.run_id === runID) || null);
+        timer = window.setTimeout(refresh, 1000);
+      },
+    });
+    refresh();
+    return () => { checkProgressRequest.invalidate(); window.clearTimeout(timer); };
+  }, [busy, id, runID, checkProgressRequest]);
 
+  const detailsRequest = useLatestRequest();
   useEffect(() => {
-    if (!id) return;
-    let active = true;
+    if (!id) {
+      detailsRequest.invalidate();
+      return;
+    }
     setPageLoading(true);
     setPageError(false);
-    apiClient.get<RelocationDetails>(`/api/relocation-plans/${id}/details?kind=${kind}&offset=${offset}&limit=50`)
-      .then(({ data }) => { if (active) setPage(data); })
-      .catch(() => { if (active) setPageError(true); })
-      .finally(() => { if (active) setPageLoading(false); });
-    return () => { active = false; };
-  }, [id, status, kind, offset, detailsRetry]);
+    void detailsRequest.run(async (signal) => {
+      const res = await fetch(`/api/relocation-plans/${id}/details${query({ kind, offset, limit: 50 })}`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as RelocationDetails;
+    }, {
+      onSuccess: setPage,
+      onError: () => setPageError(true),
+      onSettled: () => setPageLoading(false),
+    });
+  }, [id, status, kind, offset, detailsRetry, detailsRequest]);
 
   useRelocationOperation({
     libraryID: library.id,
     operationID: operation?.id || plan?.operation_id,
     status: operation?.status,
     onOperation: (data) => { setOperation(data); return true; },
-    loadProgress: async (data) => {
-      const live = await apiClient.get<RunLive>('/api/system/tasks/live');
-      return live.data.runs?.find((item) => item.run_id === data.run_id) || null;
+    loadProgress: async (data, signal) => {
+      const res = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      const live = (await res.json()) as RunLive;
+      return live.runs?.find((item) => item.run_id === data.run_id) || null;
     },
     onProgress: setCommitRun,
     onCompleted,
@@ -152,34 +179,62 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
     if (!plan || target !== plan.target_root || source !== plan.source_root) return;
     setSubmitting(true); setError('');
     try {
-      const { data } = await apiClient.post<RelocationOperation>(`/api/relocation-plans/${plan.id}/commit`, plan.anomaly_count ? { accept_anomalies: acceptedPlan === plan.id } : {});
+      const res = await fetch(`/api/relocation-plans/${plan.id}/commit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify(plan.anomaly_count ? { accept_anomalies: acceptedPlan === plan.id } : {}),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as RelocationOperation;
       setOperation(data);
       if (data.status === 'completed') onCompleted?.();
     } catch (err: unknown) {
-      const code = isAxiosError(err) ? err.response?.data?.code : '';
-      setNeedsRecheck(Boolean(code));
-      setError(code ? `relocation.commitError.${code}` : 'relocation.commitError.generic');
+      // Any refusal, the server's own failures included, leaves this plan behind: only a new check can be confirmed.
+      setNeedsRecheck(Boolean(errorCode(err)));
+      setError(getApiErrorMessage(err, 'relocation.commitFailed'));
     } finally { setSubmitting(false); }
   };
 
   const check = async () => {
     setSubmitting(true); setError(''); setCancelling(false); setAcceptedPlan(null);
     try {
-      const { data } = await apiClient.post<RelocationPlan>(`/api/libraries/${library.id}/relocation-plans`, { target_root: target, ...(source !== library.path ? { source_root: source } : {}) });
+      const res = await fetch(`/api/libraries/${library.id}/relocation-plans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ target_root: target, ...(source !== library.path ? { source_root: source } : {}) }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      const data = (await res.json()) as RelocationPlan;
       setPlan(data); setOperation(null); setNeedsRecheck(false); setOffset(0); setPage(null); setRun(null);
-    } catch { setError('relocation.checkError'); }
+    } catch (err) { setError(getApiErrorMessage(err, 'relocation.checkError')); }
     finally { setSubmitting(false); }
   };
   const cancel = async () => {
     if (!plan) return;
     setCancelling(true);
-    try { await apiClient.post(`/api/system/runs/${plan.run_id}/cancel`); }
+    try {
+      const res = await fetch(`/api/system/runs/${plan.run_id}/cancel`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+    }
     catch { setError('relocation.cancelError'); setCancelling(false); }
   };
   const cancelCommit = async () => {
     if (!commitRun?.can_cancel) return;
     setCancelling(true);
-    try { await apiClient.post(`/api/system/runs/${commitRun.run_id}/cancel`); }
+    try {
+      const res = await fetch(`/api/system/runs/${commitRun.run_id}/cancel`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+    }
     catch { setError('relocation.cancelError'); setCancelling(false); }
   };
   const detailRow = (item: RelocationDetail) => (
@@ -224,7 +279,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
           onChooseCurrent={() => { changeTarget(browser.browseCurrent); browser.setBrowsing(false); }} /></fieldset>
         <p className="mt-3 text-xs text-gray-400">{t('relocation.scopeHint')}</p>
       </div>
-      {error && <p role="alert" className="text-red-300">{t(error, undefined, t('relocation.commitError.generic'))}</p>}
+      {error && <p role="alert" className="text-red-300">{t(error)}</p>}
       {error === 'restoration.useRestoration' && <a className="text-komgaPrimary" href={`/library/${library.id}?restoration_plan=${planID}`}>{t('restoration.open')}</a>}
       {plan && <>
         {(plan.protection || operation?.protected) && <section className={modalSectionClass} role="status">
@@ -248,7 +303,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
           <p className="font-medium text-white">{t(`relocation.operation.${operation.status}`)}</p>
           <p className="mt-2 text-sm">{t('relocation.operationCounts', { series: operation.series_count, books: operation.book_count })}</p>
           {commitRun && committing && <p className="mt-2 text-sm">{t(`settings.maintenance.taskPhase.${commitRun.phase || 'revalidate'}`)} · {commitRun.current}/{commitRun.total}</p>}
-          {operation.code && <p className="mt-2 text-amber-200">{t(`relocation.commitError.${operation.code}`, undefined, t('relocation.commitError.generic'))}</p>}
+          {operation.code && <p className="mt-2 text-amber-200">{t(`relocation.outcome.${operation.code}`, undefined, t('relocation.commitFailed'))}</p>}
           {committing && !commitRun?.can_cancel && <p className="mt-2 text-sm">{t('relocation.noCancelCommit')}</p>}
           {operation.status === 'completed' && <p className="mt-2 text-sm">{t(operation.protected ? 'relocation.protection.completedHint' : 'relocation.completedHint')}</p>}
         </section>}

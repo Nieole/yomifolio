@@ -6,10 +6,9 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -30,14 +29,6 @@ type preemptingAIGroupingStore struct {
 func (s *preemptingAIGroupingStore) WithAIGroupingWrite(ctx context.Context, fn func(database.AIGroupingWrite) error) error {
 	s.once.Do(s.preempt)
 	return s.Store.WithAIGroupingWrite(ctx, fn)
-}
-
-type applyAIGroupingCollectionResponse struct {
-	Review              aiGroupingReviewView `json:"review"`
-	Success             bool                 `json:"success"`
-	ReviewID            int64                `json:"review_id"`
-	CollectionID        int64                `json:"collection_id"`
-	CreatedCollectionID int64                `json:"created_collection_id"`
 }
 
 // seedAIGroupingReviewWithCollections 建一条待应用的审核，候选合集按 names 顺序各挂一个系列。
@@ -91,20 +82,13 @@ func TestApplyAIGroupingReviewRejectsPreemptedApply(t *testing.T) {
 		{
 			name: "单条候选合集应用",
 			act: func(t *testing.T, controller *apiFixture, review database.AiGroupingReview, collection database.AiGroupingReviewCollection) *httptest.ResponseRecorder {
-				req := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-				req = withRouteParam(req, "collectionId", strconv.FormatInt(collection.ID, 10))
-				rec := httptest.NewRecorder()
-				controller.organizationHTTP.applyAIGroupingReviewCollection(rec, req)
-				return rec
+				return adminRoutesOf(t, controller).serve(http.MethodPost, candidatePath(review.ID, collection.ID, "/apply"))
 			},
 		},
 		{
 			name: "整条审核应用",
 			act: func(t *testing.T, controller *apiFixture, review database.AiGroupingReview, _ database.AiGroupingReviewCollection) *httptest.ResponseRecorder {
-				req := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-				rec := httptest.NewRecorder()
-				controller.organizationHTTP.applyAIGroupingReview(rec, req)
-				return rec
+				return adminRoutesOf(t, controller).serve(http.MethodPost, reviewPath(review.ID, "/apply"))
 			},
 		},
 	}
@@ -124,8 +108,8 @@ func TestApplyAIGroupingReviewRejectsPreemptedApply(t *testing.T) {
 			controller.organizationHTTP.grouping = organize.NewAIGrouping(preempted, func() {})
 
 			rec := tc.act(t, controller, review, target)
-			if rec.Code != http.StatusConflict {
-				t.Errorf("状态码 = %d，期望 %d —— 被抢先与前置检查发现的是同一件事", rec.Code, http.StatusConflict)
+			if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"ai_grouping_not_pending"`) {
+				t.Errorf("状态码 = %d %s，期望 %d ai_grouping_not_pending —— 被抢先与前置检查发现的是同一件事", rec.Code, rec.Body.String(), http.StatusConflict)
 			}
 
 			if got := countCollectionsNamed(t, store, "G1"); got != 1 {
@@ -169,17 +153,8 @@ func TestApplyAIGroupingReviewCollectionReportsCreatedID(t *testing.T) {
 			ctx := context.Background()
 
 			for i, collection := range collections {
-				req := requestWithRouteParam(http.MethodPost, "/api/ai-grouping/reviews/1/collections/1/apply", nil, "reviewId", strconv.FormatInt(review.ID, 10))
-				req = withRouteParam(req, "collectionId", strconv.FormatInt(collection.ID, 10))
-				rec := httptest.NewRecorder()
-				controller.organizationHTTP.applyAIGroupingReviewCollection(rec, req)
-				if rec.Code != http.StatusOK {
-					t.Fatalf("第 %d 条应用状态码 = %d body=%s", i+1, rec.Code, rec.Body.String())
-				}
-				var res applyAIGroupingCollectionResponse
-				if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
-					t.Fatalf("解析响应: %v", err)
-				}
+				var res AIGroupingCollectionApplication
+				adminRoutesOf(t, controller).call(http.MethodPost, candidatePath(review.ID, collection.ID, "/apply"), http.StatusOK, &res)
 
 				if res.Review.ID != review.ID || len(res.Review.Collections) != len(collections) {
 					t.Fatalf("missing authoritative review: %+v", res.Review)
@@ -188,7 +163,7 @@ func TestApplyAIGroupingReviewCollectionReportsCreatedID(t *testing.T) {
 				if i == len(collections)-1 {
 					expected = "applied"
 				}
-				if res.Review.Status != expected || res.Review.Collections[i].Status != "applied" {
+				if string(res.Review.Status) != expected || res.Review.Collections[i].Status != AIGroupingApplied {
 					t.Fatalf("incorrect authoritative outcome: %+v", res.Review)
 				}
 				stored, err := store.GetAIGroupingReviewCollection(ctx, collection.ID)

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -32,10 +31,8 @@ func TestReaderHTTPPositionAndRatingConsumers(t *testing.T) {
 	id := strconv.FormatInt(book.ID, 10)
 	request("POST", "/books/"+id+"/progress", `{"page":4}`)
 	w := request("GET", "/book-info/"+id, "")
-	var got struct {
-		LastReadPage sql.NullInt64 `json:"last_read_page"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.LastReadPage.Int64 != 4 {
+	var got BookView
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.LastReadPage == nil || *got.LastReadPage != 4 {
 		t.Fatalf("book=%s err=%v", w.Body.String(), err)
 	}
 	sid := strconv.FormatInt(series.ID, 10)

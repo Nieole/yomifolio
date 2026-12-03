@@ -511,7 +511,7 @@ html,
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 body {
@@ -556,6 +556,11 @@ body {
   background:
     radial-gradient(circle at 50% 45%, rgb(var(--rgb-komga-secondary) / 0.1), transparent 34%),
     radial-gradient(circle at 20% 80%, rgb(var(--rgb-komga-primary) / 0.08), transparent 30%);
+}
+
+/* React Flow 深色模式的画布底色不透明，会盖住上面按主题着色的渐变与光晕。 */
+.franchise-graph-flow {
+  --xy-background-color: transparent;
 }
 
 .franchise-graph-controls,

@@ -1,56 +1,91 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { apiClient } from '../../../api/client';
-import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
-import type { Series } from '../types';
+import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../../api/http';
+import { useI18n } from '../../../i18n/LocaleProvider';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
+import type { OwnerIdentification, ScrapeResult, SeriesIdentification, SeriesListItem, SeriesMetadata, SeriesView, TagView } from '../../../api/generated';
+import { identifyAsOwner, loadIdentification } from '../../../features/identification/ownerPick';
+import { isIdentificationSource } from '../../../features/identification/sources';
+import { applyScrapedEntry, searchScrapeCandidates } from '../../../features/series-metadata/scrape';
+import type { SeriesSearchSubject } from '../../series-detail/SeriesSearchModal';
+
+async function fetchSeriesDetail(seriesId: number, signal: AbortSignal): Promise<SeriesView> {
+  const res = await fetch(`/api/series/info/${seriesId}`, { headers: localeHeaders(), signal });
+  await throwIfNotOk(res);
+  return (await res.json()) as SeriesView;
+}
+
+async function fetchSeriesTags(seriesId: number, signal: AbortSignal): Promise<TagView[]> {
+  const res = await fetch(`/api/series/${seriesId}/tags`, { headers: localeHeaders(), signal });
+  await throwIfNotOk(res);
+  return (await res.json()) as TagView[];
+}
 
 interface UseSeriesScrapingParams {
-  onSuccess: (seriesId: number) => void;
-  onError: (msg: string) => void;
+  /** 挑中的条目交去审核之后（来源不能记为识别时）服务端的结局，书架按 scrapeNotice 提示。 */
+  onApplied: (seriesId: number, result: ScrapeResult) => void;
+  /** 失败时要提示的话：哪项操作失败，加上服务端给的原因（给了的话）。 */
+  onError: (message: string) => void;
+  /** 挑中的目录来源条目已记为人工确认的识别；参数是服务端的权威结果。 */
+  onIdentified: (seriesId: number, result: OwnerIdentification) => void;
 }
 
 interface UseSeriesScrapingResult {
   scrapeProvider: string;
   scrapeModalSearchQuery: string;
   showScrapeModal: boolean;
-  scrapeSearchResults: SearchResult[];
-  selectedScrapeResult: SearchResult | null;
+  scrapeSearchResults: SeriesMetadata[];
+  selectedScrapeResult: SeriesMetadata | null;
   scrapeTotal: number;
   scrapeOffset: number;
+  /** 下一页从哪条开始；没有能翻到的下一页时为 null。 */
+  scrapeNextOffset: number | null;
   isScraping: boolean;
-  scrapingSeries: Series | null;
-  scrapeSeriesDetail: DetailSeries | null;
-  scrapeCurrentTags: MetaTag[];
+  scrapingSeries: SeriesListItem | null;
+  scrapeSeriesDetail: SeriesView | null;
+  /** 弹窗对比列用的系列字段：读到详情就用详情，否则用书架卡片。 */
+  scrapeSubject: SeriesSearchSubject | null;
+  scrapeCurrentTags: TagView[];
   scrapeLockedFields: Set<string>;
+  /** 弹窗所指系列的识别；不是目录来源或读不到时为 null。 */
+  scrapeIdentification: SeriesIdentification | null;
   scrapeMenuOpenId: number | null;
   setScrapeMenuOpenId: (id: number | null) => void;
   setScrapeModalSearchQuery: (value: string) => void;
-  setSelectedScrapeResult: (value: SearchResult | null) => void;
+  setSelectedScrapeResult: (value: SeriesMetadata | null) => void;
   closeScrapeModal: () => void;
-  startScrape: (series: Series, providerKey: string) => Promise<void>;
+  startScrape: (series: SeriesListItem, providerKey: string) => Promise<void>;
   reSearch: (offset?: number) => Promise<void>;
-  applyScrape: (metadata: Record<string, unknown>) => Promise<void>;
+  applyScrape: (metadata: SeriesMetadata) => Promise<void>;
 }
 
-export function useSeriesScraping({ onSuccess, onError }: UseSeriesScrapingParams): UseSeriesScrapingResult {
+export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSeriesScrapingParams): UseSeriesScrapingResult {
   const invalidateLibrary = useLibraryInvalidation();
+  const { t } = useI18n();
+  // 与系列页一样说出服务端按界面语言给的原因；断网、超时或意外错误没有原因，只说哪项操作失败。
+  const failed = useCallback((key: string, err: unknown) => {
+    const reason = getApiErrorMessage(err, '');
+    onError(reason ? `${t(key)}: ${reason}` : t(key));
+  }, [onError, t]);
   const [scrapeProvider, setScrapeProvider] = useState('');
   const [scrapeModalSearchQuery, setScrapeModalSearchQuery] = useState('');
   const [showScrapeModal, setShowScrapeModal] = useState(false);
-  const [scrapeSearchResults, setScrapeSearchResults] = useState<SearchResult[]>([]);
-  const [selectedScrapeResult, setSelectedScrapeResult] = useState<SearchResult | null>(null);
+  const [scrapeSearchResults, setScrapeSearchResults] = useState<SeriesMetadata[]>([]);
+  const [selectedScrapeResult, setSelectedScrapeResult] = useState<SeriesMetadata | null>(null);
   const [scrapeTotal, setScrapeTotal] = useState(0);
   const [scrapeOffset, setScrapeOffset] = useState(0);
+  const [scrapeNextOffset, setScrapeNextOffset] = useState<number | null>(null);
   const [isScraping, setIsScraping] = useState(false);
-  const [scrapingSeries, setScrapingSeries] = useState<Series | null>(null);
-  const [scrapeSeriesDetail, setScrapeSeriesDetail] = useState<DetailSeries | null>(null);
-  const [scrapeCurrentTags, setScrapeCurrentTags] = useState<MetaTag[]>([]);
+  const [scrapingSeries, setScrapingSeries] = useState<SeriesListItem | null>(null);
+  const [scrapeSeriesDetail, setScrapeSeriesDetail] = useState<SeriesView | null>(null);
+  const [scrapeCurrentTags, setScrapeCurrentTags] = useState<TagView[]>([]);
   const [scrapeLockedFields, setScrapeLockedFields] = useState<Set<string>>(new Set());
+  const [scrapeIdentification, setScrapeIdentification] = useState<SeriesIdentification | null>(null);
   const [scrapeMenuOpenId, setScrapeMenuOpenId] = useState<number | null>(null);
-  // 取候选的世代号，startScrape 与 reSearch 共用：只有最新一次取到的结果可以写进弹窗状态。
+  // 取候选由 startScrape 与 reSearch 共用这一条最新者胜：只有最新一次取到的结果可以写进弹窗状态。
   // 资料库页只禁用发起刮削的那张卡片，A 的请求在飞时用户仍可对 B 再点一次；A 迟到的响应
   // 若写了进来，弹窗就指向 B 而候选与对比列是 A 的，用户应用后会给 B 生成一条属于 A 的提案。
-  const latestRequestIDRef = useRef(0);
+  const candidatesRequest = useLatestRequest();
 
   const closeScrapeModal = useCallback(() => {
     setShowScrapeModal(false);
@@ -58,109 +93,106 @@ export function useSeriesScraping({ onSuccess, onError }: UseSeriesScrapingParam
     setSelectedScrapeResult(null);
     setScrapingSeries(null);
     setScrapeSeriesDetail(null);
+    setScrapeIdentification(null);
   }, []);
 
   const startScrape = useCallback(
-    async (series: Series, providerKey: string) => {
-      const requestID = latestRequestIDRef.current + 1;
-      latestRequestIDRef.current = requestID;
+    async (series: SeriesListItem, providerKey: string) => {
+      const searchQuery = series.title ?? series.name;
       setScrapeMenuOpenId(null);
       setScrapingSeries(series);
       setScrapeProvider(providerKey);
-      setScrapeModalSearchQuery(series.title?.Valid ? series.title.String : series.name);
+      setScrapeModalSearchQuery(searchQuery);
       setIsScraping(true);
-      try {
-        const [seriesRes, tagsRes, searchRes] = await Promise.all([
-          apiClient.get<DetailSeries>(`/api/series/${series.id}`),
-          apiClient.get<MetaTag[]>(`/api/series/${series.id}/tags`).catch(() => ({ data: [] as MetaTag[] })),
-          apiClient.get<{ results?: SearchResult[]; total?: number }>(
-            `/api/series/${series.id}/scrape-search?provider=${providerKey}&q=${encodeURIComponent(series.title?.Valid ? series.title.String : series.name)}&offset=0`,
-          ),
-        ]);
-        if (requestID !== latestRequestIDRef.current) return;
-        setScrapeSeriesDetail(seriesRes.data);
-        setScrapeCurrentTags(tagsRes.data || []);
-        // locked_fields 已包含在 series 详情里（逗号分隔），与详情页解析方式一致，
-        // 无需再请求独立的 /locked-fields 端点（该端点不存在，会产生 404）。
-        const lockedRaw = seriesRes.data?.locked_fields;
-        const lockedList = lockedRaw?.Valid && lockedRaw.String ? lockedRaw.String.split(',') : [];
-        setScrapeLockedFields(new Set(lockedList));
-        setScrapeSearchResults(searchRes.data?.results || []);
-        setScrapeTotal(searchRes.data?.total || 0);
-        setScrapeOffset(0);
-        setShowScrapeModal(true);
-      } catch (err) {
-        if (requestID !== latestRequestIDRef.current) return;
-        console.error('Failed to start scrape', err);
-        onError('series.toast.scrapeFailed');
-      } finally {
-        if (requestID === latestRequestIDRef.current) setIsScraping(false);
-      }
+      await candidatesRequest.run(
+        (signal) => Promise.all([
+          fetchSeriesDetail(series.id, signal),
+          fetchSeriesTags(series.id, signal).catch(() => [] as TagView[]),
+          searchScrapeCandidates(series.id, { provider: providerKey, q: searchQuery, offset: 0 }, signal),
+          isIdentificationSource(providerKey) ? loadIdentification(series.id, signal) : Promise.resolve(null),
+        ]),
+        {
+          onSuccess: ([detail, tags, search, identification]) => {
+            setScrapeSeriesDetail(detail);
+            setScrapeIdentification(identification);
+            setScrapeCurrentTags(tags);
+            // 锁定字段在系列详情里，逗号分隔，与详情页的解析方式一致。
+            setScrapeLockedFields(new Set(detail.locked_fields ? detail.locked_fields.split(',') : []));
+            setScrapeSearchResults(search.results);
+            setScrapeTotal(search.total);
+            setScrapeOffset(0);
+            setScrapeNextOffset(search.next_offset);
+            setShowScrapeModal(true);
+          },
+          onError: (err) => {
+            console.error('Failed to start scrape', err);
+            failed('series.toast.scrapeFailed', err);
+          },
+          onSettled: () => setIsScraping(false),
+        },
+      );
     },
-    [onError],
+    [candidatesRequest, failed],
   );
 
   const reSearch = useCallback(
     async (offset = 0) => {
       if (!scrapingSeries) return;
-      const requestID = latestRequestIDRef.current + 1;
-      latestRequestIDRef.current = requestID;
       setIsScraping(true);
-      try {
-        const res = await apiClient.get<{ results?: SearchResult[]; total?: number }>(
-          `/api/series/${scrapingSeries.id}/scrape-search?provider=${scrapeProvider}&q=${encodeURIComponent(scrapeModalSearchQuery)}&offset=${offset}`,
-        );
-        if (requestID !== latestRequestIDRef.current) return;
-        setScrapeSearchResults(res.data?.results || []);
-        setScrapeTotal(res.data?.total || 0);
-        setScrapeOffset(offset);
-      } catch (err) {
-        if (requestID !== latestRequestIDRef.current) return;
-        console.error('Re-search failed', err);
-        onError('series.toast.scrapeFailed');
-      } finally {
-        if (requestID === latestRequestIDRef.current) setIsScraping(false);
-      }
+      await candidatesRequest.run(
+        (signal) => searchScrapeCandidates(scrapingSeries.id, { provider: scrapeProvider, q: scrapeModalSearchQuery, offset }, signal),
+        {
+          onSuccess: (search) => {
+            setScrapeSearchResults(search.results);
+            setScrapeTotal(search.total);
+            setScrapeOffset(offset);
+            setScrapeNextOffset(search.next_offset);
+          },
+          onError: (err) => {
+            console.error('Re-search failed', err);
+            failed('series.toast.scrapeFailed', err);
+          },
+          onSettled: () => setIsScraping(false),
+        },
+      );
     },
-    [scrapingSeries, scrapeProvider, scrapeModalSearchQuery, onError],
+    [candidatesRequest, scrapingSeries, scrapeProvider, scrapeModalSearchQuery, failed],
   );
 
   const applyScrape = useCallback(
-    async (metadata: Record<string, unknown>) => {
+    async (metadata: SeriesMetadata) => {
       if (!scrapingSeries) return;
       setIsScraping(true);
-      try {
-        const res = await apiClient.post<{ queued?: boolean; outcome?: string; message?: string }>(
-          `/api/series/${scrapingSeries.id}/scrape-apply?provider=${scrapeProvider}`,
-          metadata,
-        );
-        // 不入队（queued=false）的原因必须按 outcome 分别提示：已被拒绝过、字段全被锁、无变更，
-        // 都不能笼统说成「队列里已有相同记录」。
-        if (res.data?.queued === false) {
-          const outcome = res.data?.outcome;
-          if (outcome === 'rejected_before') {
-            onError('series.toast.scrapeRejectedBefore');
-          } else if (outcome === 'all_locked') {
-            onError('series.toast.scrapeAllLocked');
-          } else if (outcome === 'no_changes') {
-            onError('series.toast.noMetadataReviewChanges');
-          } else {
-            onError('series.toast.scrapeDuplicate');
-          }
-        } else {
-          if (res.data?.queued || res.data?.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
-          onSuccess(scrapingSeries.id);
+      // 目录来源的条目挑中即记为人工确认的识别，按识别策略补充；记不下来时弹窗留着，让人重试或改挑。
+      if (isIdentificationSource(scrapeProvider)) {
+        try {
+          const out = await identifyAsOwner(scrapingSeries.id, scrapeProvider, metadata);
+          onIdentified(scrapingSeries.id, out);
+          closeScrapeModal();
+        } catch (err) {
+          console.error('Owner identification failed', err);
+          failed('identification.pick.failed', err);
+        } finally {
+          setIsScraping(false);
         }
+        return;
+      }
+      try {
+        const applied = await applyScrapedEntry(scrapingSeries.id, scrapeProvider, metadata);
+        if (applied.outcome === 'queued') invalidateLibrary({ areas: ['reviews'] });
+        onApplied(scrapingSeries.id, applied);
         closeScrapeModal();
       } catch (err) {
         console.error('Apply scrape failed', err);
-        onError('series.toast.applyMetadataFailed');
+        failed('series.toast.applyMetadataFailed', err);
       } finally {
         setIsScraping(false);
       }
     },
-    [scrapingSeries, scrapeProvider, onSuccess, closeScrapeModal, onError, invalidateLibrary],
+    [scrapingSeries, scrapeProvider, onApplied, onIdentified, closeScrapeModal, failed, invalidateLibrary],
   );
+
+  const scrapeSubject: SeriesSearchSubject | null = scrapeSeriesDetail ?? scrapingSeries;
 
   return {
     scrapeProvider,
@@ -170,11 +202,14 @@ export function useSeriesScraping({ onSuccess, onError }: UseSeriesScrapingParam
     selectedScrapeResult,
     scrapeTotal,
     scrapeOffset,
+    scrapeNextOffset,
     isScraping,
     scrapingSeries,
     scrapeSeriesDetail,
+    scrapeSubject,
     scrapeCurrentTags,
     scrapeLockedFields,
+    scrapeIdentification,
     scrapeMenuOpenId,
     setScrapeMenuOpenId,
     setScrapeModalSearchQuery,

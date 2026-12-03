@@ -1,58 +1,14 @@
-import { useLibraryRefresh, useLibraryInvalidation } from '../session/ApplicationSessionProvider';
+import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { apiClient } from '../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { getApiErrorMessage } from '../api/client';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, Filter, Layers3, Loader2, Pencil, Save, Sparkles, X, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
+import type { AIGroupingCollectionApplication, AIGroupingCollectionEdit, AIGroupingCollectionView, AIGroupingDecision, AIGroupingReviewPage, AIGroupingReviewView, AIGroupingSeriesView, AIGroupingStatus, LibraryView } from '../api/generated';
+import { REVIEWS_REFRESH } from '../session/refreshScopes';
 
-interface LibraryOption {
-  id: number | string;
-  name: string;
-}
-
-interface AIGroupingReviewSeries {
-  id: number;
-  name: string;
-  title: string;
-}
-
-interface AIGroupingReviewCollection {
-  id: number;
-  review_id: number;
-  name: string;
-  description: string;
-  series_ids: number[];
-  series: AIGroupingReviewSeries[];
-  series_count: number;
-  status: string;
-  created_collection_id?: number;
-}
-
-interface AIGroupingReview {
-  id: number;
-  library_id: number;
-  library_name: string;
-  provider: string;
-  status: string;
-  summary: string;
-  candidate_count: number;
-  collection_count: number;
-  created_at: string;
-  updated_at: string;
-  applied_at?: string;
-  rejected_at?: string;
-  collections: AIGroupingReviewCollection[];
-}
-
-interface AIGroupingReviewsResponse {
-  items: AIGroupingReview[];
-  total: number;
-  limit: number;
-  offset: number;
-}
 
 interface CollectionDraft {
   name: string;
@@ -63,7 +19,7 @@ interface CollectionDraft {
 type ReviewMark = 'apply' | 'reject';
 
 
-function statusClass(status: string) {
+function statusClass(status: AIGroupingStatus) {
   switch (status) {
     case 'applied':
       return 'border-green-400/20 bg-green-500/10 text-green-200';
@@ -74,7 +30,7 @@ function statusClass(status: string) {
   }
 }
 
-function displaySeriesName(series: AIGroupingReviewSeries) {
+function displaySeriesName(series: AIGroupingSeriesView) {
   return series.title || series.name;
 }
 
@@ -88,22 +44,21 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   const { showToast } = useToast();
 
   // When embedded, we don't have an outlet context, so we use defaults
-  const refreshTrigger = useLibraryRefresh({ area: 'reviews' });
   const invalidateLibrary = useLibraryInvalidation();
-  let libraries: LibraryOption[] = [];
+  let libraries: LibraryView[] = [];
   try {
     if (!embedded) {
       // eslint-disable-next-line react-hooks/rules-of-hooks
-      const ctx = useOutletContext<{ libraries?: LibraryOption[] }>();
+      const ctx = useOutletContext<{ libraries?: LibraryView[] }>();
       libraries = ctx?.libraries ?? [];
     }
   } catch {
     // Fallback if not in outlet context
   }
-  const [items, setItems] = useState<AIGroupingReview[]>([]);
+  const [items, setItems] = useState<AIGroupingReviewView[]>([]);
   const [total, setTotal] = useState(0);
   const [libraryId, setLibraryId] = useState('0');
-  const [status, setStatus] = useState('pending');
+  const [status, setStatus] = useState<AIGroupingStatus | ''>('pending');
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [actingKey, setActingKey] = useState<string | null>(null);
@@ -115,7 +70,8 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   const itemsLengthRef = useRef(0);
   const hasMoreRef = useRef(true);
   const requestBusyRef = useRef(false);
-  const reviewsRequest = useLatestRequest();
+  // 审核区的刷新重取第一页。
+  const reviewsRequest = useLatestRequest({ refresh: REVIEWS_REFRESH, onRefresh: () => { void loadReviews(true); } });
 
   const limit = 20;
   const activeReview = useMemo(
@@ -138,8 +94,8 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     hasMoreRef.current = hasMore;
   }, [hasMore, items.length]);
 
-  // 三条路径都认世代号：失败那条尤其要认。旧筛选的请求失败时无条件清空列表，会把新筛选已经
-  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的分组提案」。清空只对当前世代做。
+  // 三条路径都只认最近一次请求：失败那条尤其要认。旧筛选的请求失败时无条件清空列表，会把新筛选已经
+  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的分组提案」。清空只对最近一次请求做。
   const loadReviews = useCallback(async (reset = false) => {
     if (!reset && requestBusyRef.current) return [];
     if (reset) {
@@ -151,14 +107,12 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     requestBusyRef.current = true;
     const offset = reset ? 0 : itemsLengthRef.current;
     const payload = await reviewsRequest.run(
-      () => apiClient.get<AIGroupingReviewsResponse>('/api/ai-grouping/reviews', {
-        params: {
-          library_id: libraryId,
-          status,
-          limit,
-          offset,
-        },
-      }).then((res) => res.data),
+      async (signal) => {
+        const search = query({ library_id: libraryId, status, limit, offset });
+        const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal });
+        await throwIfNotOk(res);
+        return (await res.json()) as AIGroupingReviewPage;
+      },
       {
         onSuccess: (data) => {
           const nextItems = data.items || [];
@@ -190,7 +144,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   // 一条审核里有多个候选合集，用户逐个处置。处置完一条就把列表重置成第一页，等于把滚动
   // 累积的几十条踹回第一屏、右栏跳回队首，用户得重新滚回原处——因此这里只就地更新：
   // 编辑就地更新候选，裁决以动作响应中的权威审核替换，随后刷新已加载页面。
-  const patchCollection = useCallback((reviewID: number, collectionID: number, patch: Partial<AIGroupingReviewCollection>) => {
+  const patchCollection = useCallback((reviewID: number, collectionID: number, patch: Partial<AIGroupingCollectionView>) => {
     setItems((current) => current.map((review) => {
       if (review.id !== reviewID) return review;
       const collections = review.collections.map((item) => (item.id === collectionID ? { ...item, ...patch } : item));
@@ -200,24 +154,27 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
 
   // refreshLoadedReviews 重取第 1..N 页并按 id 就地更新：不追加、不删除，条数、顺序与选中项
   // 都不变。刚落定的那条审核会因此掉出「待审核」筛选、不在重取结果里，它保留动作响应
-  // 落下的状态。它会被后发的请求作废，但从不作废别人——与滚动加载抢同一个世代号会把加载态卡死。
+  // 落下的状态。它跟随当前请求、会被后发的请求作废，但从不作废别人——它若取代滚动加载，加载态就会卡死。
   const refreshLoadedReviews = useCallback(async () => {
     const loaded = itemsLengthRef.current;
     if (loaded === 0) return;
     await reviewsRequest.follow(
-      () => Promise.all(
-        Array.from({ length: Math.ceil(loaded / limit) }, (_, index) => apiClient.get<AIGroupingReviewsResponse>('/api/ai-grouping/reviews', {
-          params: { library_id: libraryId, status, limit, offset: index * limit },
-        })),
+      (signal) => Promise.all(
+        Array.from({ length: Math.ceil(loaded / limit) }, async (_, index) => {
+          const search = query({ library_id: libraryId, status, limit, offset: index * limit });
+          const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal });
+          await throwIfNotOk(res);
+          return (await res.json()) as AIGroupingReviewPage;
+        }),
       ),
       {
-        onSuccess: (responses) => {
-          const incoming = new Map<number, AIGroupingReview>();
-          for (const res of responses) {
-            for (const item of res.data.items || []) incoming.set(item.id, item);
+        onSuccess: (pages) => {
+          const incoming = new Map<number, AIGroupingReviewView>();
+          for (const page of pages) {
+            for (const item of page.items || []) incoming.set(item.id, item);
           }
           setItems((current) => current.map((item) => incoming.get(item.id) ?? item));
-          setTotal(responses[0]?.data.total ?? 0);
+          setTotal(pages[0]?.total ?? 0);
         },
         onError: (err) => {
           showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.loadFailed')), 'error');
@@ -228,7 +185,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
 
   useEffect(() => {
     void loadReviews(true);
-  }, [libraryId, status, refreshTrigger, loadReviews]);
+  }, [loadReviews]);
   useEffect(() => setMarkedActions({}), [libraryId, status]);
 
   // 同理用 layout effect 挂哨兵：哨兵一进 DOM 就得被观察上。挂在 passive effect 里的话，
@@ -264,7 +221,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     }
   };
 
-  const markReview = (review: AIGroupingReview, action: ReviewMark) => {
+  const markReview = (review: AIGroupingReviewView, action: ReviewMark) => {
     if (review.status !== 'pending') return;
     const next = { ...markedActions };
     const isClearing = next[review.id] === action;
@@ -290,7 +247,12 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     try {
       for (const id of applyIds) {
         try {
-          await apiClient.post(`/api/ai-grouping/reviews/${id}/apply`);
+          const res = await fetch(`/api/ai-grouping/reviews/${id}/apply`, {
+            method: 'POST',
+            headers: { ...localeHeaders(), ...csrfHeaders() },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+          await throwIfNotOk(res);
           applied += 1;
           invalidateLibrary({ areas: ['collections'] });
         } catch {
@@ -299,7 +261,12 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
       }
       for (const id of rejectIds) {
         try {
-          await apiClient.post(`/api/ai-grouping/reviews/${id}/reject`);
+          const res = await fetch(`/api/ai-grouping/reviews/${id}/reject`, {
+            method: 'POST',
+            headers: { ...localeHeaders(), ...csrfHeaders() },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+          await throwIfNotOk(res);
           rejected += 1;
         } catch {
           failed += 1;
@@ -322,15 +289,22 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     }
   };
 
-  const runCollectionAction = async (review: AIGroupingReview, collection: AIGroupingReviewCollection, action: 'apply' | 'reject') => {
+  const runCollectionAction = async (review: AIGroupingReviewView, collection: AIGroupingCollectionView, action: 'apply' | 'reject') => {
     if (review.status !== 'pending' || collection.status !== 'pending') return;
     setActingKey(`collection:${collection.id}:${action}`);
     try {
-      const res = await apiClient.post<{ review: AIGroupingReview; created_collection_id?: number }>(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}/${action}`);
-      setItems((current) => current.map((item) => item.id === review.id ? res.data.review : item));
-      if (action === 'apply') {
+      const res = await fetch(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}/${action}`, {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      // 两种裁决都答同一事务里读回的整条审核，照它显示，不自己推算。
+      const outcome = (await res.json()) as AIGroupingCollectionApplication | AIGroupingDecision;
+      setItems((current) => current.map((item) => item.id === review.id ? outcome.review : item));
+      if ('created_collection_id' in outcome) {
         invalidateLibrary({ areas: ['collections'] });
-        showToast(t('aiGroupingReviews.toast.collectionApplied', { id: res.data.created_collection_id || '' }));
+        showToast(t('aiGroupingReviews.toast.collectionApplied', { id: outcome.created_collection_id }));
 
       } else {
         showToast(t('aiGroupingReviews.toast.collectionRejected'));
@@ -350,7 +324,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     }
   };
 
-  const startEdit = (collection: AIGroupingReviewCollection) => {
+  const startEdit = (collection: AIGroupingCollectionView) => {
     setEditingDrafts((current) => ({
       ...current,
       [collection.id]: {
@@ -379,19 +353,22 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
     }));
   };
 
-  const saveDraft = async (review: AIGroupingReview, collection: AIGroupingReviewCollection) => {
+  const saveDraft = async (review: AIGroupingReviewView, collection: AIGroupingCollectionView) => {
     const draft = editingDrafts[collection.id];
     if (!draft || !draft.name.trim() || draft.seriesIds.length === 0) return;
     setActingKey(`collection:${collection.id}:save`);
     try {
-      const res = await apiClient.put<AIGroupingReviewCollection>(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}`, {
-        name: draft.name,
-        description: draft.description,
-        series_ids: draft.seriesIds,
+      const res = await fetch(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({ name: draft.name, description: draft.description, series_ids: draft.seriesIds } satisfies AIGroupingCollectionEdit),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
+      const saved = (await res.json()) as AIGroupingCollectionView;
       showToast(t('aiGroupingReviews.toast.collectionUpdated'));
       cancelEdit(collection.id);
-      patchCollection(review.id, collection.id, res.data);
+      patchCollection(review.id, collection.id, saved);
       await refreshLoadedReviews();
     } catch (err: unknown) {
       showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.actionFailed')), 'error');
@@ -410,7 +387,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   };
 
   return (
-    <div className={embedded ? '' : 'min-h-screen bg-komgaDark p-6 lg:p-10'}>
+    <div className={embedded ? '' : 'min-h-dvh bg-komgaDark p-6 lg:p-10'}>
       {!embedded && (
       <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -441,7 +418,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
             <option key={library.id} value={library.id}>{library.name}</option>
           ))}
         </select>
-        <select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary">
+        <select value={status} onChange={(event) => setStatus(event.target.value as AIGroupingStatus | '')} className="rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary">
           <option value="pending">{t('aiGroupingReviews.status.pending')}</option>
           <option value="applied">{t('aiGroupingReviews.status.applied')}</option>
           <option value="rejected">{t('aiGroupingReviews.status.rejected')}</option>

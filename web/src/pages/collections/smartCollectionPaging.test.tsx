@@ -5,87 +5,45 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { fetchStub, responseHandled, type FetchStub } from '../../test/fetchStub';
+import { collectionSeriesItem, collectionView, franchiseState, seriesListItem, smartCollectionPage, smartCollectionView, smartFilter } from '../../test/fixtures';
 import Collections from './index';
 
 const SMART_TOTAL = 42;
 const SMART_PAGE_SIZE = 30;
 const MANUAL_TOTAL = 4;
 
-const SMART_VIEW = {
-  view_id: 'smart:7',
-  kind: 'smart',
-  id: 7,
-  numeric_id: 7,
-  name: '高分未读',
-  description: '',
-  series_count: SMART_TOTAL,
-  source_type: 'smart_filter',
-  created_at: '2026-01-01T00:00:00Z',
-};
-
-const MANUAL_VIEW = {
-  view_id: 'collection:3',
-  kind: 'collection',
-  id: 3,
-  numeric_id: 3,
-  name: '手工精选',
-  description: '',
-  series_count: MANUAL_TOTAL,
-  source_type: 'manual',
-  created_at: '2026-01-01T00:00:00Z',
-};
-
-const SMART_FILTER = {
-  id: 7,
-  name: '高分未读',
-  sortByField: 'name',
-  sortDir: 'asc',
-  pageSize: SMART_PAGE_SIZE,
-};
+const SMART_FILTER = smartFilter(7, { name: '高分未读', pageSize: SMART_PAGE_SIZE });
+const SMART_VIEW = smartCollectionView(SMART_FILTER, { series_count: SMART_TOTAL });
+const MANUAL_VIEW = collectionView(3, { name: '手工精选', series_count: MANUAL_TOTAL });
 
 function smartItem(index: number) {
-  return {
-    id: 1000 + index,
-    name: `智能系列 ${index}`,
-    cover_path: { String: '', Valid: false },
-    actual_book_count: 1,
-  };
+  return seriesListItem(1000 + index, { name: `智能系列 ${index}`, book_count: 1 });
 }
 
 function manualItem(index: number) {
-  return {
-    series_id: 2000 + index,
-    series_name: `手工系列 ${index}`,
-    cover_path: { String: '', Valid: false },
-    book_count: 1,
-  };
+  return collectionSeriesItem(2000 + index, { series_name: `手工系列 ${index}` });
 }
 
-interface RecordedRequest {
-  url: string;
-  params?: Record<string, unknown>;
-}
-
-let requests: RecordedRequest[] = [];
+let stub: FetchStub;
 // 值为 null 表示这条路径的响应先挂起，由用例稍后手动兑现，用来制造慢网。
-let pendingSmart: ((value: unknown) => void) | null = null;
+let pendingSmart: (() => void) | null = null;
 let holdSmart = false;
 
-function smartPage(params?: Record<string, unknown>) {
-  const limit = Number(params?.limit ?? SMART_PAGE_SIZE);
-  const offset = Number(params?.offset ?? 0);
+function smartPage(params: URLSearchParams) {
+  const limit = Number(params.get('limit') ?? SMART_PAGE_SIZE);
+  const offset = Number(params.get('offset') ?? 0);
   const items = [];
   for (let i = offset; i < Math.min(offset + limit, SMART_TOTAL); i++) {
     items.push(smartItem(i));
   }
-  return { items, total: SMART_TOTAL, limit, offset, filter: SMART_FILTER, kind: 'smart', view_id: 'smart:7', view_name: '高分未读' };
+  return smartCollectionPage(SMART_FILTER, items, { total: SMART_TOTAL, limit, offset });
 }
 
 // 合集页的管理动作按 isAdmin 决定渲不渲染，本文件守的不是权限，故一律以管理员登录。
@@ -97,29 +55,20 @@ const ADMIN_STATUS = {
 };
 
 function mockApi() {
-  requests = [];
   pendingSmart = null;
   holdSmart = false;
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string, config?: { params?: Record<string, unknown> }) => {
-    if (url.startsWith('/api/auth/status')) return Promise.resolve({ data: ADMIN_STATUS });
-    requests.push({ url, params: config?.params });
-    if (url === '/api/collection-views') {
-      return Promise.resolve({ data: [MANUAL_VIEW, SMART_VIEW] });
-    }
-    if (url.startsWith('/api/collection-views/smart/7/series')) {
-      const payload = { data: smartPage(config?.params) };
-      if (holdSmart) {
-        return new Promise((resolve) => {
-          pendingSmart = () => resolve(payload);
-        });
-      }
-      return Promise.resolve(payload);
-    }
-    if (url === '/api/collections/3/series') {
-      return Promise.resolve({ data: Array.from({ length: MANUAL_TOTAL }, (_, i) => manualItem(i)) });
-    }
-    return Promise.resolve({ data: [] });
-  }) as never);
+  stub = fetchStub()
+    .on('GET', '/api/auth/status', ADMIN_STATUS)
+    .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])
+    .on('GET', '/api/franchise-state', franchiseState())
+    .on('GET', '/api/collection-views/smart/7/series', (req) => {
+      const payload = smartPage(req.query);
+      if (!holdSmart) return payload;
+      return new Promise((resolve) => {
+        pendingSmart = () => resolve(payload);
+      });
+    })
+    .on('GET', '/api/collections/3/series', Array.from({ length: MANUAL_TOTAL }, (_, i) => manualItem(i)));
 }
 
 function renderPage() {
@@ -135,7 +84,7 @@ function renderPage() {
 }
 
 function seriesRequests() {
-  return requests.filter((r) => r.url.startsWith('/api/collection-views/smart/7/series'));
+  return stub.requests('GET', '/api/collection-views/smart/7/series');
 }
 
 describe('合集页右栏的成员加载', () => {
@@ -152,11 +101,12 @@ describe('合集页右栏的成员加载', () => {
     renderPage();
     fireEvent.click(await screen.findByText('高分未读'));
 
-    // 首屏只有一页：42 个命中不能一次全灌给前端。
+    // 首屏只有一页：42 个命中不能一次全灌给前端。第一页不带 limit，由后端按书架配置的每页大小取。
     await waitFor(() => {
       expect(screen.getAllByText(/^智能系列 /)).toHaveLength(SMART_PAGE_SIZE);
     });
     expect(seriesRequests()).toHaveLength(1);
+    expect(seriesRequests()[0].url.search).toBe('');
 
     // 计数必须诚实地报出「已加载 / 共」，其中总数与左栏的 42 一致。
     expect(screen.getByText('已加载 30 / 共 42 个系列')).toBeTruthy();
@@ -168,8 +118,8 @@ describe('合集页右栏的成员加载', () => {
 
     // 追加请求带 offset，取的是第二页而不是重取第一页。
     const loadMore = seriesRequests()[1];
-    expect(Number(loadMore.params?.offset)).toBe(SMART_PAGE_SIZE);
-    expect(Number(loadMore.params?.limit)).toBe(SMART_PAGE_SIZE);
+    expect(Number(loadMore.query.get('offset'))).toBe(SMART_PAGE_SIZE);
+    expect(Number(loadMore.query.get('limit'))).toBe(SMART_PAGE_SIZE);
 
     // 全部加载完后不再有「加载更多」，右栏计数与左栏同为 42 个系列。
     expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull();
@@ -204,11 +154,13 @@ describe('合集页右栏的成员加载', () => {
     });
 
     // 智能书架的响应此刻才到：标题是手工精选，网格也必须还是手工精选的成员。
-    pendingSmart?.(undefined);
-    await waitFor(() => {
-      expect(seriesRequests()).toHaveLength(1);
+    // 放行后等页面读完它、处理完，再断言。
+    const [late] = seriesRequests();
+    await act(async () => {
+      pendingSmart?.();
+      await responseHandled(late);
     });
-    await Promise.resolve();
+    expect(seriesRequests()).toHaveLength(1);
     expect(screen.queryAllByText(/^智能系列 /)).toHaveLength(0);
     expect(screen.getAllByText(/^手工系列 /)).toHaveLength(MANUAL_TOTAL);
   });

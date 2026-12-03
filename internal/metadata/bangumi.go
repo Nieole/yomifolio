@@ -210,7 +210,7 @@ func (b *BangumiProvider) SearchMetadata(ctx context.Context, title string, limi
 			decErr := json.NewDecoder(resp.Body).Decode(&result)
 			resp.Body.Close()
 			if decErr != nil {
-				return nil, 0, fmt.Errorf("bangumi: failed to decode response: %w", decErr)
+				return nil, 0, malformedAnswer(fmt.Errorf("bangumi: failed to decode response: %w", decErr))
 			}
 			break
 		}
@@ -236,7 +236,7 @@ func (b *BangumiProvider) SearchMetadata(ctx context.Context, title string, limi
 		}
 
 		safeBody := logUpstreamFailure(ctx, "Bangumi API error", status, respBody, "", "url", apiUrl)
-		return nil, 0, fmt.Errorf("bangumi: API returned status %d: %s", status, safeBody)
+		return nil, 0, &StatusError{Provider: "bangumi", Status: status, Body: safeBody}
 	}
 
 	if len(result.Data) == 0 {
@@ -279,11 +279,13 @@ func (b *BangumiProvider) convertToSeriesMetadata(best bangumiSubjectResult, ran
 		rating = best.Rating.Score
 	}
 
-	// 提取标签名
+	// 提取标签名；票数一并保留，供识别补充按投票阈值过滤
 	var tags []string
+	var votes []TagVote
 	for _, t := range best.Tags {
 		if t.Name != "" {
 			tags = append(tags, t.Name)
+			votes = append(votes, TagVote{Name: t.Name, Votes: t.Count})
 		}
 	}
 
@@ -310,12 +312,14 @@ func (b *BangumiProvider) convertToSeriesMetadata(best bangumiSubjectResult, ran
 	return &SeriesMetadata{
 		Title:         displayTitle,
 		OriginalTitle: best.Name,
+		Aliases:       aliasesOf(displayTitle, best.Name, infoboxValues(best.Infobox, "别名")...),
 		Summary:       best.Summary,
 		Publisher:     publisher,
 		CoverURL:      coverURL,
 		SiteRating:    siteScore(rating, 10),
 		Rating:        rating,
 		Tags:          tags,
+		TagVotes:      votes,
 		Authors:       authors,
 		SourceID:      best.ID,
 		SourceURL:     fmt.Sprintf("https://bgm.tv/subject/%d", best.ID),
@@ -341,6 +345,36 @@ func extractPublisherFromInfobox(infobox []interface{}) string {
 		}
 	}
 	return ""
+}
+
+// infoboxValues 取 Bangumi infobox 中某个键的全部取值：字符串值按行拆分，列表值取每项的 v。
+func infoboxValues(infobox []interface{}, key string) []string {
+	var out []string
+	for _, item := range infobox {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if k, _ := m["key"].(string); strings.TrimSpace(k) != key {
+			continue
+		}
+		switch v := m["value"].(type) {
+		case string:
+			out = append(out, strings.Split(v, "\n")...)
+		case []interface{}:
+			for _, entry := range v {
+				switch entry := entry.(type) {
+				case string:
+					out = append(out, entry)
+				case map[string]interface{}:
+					if name, ok := entry["v"].(string); ok {
+						out = append(out, name)
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // extractAuthorsFromInfobox 从 Bangumi infobox 抽取作者/作画/原作等参与人员

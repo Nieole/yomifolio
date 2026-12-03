@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/seriesediting"
 	"yomifolio/internal/database"
 	"yomifolio/internal/organize"
@@ -114,7 +115,7 @@ type OrganizationDependencies struct {
 	StaticCollections StaticCollectionQueries
 	UnmatchedCount    func(context.Context) (int64, error)
 	KOReaderEnabled   func() bool
-	Publish           func(string)
+	Publish           func(application.Refresh)
 }
 
 type organizationHTTP struct {
@@ -127,11 +128,10 @@ type organizationHTTP struct {
 	metadata          MetadataEditor
 	selection         SelectionEditor
 	groupingQueries   GroupingQueries
-	series            OrganizationSeriesQuery
 	staticCollections StaticCollectionQueries
 	unmatchedCount    func(context.Context) (int64, error)
 	koreaderEnabled   func() bool
-	publish           func(string)
+	publish           func(application.Refresh)
 }
 
 func newOrganizationHTTP(d OrganizationDependencies) *organizationHTTP {
@@ -139,8 +139,8 @@ func newOrganizationHTTP(d OrganizationDependencies) *organizationHTTP {
 		collections: d.Collections, shelves: d.Shelves, lists: d.ReadingLists,
 		relations: d.Relations, proposals: d.Proposals, grouping: d.Grouping,
 		metadata: d.Metadata, selection: d.Selection, groupingQueries: d.GroupingQueries,
-		series: d.Series, staticCollections: d.StaticCollections,
-		unmatchedCount: d.UnmatchedCount, koreaderEnabled: d.KOReaderEnabled, publish: d.Publish,
+		staticCollections: d.StaticCollections, unmatchedCount: d.UnmatchedCount,
+		koreaderEnabled: d.KOReaderEnabled, publish: d.Publish,
 	}
 }
 func (*organizationHTTP) currentReadingSubject(r *http.Request) (reading.Subject, error) {
@@ -157,67 +157,23 @@ func (c *organizationHTTP) setupRoutes(r chi.Router) {
 }
 
 func (c *organizationHTTP) setupRootRoutes(r chi.Router) {
-	r.Get("/libraries/{libraryId}/franchise", c.getLibraryFranchiseGraph)
-	r.Get("/metadata/reviews", c.listMetadataReviewInbox)
-	r.Post("/metadata/reviews/bulk-apply", c.bulkApplyMetadataReviews)
-	r.Post("/metadata/reviews/bulk-reject", c.bulkRejectMetadataReviews)
-	r.Get("/ai-grouping/reviews", c.listAIGroupingReviews)
-	r.Get("/reviews/inbox", c.listReviewInbox)
-	r.Get("/reviews/inbox/summary", c.getReviewInboxSummary)
-	r.Post("/ai-grouping/reviews/{reviewId}/apply", c.applyAIGroupingReview)
-	r.Post("/ai-grouping/reviews/{reviewId}/reject", c.rejectAIGroupingReview)
-	r.Put("/ai-grouping/reviews/{reviewId}/collections/{collectionId}", c.updateAIGroupingReviewCollection)
-	r.Post("/ai-grouping/reviews/{reviewId}/collections/{collectionId}/apply", c.applyAIGroupingReviewCollection)
-	r.Post("/ai-grouping/reviews/{reviewId}/collections/{collectionId}/reject", c.rejectAIGroupingReviewCollection)
-	r.Post("/metadata/reviews/{reviewId}/apply", c.applyMetadataReview)
-	r.Post("/metadata/reviews/{reviewId}/reject", c.rejectMetadataReview)
-	r.Post("/system/rebuild-franchises", c.rebuildFranchiseCollectionsHandler)
-	// 合集管理
-	r.Route("/collections", func(r chi.Router) {
-		r.Get("/", c.listCollections)
-		r.Post("/", c.createCollection)
-		r.Put("/{collectionId}", c.updateCollection)
-		r.Delete("/{collectionId}", c.deleteCollection)
-		r.Get("/{collectionId}/series", c.getCollectionSeries)
-		r.Post("/{collectionId}/series", c.addSeriesToCollection)
-		r.Delete("/{collectionId}/series/{seriesId}", c.removeSeriesFromCollection)
-	})
-	r.Get("/franchise-state", c.getFranchiseState)
-	r.Get("/collection-views", c.listCollectionViews)
-	r.Get("/collection-views/smart/{filterId}/series", c.getSmartCollectionSeries)
-	r.Get("/collection-views/smart/{filterId}/snapshot-preview", c.previewSmartCollectionSnapshot)
-	r.Post("/collection-views/smart/{filterId}/snapshot", c.snapshotSmartCollection)
+	c.mountRelations(r)
+	c.mountReviews(r)
+	c.mountCollections(r)
+	c.mountCollectionViews(r)
+	c.mountSmartFilters(r)
 
-	r.Route("/libraries/{libraryId}/smart-filters", func(r chi.Router) {
-		r.Get("/", c.listSmartFilters)
-		r.Post("/", c.upsertSmartFilter)
-	})
-	r.Put("/smart-filters/{filterId}", c.updateSmartFilter)
-	r.Delete("/smart-filters/{filterId}", c.deleteSmartFilter)
-
-	// 有序阅读清单
-	r.Route("/reading-lists", func(r chi.Router) {
-		r.Get("/", c.listReadingLists)
-		r.Post("/", c.createReadingList)
-		r.Put("/{listId}", c.updateReadingList)
-		r.Delete("/{listId}", c.deleteReadingList)
-		r.Get("/{listId}/items", c.listReadingListItems)
-		r.Post("/{listId}/items", c.addReadingListItem)
-		r.Post("/{listId}/items/reorder", c.reorderReadingListItems)
-		r.Delete("/{listId}/items/{itemId}", c.removeReadingListItem)
-	})
-
-	// 系列关联
-	r.Delete("/relations/{relationId}", c.deleteSeriesRelation)
-	r.Put("/relations/{relationId}", c.updateSeriesRelation)
+	c.mountReadingLists(r)
 }
 
 // setupSeriesRoutes shares the host series subtree with reader and legacy routes.
 func (c *organizationHTTP) setupSeriesRoutes(r chi.Router) {
-	r.Get("/{seriesId}/metadata-review", c.listSeriesMetadataReview)
-	r.Post("/bulk-edit", c.bulkEditSeries)
-	r.Put("/info/{seriesId}", c.updateSeriesInfo)
-	r.Get("/{seriesId}/relations", c.getSeriesRelations)
-	r.Get("/{seriesId}/franchise", c.getSeriesFranchise)
-	r.Post("/{seriesId}/relations", c.createSeriesRelation)
+	c.mountSeriesReviews(r)
+	c.mountSeriesEditing(r)
+	c.mountSeriesRelations(r)
+}
+
+// mountSeriesEditing serves the metadata editor's save inside the shared /api/series subrouter.
+func (c *organizationHTTP) mountSeriesEditing(r chi.Router) {
+	jsonBodyRoute(r, http.MethodPut, "/info/{seriesId}", http.StatusOK, seriesEditRefusals, c.updateSeriesInfo)
 }

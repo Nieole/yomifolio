@@ -15,21 +15,10 @@ import { ToastProvider } from '../../components/ToastProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import BookReader from '../BookReader';
 import { PREFERENCE_KEYS } from '../../utils/browserPreferences';
-
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { bookView, seriesContext } from '../../test/fixtures';
 
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
-
-vi.mock('../../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: (err: unknown) => Boolean((err as { isAxiosError?: boolean })?.isAxiosError),
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
 
 // 离线那一层整层替掉：本文件测的是取图缓存，不需要 Cache Storage。
 vi.mock('../../features/offline/offlineReader', () => ({
@@ -50,32 +39,28 @@ interface PendingImage {
 let pending: PendingImage[] = [];
 let urlSeq = 0;
 
-function notFound() {
-  return Object.assign(new Error('not found'), { isAxiosError: true, response: { status: 404 } });
-}
+const PAGE_IMAGE = /^\/api\/pages\/42\/\d+/;
 
+// mockApi 让阅读器的数据请求走 fetchStub，页图请求（不带语言头，不归 fetchStub 管）挂进 pending 由测试放行。
 function mockApi() {
-  mocks.get.mockImplementation(((url: string) => {
-    if (url === '/api/pages/42') {
-      return Promise.resolve({ data: [{ number: 1 }, { number: 2 }, { number: 3 }] });
-    }
-    if (url === '/api/book-info/42') {
-      return Promise.resolve({
-        data: {
-          id: 42,
-          name: '第 1 话',
-          series_id: 7,
-          volume: '1',
-          last_read_page: { Valid: true, Int64: 1 },
-        },
+  const stub = fetchStub()
+    .on('GET', '/api/pages/42', [{ number: 1 }, { number: 2 }, { number: 3 }])
+    .on('GET', '/api/book-info/42', bookView(42, { name: '第 1 话', series_id: 7, volume: '1', page_count: 3, last_read_page: 1 }))
+    .on('GET', '/api/series/7/context', seriesContext(7, { books: [bookView(42, { series_id: 7, name: '第 1 话', volume: '1' })] }))
+    .on('GET', /^\/api\/book-(prev|next)\/42$/, jsonResponse({ error: 'not found' }, { status: 404 }))
+    .on('GET', '/api/books/42/bookmarks', [])
+    .on('POST', /^\/api\/books\/42\/(progress|reading-time)$/, {});
+  const apiFetch = stub.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (!PAGE_IMAGE.test(url)) return apiFetch(input, init);
+    return new Promise((resolve) => {
+      pending.push({
+        url,
+        resolve: () => resolve({ ok: true, status: 200, blob: async () => ({}) } as unknown as Response),
       });
-    }
-    if (url.startsWith('/api/series/')) {
-      return Promise.resolve({ data: { series: { id: 7 }, books: [{ id: 42, name: '第 1 话', volume: '1' }] } });
-    }
-    return Promise.reject(notFound());
-  }) as never);
-  mocks.post.mockResolvedValue({ data: {} });
+    });
+  });
 }
 
 function setViewportWidth(width: number) {
@@ -119,20 +104,14 @@ beforeEach(() => {
   setViewportWidth(1024);
   mockApi();
 
-  vi.stubGlobal('URL', {
-    ...URL,
-    createObjectURL: () => {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() {
       urlSeq += 1;
       return `blob:mock/${urlSeq}`;
-    },
-    revokeObjectURL: () => {},
+    }
+
+    static revokeObjectURL() {}
   });
-  vi.stubGlobal('fetch', (url: string) => new Promise((resolve) => {
-    pending.push({
-      url,
-      resolve: () => resolve({ ok: true, status: 200, blob: async () => ({}) } as unknown as Response),
-    });
-  }));
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 

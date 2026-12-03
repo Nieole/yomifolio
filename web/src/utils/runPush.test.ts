@@ -24,7 +24,7 @@ describe('parseRunPush', () => {
   });
 
   it('不是推送帧的载荷一律 null', () => {
-    expect(parseRunPush('refresh')).toBeNull();
+    expect(parseRunPush('refresh:{}')).toBeNull();
     expect(parseRunPush('sse-audience-probe')).toBeNull();
   });
 

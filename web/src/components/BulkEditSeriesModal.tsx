@@ -5,12 +5,15 @@
  */
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { apiClient, getApiErrorMessage } from '../api/client';
+import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../api/http';
+import type { TagUsageView } from '../api/generated';
 import { useBulkSeriesEdit, type SelectionOutcome } from '../features/series-metadata/useBulkSeriesEdit';
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Tags, Loader2, X } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { modalPrimaryButtonClass, modalSectionClass } from './ui/modalStyles';
 import { useI18n } from '../i18n/LocaleProvider';
+import { isImeComposing } from '../utils/keyboard';
 
 interface Props {
   seriesIds: number[];
@@ -32,13 +35,19 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
   const [status, setStatus] = useState('');
   const [publisher, setPublisher] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // 标签候选随弹窗挂载读取，关掉弹窗就中止；取不到就不给候选。
+  const tagOptions = useLatestRequest();
 
   useEffect(() => {
-    apiClient
-      .get<{ name: string }[]>('/api/tags/all')
-      .then((res) => setAllTags((res.data || []).map((tag) => tag.name)))
-      .catch(() => setAllTags([]));
-  }, []);
+    void tagOptions.run(async (signal) => {
+      const res = await fetch('/api/tags/all', { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as TagUsageView[];
+    }, {
+      onSuccess: (tags) => setAllTags(tags.map((tag) => tag.name)),
+      onError: () => setAllTags([]),
+    });
+  }, [tagOptions]);
 
   const addChip = (list: string[], setList: (v: string[]) => void, raw: string, clear: () => void) => {
     const value = raw.trim();
@@ -53,6 +62,7 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
     input: string,
     clear: () => void,
   ) => {
+    if (isImeComposing(e)) return;
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
       addChip(list, setList, input, clear);
@@ -87,8 +97,7 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
       onError(t('bulkEdit.savedRefreshFailed'));
       return;
     }
-    if (outcome.laterError) onError(`${t('bulkEdit.savedLaterFailed')}: ${outcome.laterError}`);
-    else if (outcome.refreshFailed) onError(t('bulkEdit.savedRefreshFailed'));
+    if (outcome.refreshFailed) onError(t('bulkEdit.savedRefreshFailed'));
   };
 
   const renderChips = (list: string[], setList: (v: string[]) => void) => (
@@ -112,7 +121,6 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
       description={t('bulkEdit.description', { count: seriesIds.length })}
       icon={<Tags className="h-5 w-5" />}
       size="compact"
-      zIndexClassName="z-100"
     >
       <datalist id="bulk-edit-tag-options">
         {allTags.map((tag) => (

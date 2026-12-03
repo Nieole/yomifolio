@@ -168,8 +168,7 @@ func TestWriteBookComicInfoMergesInsteadOfReplacing(t *testing.T) {
 		t.Fatalf("落盘归档失败: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	controller.families.disk.writeBookComicInfo(rec, requestWithRouteParam(http.MethodPost, "/api/books/1/comicinfo", nil, "bookId", strconv.FormatInt(book.ID, 10)))
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPost, "/api/books/"+strconv.FormatInt(book.ID, 10)+"/comicinfo", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}

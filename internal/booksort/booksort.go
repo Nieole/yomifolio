@@ -9,10 +9,13 @@ import (
 	"yomifolio/internal/database"
 )
 
+// ordinalCounter 是卷话序数的量词，中文「卷」与日文「巻」都在内；阿拉伯数字与中文数字两条序数正则共用它。
+const ordinalCounter = `(话|話|回|章|卷|巻|集|册|冊|期|部)`
+
 var (
-	arabicOrdinalRegexp = regexp.MustCompile(`第?\s*(\d+(\.\d+)?)\s*(话|話|回|章|卷|集|册|冊|期|部)`)
+	arabicOrdinalRegexp = regexp.MustCompile(`第?\s*(\d+(\.\d+)?)\s*` + ordinalCounter)
 	arabicNumberRegexp  = regexp.MustCompile(`\d+(\.\d+)?`)
-	chineseNumberRegexp = regexp.MustCompile(`第?\s*([零〇一二两三四五六七八九十百千万萬壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]+)\s*(话|話|回|章|卷|集|册|冊|期|部)`)
+	chineseNumberRegexp = regexp.MustCompile(`第?\s*([零〇一二两三四五六七八九十百千万萬壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]+)\s*` + ordinalCounter)
 	// 带西文前缀的卷话号（Vol/Volume/Chapter/Chap/Ch/Episode/Ep/#）。故意不含裸 v/c 单字母，
 	// 避免误命中 (C99) 之类会场号。
 	latinPrefixRegexp = regexp.MustCompile(`(?i)(?:#|\b(?:volume|vol|chapter|chap|ch|episode|ep))\s*\.?\s*#?\s*(\d+(\.\d+)?)`)

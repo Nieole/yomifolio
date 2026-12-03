@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, getApiErrorMessage, isAxiosError } from '../../api/client';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
-import type { Author, MetaTag, Series, SeriesLink } from './types';
+import type { AuthorView, SeriesLinkView, SeriesView, TagUsageView, TagView, UpdateSeriesRequest } from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
+import { SERIES_AND_READING_LIST_AREAS } from '../../session/refreshScopes';
 export type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 
 interface UseSeriesEditParams {
   seriesId: string | undefined;
-  series: Series | null;
-  tags: MetaTag[];
-  authors: Author[];
-  links: SeriesLink[];
+  series: SeriesView | null;
+  tags: TagView[];
+  authors: AuthorView[];
+  links: SeriesLinkView[];
   metadataVersion: string | null;
   reload: (requireFresh?: boolean) => Promise<void>;
   showToast: (message: string, level: 'success' | 'error') => void;
@@ -19,18 +21,13 @@ interface UseSeriesEditParams {
 
 export function useSeriesEdit({ seriesId, series, tags, authors, links, metadataVersion, reload, showToast, t }: UseSeriesEditParams) {
   const invalidateLibrary = useLibraryInvalidation();
-  const activeScope = useRef({ seriesId });
-  if (activeScope.current.seriesId !== seriesId) activeScope.current = { seriesId };
-  const scope = activeScope.current;
-  useEffect(() => {
-    activeScope.current = scope;
-    return () => { if (activeScope.current === scope) activeScope.current = { seriesId: undefined }; };
-  }, [scope]);
+  // 保存写完之后，只在仍是这个系列的页面上收起表单、刷新与提示。
+  const lifetime = useLatestRequest({ scope: seriesId });
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<SeriesEditForm>({});
   const [lockedFields, setLockedFields] = useState<Set<string>>(new Set());
-  const [allTags, setAllTags] = useState<MetaTag[]>([]);
-  const [allAuthors, setAllAuthors] = useState<Author[]>([]);
+  const [allTags, setAllTags] = useState<TagView[]>([]);
+  const [allAuthors, setAllAuthors] = useState<AuthorView[]>([]);
   // hasConflict：最近一次保存被服务端以「编辑期间有人改过」为由拒绝。置上后表单原样留着，
   // 用户确认后再点一次保存即以自己这份为准。
   const [hasConflict, setHasConflict] = useState(false);
@@ -52,32 +49,42 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
     formSeriesIdRef.current = series.id;
     formVersionRef.current = metadataVersion;
     setHasConflict(false);
-    setLockedFields(new Set(series.locked_fields?.Valid && series.locked_fields.String ? series.locked_fields.String.split(',') : []));
+    setLockedFields(new Set(series.locked_fields ? series.locked_fields.split(',') : []));
     setEditForm({
       id: series.id,
-      title: series.title?.String ?? '',
-      summary: series.summary?.String ?? '',
-      publisher: series.publisher?.String ?? '',
-      status: series.status?.String ?? '',
-      rating: series.rating?.Float64 ?? 0,
-      language: series.language?.String ?? '',
+      title: series.title ?? '',
+      summary: series.summary ?? '',
+      publisher: series.publisher ?? '',
+      status: series.status ?? '',
+      rating: series.rating ?? 0,
+      language: series.language ?? '',
       tagsInput: tags.map((tag) => tag.name),
       authorsInput: authors.map((author) => ({ name: author.name, role: author.role })),
       linksInput: links.map((link) => ({ name: link.name, url: link.url })),
     });
   }, [series, tags, authors, links, metadataVersion, isEditing]);
 
-  // 进入编辑时再加载全量 tags / authors
+  // 进入编辑时再加载全量 tags / authors；哪一份取不到就当空列表，另一份照常可选。
+  // 退出编辑就中止还在途的读取，迟到的候选不落地。
+  const candidates = useLatestRequest();
   useEffect(() => {
-    if (!isEditing) return;
-    Promise.all([
-      apiClient.get<MetaTag[]>('/api/tags/all').catch(() => ({ data: [] as MetaTag[] })),
-      apiClient.get<Author[]>('/api/authors/all').catch(() => ({ data: [] as Author[] })),
-    ]).then(([tagsRes, authorsRes]) => {
-      setAllTags(Array.isArray(tagsRes.data) ? tagsRes.data : []);
-      setAllAuthors(Array.isArray(authorsRes.data) ? authorsRes.data : []);
+    if (!isEditing) {
+      candidates.invalidate();
+      return;
+    }
+    const readList = <T,>(path: string, signal: AbortSignal) => fetch(path, { headers: localeHeaders(), signal })
+      .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as T[]; })
+      .catch((): T[] => []);
+    void candidates.run((signal) => Promise.all([
+      readList<TagUsageView>('/api/tags/all', signal),
+      readList<AuthorView>('/api/authors/all', signal),
+    ]), {
+      onSuccess: ([tagList, authorList]) => {
+        setAllTags(tagList);
+        setAllAuthors(authorList);
+      },
     });
-  }, [isEditing]);
+  }, [isEditing, candidates]);
 
   const toggleLock = useCallback((field: string) => {
     setLockedFields((prev) => {
@@ -124,40 +131,46 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       return;
     }
     try {
-      await apiClient.put(`/api/series/info/${seriesId}`, {
-        title: editForm.title,
-        summary: editForm.summary,
-        publisher: editForm.publisher,
-        status: editForm.status,
-        rating: editForm.rating,
-        language: editForm.language,
-        locked_fields: Array.from(lockedFields).join(','),
-        tags: editForm.tagsInput,
-        authors: editForm.authorsInput,
-        links: editForm.linksInput,
-        expected_version: expectedVersion,
+      const res = await fetch(`/api/series/info/${seriesId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+        body: JSON.stringify({
+          title: editForm.title ?? '',
+          summary: editForm.summary ?? '',
+          publisher: editForm.publisher ?? '',
+          status: editForm.status ?? '',
+          rating: editForm.rating ?? 0,
+          language: editForm.language ?? '',
+          locked_fields: Array.from(lockedFields).join(','),
+          tags: editForm.tagsInput,
+          authors: editForm.authorsInput,
+          links: editForm.linksInput,
+          expected_version: expectedVersion,
+        } satisfies UpdateSeriesRequest),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      await throwIfNotOk(res);
       try {
-        if (activeScope.current !== scope) return;
+        if (!lifetime.isCurrent()) return;
         setHasConflict(false);
         setIsEditing(false);
         try {
           await reload(true);
         } catch {
-          if (activeScope.current === scope) showToast(t('series.toast.savedRefreshFailed'), 'error');
+          if (lifetime.isCurrent()) showToast(t('series.toast.savedRefreshFailed'), 'error');
         }
       } finally {
         // Publish even after refresh failure or a target switch, but never supersede our awaited refresh.
-        invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats', 'reading-lists'] });
+        invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
       }
     } catch (err) {
-      if (activeScope.current !== scope) return;
-      // 409：编辑期间服务端被别的途径写过（刮削应用了提案、另一个标签页保存、另一个用户改了）。
+      if (!lifetime.isCurrent()) return;
+      // 编辑期间服务端被别的途径写过（刮削应用了提案、另一个标签页保存、另一个用户改了）。
       // 弹窗与用户敲进去的内容一律不动——保存没成功，输入就不该消失；把服务端给的最新版本记为
       // 新基线，用户看过提示后再点一次保存即以自己这份为准。
-      if (isAxiosError(err) && err.response?.status === 409) {
-        const current = err.response?.data?.current_version;
-        if (typeof current === 'string' && current) formVersionRef.current = current;
+      const conflict = refusalDetail(err, 'series_metadata_changed');
+      if (conflict) {
+        if (conflict.current_version) formVersionRef.current = conflict.current_version;
         setHasConflict(true);
         showToast(t('series.toast.saveConflict'), 'error');
         return;
@@ -165,7 +178,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       console.error('Failed to update metadata', err);
       showToast(`${t('series.toast.saveFailed')}: ${getApiErrorMessage(err, t('series.toast.saveFailed'))}`, 'error');
     }
-  }, [series, seriesId, editForm, lockedFields, reload, showToast, t, scope, invalidateLibrary]);
+  }, [series, seriesId, editForm, lockedFields, reload, showToast, t, lifetime, invalidateLibrary]);
 
   return {
     isEditing,

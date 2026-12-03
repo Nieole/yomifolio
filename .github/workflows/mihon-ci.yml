@@ -87,6 +87,17 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+      # Cold downloads from Maven Central get rate-limited (HTTP 429). Only downloaded artifacts and the
+      # wrapper are cached, keyed per task: each check resolves a different set, so a shared key would let
+      # whichever job saves first leave the others downloading again. The signing build does not use it.
+      - name: Cache Gradle downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: mihon-gradle-${{ matrix.task }}-${{ hashFiles('extensions/mihon/**/*.gradle.kts', 'extensions/mihon/gradle.properties', 'extensions/mihon/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: mihon-gradle-${{ matrix.task }}-
       - name: Run Android check (no signing secrets)
         working-directory: extensions/mihon
         env:

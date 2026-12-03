@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"yomifolio/internal/database/sqliteconn"
 )
 
 //go:embed schema.sql
@@ -26,11 +28,14 @@ var schemaModelBudgetSQL string
 //go:embed schema_cleanup.sql
 var schemaCleanupSQL string
 
+//go:embed schema_identification.sql
+var schemaIdentificationSQL string
+
 // schemaSQL 合并核心 schema 与「仅手写 SQL 访问」的表 schema（series_custom_fields、多用户/每用户进度/
 // 深度统计等）。后者刻意不放进 schema.sql：它们不需 sqlc 查询，而 sqlc 会为其表生成与手写业务结构
 // （SeriesCustomField/User/Session/UserBookProgress/UserSeriesReview 等）重名的模型，造成编译冲突与
 // models.go 漂移。sqlc.yaml 只读 schema.sql，故拆分即可规避；Migrate 执行本合并串，建表行为不变。
-var schemaSQL = schemaCoreSQL + "\n" + schemaHandwrittenSQL + "\n" + schemaModelBudgetSQL
+var schemaSQL = schemaCoreSQL + "\n" + schemaHandwrittenSQL + "\n" + schemaModelBudgetSQL + "\n" + schemaIdentificationSQL
 
 type Store interface {
 	SearchGlobalBatch(context.Context, string, string, int32, *GlobalSearchKey) ([]BookSearchHit, []SeriesSearchHit, error)
@@ -190,12 +195,7 @@ func (s *SqlStore) DB() *sql.DB {
 }
 
 func NewStore(dbPath string) (Store, error) {
-	// 针对 100MB 级别的数据库进行精简优化：
-	// mmap_size=268435456 (256MB，足以将百兆级数据库整个隐射进内存，消除系统的换页压力)
-	// cache_size=-128000  (128MB，页缓存亦完全够用，不需要分配夸张的 500MB 防御性冗余)
-	// busy_timeout=15000  (保持长超时，预防因高并发读写引发 sqlite3 busy lock)
-	// temp_store=2        (MEMORY：百兆规模下，内存聚合 ORDER 操作极快，保持使用内存)
-	db, err := sql.Open("sqlite", sqliteDSN(dbPath))
+	db, err := sql.Open("sqlite", sqliteconn.DSN(dbPath))
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -248,7 +248,7 @@ func (s *SqlStore) DeleteKOReaderAccount(ctx context.Context, id int64) error {
 // ExecTx 提供一个事务包裹器以进行批量执行，这对防止 SQLite 并发锁极为关键。
 //
 // 收尾必须走 defer 而不是只在错误分支回滚：DSN 里的 _txlock=immediate 让 BeginTx 当场就握住
-// SQLite 写锁（见 migrate.go 的 sqliteDSN），fn 一旦 panic，事务既不提交也不回滚地悬在那里——
+// SQLite 写锁（见 sqliteconn.DSN），fn 一旦 panic，事务既不提交也不回滚地悬在那里——
 // 连接不还池、写锁不释放，此后整个进程的写入都要等满 busy_timeout 再报 database is locked，
 // 只有重启能救。HTTP 路径上尤其隐蔽：middleware.Recoverer 把 panic 吃掉之后服务看着还活着，
 // 写入却已经全死了。
@@ -412,7 +412,10 @@ func (s *SqlStore) refreshSeriesStatsBatch(ctx context.Context, seriesIDs []int6
 	}
 }
 
-// RenameTag 重命名标签。若新名与已有标签重名会因 UNIQUE 约束返回错误——调用方应转而合并。
+// ErrTagNameTaken is a rename to a name another tag has; the caller merges the two instead.
+var ErrTagNameTaken = errors.New("tag name already taken")
+
+// RenameTag 重命名标签。新名与已有标签重名时返回 ErrTagNameTaken——调用方应转而合并。
 func (s *SqlStore) RenameTag(ctx context.Context, tagID int64, newName string) error {
 	newName = strings.TrimSpace(newName)
 	if newName == "" {
@@ -423,6 +426,9 @@ func (s *SqlStore) RenameTag(ctx context.Context, tagID int64, newName string) e
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE tags SET name = ? WHERE id = ?`, newName, tagID); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return fmt.Errorf("%w: %q", ErrTagNameTaken, newName)
+		}
 		return err
 	}
 	s.refreshSeriesStatsBatch(ctx, affected)

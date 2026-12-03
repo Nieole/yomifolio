@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-24",
+  "date": "2026-11-28",
   "scope": "conservative legal-file inventory, not SBOM or full legal audit",
   "packages": [
     {
@@ -2089,29 +2089,29 @@
     {
       "ecosystem": "NPM",
       "name": "@xyflow/react",
-      "version": "12.12.1",
+      "version": "13.0.3",
       "location": "node_modules/@xyflow/react",
       "license": "MIT",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/@xyflow/react/-/react-12.12.1.tgz",
-      "integrity": "sha512-g41OHmP+GL5wDBQKpgYt8AF6RlB4CrABtiStXhCMqdItK6gPdSpsuDk8V0YtdyvIvMPTjDJvkuLkz0JbSYu5Cw==",
+      "source": "https://registry.npmjs.org/@xyflow/react/-/react-13.0.3.tgz",
+      "integrity": "sha512-deKfJUYe1aAMd2j6g/LL+5YRbqIeebOXNfwHhdu6qk4L+h7XRY9UcBgqVSYT8WyXSX+3k6ZGr/hnfx7hLfgUtA==",
       "files": [
-        "LICENSES/npm/node_modules/@xyflow/react/12.12.1/LICENSE"
+        "LICENSES/npm/node_modules/@xyflow/react/13.0.3/LICENSE"
       ]
     },
     {
       "ecosystem": "NPM",
       "name": "@xyflow/system",
-      "version": "0.0.84",
+      "version": "1.0.1",
       "location": "node_modules/@xyflow/system",
       "license": "MIT",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/@xyflow/system/-/system-0.0.84.tgz",
-      "integrity": "sha512-96zfGFjH3oZ3T0MRdH4gJ0SlXuCIxbBuHVevZ4xry5UTxqjzjt010+LRdholgepq7jhrcaz1JNtzrETscwnkEA==",
+      "source": "https://registry.npmjs.org/@xyflow/system/-/system-1.0.1.tgz",
+      "integrity": "sha512-0vMyv9EbnV9lNe15USaIbBxJVuLF2awbzZNT+foIOd59Mpc2rw04oaozoms1TaSetTa376aHl7mJ/YNKqIoqJA==",
       "files": [
-        "LICENSES/npm/node_modules/@xyflow/system/0.0.84/LICENSE"
+        "LICENSES/npm/node_modules/@xyflow/system/1.0.1/LICENSE"
       ]
     },
     {
@@ -2168,20 +2168,6 @@
       "integrity": "sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==",
       "files": [
         "LICENSES/npm/node_modules/acorn-jsx/5.3.2/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "agent-base",
-      "version": "6.0.2",
-      "location": "node_modules/agent-base",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/agent-base/-/agent-base-6.0.2.tgz",
-      "integrity": "sha512-RZNwNclF7+MS/8bDg70amg32dyeZGZxiDuQmZxKLAlQjr3jGyLx+4Kkk58UO7D2QdgFIQCovuSuZESne6RG6XQ==",
-      "files": [
-        "LICENSES/npm/node_modules/agent-base/6.0.2/LICENSE-EXTRACT.txt"
       ]
     },
     {
@@ -2252,34 +2238,6 @@
       "integrity": "sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==",
       "files": [
         "LICENSES/npm/node_modules/assertion-error/2.0.1/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "asynckit",
-      "version": "0.4.0",
-      "location": "node_modules/asynckit",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz",
-      "integrity": "sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==",
-      "files": [
-        "LICENSES/npm/node_modules/asynckit/0.4.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "axios",
-      "version": "1.21.1",
-      "location": "node_modules/axios",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/axios/-/axios-1.21.1.tgz",
-      "integrity": "sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ==",
-      "files": [
-        "LICENSES/npm/node_modules/axios/1.21.1/LICENSE"
       ]
     },
     {
@@ -2382,20 +2340,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "call-bind-apply-helpers",
-      "version": "1.0.2",
-      "location": "node_modules/call-bind-apply-helpers",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz",
-      "integrity": "sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ==",
-      "files": [
-        "LICENSES/npm/node_modules/call-bind-apply-helpers/1.0.2/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "caniuse-lite",
       "version": "1.0.30001826",
       "location": "node_modules/caniuse-lite",
@@ -2434,20 +2378,6 @@
       "integrity": "sha512-JhZUT7JFcQy/EzW605k/ktHtncoo9vnyW/2GspNYwFlN1C/WmjuV/xtS04e9SOkL2sTdw0VAZ2UGCcQ9lR6p6w==",
       "files": [
         "LICENSES/npm/node_modules/classcat/5.0.5/LICENSE.md"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "combined-stream",
-      "version": "1.0.8",
-      "location": "node_modules/combined-stream",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz",
-      "integrity": "sha512-FQN4MRfuJeHf7cBbBMJFXhKSDq+2kAArBlmRBvcvFE5BB1HZKXtSFASDhdlz9zOYwxh8lDdnvmMOe/+5cdoEdg==",
-      "files": [
-        "LICENSES/npm/node_modules/combined-stream/1.0.8/License"
       ]
     },
     {
@@ -2648,25 +2578,11 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "date-fns",
-      "version": "4.4.0",
-      "location": "node_modules/date-fns",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz",
-      "integrity": "sha512-+1UMbeh68lH1SegH83CGWwpb6OHHbpSgr3+s5Eww5M4CAgswBpoWS0AjTOfEJ33HiYKz1hdj/KTFprzXHmq/6w==",
-      "files": [
-        "LICENSES/npm/node_modules/date-fns/4.4.0/LICENSE.md"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "debug",
       "version": "4.4.3",
       "location": "node_modules/debug",
       "license": "MIT",
-      "scope": "production or optional transitive",
+      "scope": "dev/build-only possible",
       "installed": true,
       "source": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
       "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
@@ -2700,20 +2616,6 @@
       "integrity": "sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ==",
       "files": [
         "LICENSES/npm/node_modules/deep-is/0.1.4/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "delayed-stream",
-      "version": "1.0.0",
-      "location": "node_modules/delayed-stream",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz",
-      "integrity": "sha512-ZySD7Nf91aLB0RxL4KGrKHBXl7Eds1DAmEdcoVawXnLD7SDhpNgtuII2aAkg7a7QS41jxPSZ17p4VdGnMHk3MQ==",
-      "files": [
-        "LICENSES/npm/node_modules/delayed-stream/1.0.0/License"
       ]
     },
     {
@@ -2760,20 +2662,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "dunder-proto",
-      "version": "1.0.1",
-      "location": "node_modules/dunder-proto",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz",
-      "integrity": "sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==",
-      "files": [
-        "LICENSES/npm/node_modules/dunder-proto/1.0.1/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "electron-to-chromium",
       "version": "1.5.486",
       "location": "node_modules/electron-to-chromium",
@@ -2816,34 +2704,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "es-define-property",
-      "version": "1.0.1",
-      "location": "node_modules/es-define-property",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz",
-      "integrity": "sha512-e3nRfgfUZ4rNGL232gUgX06QNyyez04KdjFrF+LTRoOXmrOgFKDg4BCdsjW8EnT69eqdYGmRpJwiPVYNrCaW3g==",
-      "files": [
-        "LICENSES/npm/node_modules/es-define-property/1.0.1/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "es-errors",
-      "version": "1.3.0",
-      "location": "node_modules/es-errors",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz",
-      "integrity": "sha512-Zf5H2Kxt2xjTvbJvP2ZWLEICxA6j+hAmMzIlypy4xcBg1vKVnx89Wy0GbS+kf5cwCVFFzdCFh2XSCFNULS6csw==",
-      "files": [
-        "LICENSES/npm/node_modules/es-errors/1.3.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "es-module-lexer",
       "version": "2.3.2",
       "location": "node_modules/es-module-lexer",
@@ -2854,34 +2714,6 @@
       "integrity": "sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==",
       "files": [
         "LICENSES/npm/node_modules/es-module-lexer/2.3.2/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "es-object-atoms",
-      "version": "1.1.2",
-      "location": "node_modules/es-object-atoms",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz",
-      "integrity": "sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw==",
-      "files": [
-        "LICENSES/npm/node_modules/es-object-atoms/1.1.2/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "es-set-tostringtag",
-      "version": "2.1.0",
-      "location": "node_modules/es-set-tostringtag",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz",
-      "integrity": "sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==",
-      "files": [
-        "LICENSES/npm/node_modules/es-set-tostringtag/2.1.0/LICENSE"
       ]
     },
     {
@@ -3194,34 +3026,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "follow-redirects",
-      "version": "1.16.3",
-      "location": "node_modules/follow-redirects",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.16.3.tgz",
-      "integrity": "sha512-toOSoqN6d51Wjf1aOFJYcoVv1aND9rj/CwjLU0Vz40oDuSpWDayCeKe4JpL5NL0WdFvoOOCI3BRo69HahjbR1A==",
-      "files": [
-        "LICENSES/npm/node_modules/follow-redirects/1.16.3/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "form-data",
-      "version": "4.0.6",
-      "location": "node_modules/form-data",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz",
-      "integrity": "sha512-vKatAh4SlVfgbv+YtmhiRjhEMJsYpsG1Y2rMQtR+SVSbytsSD1YGzDIcrAJmdFec88u/+VoGmxnl+80gL1tRCQ==",
-      "files": [
-        "LICENSES/npm/node_modules/form-data/4.0.6/License"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "fsevents",
       "version": "2.3.3",
       "location": "node_modules/fsevents",
@@ -3231,20 +3035,6 @@
       "source": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz",
       "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==",
       "files": []
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "function-bind",
-      "version": "1.1.2",
-      "location": "node_modules/function-bind",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz",
-      "integrity": "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==",
-      "files": [
-        "LICENSES/npm/node_modules/function-bind/1.1.2/LICENSE"
-      ]
     },
     {
       "ecosystem": "NPM",
@@ -3258,34 +3048,6 @@
       "integrity": "sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==",
       "files": [
         "LICENSES/npm/node_modules/gensync/1.0.0-beta.2/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "get-intrinsic",
-      "version": "1.3.0",
-      "location": "node_modules/get-intrinsic",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz",
-      "integrity": "sha512-9fSjSaos/fRIVIp+xSJlE6lfwhES7LNtKaCBIamHsjr2na1BiABJPo0mOjjz8GJDURarmCPGqaiVg5mfjb98CQ==",
-      "files": [
-        "LICENSES/npm/node_modules/get-intrinsic/1.3.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "get-proto",
-      "version": "1.0.1",
-      "location": "node_modules/get-proto",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz",
-      "integrity": "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==",
-      "files": [
-        "LICENSES/npm/node_modules/get-proto/1.0.1/LICENSE"
       ]
     },
     {
@@ -3318,20 +3080,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "gopd",
-      "version": "1.2.0",
-      "location": "node_modules/gopd",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz",
-      "integrity": "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==",
-      "files": [
-        "LICENSES/npm/node_modules/gopd/1.2.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "graceful-fs",
       "version": "4.2.12",
       "location": "node_modules/graceful-fs",
@@ -3346,34 +3094,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "has-symbols",
-      "version": "1.1.0",
-      "location": "node_modules/has-symbols",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz",
-      "integrity": "sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==",
-      "files": [
-        "LICENSES/npm/node_modules/has-symbols/1.1.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "has-tostringtag",
-      "version": "1.0.2",
-      "location": "node_modules/has-tostringtag",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz",
-      "integrity": "sha512-NqADB8VjPFLM2V0VvHUewwwsw0ZWBaIdgo+ieHtK3hasLz4qeCRjYcqfB6AQrBggRKppKF8L52/VqdVsO47Dlw==",
-      "files": [
-        "LICENSES/npm/node_modules/has-tostringtag/1.0.2/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "hashery",
       "version": "1.5.1",
       "location": "node_modules/hashery",
@@ -3384,20 +3104,6 @@
       "integrity": "sha512-iZyKG96/JwPz1N55vj2Ie2vXbhu440zfUfJvSwEqEbeLluk7NnapfGqa7LH0mOsnDxTF85Mx8/dyR6HfqcbmbQ==",
       "files": [
         "LICENSES/npm/node_modules/hashery/1.5.1/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "hasown",
-      "version": "2.0.4",
-      "location": "node_modules/hasown",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz",
-      "integrity": "sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==",
-      "files": [
-        "LICENSES/npm/node_modules/hasown/2.0.4/LICENSE"
       ]
     },
     {
@@ -3454,20 +3160,6 @@
       "integrity": "sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==",
       "files": [
         "LICENSES/npm/node_modules/html-encoding-sniffer/7.0.0/LICENSE.txt"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "https-proxy-agent",
-      "version": "5.0.1",
-      "location": "node_modules/https-proxy-agent",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-5.0.1.tgz",
-      "integrity": "sha512-dFcAjpTQFgoLMzC2VwU+C/CbS7uRL0lWmxDITmqm7C+7F0Odmj6s9l6alZc6AELXhrnggM2CeWSXHGOdX2YtwA==",
-      "files": [
-        "LICENSES/npm/node_modules/https-proxy-agent/5.0.1/LICENSE-EXTRACT.txt"
       ]
     },
     {
@@ -3970,48 +3662,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "math-intrinsics",
-      "version": "1.1.0",
-      "location": "node_modules/math-intrinsics",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz",
-      "integrity": "sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==",
-      "files": [
-        "LICENSES/npm/node_modules/math-intrinsics/1.1.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "mime-db",
-      "version": "1.52.0",
-      "location": "node_modules/mime-db",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz",
-      "integrity": "sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg==",
-      "files": [
-        "LICENSES/npm/node_modules/mime-db/1.52.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "mime-types",
-      "version": "2.1.35",
-      "location": "node_modules/mime-types",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz",
-      "integrity": "sha512-ZDY+bPm5zTTF+YpCrAU9nK0UgICYPT0QtT1NZWFv4s++TNkcgVaT0g6+4R2uI4MjQjzysHB1zxuWL50hzaeXiw==",
-      "files": [
-        "LICENSES/npm/node_modules/mime-types/2.1.35/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "minimatch",
       "version": "11.0.8",
       "location": "node_modules/minimatch",
@@ -4030,7 +3680,7 @@
       "version": "2.1.3",
       "location": "node_modules/ms",
       "license": "MIT",
-      "scope": "production or optional transitive",
+      "scope": "dev/build-only possible",
       "installed": true,
       "source": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
       "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
@@ -4265,20 +3915,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "proxy-from-env",
-      "version": "2.1.0",
-      "location": "node_modules/proxy-from-env",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/proxy-from-env/-/proxy-from-env-2.1.0.tgz",
-      "integrity": "sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==",
-      "files": [
-        "LICENSES/npm/node_modules/proxy-from-env/2.1.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "punycode",
       "version": "2.3.1",
       "location": "node_modules/punycode",
@@ -4331,6 +3967,20 @@
       "integrity": "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==",
       "files": [
         "LICENSES/npm/node_modules/react/19.3.1/LICENSE"
+      ]
+    },
+    {
+      "ecosystem": "NPM",
+      "name": "react-compiler-runtime",
+      "version": "1.0.0",
+      "location": "node_modules/react-compiler-runtime",
+      "license": "MIT",
+      "scope": "production or optional transitive",
+      "installed": true,
+      "source": "https://registry.npmjs.org/react-compiler-runtime/-/react-compiler-runtime-1.0.0.tgz",
+      "integrity": "sha512-rRfjYv66HlG8896yPUDONgKzG5BxZD1nV9U6rkm+7VCuvQc903C4MjcoZR4zPw53IKSOX9wMQVpA1IAbRtzQ7w==",
+      "files": [
+        "LICENSES/npm/node_modules/react-compiler-runtime/1.0.0/LICENSE"
       ]
     },
     {
@@ -4783,20 +4433,6 @@
     },
     {
       "ecosystem": "NPM",
-      "name": "use-sync-external-store",
-      "version": "1.7.0",
-      "location": "node_modules/use-sync-external-store",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz",
-      "integrity": "sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A==",
-      "files": [
-        "LICENSES/npm/node_modules/use-sync-external-store/1.7.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
       "name": "vite",
       "version": "8.3.8",
       "location": "node_modules/vite",
@@ -5008,15 +4644,15 @@
     {
       "ecosystem": "NPM",
       "name": "zustand",
-      "version": "4.5.7",
+      "version": "5.1.0",
       "location": "node_modules/zustand",
       "license": "MIT",
       "scope": "production or optional transitive",
       "installed": true,
-      "source": "https://registry.npmjs.org/zustand/-/zustand-4.5.7.tgz",
-      "integrity": "sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==",
+      "source": "https://registry.npmjs.org/zustand/-/zustand-5.1.0.tgz",
+      "integrity": "sha512-ciJZlP48M1PTQbVQq81CGVFxHTLpZNrFjKqwjtCU34AWuXTZT/jrF3p9+fI84Cf1eSCMLapxqBy/SNTfwOBuqA==",
       "files": [
-        "LICENSES/npm/node_modules/zustand/4.5.7/LICENSE"
+        "LICENSES/npm/node_modules/zustand/5.1.0/LICENSE"
       ]
     },
     {
@@ -6289,18 +5925,18 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/@xyflow/react/12.12.1/LICENSE",
+      "file": "LICENSES/npm/node_modules/@xyflow/react/13.0.3/LICENSE",
       "bytes": 1073,
       "sha256": "023119ac20fb1c8c9930abe0bcd196989a1960388529a96fc43cebf96f07c9ff",
-      "source": "https://registry.npmjs.org/@xyflow/react/-/react-12.12.1.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@xyflow/react/-/react-13.0.3.tgz!//LICENSE",
+      "collected": "2026-11-26"
     },
     {
-      "file": "LICENSES/npm/node_modules/@xyflow/system/0.0.84/LICENSE",
+      "file": "LICENSES/npm/node_modules/@xyflow/system/1.0.1/LICENSE",
       "bytes": 1073,
       "sha256": "023119ac20fb1c8c9930abe0bcd196989a1960388529a96fc43cebf96f07c9ff",
-      "source": "https://registry.npmjs.org/@xyflow/system/-/system-0.0.84.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/@xyflow/system/-/system-1.0.1.tgz!//LICENSE",
+      "collected": "2026-11-26"
     },
     {
       "file": "LICENSES/npm/node_modules/@yui540/comimi/0.26.0/LICENSE",
@@ -6328,13 +5964,6 @@
       "bytes": 1068,
       "sha256": "cfa72b62b9ae173078823a3796b25c027a9071046a263beddf966df67018ce06",
       "source": "https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/agent-base/6.0.2/LICENSE-EXTRACT.txt",
-      "bytes": 1125,
-      "sha256": "5aa012c5c5e970177d1ff9144121a598fa082434391061504b2d77a70289097f",
-      "source": "https://registry.npmjs.org/agent-base/-/agent-base-6.0.2.tgz!/README.md#bytes=3567:4692",
       "collected": "2026-11-16"
     },
     {
@@ -6370,20 +5999,6 @@
       "bytes": 1108,
       "sha256": "2130216d5ab4c02134f8247f32999feda0abe1eaf028218baeac445c19ce4cea",
       "source": "https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/asynckit/0.4.0/LICENSE",
-      "bytes": 1078,
-      "sha256": "1953150d5d4b10c7542cee6f6e0c613b2682545233f069d75cfff1936386ce10",
-      "source": "https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/axios/1.21.1/LICENSE",
-      "bytes": 1084,
-      "sha256": "82761059eaedacb3356803aea8a170d8298609f91b14fc32ee1bfb40d690183c",
-      "source": "https://registry.npmjs.org/axios/-/axios-1.21.1.tgz!//LICENSE",
       "collected": "2026-11-16"
     },
     {
@@ -6436,13 +6051,6 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/call-bind-apply-helpers/1.0.2/LICENSE",
-      "bytes": 1071,
-      "sha256": "5e325595b4ea8cfec3802f545b1def5d7b73e4a5b8e9ba63e32a320f67732292",
-      "source": "https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/caniuse-lite/1.0.30001826/LICENSE",
       "bytes": 18651,
       "sha256": "fd3a263fe19ed8faa9068b43abaebafc02c77897b0c6fc09abc04bb592e5f16e",
@@ -6461,13 +6069,6 @@
       "bytes": 1080,
       "sha256": "f101c761d255d0dddc77dd8a9327733b03d381798ec54a1bb718367207b48a8e",
       "source": "https://registry.npmjs.org/classcat/-/classcat-5.0.5.tgz!//LICENSE.md",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/combined-stream/1.0.8/License",
-      "bytes": 1085,
-      "sha256": "47eb8ca82c798246774946d1be0f9aa08f025fa8325ced0947aeeb4c05fe5547",
-      "source": "https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz!//License",
       "collected": "2026-11-16"
     },
     {
@@ -6569,13 +6170,6 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/date-fns/4.4.0/LICENSE.md",
-      "bytes": 1117,
-      "sha256": "8d3951c38967b964b1fe259bfd200c2647cc04c858b55a4414e3122a60f1ef4b",
-      "source": "https://registry.npmjs.org/date-fns/-/date-fns-4.4.0.tgz!//LICENSE.md",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/debug/4.4.3/LICENSE",
       "bytes": 1139,
       "sha256": "3a61c6c96caf5c1d9b623fb9b04c822b783dfcb78aa7e49c76a3f643e6ed7f95",
@@ -6594,13 +6188,6 @@
       "bytes": 1237,
       "sha256": "f2042f3634c4136d06b5139c9c6aefb81a3a462b514548bc1845953233dfba98",
       "source": "https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/delayed-stream/1.0.0/License",
-      "bytes": 1085,
-      "sha256": "47eb8ca82c798246774946d1be0f9aa08f025fa8325ced0947aeeb4c05fe5547",
-      "source": "https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz!//License",
       "collected": "2026-11-16"
     },
     {
@@ -6625,13 +6212,6 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/dunder-proto/1.0.1/LICENSE",
-      "bytes": 1073,
-      "sha256": "2b770a704c15de238c3f622b01b0044ddd60b49ee30608ea6991ebf19db7a7a1",
-      "source": "https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/electron-to-chromium/1.5.486/LICENSE",
       "bytes": 728,
       "sha256": "25ba5c59dad3e0dd8f9540beaa0f0a86a10e3aec35af5fdc8e88c5f6a5c0d8c6",
@@ -6653,38 +6233,10 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/es-define-property/1.0.1/LICENSE",
-      "bytes": 1071,
-      "sha256": "5e325595b4ea8cfec3802f545b1def5d7b73e4a5b8e9ba63e32a320f67732292",
-      "source": "https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/es-errors/1.3.0/LICENSE",
-      "bytes": 1071,
-      "sha256": "5e325595b4ea8cfec3802f545b1def5d7b73e4a5b8e9ba63e32a320f67732292",
-      "source": "https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/es-module-lexer/2.3.2/LICENSE",
       "bytes": 1085,
       "sha256": "8a4b6c44eebfb026d23719a348145a661a555568dbfdc11618ff2d0dd9306b00",
       "source": "https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-2.3.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/es-object-atoms/1.1.2/LICENSE",
-      "bytes": 1071,
-      "sha256": "5e325595b4ea8cfec3802f545b1def5d7b73e4a5b8e9ba63e32a320f67732292",
-      "source": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/es-set-tostringtag/2.1.0/LICENSE",
-      "bytes": 1073,
-      "sha256": "1a3aeb1f1398bd697d57c3c585faadf59d825aca6e3162cd7eeb72ff76eb2466",
-      "source": "https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz!//LICENSE",
       "collected": "2026-11-16"
     },
     {
@@ -6842,45 +6394,10 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/follow-redirects/1.16.3/LICENSE",
-      "bytes": 1136,
-      "sha256": "bfa8a54bb952ccda79f0f1889721d108f5b605babbb2b8a3705ffb52f4132eb7",
-      "source": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.16.3.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/form-data/4.0.6/License",
-      "bytes": 1118,
-      "sha256": "e5b780d4f38d1d3328e3e53186c4e62d3fa149ea6f2bacd5de5ad0c30ac85343",
-      "source": "https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz!//License",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/function-bind/1.1.2/LICENSE",
-      "bytes": 1052,
-      "sha256": "773e131a7684726005a7e4688a80b4620033bc08499bc1404dd1a1eb3bca725e",
-      "source": "https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/gensync/1.0.0-beta.2/LICENSE",
       "bytes": 1075,
       "sha256": "e3a956681ee067f971ac413994171b3d90ca801ec6324e76c9c55366cfe31cb0",
       "source": "https://registry.npmjs.org/gensync/-/gensync-1.0.0-beta.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/get-intrinsic/1.3.0/LICENSE",
-      "bytes": 1071,
-      "sha256": "39c5ec504cf6bd5cd782a7c695828e09189df79f5d94840e4f08feb97b9fd416",
-      "source": "https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/get-proto/1.0.1/LICENSE",
-      "bytes": 1071,
-      "sha256": "be46ce1e3b0479af9ce82d22b465a6d7d2ff084fca0aaf3d54172da2b5eb5781",
-      "source": "https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz!//LICENSE",
       "collected": "2026-11-16"
     },
     {
@@ -6898,13 +6415,6 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/gopd/1.2.0/LICENSE",
-      "bytes": 1071,
-      "sha256": "d90bf0a089da4cf43d644ed240a0b3825dcdb705e64e38371d56995a4cc9e4c5",
-      "source": "https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/graceful-fs/4.2.12/LICENSE.md",
       "bytes": 1552,
       "sha256": "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004",
@@ -6912,31 +6422,10 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/has-symbols/1.1.0/LICENSE",
-      "bytes": 1071,
-      "sha256": "206c1adcf206dc0031b11232f5b054ec5f1662407ab1ca415247921cab2068ab",
-      "source": "https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/has-tostringtag/1.0.2/LICENSE",
-      "bytes": 1067,
-      "sha256": "e2560e002e13281578c75c850061d9255c33d16d732939e8c2db64c2506642fa",
-      "source": "https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/hashery/1.5.1/LICENSE",
       "bytes": 1067,
       "sha256": "2eef776efe4bae7fcd2d8162ecadf2b0873aae20afac343a936ddb0de3d79253",
       "source": "https://registry.npmjs.org/hashery/-/hashery-1.5.1.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/hasown/2.0.4/LICENSE",
-      "bytes": 1083,
-      "sha256": "bf9b0d665be2a689851eea667ca9f42066ea1d903b38349c51e6a44b2577680a",
-      "source": "https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz!//LICENSE",
       "collected": "2026-11-16"
     },
     {
@@ -6965,13 +6454,6 @@
       "bytes": 1069,
       "sha256": "528eec83cb836a0adda9f8fc3d6a2a70a710d6cc0be9a155f92212c8df28acfa",
       "source": "https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-7.0.0.tgz!//LICENSE.txt",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/https-proxy-agent/5.0.1/LICENSE-EXTRACT.txt",
-      "bytes": 1125,
-      "sha256": "5aa012c5c5e970177d1ff9144121a598fa082434391061504b2d77a70289097f",
-      "source": "https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-5.0.1.tgz!/README.md#bytes=3560:4685",
       "collected": "2026-11-16"
     },
     {
@@ -7164,27 +6646,6 @@
       "collected": "2026-11-24"
     },
     {
-      "file": "LICENSES/npm/node_modules/math-intrinsics/1.1.0/LICENSE",
-      "bytes": 1073,
-      "sha256": "2b770a704c15de238c3f622b01b0044ddd60b49ee30608ea6991ebf19db7a7a1",
-      "source": "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/mime-db/1.52.0/LICENSE",
-      "bytes": 1172,
-      "sha256": "cc1dfd4dafa27271e8212cd3b274eeb3f262e40a6fdab36ddc3f9696f706f58b",
-      "source": "https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/mime-types/2.1.35/LICENSE",
-      "bytes": 1167,
-      "sha256": "71f83c4c0621102a56d9853812777b85751bce7e9726f686f5b056c1f8a4b0e6",
-      "source": "https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/minimatch/11.0.8/LICENSE.md",
       "bytes": 1550,
       "sha256": "2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901",
@@ -7304,13 +6765,6 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/proxy-from-env/2.1.0/LICENSE",
-      "bytes": 1087,
-      "sha256": "f55828df4b8752c48e765a806465b76a103e3cb363379c569b15a1df2ba2d79e",
-      "source": "https://registry.npmjs.org/proxy-from-env/-/proxy-from-env-2.1.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/punycode/2.3.1/LICENSE-MIT.txt",
       "bytes": 1077,
       "sha256": "483acb265f182907d1caf6cff9c16c96f31325ed23792832cc5d8b12d5f88c8a",
@@ -7337,6 +6791,13 @@
       "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
       "source": "https://registry.npmjs.org/react/-/react-19.3.1.tgz!//LICENSE",
       "collected": "2026-11-16"
+    },
+    {
+      "file": "LICENSES/npm/node_modules/react-compiler-runtime/1.0.0/LICENSE",
+      "bytes": 1088,
+      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+      "source": "https://api.github.com/repos/facebook/react/git/blobs/b93be90515ccd0b9daedaa589e42bf5929693f1f#gitHead=5c15c1cd3442f28044217703b5625f98c40042ee",
+      "collected": "2026-11-26"
     },
     {
       "file": "LICENSES/npm/node_modules/react-dom/19.3.1/LICENSE",
@@ -7556,13 +7017,6 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/use-sync-external-store/1.7.0/LICENSE",
-      "bytes": 1088,
-      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
-      "source": "https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/vite/8.3.8/LICENSE.md",
       "bytes": 98196,
       "sha256": "a22152baa1aef74402443008e767e7c689a524c0909d19b0431d97f5ab066a13",
@@ -7668,11 +7122,11 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/npm/node_modules/zustand/4.5.7/LICENSE",
+      "file": "LICENSES/npm/node_modules/zustand/5.1.0/LICENSE",
       "bytes": 1070,
       "sha256": "c1e6e266563517467b1bf874817d23e426f3149252bd7d42758cd697514b8417",
-      "source": "https://registry.npmjs.org/zustand/-/zustand-4.5.7.tgz!//LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://registry.npmjs.org/zustand/-/zustand-5.1.0.tgz!//LICENSE",
+      "collected": "2026-11-26"
     },
     {
       "file": "LICENSES/go-runtime/go1.27.4/LICENSE",
@@ -7953,9 +7407,9 @@
     "Installed NPM package has no collected legal file: @tybys/wasm-util@0.10.3 (node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util)"
   ],
   "inputs": {
-    "go.mod": "cfbe52c69ccd545c4cb545f299d87ebad0aae9223bb91f4dc137753c93c0c3af",
-    "web/package-lock.json": "4cff91721c6800ab86d3c126b1cfbc96366107ee24e93fefa3bcbb3cfa2b17c6",
+    "go.mod": "5ca06fe4c5dc19cdc20481269a9eced71de3bee90edae81081954beae92b9250",
+    "web/package-lock.json": "da9ab5e05d7e73cff5073a2807e85b0bb633bdfc5c6cecb804de1e2fda7dd24b",
     "go.sum": "f66af9e64a3f83ead3b55893eaa2702174da0cc16916f9854255c681138b507e",
-    "web/package.json": "8c0be23bcec6a29b83dcf6736833e791fcf48f86372304938f4f44b6a59c2ff7"
+    "web/package.json": "0bf5b7f0b45e697ba484ce679c7073b1f73a458d7569c13c2f24fc936caa5779"
   }
 }

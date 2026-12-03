@@ -38,41 +38,10 @@ RETURNING *;
 -- name: GetSeries :one
 SELECT * FROM series WHERE id = ? LIMIT 1;
 
--- name: ListSeriesByLibrary :many
-SELECT
-       s.id,
-       s.library_id,
-       s.name,
-       s.title,
-       s.summary,
-       s.publisher,
-       s.status,
-       s.rating,
-       s.language,
-       s.locked_fields,
-       s.name_initial,
-       s.path,
-       s.created_at,
-       s.updated_at,
-       s.is_favorite,
-       s.volume_count,
-       s.book_count,
-       s.total_pages,
-       (SELECT b.cover_path 
-        FROM books b 
-        WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name 
-        LIMIT 1) as cover_path 
-FROM series s
-WHERE s.library_id = ?
-ORDER BY s.name;
-
 -- name: ListSeriesByLibraryLite :many
--- Same series columns as ListSeriesByLibrary but WITHOUT the per-row correlated cover subquery,
--- and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
--- scraping, which read the series' own columns (not the cover) and do not care about ordering. On
--- 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
--- the cover-bearing ListSeriesByLibrary is kept for the UI series list.
+-- A library's series with their own columns only: no cover lookup and no ORDER BY, which these
+-- callers do not need. Used by scanner reconciliation and bulk scraping; on 100k+ series libraries
+-- this avoids one correlated books probe per row plus a full-library sort.
 SELECT
        s.id,
        s.library_id,
@@ -553,9 +522,9 @@ ORDER BY review_id ASC, id ASC;
 
 -- name: UpsertSeriesMetadataProvenance :one
 INSERT INTO series_metadata_provenance (
-    series_id, field_name, value, source, source_url, confidence, review_id
+    series_id, field_name, value, source, source_url, confidence, review_id, operation_id
 ) VALUES (
-    sqlc.arg(series_id), sqlc.arg(field_name), sqlc.arg(value), sqlc.arg(source), sqlc.arg(source_url), sqlc.arg(confidence), sqlc.arg(review_id)
+    sqlc.arg(series_id), sqlc.arg(field_name), sqlc.arg(value), sqlc.arg(source), sqlc.arg(source_url), sqlc.arg(confidence), sqlc.arg(review_id), sqlc.arg(operation_id)
 )
 ON CONFLICT(series_id, field_name) DO UPDATE SET
     value = excluded.value,
@@ -563,6 +532,7 @@ ON CONFLICT(series_id, field_name) DO UPDATE SET
     source_url = excluded.source_url,
     confidence = excluded.confidence,
     review_id = excluded.review_id,
+    operation_id = excluded.operation_id,
     updated_at = CURRENT_TIMESTAMP
 RETURNING *;
 
@@ -1314,17 +1284,25 @@ WHERE (source_series_id = sqlc.arg(left_id) AND target_series_id = sqlc.arg(righ
    OR (source_series_id = sqlc.arg(right_id) AND target_series_id = sqlc.arg(left_id))
 LIMIT 1;
 
--- name: CreateSeriesRelation :exec
+-- name: CreateSeriesRelation :one
 INSERT INTO series_relations (source_series_id, target_series_id, relation_type)
-VALUES (?, ?, ?);
+VALUES (?, ?, ?)
+RETURNING id;
 
--- name: UpdateSeriesRelation :exec
+-- name: GetSeriesRelation :one
+SELECT id, source_series_id, target_series_id, relation_type FROM series_relations WHERE id = ?;
+
+-- name: UpdateSeriesRelation :execrows
 UPDATE series_relations
 SET relation_type = ?
 WHERE id = ?;
 
 -- name: DeleteSeriesRelation :execrows
 DELETE FROM series_relations WHERE id = ?;
+
+-- name: DeleteUnchangedSeriesRelation :execrows
+DELETE FROM series_relations
+WHERE id = ? AND source_series_id = ? AND target_series_id = ? AND relation_type = ?;
 
 -- name: ListSmartFilters :many
 SELECT id, library_id, name, active_tag, active_author, active_status, active_letter,

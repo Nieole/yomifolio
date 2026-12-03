@@ -6,7 +6,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -189,11 +192,20 @@ type Config struct {
 		Timeout     int    `yaml:"timeout" json:"timeout"`           // 请求超时时间（秒），默认 120
 	} `yaml:"llm" json:"llm"`
 	// Scrapers 存放需要凭据的外部元数据源密钥。AniList / MangaDex 免密钥，无需在此配置；
-	// MyAnimeList 需要 Client ID，Comic Vine 需要 API Key，未填则对应源在 listProviders 中不出现。
+	// MyAnimeList 需要 Client ID，Comic Vine 需要 API Key，未填则对应源不在 metadata.CatalogueSources 之列。
 	Scrapers struct {
 		MALClientID     string `yaml:"mal_client_id" json:"mal_client_id"`
 		ComicVineAPIKey string `yaml:"comicvine_api_key" json:"comicvine_api_key"`
 	} `yaml:"scrapers" json:"scrapers"`
+	// Identification 是系列识别流程的设置。
+	Identification struct {
+		// SourceIntervalsMS 是证据包预取向同一来源连发两次请求的最小间隔（毫秒）。
+		SourceIntervalsMS SourceIntervals `yaml:"source_intervals_ms" json:"source_intervals_ms"`
+		// SourcePriority 是识别补充取文本字段与作者时的来源先后，排前的先取。
+		SourcePriority SourcePriority `yaml:"source_priority" json:"source_priority"`
+		// Tags 是识别补充追加来源标签前依次经过的过滤：投票阈值、屏蔽列表、每系列上限。
+		Tags TagPolicy `yaml:"tags" json:"tags"`
+	} `yaml:"identification" json:"identification"`
 	Protocols struct {
 		OPDS struct {
 			Enabled bool `yaml:"enabled" json:"enabled"`
@@ -209,6 +221,146 @@ type Config struct {
 		MatchMode           string `yaml:"match_mode" json:"match_mode"`
 		PathIgnoreExtension bool   `yaml:"path_ignore_extension" json:"path_ignore_extension"`
 	} `yaml:"koreader" json:"koreader"`
+}
+
+// SourceIntervals holds one request interval per catalogue source, in milliseconds. Zero means the
+// default, a negative value turns the spacing off for that source.
+type SourceIntervals struct {
+	Bangumi     int `yaml:"bangumi" json:"bangumi"`
+	AniList     int `yaml:"anilist" json:"anilist"`
+	MangaDex    int `yaml:"mangadex" json:"mangadex"`
+	MyAnimeList int `yaml:"myanimelist" json:"myanimelist"`
+	ComicVine   int `yaml:"comicvine" json:"comicvine"`
+}
+
+// DefaultSourceIntervals follows each source's published or observed limits: Comic Vine allows 200
+// requests per resource per hour, AniList currently throttles to 30 per minute, and the others
+// publish no hard quota, so one request per second stays polite.
+var DefaultSourceIntervals = SourceIntervals{Bangumi: 1000, AniList: 2000, MangaDex: 1000, MyAnimeList: 1000, ComicVine: 18000}
+
+// For returns the spacing for one source key; an unknown source or a negative setting is not spaced.
+func (s SourceIntervals) For(source string) time.Duration {
+	var ms int
+	switch source {
+	case "bangumi":
+		ms = s.Bangumi
+	case "anilist":
+		ms = s.AniList
+	case "mangadex":
+		ms = s.MangaDex
+	case "myanimelist":
+		ms = s.MyAnimeList
+	case "comicvine":
+		ms = s.ComicVine
+	}
+	if ms <= 0 {
+		return 0
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+// withDefaults fills every unset interval with its default.
+func (s SourceIntervals) withDefaults() SourceIntervals {
+	for _, f := range []struct {
+		value    *int
+		fallback int
+	}{
+		{&s.Bangumi, DefaultSourceIntervals.Bangumi}, {&s.AniList, DefaultSourceIntervals.AniList}, {&s.MangaDex, DefaultSourceIntervals.MangaDex},
+		{&s.MyAnimeList, DefaultSourceIntervals.MyAnimeList}, {&s.ComicVine, DefaultSourceIntervals.ComicVine},
+	} {
+		if *f.value == 0 {
+			*f.value = f.fallback
+		}
+	}
+	return s
+}
+
+// SourcePriority lists catalogue source keys, highest priority first.
+type SourcePriority []string
+
+// DefaultSourcePriority is the order identification enrichment takes source values in by default.
+var DefaultSourcePriority = SourcePriority{"bangumi", "anilist", "mangadex", "myanimelist", "comicvine"}
+
+// Order returns every catalogue source in priority order: the listed sources first, as listed, then
+// the unlisted ones in the default order. Unknown and repeated keys are ignored.
+func (p SourcePriority) Order() []string {
+	out := make([]string, 0, len(DefaultSourcePriority))
+	for _, key := range append(slices.Clone(p), DefaultSourcePriority...) {
+		key = strings.ToLower(strings.TrimSpace(key))
+		if slices.Contains(DefaultSourcePriority, key) && !slices.Contains(out, key) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// TagPolicy filters the source tags identification enrichment appends, in order: a vote threshold,
+// a blocklist and a per-series limit.
+type TagPolicy struct {
+	// MinVotes is the votes a tag needs from a source whose tags are votes. Zero means the default, a
+	// negative value turns the threshold off.
+	MinVotes int `yaml:"min_votes" json:"min_votes"`
+	// Blocklist names the tags never appended. An entry is compared as catalogue search text (width,
+	// case, whitespace and punctuation folded away); an entry between slashes is a regular expression
+	// over that text. Nil means the default list, an empty list blocks nothing.
+	Blocklist []string `yaml:"blocklist" json:"blocklist"`
+	// MaxPerSeries is how many source tags one series takes at most. Zero means the default, a negative
+	// value turns the limit off.
+	MaxPerSeries int `yaml:"max_per_series" json:"max_per_series"`
+}
+
+// DefaultTagPolicy keeps what several people agree describes the work. Bangumi's tags are anyone's
+// labels, so three votes rule out one reader's private ones; the blocklist covers the medium, the
+// region, years, publication status and a reader's own status, which source tags repeat on almost
+// every entry; ten tags are enough to find a series by without burying its own.
+var DefaultTagPolicy = TagPolicy{MinVotes: 3, MaxPerSeries: 10, Blocklist: []string{
+	"漫画", "漫畫", "マンガ", "まんが", "コミック", "日漫", "国漫", "韩漫", "美漫", "港漫", "台漫", "条漫", "单行本", "轻小说", "小说", "画集",
+	"manga", "manhwa", "manhua", "comic", "comics", "webtoon", "web comic", "long strip", "full color", "official colored",
+	"日本", "中国", "国产", "大陆", "台湾", "香港", "韩国", "美国", "欧美", "法国", "japan", "japanese", "korea", "korean", "china", "chinese",
+	`/^(19|20)\d{2}(年代|s|年?(\d{1,2}月?)?)$/`, `/^\d{2}(年代|s)$/`,
+	"连载", "连载中", "完结", "已完结", "完結", "未完结",
+	"已购", "已购入", "购入", "已买", "入手", "已入手", "收藏", "已收藏", "藏书", "实体书", "已读", "读过", "在读", "想读", "未读", "看过", "在看", "想看",
+	"补完", "弃坑", "养肥", "追更", "owned", "read", "reading", "plan to read", "dropped", "favorite",
+}}
+
+// Blocks splits the blocklist into its literal entries and its regular expressions. Blank entries
+// and expressions that do not compile are left out; validation reports the latter.
+func (p TagPolicy) Blocks() (literals []string, patterns []*regexp.Regexp) {
+	for _, entry := range p.Blocklist {
+		entry = strings.TrimSpace(entry)
+		if expr, ok := tagPattern(entry); ok {
+			if re, err := regexp.Compile(expr); err == nil {
+				patterns = append(patterns, re)
+			}
+			continue
+		}
+		if entry != "" {
+			literals = append(literals, entry)
+		}
+	}
+	return literals, patterns
+}
+
+// tagPattern is the regular expression a blocklist entry between slashes spells.
+func tagPattern(entry string) (string, bool) {
+	if len(entry) > 2 && strings.HasPrefix(entry, "/") && strings.HasSuffix(entry, "/") {
+		return entry[1 : len(entry)-1], true
+	}
+	return "", false
+}
+
+// withDefaults fills every unset setting with its default.
+func (p TagPolicy) withDefaults() TagPolicy {
+	if p.MinVotes == 0 {
+		p.MinVotes = DefaultTagPolicy.MinVotes
+	}
+	if p.MaxPerSeries == 0 {
+		p.MaxPerSeries = DefaultTagPolicy.MaxPerSeries
+	}
+	if p.Blocklist == nil {
+		p.Blocklist = slices.Clone(DefaultTagPolicy.Blocklist)
+	}
+	return p
 }
 
 const (
@@ -368,6 +520,9 @@ func createDefaultConfig(path string) (*Config, error) {
 	cfg.Cache.Dir = "./data/cache"
 	cfg.Cache.PageDiskCacheEnabled = false
 	cfg.Cache.PageDiskCacheMaxBytes = DefaultPageDiskCacheMaxBytes
+	cfg.Identification.SourceIntervalsMS = DefaultSourceIntervals
+	cfg.Identification.SourcePriority = slices.Clone(DefaultSourcePriority)
+	cfg.Identification.Tags = TagPolicy{}.withDefaults()
 	cfg.Logging.Level = LogLevelInfo
 	cfg.Scanner.Workers = 0 // 0 表示自动使用 runtime.NumCPU() * 2
 	cfg.Scanner.ScanProfile = ScanProfileMetadata
@@ -451,6 +606,11 @@ func NormalizeConfig(cfg *Config) {
 	if cfg.Cache.PageDiskCacheMaxBytes == 0 {
 		cfg.Cache.PageDiskCacheMaxBytes = DefaultPageDiskCacheMaxBytes
 	}
+	cfg.Identification.SourceIntervalsMS = cfg.Identification.SourceIntervalsMS.withDefaults()
+	if len(cfg.Identification.SourcePriority) == 0 {
+		cfg.Identification.SourcePriority = slices.Clone(DefaultSourcePriority)
+	}
+	cfg.Identification.Tags = cfg.Identification.Tags.withDefaults()
 	level := strings.ToLower(strings.TrimSpace(cfg.Logging.Level))
 	switch level {
 	case LogLevelDebug, LogLevelInfo, LogLevelWarn, LogLevelError:

@@ -10,25 +10,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { apiClient } from '../../api/client';
+import { fetchStub } from '../../test/fetchStub';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import type { Series } from './types';
+import { seriesListItem, seriesPage } from '../../test/fixtures';
 import { ApplicationSessionScope } from '../../session/ApplicationSessionProvider';
 import LibraryPage from './index';
 
-const CARD_SERIES: Series = {
-  id: 1,
-  name: '测试系列',
-  volume_count: 1,
-  actual_book_count: 1,
-  read_count: 0,
-  total_pages: { Valid: true, Float64: 10 },
-  is_favorite: false,
-};
+const CARD_SERIES = seriesListItem(1, { name: '测试系列', volume_count: 1, book_count: 1, total_pages: 10 });
 
 // 探针消费真的 useAuth，把「鉴权已落地」变成一条可等待的判据：普通用户那侧全是「找不到」，
 // 不等这一步的话，鉴权还没回来时用例就跑完了，任何实现都能通过。
@@ -39,23 +31,18 @@ function AuthProbe() {
 
 async function renderPage(role: 'admin' | 'regular') {
   vi.stubGlobal('EventSource', class { close() {} });
-  vi.spyOn(apiClient, 'get').mockImplementation(((url: string) => {
-    if (url.startsWith('/api/auth/status')) {
-      return Promise.resolve({
-        data: {
-          setup_required: false,
-          authenticated: true,
-          csrf_token: 'csrf',
-          user: { id: 1, username: role, role, display_name: role, must_change_password: false },
-        },
-      });
-    }
-    if (url.startsWith('/api/series/search')) {
-      return Promise.resolve({ data: { items: [CARD_SERIES], total: 1, next_cursor: '' } });
-    }
-    return Promise.resolve({ data: [] });
-  }) as never);
-  vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
+  const status = {
+    setup_required: false,
+    authenticated: true,
+    csrf_token: 'csrf',
+    user: { id: 1, username: role, role, display_name: role, must_change_password: false },
+  };
+  const page = seriesPage([CARD_SERIES]);
+  fetchStub()
+    .on('GET', /^\/api\//, [])
+    .on('POST', /^\/api\//, {})
+    .on('GET', '/api/auth/status', status)
+    .on('GET', '/api/series/search', page);
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
@@ -71,7 +58,9 @@ async function renderPage(role: 'admin' | 'regular') {
     </LocaleProvider>,
   );
   await screen.findByText(role === 'admin' ? '管理员' : '普通用户');
-  await screen.findByRole('button', { name: '批量操作' });
+  // 等系列列表落地按文本找：按角色找要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
+  // findBy 的期限。按钮的角色由 enterSelection 里的 getByRole 同步再认一次。
+  await screen.findByText('批量操作');
 }
 
 // 底部选择栏在未进入批量模式时不渲染，先照用户的顺序把它唤出来。

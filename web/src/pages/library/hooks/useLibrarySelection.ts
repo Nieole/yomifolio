@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { apiClient } from '../../../api/client';
-import type { Series } from '../types';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import type { SeriesListItem } from '../../../api/generated';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
+import { SERIES_LISTING_AREAS } from '../../../session/refreshScopes';
 
 interface UseLibrarySelectionParams {
   libId?: string;
-  allSeries: Series[];
+  allSeries: SeriesListItem[];
   /** 操作完成后请求重取列表：无限滚动下选中项可能在前几屏，刷新范围由 useLibrarySeries 决定。 */
   onChanged: () => void;
   /** 错误时提示 */
@@ -104,11 +105,14 @@ export function useLibrarySelection({
     async (isFav: boolean) => {
       if (selectedSeries.length === 0) return;
       try {
-        await apiClient.post('/api/series/bulk-update', {
-          series_ids: selectedSeries,
-          is_favorite: isFav,
+        const res = await fetch('/api/series/bulk-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+          body: JSON.stringify({ series_ids: selectedSeries, is_favorite: isFav }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
+        await throwIfNotOk(res);
+        invalidateLibrary({ areas: SERIES_LISTING_AREAS });
         if (active.current !== scope) return;
         clearSelection();
         onChanged();

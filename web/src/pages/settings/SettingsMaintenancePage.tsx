@@ -1,45 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
+import type { PageCacheStats, StorageIODiagnosticsResponse } from '../../api/generated';
 import { AlertTriangle, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettingsMaintenance } from '../../features/settings-actions/useSettingsMaintenance';
+import { useEvidencePrefetch } from '../../features/identification/useEvidencePrefetch';
 import { SettingsPageIntro, sectionClassName } from './shared';
-
-interface PageCacheStats {
-  path: string;
-  file_size: number;
-  file_count: number;
-}
-
-interface StorageIODiagnostics {
-  cache_dir: string;
-  cache_volume: string;
-  same_disk_caches: number;
-  recent_scan_archive_open_rate: number;
-  recent_cover_archive_open_rate: number;
-  recent_thumbnail_write_ms: number;
-  scheduler: Array<{
-    volume_key: string;
-    active: number;
-    limit: number;
-    reader_active: number;
-    reader_waiting: number;
-    background_waiting: number;
-    background_paused: boolean;
-    pause_reason?: string;
-  }>;
-  libraries: Array<{
-    id: number;
-    name: string;
-    path: string;
-    volume_key: string;
-    storage_profile: string;
-    cache_on_same_volume: boolean;
-    disable_same_disk_page_cache: boolean;
-    heavy_background_concurrency: number;
-  }>;
-}
 
 function formatBytes(value: number) {
   if (!Number.isFinite(value) || value <= 0) return '0 B';
@@ -62,18 +29,21 @@ function formatRate(value: number) {
 export function SettingsMaintenancePage() {
   const { t } = useI18n();
   const { handleAction, showToast } = useSettingsMaintenance();
+  const startPrefetch = useEvidencePrefetch();
   const [pageCacheStats, setPageCacheStats] = useState<PageCacheStats | null>(null);
-  const [storageIO, setStorageIO] = useState<StorageIODiagnostics | null>(null);
+  const [storageIO, setStorageIO] = useState<StorageIODiagnosticsResponse | null>(null);
   const [loadingPageCache, setLoadingPageCache] = useState(false);
   const [loadingStorageIO, setLoadingStorageIO] = useState(false);
   const [clearingPageCache, setClearingPageCache] = useState(false);
-  const [confirmDialogState, setConfirmDialogState] = useState<{ open: boolean; message: string; url: string; successMessage: string; errorMessage: string; } | null>(null);
+  // run 在时，确认后执行它而不是按 url 发起通用动作。
+  const [confirmDialogState, setConfirmDialogState] = useState<{ open: boolean; message: string; url: string; successMessage: string; errorMessage: string; run?: () => void; } | null>(null);
 
   const fetchPageCacheStats = useCallback(async () => {
     setLoadingPageCache(true);
     try {
-      const res = await apiClient.get<PageCacheStats>('/api/system/page-cache');
-      setPageCacheStats(res.data);
+      const res = await fetch('/api/system/page-cache', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      setPageCacheStats((await res.json()) as PageCacheStats);
     } catch (error) {
       console.error(error);
       showToast(t('settings.maintenance.pageCacheStatsFailed'), 'error');
@@ -85,8 +55,9 @@ export function SettingsMaintenancePage() {
   const fetchStorageIO = useCallback(async () => {
     setLoadingStorageIO(true);
     try {
-      const res = await apiClient.get<StorageIODiagnostics>('/api/system/storage-io');
-      setStorageIO(res.data);
+      const res = await fetch('/api/system/storage-io', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      await throwIfNotOk(res);
+      setStorageIO((await res.json()) as StorageIODiagnosticsResponse);
     } catch (error) {
       console.error(error);
       showToast(t('settings.maintenance.storageIOFailed'), 'error');
@@ -103,7 +74,12 @@ export function SettingsMaintenancePage() {
   const handleClearPageCache = useCallback(async () => {
     setClearingPageCache(true);
     try {
-      await apiClient.delete('/api/system/page-cache');
+      const res = await fetch('/api/system/page-cache', {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
       showToast(t('settings.maintenance.pageCacheClearSuccess'), 'success');
       await fetchPageCacheStats();
     } catch (error) {
@@ -144,9 +120,9 @@ export function SettingsMaintenancePage() {
             <p className="font-medium">{t('settings.maintenance.rebuildFileIdentities')}</p>
             <p className="mt-1 text-xs text-red-200/80">{t('settings.maintenance.rebuildFileIdentitiesHint')}</p>
           </button>
-          <button onClick={() => handleRiskyAction('/api/system/batch-scrape', t('settings.maintenance.batchScrapeSuccess'), t('settings.maintenance.batchScrapeFailed'), t('settings.maintenance.batchScrapeConfirm'))} className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-4 text-left text-red-200 hover:bg-red-500/15">
-            <p className="font-medium">{t('settings.maintenance.batchScrape')}</p>
-            <p className="mt-1 text-xs text-red-200/80">{t('settings.maintenance.batchScrapeHint')}</p>
+          <button onClick={() => setConfirmDialogState({ open: true, message: t('settings.maintenance.prefetchConfirm'), url: '', successMessage: '', errorMessage: '', run: () => { void startPrefetch(); } })} className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-4 text-left text-red-200 hover:bg-red-500/15">
+            <p className="font-medium">{t('settings.maintenance.prefetch')}</p>
+            <p className="mt-1 text-xs text-red-200/80">{t('settings.maintenance.prefetchHint')}</p>
           </button>
           <button onClick={() => handleAction('/api/system/rebuild-franchises', t('settings.maintenance.rebuildFranchisesSuccess'), t('settings.maintenance.rebuildFranchisesFailed'))} className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-4 text-left text-red-200 hover:bg-red-500/15">
             <p className="font-medium">{t('settings.maintenance.rebuildFranchises')}</p>
@@ -311,7 +287,9 @@ export function SettingsMaintenancePage() {
         description={confirmDialogState?.message}
         onClose={() => setConfirmDialogState(null)}
         onConfirm={() => {
-          if (confirmDialogState) {
+          if (confirmDialogState?.run) {
+            confirmDialogState.run();
+          } else if (confirmDialogState) {
             handleAction(confirmDialogState.url, confirmDialogState.successMessage, confirmDialogState.errorMessage);
           }
           setConfirmDialogState(null);

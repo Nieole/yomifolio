@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../../api/client';
+import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import type { AuthorView, TagView } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 
 import type { NamedOption } from '../types';
+
+// searchOptions 取标签或作者的候选。
+async function searchOptions(kind: 'tags' | 'authors', limit: number, q?: string, signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<NamedOption[]> {
+  const res = await fetch(`/api/${kind}/search${query({ limit, q })}`, {
+    headers: localeHeaders(),
+    signal,
+  });
+  await throwIfNotOk(res);
+  return (await res.json()) as TagView[] | AuthorView[];
+}
 
 function includeActiveOption(options: NamedOption[], value: string | null) {
   if (!value || options.some((item) => item.name === value)) return options;
@@ -19,30 +30,29 @@ export function useLibraryFilterOptions({ activeTag, activeAuthor }: UseLibraryF
   const [allAuthors, setAllAuthors] = useState<NamedOption[]>([]);
   const [filterOptionsLoaded, setFilterOptionsLoaded] = useState(false);
   const [filterOptionsLoading, setFilterOptionsLoading] = useState(false);
-  // 标签与作者的联想各记一个世代号：只有 250 毫秒防抖挡不住在途请求，慢网下先发的响应后到，
+  // 标签与作者的联想各自只认最新一次：只有 250 毫秒防抖挡不住在途请求，慢网下先发的响应后到，
   // 下拉里列的就是上一次输入的候选。两条链路互不作废。
   const tagRequest = useLatestRequest();
   const authorRequest = useLatestRequest();
+  const optionsRequest = useLatestRequest();
 
   const loadFilterOptions = useCallback(() => {
     if (filterOptionsLoaded || filterOptionsLoading) return;
     setFilterOptionsLoading(true);
-    Promise.all([
-      apiClient.get<NamedOption[]>('/api/tags/search?limit=30').catch(() => ({ data: [] as NamedOption[] })),
-      apiClient.get<NamedOption[]>('/api/authors/search?limit=30').catch(() => ({ data: [] as NamedOption[] })),
-    ])
-      .then(([tRes, aRes]) => {
-        const tNames = Array.isArray(tRes.data) ? tRes.data : [];
-        const aList = Array.isArray(aRes.data) ? aRes.data : [];
+    void optionsRequest.run((signal) => Promise.all([
+      searchOptions('tags', 30, undefined, signal).catch(() => [] as NamedOption[]),
+      searchOptions('authors', 30, undefined, signal).catch(() => [] as NamedOption[]),
+    ]), {
+      onSuccess: ([tNames, aList]) => {
         const map = new Map<string, NamedOption>();
         aList.forEach((a) => map.set(a.name, a));
         setAllTags(includeActiveOption(tNames, activeTag));
         setAllAuthors(includeActiveOption(Array.from(map.values()), activeAuthor));
         setFilterOptionsLoaded(true);
-      })
-      .catch((err) => console.error('Failed to load filter options', err))
-      .finally(() => setFilterOptionsLoading(false));
-  }, [filterOptionsLoaded, filterOptionsLoading, activeTag, activeAuthor]);
+      },
+      onSettled: () => setFilterOptionsLoading(false),
+    });
+  }, [filterOptionsLoaded, filterOptionsLoading, activeTag, activeAuthor, optionsRequest]);
 
   useEffect(() => {
      
@@ -50,15 +60,11 @@ export function useLibraryFilterOptions({ activeTag, activeAuthor }: UseLibraryF
   }, [activeTag, activeAuthor, loadFilterOptions]);
 
   const searchTagOptions = useCallback(
-    (query: string) => {
-      const params = new URLSearchParams();
-      params.set('limit', query ? '50' : '30');
-      if (query) params.set('q', query);
+    (input: string) => {
       void tagRequest.run(
-        () => apiClient.get<NamedOption[]>(`/api/tags/search?${params.toString()}`),
+        (signal) => searchOptions('tags', input ? 50 : 30, input || undefined, signal),
         {
-          onSuccess: (res) => {
-            const items = Array.isArray(res.data) ? res.data : [];
+          onSuccess: (items) => {
             setAllTags(includeActiveOption(items, activeTag));
           },
           onError: (err) => console.error('Failed to search tags', err),
@@ -69,15 +75,11 @@ export function useLibraryFilterOptions({ activeTag, activeAuthor }: UseLibraryF
   );
 
   const searchAuthorOptions = useCallback(
-    (query: string) => {
-      const params = new URLSearchParams();
-      params.set('limit', query ? '50' : '30');
-      if (query) params.set('q', query);
+    (input: string) => {
       void authorRequest.run(
-        () => apiClient.get<NamedOption[]>(`/api/authors/search?${params.toString()}`),
+        (signal) => searchOptions('authors', input ? 50 : 30, input || undefined, signal),
         {
-          onSuccess: (res) => {
-            const items = Array.isArray(res.data) ? res.data : [];
+          onSuccess: (items) => {
             setAllAuthors(includeActiveOption(items, activeAuthor));
           },
           onError: (err) => console.error('Failed to search authors', err),

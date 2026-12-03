@@ -2,89 +2,16 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/application/enrichment"
+	"yomifolio/internal/application/identification"
 	"yomifolio/internal/config"
 )
-
-func credentialError(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-	message := "Credential operation failed"
-	if errors.Is(err, delegated.ErrDenied) {
-		status = http.StatusForbidden
-		message = "Credential access denied"
-	}
-	if errors.Is(err, delegated.ErrInvalid) {
-		status = http.StatusBadRequest
-		message = "Invalid restrictions: only narrowing is allowed"
-	}
-	jsonError(w, status, message)
-}
-func (c *administrationHTTP) listMCPCredentials(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	user, _ := userFromContext(r.Context())
-	out, err := c.delegated.List(r.Context(), user.ID)
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func decodeRestrictions(w http.ResponseWriter, r *http.Request) (delegated.Restrictions, bool) {
-	var in delegated.Restrictions
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&in); err != nil {
-		jsonError(w, 400, "Invalid credential restrictions")
-		return in, false
-	}
-	return in, true
-}
-func (c *administrationHTTP) issueMCPCredential(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	in, ok := decodeRestrictions(w, r)
-	if !ok {
-		return
-	}
-	user, _ := userFromContext(r.Context())
-	out, err := c.delegated.Issue(r.Context(), user.ID, in)
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func (c *administrationHTTP) narrowMCPCredential(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	in, ok := decodeRestrictions(w, r)
-	if !ok {
-		return
-	}
-	user, _ := userFromContext(r.Context())
-	out, err := c.delegated.Narrow(r.Context(), user.ID, chi.URLParam(r, "credentialId"), in)
-	if err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, out)
-}
-func (c *administrationHTTP) revokeMCPCredential(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	user, _ := userFromContext(r.Context())
-	if err := c.delegated.Revoke(r.Context(), user.ID, chi.URLParam(r, "credentialId")); err != nil {
-		credentialError(w, err)
-		return
-	}
-	jsonResponse(w, 200, map[string]bool{"revoked": true})
-}
 
 func privateMCPHost(host string) bool {
 	if host == "localhost" {
@@ -130,7 +57,7 @@ func mcpRequestAllowed(r *http.Request, cfg config.Config) bool {
 	return privateMCPHost(peer)
 }
 
-func newMCPHandler(service *delegated.Service, enrichmentService *enrichment.Service, manager *config.Manager) http.Handler {
+func newMCPHandler(service *delegated.Service, enrichmentService *enrichment.Service, identificationService *identification.Service, manager *config.Manager) http.Handler {
 	if service == nil {
 		return nil
 	}
@@ -166,27 +93,35 @@ func newMCPHandler(service *delegated.Service, enrichmentService *enrichment.Ser
 		// The strict canonical authority check above replaces SDK localhost-only Host
 		// protection, permitting explicitly configured HTTPS reverse proxies.
 		handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-			server := mcp.NewServer(&mcp.Implementation{Name: "yomifolio-library", Version: "1"}, nil)
-			listOnlyGranted(server, newGrantedTools(capabilities))
+			granted := newGrantedTools(capabilities)
+			server := mcp.NewServer(&mcp.Implementation{Name: "yomifolio-library", Version: "1"}, &mcp.ServerOptions{Instructions: mcpInstructions(granted)})
+			listOnlyGranted(server, granted)
 			type input struct {
 				SeriesID int64 `json:"series_id" jsonschema:"positive series identifier"`
 			}
-			mcp.AddTool(server, &mcp.Tool{Name: "library_get_series", Description: "Read the identity of one series in an authorized library. Unknown or unauthorized identifiers are denied alike.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in input) (*mcp.CallToolResult, delegated.Series, error) {
+			mcp.AddTool(server, &mcp.Tool{Name: "library_get_series", Description: `Read one series by ID: name, title, directory name and library ID. Take IDs from library_find_series results. Example: {"series_id": 12}`, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in input) (*mcp.CallToolResult, delegated.Series, error) {
 				out, err := service.GetSeries(ctx, subject, in.SeriesID)
 				if err != nil {
-					return nil, delegated.Series{}, delegated.ErrDenied
+					return nil, delegated.Series{}, errMCPDenied
 				}
 				return nil, out, nil
 			})
 			registerDiscoveryTools(server, service, subject, r.Context())
 			registerMCPImages(server, service, subject, r.Context())
 			registerMCPRuns(server, service, subject)
-			registerMCPMatching(server, service, subject)
 			if enrichmentService != nil {
-				registerMCPEnrichment(server, enrichmentService, subject, r.Context())
+				registerMCPEnrichment(server, enrichmentService, subject)
 				registerMCPCleanup(server, enrichmentService, subject, r.Context())
+				registerMCPRelations(server, enrichmentService, subject)
+				registerMCPCorrections(server, enrichmentService, subject, r.Context())
 			}
-			registerMCPModelBudgets(server, service, subject)
+			if identificationService != nil {
+				registerMCPIdentification(server, identificationService, subject)
+				registerMCPResearch(server, identificationService, subject)
+				registerMCPIdentificationCorrections(server, identificationService, subject)
+				registerMCPIdentificationImages(server, identificationService, subject, r.Context())
+				registerMCPInspection(server, identificationService, subject, granted[delegated.MetadataWrite])
+			}
 			return server
 		}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)

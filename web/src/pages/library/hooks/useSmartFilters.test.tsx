@@ -8,11 +8,11 @@
  */
 
 import type { ReactNode } from 'react';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { apiClient } from '../../../api/client';
+import { fetchStub, jsonResponse } from '../../../test/fetchStub';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
 import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryFilterParams';
 import { smartFilterToSnapshot } from './smartFilterNormalize';
@@ -37,13 +37,14 @@ const ADVANCED: AdvancedFilters = {
 let stored: SavedSmartFilter[] = [];
 
 function mockServer() {
-  const post = vi.spyOn(apiClient, 'post').mockImplementation((async (_url: string, body: SavedSmartFilter) => {
-    const row = { ...body, id: String(stored.length + 1), createdAt: '2026-01-01T00:00:00.000Z' };
-    stored = [row, ...stored.filter((item) => item.name !== body.name)];
-    return { data: row };
-  }) as never);
-  const get = vi.spyOn(apiClient, 'get').mockImplementation((async () => ({ data: stored })) as never);
-  return { post, get };
+  return fetchStub()
+    .on('POST', SMART_FILTERS_URL, (req) => {
+      const body = req.body as SavedSmartFilter;
+      const row = { ...body, id: String(stored.length + 1), createdAt: '2026-01-01T00:00:00.000Z' };
+      stored = [row, ...stored.filter((item) => item.name !== body.name)];
+      return row;
+    })
+    .on('GET', SMART_FILTERS_URL, () => stored);
 }
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -85,13 +86,9 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
 describe('智能视图与高级筛选', () => {
   it('保存视图时把六个高级筛选维度一起发给后端', async () => {
-    const { post } = mockServer();
+    const stub = mockServer();
     const { result } = renderHook(() =>
       useSmartFilters({ libId: LIB_ID, onError: () => {}, onSaved: () => {}, onApplied: () => {} }),
     );
@@ -109,8 +106,7 @@ describe('智能视图与高级筛选', () => {
       });
     });
 
-    expect(post).toHaveBeenCalledWith(
-      SMART_FILTERS_URL,
+    expect(stub.requests('POST', SMART_FILTERS_URL).map((req) => req.body)).toEqual([
       expect.objectContaining({
         name: '高分未读',
         activeTag: 'SF',
@@ -121,7 +117,7 @@ describe('智能视图与高级筛选', () => {
         maxProgress: null,
         addedWithinDays: 30,
       }),
-    );
+    ]);
   });
 
   it('从后端读回视图时还原六个维度，后端给 null 的维度不会变成 undefined', async () => {
@@ -144,10 +140,10 @@ describe('智能视图与高级筛选', () => {
       useSmartFilters({ libId: LIB_ID, onError: () => {}, onSaved: () => {}, onApplied: () => {} }),
     );
 
-    await act(async () => {
+    act(() => {
       result.current.ensureLoaded();
-      await Promise.resolve();
     });
+    await waitFor(() => expect(result.current.savedSmartFilters).toHaveLength(1));
 
     const view = result.current.savedSmartFilters[0];
     expect(view.readState).toBe('unread');
@@ -210,7 +206,7 @@ describe('智能视图与高级筛选', () => {
   });
 
   it('保存失败时回滚乐观插入的条目，不在列表里留幽灵', async () => {
-    const post = vi.spyOn(apiClient, 'post').mockRejectedValue(new Error('boom'));
+    const stub = fetchStub().on('POST', SMART_FILTERS_URL, jsonResponse({ error: 'boom' }, { status: 500 }));
     const errors: string[] = [];
     const { result } = renderHook(() =>
       useSmartFilters({
@@ -234,9 +230,32 @@ describe('智能视图与高级筛选', () => {
       });
     });
 
-    expect(post).toHaveBeenCalledOnce();
+    expect(stub.requests('POST', SMART_FILTERS_URL)).toHaveLength(1);
     expect(errors).toEqual(['home.smartFilters.saveFailed']);
     // 留下来的条目带的是客户端 id，后端不认识；删它拿 404、被删除那侧的回滚原样放回，用户只能刷新页面。
     expect(result.current.savedSmartFilters).toEqual([]);
+  });
+});
+
+describe('删除智能视图', () => {
+  it('删除时立刻从列表里去掉；服务端拒绝时放回原处并提示', async () => {
+    stored = [{ ...EMPTY_ADVANCED_FILTERS, id: '41', name: '旧视图', sortByField: 'name', sortDir: 'asc', pageSize: DEFAULT_PAGE_SIZE } as SavedSmartFilter];
+    const stub = mockServer().on('DELETE', '/api/smart-filters/41', jsonResponse({ error: 'boom' }, { status: 500 }));
+    const errors: string[] = [];
+    const { result } = renderHook(() =>
+      useSmartFilters({ libId: LIB_ID, onError: (msg) => errors.push(msg), onSaved: () => {}, onApplied: () => {} }),
+    );
+    act(() => {
+      result.current.ensureLoaded();
+    });
+    await waitFor(() => expect(result.current.savedSmartFilters.map((item) => item.id)).toEqual(['41']));
+
+    await act(async () => {
+      await result.current.deleteSmartFilter('41');
+    });
+
+    expect(stub.requests('DELETE', '/api/smart-filters/41')).toHaveLength(1);
+    expect(result.current.savedSmartFilters.map((item) => item.id)).toEqual(['41']);
+    expect(errors).toEqual(['home.smartFilters.deleteFailed']);
   });
 });

@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as chinese } from '../../i18n/locales/zh-CN';
 import { messages as english } from '../../i18n/locales/en-US';
+import { fetchStub } from '../../test/fetchStub';
 import { RestorationModal } from './RestorationModal';
 
-vi.mock('../../api/client', () => ({
-  apiClient: { defaults: { headers: { common: {} } }, get: vi.fn((url: string) => Promise.resolve({ data: url.includes('details') ? { items: [], total: 0 } : {
+beforeEach(() => {
+  fetchStub().on('GET', /^\/api\//, (req) => req.path.includes('details') ? { items: [], total: 0 } : {
     protection: { library_id: 1, operation_id: 3, scan_mode: 'interval', scan_interval: 17, scan_formats: 'cbz' },
     accepted: { id: 2, anomaly_count: 7 },
     check: { id: 4, purpose: 'restoration', protection_id: 3, library_id: 1, library_root: '/books', status: 'checked', anomaly_count: 5, blocker_count: 2 },
-  } })), post: vi.fn() }, isAxiosError: () => false,
-}));
+  });
+});
 afterEach(cleanup);
 
 it.each(['zh-CN', 'en-US'] as const)('renders original settings and independent historical/current counts in %s without literal placeholders', async (locale) => {

@@ -2,6 +2,9 @@ package enrichment
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/config"
 	"yomifolio/internal/covermaterial"
@@ -38,13 +41,16 @@ func (s *Service) Get(ctx context.Context, actor delegated.Subject, id string) (
 	return out, err
 }
 
+// MaxPage is how many operations a page of the history lists at most.
+const MaxPage = 50
+
 // List uses descending persistent sequence pages. Only web administrators may omit
 // the series; delegated callers must select a currently authorized actual series.
 func (s *Service) List(ctx context.Context, actor delegated.Subject, series, before int64, limit int) (Page, error) {
 	if limit == 0 {
 		limit = 20
 	}
-	if limit < 1 || limit > 50 || before < 0 || series < 0 {
+	if limit < 1 || limit > MaxPage || before < 0 || series < 0 {
 		return Page{}, delegated.ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -100,6 +106,44 @@ func (s *Service) List(ctx context.Context, actor delegated.Subject, series, bef
 	return out, nil
 }
 
+// ErrOwnerOperation means an agent asked to undo what the owner decided: a receipt of the owner's
+// own change, or the supplement of an identification the owner now confirms. An agent never undoes
+// either; it reports the doubt to the owner instead.
+var ErrOwnerOperation = errors.New("an agent may not undo the owner's operation")
+
+// undoableBy refuses an agent the undo of a receipt the owner's web session made, and of a
+// supplement that follows an identification the owner currently confirms, whoever confirmed it
+// first. It runs in the undo's transaction after the target's authorization, so it never tells a
+// missing receipt from one outside the credential. Any other receipt of an agent stays undoable by
+// every credential the target library authorizes.
+func (s *Service) undoableBy(ctx context.Context, tx *sql.Tx, actor delegated.Subject, original Operation) error {
+	if actor.CredentialID == "" {
+		return nil
+	}
+	if original.Actor.CredentialID == "" {
+		return ErrOwnerOperation
+	}
+	if original.Identification == nil || len(original.Identification.Entries) == 0 {
+		return nil
+	}
+	// Without the identification module nothing can tell whose the identification is now.
+	if s.ownerConfirmed == nil {
+		return ErrOwnerOperation
+	}
+	entries := make([]string, 0, len(original.Identification.Entries))
+	for _, entry := range original.Identification.Entries {
+		entries = append(entries, entry.CandidateID)
+	}
+	owned, err := s.ownerConfirmed(ctx, tx, original.SeriesID, entries)
+	if err != nil {
+		return err
+	}
+	if owned {
+		return ErrOwnerOperation
+	}
+	return nil
+}
+
 // Undo restores only fields actually changed by the original operation. Current locks,
 // authorization and exact after-values (whole tag/link sets) are checked in this same
 // transaction; unrelated changes survive. The reversal is itself an immutable receipt.
@@ -122,11 +166,17 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 	if err != nil {
 		return Operation{}, err
 	}
+	if original.Kind == relationKind {
+		return s.undoRelation(ctx, tx, actor, in, original)
+	}
 	current, before, err := readState(ctx, q, original.SeriesID)
 	if err != nil {
 		return Operation{}, delegated.ErrDenied
 	}
 	if err = authorize(ctx, tx, actor, current.LibraryID, true); err != nil {
+		return Operation{}, err
+	}
+	if err = s.undoableBy(ctx, tx, actor, original); err != nil {
 		return Operation{}, err
 	}
 	digest := undoDigest(in)
@@ -152,7 +202,9 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 				continue
 			}
 			out.Fields = append(out.Fields, field)
-			if seriesmeta.EnrichmentLocked(current, field.Field) || !same(before, original.After, field.Field) || (field.Field == "cover" && (before.Cover == nil || before.Cover.Locked)) {
+			// A placeholder title was replaced under its lock, so restoring it is not stopped by that lock.
+			placeholder := field.Field == "title" && original.Identification != nil && original.Identification.PlaceholderTitle
+			if (seriesmeta.EnrichmentLocked(current, field.Field) && !placeholder) || !same(before, original.After, field.Field) || (field.Field == "cover" && (before.Cover == nil || before.Cover.Locked)) {
 				out.Outcome = "conflict"
 				out.Reason = "current field or lock differs from operation after-state"
 			}
@@ -193,8 +245,18 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 			if err := writeState(ctx, tx, q, current, out.After, changedFields(out.Fields)); err != nil {
 				return err
 			}
+			origin := seriesmeta.FieldOrigin{Operation: original.ID}
 			if original.Adjudication != nil {
-				return seriesmeta.ForgetEnrichmentProvenance(ctx, tx, current.ID, original.Adjudication.ProposalID, changedFields(out.Fields))
+				origin.Proposal = original.Adjudication.ProposalID
+			}
+			if err := seriesmeta.ForgetEnrichmentProvenance(ctx, tx, current.ID, origin, changedFields(out.Fields)); err != nil {
+				return err
+			}
+			if c := original.Correction; c != nil {
+				// The corrected value replaced a source value, so the restored value is one again.
+				r := c.Replaced
+				return seriesmeta.RestoreFieldProvenance(ctx, tx, current.ID, c.Field, seriesmeta.FieldRecord{Value: r.Value, Source: r.Source, SourceURL: r.SourceURL,
+					Confidence: r.Confidence, Origin: seriesmeta.FieldOrigin{Operation: r.OperationID, Proposal: r.ProposalID}})
 			}
 			return nil
 		})
@@ -217,8 +279,8 @@ func (s *Service) Undo(ctx context.Context, actor delegated.Subject, in UndoInpu
 	if err = tx.Commit(); err != nil {
 		return Operation{}, err
 	}
-	if out.Applied && s.publish != nil {
-		s.publish()
+	if out.Applied {
+		s.Publish(seriesChanged(out))
 	}
 	return out, nil
 }

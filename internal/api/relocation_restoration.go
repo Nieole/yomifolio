@@ -2,7 +2,6 @@ package api
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -11,76 +10,66 @@ import (
 
 type RestorationRequest = relocation.RestorationRequest
 
+// RelocationRestoration is what restoring a protected library starts from: the protection holding it
+// (null when none does), the accepted relocation plan that set it, and the latest restoration check.
 type RelocationRestoration struct {
 	Protection *LibraryRelocationProtection `json:"protection"`
 	Accepted   *RelocationPlan              `json:"accepted"`
 	Check      *RelocationPlan              `json:"check"`
 }
 
-func (c *relocationHTTP) getRelocationRestoration(w http.ResponseWriter, r *http.Request) {
+func (c *relocationHTTP) getRelocationRestoration(r *http.Request) (RelocationRestoration, error) {
 	id, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, 400, "Invalid library ID")
-		return
+		return RelocationRestoration{}, err
 	}
 	protection, err := c.store.LibraryRelocationProtection(r.Context(), id)
 	if err != nil {
-		writeRelocationError(w, err)
-		return
+		return RelocationRestoration{}, err
 	}
-	state := RelocationRestoration{Protection: protection}
+	state := RelocationRestoration{Protection: relocationProtectionOf(protection)}
 	if protection != nil {
-		accepted, e := c.relocation.Get(r.Context(), protection.PlanID)
-		if e != nil {
-			writeRelocationError(w, e)
-			return
+		accepted, err := c.relocation.Get(r.Context(), protection.PlanID)
+		if err != nil {
+			return RelocationRestoration{}, err
 		}
-		state.Accepted = &accepted
+		view := relocationPlanOf(accepted)
+		state.Accepted = &view
 	}
 	check, err := c.relocation.LatestPurpose(r.Context(), id, "restoration")
-	if err == nil {
-		check, err = c.reconcileRelocationPlan(r.Context(), check)
+	switch {
+	case err == nil:
+		view, err := c.reconciledPlan(r.Context(), check)
 		if err != nil {
-			writeRelocationError(w, err)
-			return
+			return RelocationRestoration{}, err
 		}
-		state.Check = &check
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		writeRelocationError(w, err)
-		return
+		state.Check = &view
+	case !errors.Is(err, sql.ErrNoRows):
+		return RelocationRestoration{}, err
 	}
-	jsonResponse(w, http.StatusOK, state)
+	return state, nil
 }
 
-func (c *relocationHTTP) createRestorationCheck(w http.ResponseWriter, r *http.Request) {
+func (c *relocationHTTP) createRestorationCheck(r *http.Request) (RelocationPlan, error) {
 	id, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, 400, "Invalid library ID")
-		return
+		return RelocationPlan{}, err
 	}
 	plan, err := c.moves.CheckRestoration(r.Context(), id)
 	if err != nil {
-		writeRelocationError(w, err)
-		return
+		return RelocationPlan{}, taskLaunchError(err)
 	}
-	jsonResponse(w, http.StatusAccepted, plan)
+	return relocationPlanOf(plan), nil
 }
 
-func (c *relocationHTTP) releaseRelocationProtection(w http.ResponseWriter, r *http.Request) {
+func (c *relocationHTTP) releaseRelocationProtection(r *http.Request, in RestorationRequest) (RelocationOperation, error) {
 	id, err := parseID(r, "libraryId")
 	if err != nil {
-		jsonError(w, 400, "Invalid library ID")
-		return
+		return RelocationOperation{}, err
 	}
-	var request RestorationRequest
-	if err = json.NewDecoder(r.Body).Decode(&request); err != nil {
-		jsonError(w, 400, "Invalid request payload")
-		return
-	}
-	op, err := c.moves.Restore(r.Context(), id, request)
+	op, err := c.moves.Restore(r.Context(), id, in)
 	if err != nil {
-		writeRelocationError(w, err)
-		return
+		return RelocationOperation{}, taskLaunchError(err)
 	}
-	jsonResponse(w, http.StatusAccepted, op)
+	return op, nil
 }

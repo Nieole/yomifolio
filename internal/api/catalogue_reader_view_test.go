@@ -13,25 +13,23 @@ import (
 	"yomifolio/internal/reading"
 )
 
+// TestSeriesReaderQueriesRejectInvalidSubject: a reader the session cannot name is refused, never
+// answered as the anonymous reader's global progress.
 func TestSeriesReaderQueriesRejectInvalidSubject(t *testing.T) {
 	c, store, _, _ := newTestController(t)
 	lib, series, _ := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "01.cbz", 0)
-	for _, test := range []struct {
-		name       string
-		handler    http.HandlerFunc
-		url, param string
-		id         int64
-	}{
-		{"search", c.reader.searchSeriesPaged, "/?libraryId=" + strconv.FormatInt(lib.ID, 10), "", 0},
-		{"recent", c.reader.getRecentReadSeries, "/?libraryId=" + strconv.FormatInt(lib.ID, 10), "", 0},
-		{"context", c.reader.getSeriesContext, "/", "seriesId", series.ID},
-		{"continue", c.reader.getSeriesContinueEndpoint, "/", "seriesId", series.ID},
+	library := strconv.FormatInt(lib.ID, 10)
+	for name, path := range map[string]string{
+		"search":   "/api/series/search?libraryId=" + library,
+		"recent":   "/api/series/recent-read?libraryId=" + library,
+		"continue": "/api/series/" + strconv.FormatInt(series.ID, 10) + "/continue",
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			req := withUserContext(requestWithRouteParam(http.MethodGet, test.url, nil, test.param, strconv.FormatInt(test.id, 10)), database.User{ID: -1})
-			rec := httptest.NewRecorder()
-			test.handler(rec, req)
-			if rec.Code != http.StatusBadRequest {
+		t.Run(name, func(t *testing.T) {
+			rec := serveReaderViews(c, withUserContext(httptest.NewRequest(http.MethodGet, path, nil), database.User{ID: -1}))
+			var body struct {
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code < http.StatusBadRequest || body.Code == "" {
 				t.Fatalf("invalid subject=%d %s", rec.Code, rec.Body.String())
 			}
 		})
@@ -74,17 +72,16 @@ func TestSeriesSearchPagesOnlyTheCurrentReadersUnknownPageCompletions(t *testing
 	}{
 		{owner, "1", ids[0], 2}, {owner, "2", ids[1], 2}, {other, "1", ids[2], 1},
 	} {
-		target := "/?libraryId=" + strconv.FormatInt(lib.ID, 10) + "&q=reader&readState=completed&limit=1&sortBy=name_asc&page=" + test.page + "&cursor=invalid"
-		rec := httptest.NewRecorder()
-		c.reader.searchSeriesPaged(rec, withUserContext(httptest.NewRequest(http.MethodGet, target, nil), test.user))
+		target := "/api/series/search?libraryId=" + strconv.FormatInt(lib.ID, 10) + "&q=reader&readState=completed&limit=1&sortBy=name_asc&page=" + test.page + "&cursor=invalid"
+		rec := serveReaderViews(c, withUserContext(httptest.NewRequest(http.MethodGet, target, nil), test.user))
 		var result struct {
-			Items []database.SearchSeriesPagedRow `json:"items"`
-			Total int                             `json:"total"`
+			Items []SeriesListItem `json:"items"`
+			Total int              `json:"total"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 			t.Fatal(err)
 		}
-		if rec.Code != 200 || result.Total != test.wantTotal || len(result.Items) != 1 || result.Items[0].ID != test.wantID || result.Items[0].ReadCount != 0 || result.Items[0].LastReadPage.Valid {
+		if rec.Code != 200 || result.Total != test.wantTotal || len(result.Items) != 1 || result.Items[0].ID != test.wantID || result.Items[0].ReadPages != 0 || result.Items[0].LastReadPage != nil {
 			t.Fatalf("reader=%d page=%s status=%d result=%+v", test.user.ID, test.page, rec.Code, result)
 		}
 	}

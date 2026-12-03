@@ -27,7 +27,7 @@ func TestRuntimeResumesDurableFranchiseRepairAndRetriesFailure(t *testing.T) {
 	if err := app.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	await := func(status string) {
+	await := func(status organize.FranchiseStatus) {
 		t.Helper()
 		deadline := time.NewTimer(10 * time.Second)
 		defer deadline.Stop()

@@ -30,7 +30,7 @@ func TestShutdownClosesLiveHostSSEBeforeDrainingHTTPAndRetiringResources(t *test
 	process.HTTP.SetupRoutes(router)
 	setup := httptest.NewRecorder()
 	router.ServeHTTP(setup, httptest.NewRequest(http.MethodPost, "/api/auth/setup", bytes.NewBufferString(`{"username":"admin","password":"correct horse battery staple"}`)))
-	if setup.Code != http.StatusOK || len(setup.Result().Cookies()) == 0 {
+	if setup.Code != http.StatusCreated || len(setup.Result().Cookies()) == 0 {
 		t.Fatalf("setup=%d %s", setup.Code, setup.Body.String())
 	}
 

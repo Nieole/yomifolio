@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"yomifolio/internal/api"
 	"yomifolio/internal/bootstrap"
 	"yomifolio/internal/database"
 
@@ -51,7 +52,7 @@ func TestOrganizationHTTPThroughProductionHost(t *testing.T) {
 		}
 		return rec
 	}
-	setup := request(http.MethodPost, "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, http.StatusOK)
+	setup := request(http.MethodPost, "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, http.StatusCreated)
 	cookie = setup.Result().Cookies()[0]
 	var session struct {
 		CSRFToken string `json:"csrf_token"`
@@ -67,17 +68,17 @@ func TestOrganizationHTTPThroughProductionHost(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &collection); err != nil {
 		t.Fatal(err)
 	}
-	request(http.MethodPost, fmt.Sprintf("/collections/%d/series", collection.ID), fmt.Sprintf(`{"series_ids":[%d]}`, series.ID), http.StatusOK)
+	request(http.MethodPost, fmt.Sprintf("/collections/%d/series", collection.ID), fmt.Sprintf(`{"series_ids":[%d]}`, series.ID), http.StatusCreated)
 	listed := request(http.MethodGet, "/collections/", "", http.StatusOK)
 	if !strings.Contains(listed.Body.String(), `"series_count":1`) {
 		t.Fatalf("missing committed member: %s", listed.Body.String())
 	}
 	saved := request(http.MethodPut, fmt.Sprintf("/series/info/%d", series.ID), `{"title":"Edited"}`, http.StatusOK)
-	var updated database.Series
+	var updated api.SeriesView
 	if err := json.Unmarshal(saved.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.Title.String != "Edited" || !updated.Title.Valid {
+	if updated.Title == nil || *updated.Title != "Edited" {
 		t.Fatalf("metadata projection: %s", saved.Body.String())
 	}
 	request(http.MethodPost, "/series/bulk-edit", fmt.Sprintf(`{"series_ids":[%d],"add_tags":["Host tag"]}`, series.ID), http.StatusOK)

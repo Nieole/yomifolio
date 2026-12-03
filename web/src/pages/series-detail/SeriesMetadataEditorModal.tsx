@@ -1,11 +1,12 @@
 import { AlertTriangle, Lock, Sparkles, Unlock, X } from 'lucide-react';
 import { useState } from 'react';
-import type { Author, MetaTag } from '../../features/series-metadata/types';
+import type { AuthorView, TagView } from '../../api/generated';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from '../../features/series-metadata/draft';
 import { SeriesCustomFieldsEditor } from './SeriesCustomFieldsEditor';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { normalizeSeriesStatus } from '../../i18n/status';
+import { isImeComposing } from '../../utils/keyboard';
 import {
   modalGhostButtonClass,
   modalInputClass,
@@ -19,8 +20,8 @@ import {
 
 interface SeriesMetadataEditorModalProps {
   open: boolean;
-  allTags: MetaTag[];
-  allAuthors: Author[];
+  allTags: TagView[];
+  allAuthors: AuthorView[];
   editForm: SeriesEditForm;
   lockedFields: Set<string>;
   // conflict：上一次保存被服务端以「编辑期间有人改过」为由拒绝。为真时弹窗给出提示，
@@ -234,6 +235,7 @@ export function SeriesMetadataEditorModal({
                   value={tagInputValue}
                   onChange={(e) => setTagInputValue(e.target.value)}
                   onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       addTag(tagInputValue);
@@ -295,6 +297,7 @@ export function SeriesMetadataEditorModal({
                   value={authorInputName}
                   onChange={(e) => setAuthorInputName(e.target.value)}
                   onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       addAuthor(authorInputName, authorInputRole);

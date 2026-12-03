@@ -1,10 +1,9 @@
 package api
 
 import (
-	"context"
-	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -12,7 +11,7 @@ import (
 	"yomifolio/internal/proposal"
 )
 
-type metadataReviewFieldView struct {
+type MetadataReviewFieldView struct {
 	Name       string  `json:"name"`
 	Label      string  `json:"label"`
 	Current    string  `json:"current"`
@@ -23,7 +22,7 @@ type metadataReviewFieldView struct {
 	SourceURL  string  `json:"source_url"`
 }
 
-type metadataReviewView struct {
+type MetadataReviewView struct {
 	ID          int64                     `json:"id"`
 	SeriesID    int64                     `json:"series_id"`
 	Provider    string                    `json:"provider"`
@@ -36,12 +35,12 @@ type metadataReviewView struct {
 	RawPayload  string                    `json:"raw_payload"`
 	CreatedAt   time.Time                 `json:"created_at"`
 	UpdatedAt   time.Time                 `json:"updated_at"`
-	AppliedAt   *time.Time                `json:"applied_at,omitempty"`
-	RejectedAt  *time.Time                `json:"rejected_at,omitempty"`
-	Fields      []metadataReviewFieldView `json:"fields"`
+	AppliedAt   *time.Time                `json:"applied_at"`
+	RejectedAt  *time.Time                `json:"rejected_at"`
+	Fields      []MetadataReviewFieldView `json:"fields"`
 }
 
-type metadataProvenanceView struct {
+type MetadataProvenanceView struct {
 	FieldName  string    `json:"field_name"`
 	Label      string    `json:"label"`
 	Value      string    `json:"value"`
@@ -51,13 +50,15 @@ type metadataProvenanceView struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-type metadataReviewResponse struct {
-	Reviews    []metadataReviewView     `json:"reviews"`
-	Provenance []metadataProvenanceView `json:"provenance"`
+type MetadataReviewResponse struct {
+	Reviews    []MetadataReviewView     `json:"reviews"`
+	Provenance []MetadataProvenanceView `json:"provenance"`
 }
 
-type metadataReviewInboxItemView struct {
-	metadataReviewView
+// MetadataReviewInboxItem is one pending proposal in the inbox, with the series and library it
+// proposes for. field_count and locked_field_count count the fields it carries.
+type MetadataReviewInboxItem struct {
+	MetadataReviewView
 	LibraryID        int64  `json:"library_id"`
 	LibraryName      string `json:"library_name"`
 	SeriesName       string `json:"series_name"`
@@ -67,33 +68,75 @@ type metadataReviewInboxItemView struct {
 	LockedFieldCount int64  `json:"locked_field_count"`
 }
 
-type metadataReviewInboxResponse struct {
-	Items  []metadataReviewInboxItemView `json:"items"`
-	Total  int64                         `json:"total"`
-	Limit  int64                         `json:"limit"`
-	Offset int64                         `json:"offset"`
+// MetadataReviewInboxPage is one page of pending proposals.
+type MetadataReviewInboxPage struct {
+	Items  []MetadataReviewInboxItem `json:"items"`
+	Total  int64                     `json:"total"`
+	Limit  int64                     `json:"limit"`
+	Offset int64                     `json:"offset"`
 }
 
-type metadataReviewBulkRequest struct {
-	ReviewIDs []int64 `json:"review_ids"`
-	Mode      string  `json:"mode"`
+// MetadataReviewMode chooses which of a proposal's fields a batch applies.
+type MetadataReviewMode string
+
+const (
+	// MetadataReviewAllFields applies every field the proposal carries.
+	MetadataReviewAllFields MetadataReviewMode = "all"
+	// MetadataReviewFillEmpty applies only the fields the series leaves empty.
+	MetadataReviewFillEmpty MetadataReviewMode = "fill_empty"
+)
+
+// MetadataReviewBatch decides up to maxMetadataReviewBatch proposals at once; an empty mode applies
+// every field.
+type MetadataReviewBatch struct {
+	ReviewIDs []int64            `json:"review_ids"`
+	Mode      MetadataReviewMode `json:"mode"`
 }
 
-type metadataReviewBulkResponse struct {
-	Success bool    `json:"success"`
-	Applied []int64 `json:"applied,omitempty"`
-	// Partial 是「写入了一部分提案，但整条 review 仍待处理」的那些。
-	// 与 Applied 分开是因为它们还留在收件箱里——混进 Applied 会让用户以为已经处理完了。
-	Partial  []int64 `json:"partial,omitempty"`
-	Rejected []int64 `json:"rejected,omitempty"`
-	Skipped  []int64 `json:"skipped,omitempty"`
-	// Conflict 收 proposal.ApplyConflict / proposal.RejectConflict。与 Failed 分开是因为
-	// 它们并没有坏：混进去会让整条汇总提示变红，而用户什么也不用做。
-	Conflict []int64 `json:"conflict,omitempty"`
-	// Failed 只收真故障：查询报错、写入失败、提案查不到。
-	Failed []int64 `json:"failed,omitempty"`
-	Total  int     `json:"total"`
-	Mode   string  `json:"mode"`
+// maxMetadataReviewBatch is how many proposals one batch decides; the page sends larger selections
+// in batches.
+const maxMetadataReviewBatch = 100
+
+// MetadataReviewBatchResult sorts a batch's proposals by what deciding them did. applied and
+// rejected are done and leave the inbox; partial wrote some fields and stays pending; skipped wrote
+// nothing (locked or no change) and stays pending; conflict was decided by another request first;
+// failed could not be decided.
+type MetadataReviewBatchResult struct {
+	Mode     MetadataReviewMode `json:"mode"`
+	Total    int                `json:"total"`
+	Applied  []int64            `json:"applied"`
+	Partial  []int64            `json:"partial"`
+	Rejected []int64            `json:"rejected"`
+	Skipped  []int64            `json:"skipped"`
+	Conflict []int64            `json:"conflict"`
+	Failed   []int64            `json:"failed"`
+}
+
+// MetadataReviewOutcome is what applying one proposal did.
+type MetadataReviewOutcome string
+
+const (
+	// MetadataReviewApplied wrote every field and closed the proposal.
+	MetadataReviewApplied MetadataReviewOutcome = "applied"
+	// MetadataReviewPartial wrote some fields; the proposal stays pending with the rest.
+	MetadataReviewPartial MetadataReviewOutcome = "partial"
+	// MetadataReviewLockedSkipped wrote nothing because the series locks every field it carries.
+	MetadataReviewLockedSkipped MetadataReviewOutcome = "locked_skipped"
+	// MetadataReviewNoChanges wrote nothing because nothing would change.
+	MetadataReviewNoChanges MetadataReviewOutcome = "no_changes"
+)
+
+// MetadataReviewApplication is what applying one proposal did, and to which fields.
+type MetadataReviewApplication struct {
+	ReviewID        int64                 `json:"review_id"`
+	Outcome         MetadataReviewOutcome `json:"outcome"`
+	AppliedFields   []string              `json:"applied_fields"`
+	RemainingFields []string              `json:"remaining_fields"`
+}
+
+// MetadataReviewRejection names the proposal a rejection closed.
+type MetadataReviewRejection struct {
+	ReviewID int64 `json:"review_id"`
 }
 
 func metadataFieldLabel(name string) string {
@@ -134,8 +177,8 @@ func titleFieldLabel(s string) string {
 
 // metadataReviewFieldToView 把待审字段转成前端视图：只搬字段，只补面向用户的标签。
 // 锁定标志由 proposal.Field.Locked 定值，展示层不得参与那条规则。
-func metadataReviewFieldToView(field proposal.Field) metadataReviewFieldView {
-	return metadataReviewFieldView{
+func metadataReviewFieldToView(field proposal.Field) MetadataReviewFieldView {
+	return MetadataReviewFieldView{
 		Name:       field.Name,
 		Label:      metadataFieldLabel(field.Name),
 		Current:    field.Current,
@@ -147,8 +190,8 @@ func metadataReviewFieldToView(field proposal.Field) metadataReviewFieldView {
 	}
 }
 
-func metadataReviewToView(review database.MetadataReview, fields []proposal.Field) metadataReviewView {
-	view := metadataReviewView{
+func metadataReviewToView(review database.MetadataReview, fields []proposal.Field) MetadataReviewView {
+	view := MetadataReviewView{
 		ID:          review.ID,
 		SeriesID:    review.SeriesID,
 		Provider:    review.Provider,
@@ -161,15 +204,9 @@ func metadataReviewToView(review database.MetadataReview, fields []proposal.Fiel
 		RawPayload:  review.RawPayload,
 		CreatedAt:   review.CreatedAt,
 		UpdatedAt:   review.UpdatedAt,
-		Fields:      make([]metadataReviewFieldView, 0, len(fields)),
-	}
-	if review.AppliedAt.Valid {
-		value := review.AppliedAt.Time
-		view.AppliedAt = &value
-	}
-	if review.RejectedAt.Valid {
-		value := review.RejectedAt.Time
-		view.RejectedAt = &value
+		AppliedAt:   nullableTime(review.AppliedAt),
+		RejectedAt:  nullableTime(review.RejectedAt),
+		Fields:      make([]MetadataReviewFieldView, 0, len(fields)),
 	}
 	for _, field := range fields {
 		view.Fields = append(view.Fields, metadataReviewFieldToView(field))
@@ -177,7 +214,7 @@ func metadataReviewToView(review database.MetadataReview, fields []proposal.Fiel
 	return view
 }
 
-func metadataReviewInboxRowToView(row database.ListPendingMetadataReviewInboxRow, fields []proposal.Field) metadataReviewInboxItemView {
+func metadataReviewInboxRowToView(row database.ListPendingMetadataReviewInboxRow, fields []proposal.Field) MetadataReviewInboxItem {
 	review := database.MetadataReview{
 		ID:          row.ID,
 		SeriesID:    row.SeriesID,
@@ -194,8 +231,8 @@ func metadataReviewInboxRowToView(row database.ListPendingMetadataReviewInboxRow
 		AppliedAt:   row.AppliedAt,
 		RejectedAt:  row.RejectedAt,
 	}
-	view := metadataReviewInboxItemView{
-		metadataReviewView: metadataReviewToView(review, fields),
+	view := MetadataReviewInboxItem{
+		MetadataReviewView: metadataReviewToView(review, fields),
 		LibraryID:          row.LibraryID,
 		LibraryName:        row.LibraryName,
 		SeriesName:         row.SeriesName,
@@ -214,8 +251,8 @@ func metadataReviewInboxRowToView(row database.ListPendingMetadataReviewInboxRow
 	return view
 }
 
-func provenanceToView(row database.SeriesMetadataProvenance) metadataProvenanceView {
-	return metadataProvenanceView{
+func provenanceToView(row database.SeriesMetadataProvenance) MetadataProvenanceView {
+	return MetadataProvenanceView{
 		FieldName:  row.FieldName,
 		Label:      metadataFieldLabel(row.FieldName),
 		Value:      row.Value,
@@ -226,74 +263,54 @@ func provenanceToView(row database.SeriesMetadataProvenance) metadataProvenanceV
 	}
 }
 
-func metadataReviewIDsFromRequest(w http.ResponseWriter, r *http.Request) ([]int64, string, bool) {
-	var req metadataReviewBulkRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid metadata review payload")
-		return nil, "", false
+// metadataReviewBatchIDs reads a batch's proposals, each once and in order, and its mode. A batch
+// without a proposal or with an unknown mode does not decode; one over maxMetadataReviewBatch is
+// refused as too large.
+func metadataReviewBatchIDs(in MetadataReviewBatch) ([]int64, MetadataReviewMode, error) {
+	mode := MetadataReviewMode(strings.TrimSpace(string(in.Mode)))
+	switch mode {
+	case "":
+		mode = MetadataReviewAllFields
+	case MetadataReviewAllFields, MetadataReviewFillEmpty:
+	default:
+		return nil, "", fmt.Errorf("%w: mode %q", errInvalidBody, in.Mode)
 	}
-	mode := strings.TrimSpace(req.Mode)
-	if mode == "" {
-		mode = "all"
-	}
-	if mode != "all" && mode != "fill_empty" {
-		jsonError(w, http.StatusBadRequest, "Invalid metadata review mode")
-		return nil, "", false
-	}
-	seen := make(map[int64]struct{}, len(req.ReviewIDs))
-	ids := make([]int64, 0, len(req.ReviewIDs))
-	for _, id := range req.ReviewIDs {
-		if id <= 0 {
-			continue
-		}
-		if _, ok := seen[id]; ok {
+	seen := make(map[int64]struct{}, len(in.ReviewIDs))
+	ids := make([]int64, 0, len(in.ReviewIDs))
+	for _, id := range in.ReviewIDs {
+		if _, ok := seen[id]; ok || id <= 0 {
 			continue
 		}
 		seen[id] = struct{}{}
 		ids = append(ids, id)
 	}
-	if len(ids) == 0 {
-		jsonError(w, http.StatusBadRequest, "No metadata review IDs provided")
-		return nil, "", false
+	switch {
+	case len(ids) == 0:
+		return nil, "", fmt.Errorf("%w: no review_ids", errInvalidBody)
+	case len(ids) > maxMetadataReviewBatch:
+		return nil, "", errMetadataReviewBatchTooLarge
 	}
-	if len(ids) > 100 {
-		jsonError(w, http.StatusBadRequest, "Too many metadata reviews in one request")
-		return nil, "", false
-	}
-	return ids, mode, true
+	return ids, mode, nil
 }
 
-func (c *organizationHTTP) listSeriesMetadataReview(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) listSeriesMetadataReview(r *http.Request) (MetadataReviewResponse, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid series ID")
-		return
+		return MetadataReviewResponse{}, err
 	}
-
-	payload, err := c.loadSeriesMetadataReview(r.Context(), seriesID)
+	listed, err := c.proposals.ListBySeries(r.Context(), seriesID)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to list metadata reviews")
-		return
+		return MetadataReviewResponse{}, err
 	}
-
-	jsonResponse(w, http.StatusOK, payload)
-}
-
-// loadSeriesMetadataReview 把模块给出的提案折成响应体。系列详情的上下文接口也用它，
-// 两处因此不会对同一批数据给出两种形状。
-func (c *organizationHTTP) loadSeriesMetadataReview(ctx context.Context, seriesID int64) (metadataReviewResponse, error) {
-	listed, err := c.proposals.ListBySeries(ctx, seriesID)
-	if err != nil {
-		return metadataReviewResponse{}, err
-	}
-
 	return metadataReviewResponseFrom(listed), nil
 }
 
-func metadataReviewResponseFrom(listed proposal.SeriesProposals) metadataReviewResponse {
-	payload := metadataReviewResponse{
-		Reviews:    make([]metadataReviewView, 0, len(listed.Proposals)),
-		Provenance: make([]metadataProvenanceView, 0, len(listed.Provenance)),
+// metadataReviewResponseFrom 把模块给出的提案折成响应体。系列详情的上下文接口也用它，
+// 两处因此不会对同一批数据给出两种形状。
+func metadataReviewResponseFrom(listed proposal.SeriesProposals) MetadataReviewResponse {
+	payload := MetadataReviewResponse{
+		Reviews:    make([]MetadataReviewView, 0, len(listed.Proposals)),
+		Provenance: make([]MetadataProvenanceView, 0, len(listed.Provenance)),
 	}
 	for _, item := range listed.Proposals {
 		payload.Reviews = append(payload.Reviews, metadataReviewToView(item.Row, item.Fields))
@@ -305,18 +322,14 @@ func metadataReviewResponseFrom(listed proposal.SeriesProposals) metadataReviewR
 	return payload
 }
 
-func (c *organizationHTTP) listMetadataReviewInbox(w http.ResponseWriter, r *http.Request) {
-	libraryID, _ := strconv.ParseInt(r.URL.Query().Get("library_id"), 10, 64)
-	if libraryID < 0 {
-		libraryID = 0
+func (c *organizationHTTP) listMetadataReviewInbox(r *http.Request) (MetadataReviewInboxPage, error) {
+	libraryID, err := reviewLibraryFilter(r)
+	if err != nil {
+		return MetadataReviewInboxPage{}, err
 	}
-	limit, _ := strconv.ParseInt(r.URL.Query().Get("limit"), 10, 64)
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
-	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
-	if offset < 0 {
-		offset = 0
+	limit, offset, err := reviewPage(r)
+	if err != nil {
+		return MetadataReviewInboxPage{}, err
 	}
 	page, err := c.proposals.Inbox(r.Context(), proposal.InboxQuery{
 		LibraryID: libraryID,
@@ -326,108 +339,68 @@ func (c *organizationHTTP) listMetadataReviewInbox(w http.ResponseWriter, r *htt
 		Limit:     limit,
 	})
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to list metadata reviews")
-		return
+		return MetadataReviewInboxPage{}, err
 	}
-
-	payload := metadataReviewInboxResponse{
-		Items:  make([]metadataReviewInboxItemView, 0, len(page.Items)),
-		Total:  page.Total,
-		Limit:  limit,
-		Offset: offset,
-	}
+	payload := MetadataReviewInboxPage{Items: make([]MetadataReviewInboxItem, 0, len(page.Items)), Total: page.Total, Limit: limit, Offset: offset}
 	for _, item := range page.Items {
 		payload.Items = append(payload.Items, metadataReviewInboxRowToView(item.Row, item.Fields))
 	}
-
-	jsonResponse(w, http.StatusOK, payload)
+	return payload, nil
 }
 
-// applyOutcomeCode 把模块的结局分类折成前端分支用的结果码。
+// applyOutcome 把模块的结局分类折成前端分支用的结果码。
 //
 // 映射写在这里而不是直接把 ApplyStatus 的值当 JSON 发出去：结果码是前端契约，改它要看
 // web/ 里谁在读；模块的分类是领域词汇，改它只看领域。两者今天字面相同，不该因此被焊在一起。
-func applyOutcomeCode(status proposal.ApplyStatus) string {
+// 不是结果的两种结局（被抢先、不存在）是拒绝。
+func applyOutcome(status proposal.ApplyStatus) (MetadataReviewOutcome, error) {
 	switch status {
 	case proposal.ApplyApplied:
-		return "applied"
+		return MetadataReviewApplied, nil
 	case proposal.ApplyPartial:
-		return "partial"
+		return MetadataReviewPartial, nil
 	case proposal.ApplyLockedSkipped:
-		return "locked_skipped"
+		return MetadataReviewLockedSkipped, nil
 	case proposal.ApplyNoChanges:
-		return "no_changes"
-	default:
-		return ""
-	}
-}
-
-func (c *organizationHTTP) applyMetadataReview(w http.ResponseWriter, r *http.Request) {
-	reviewID, err := parseID(r, "reviewId")
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid review ID")
-		return
-	}
-
-	outcome, err := c.proposals.Apply(r.Context(), reviewID, proposal.ApplyModeAll)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to apply metadata review")
-		return
-	}
-
-	switch outcome.Status {
+		return MetadataReviewNoChanges, nil
 	case proposal.ApplyNotFound:
-		jsonError(w, http.StatusNotFound, "Metadata review not found")
-		return
+		return "", errMetadataReviewNotFound
 	case proposal.ApplyConflict:
 		// 被并发的 apply/reject（或用户重复点击、多标签页）抢先，元数据写入已整体撤销。
-		// 不回吐 series 快照：抢先者的结果才是准的，返回半新半旧的数据只会误导前端。
-		jsonError(w, http.StatusConflict, "Metadata review is not pending")
-		return
-	case proposal.ApplyLockedSkipped, proposal.ApplyNoChanges:
-		// 这两种都是**良性结果**而非服务端故障，必须回 200 + applied:false + 具体 outcome，
-		// 不能落 500——落 500 时前端只能提示「服务器错误」，给不出可行动的建议
-		//（「先解锁字段」还是「数据已是最新」）。提案保持待裁决，不消费掉。
-		jsonResponse(w, http.StatusOK, map[string]any{
-			"success": true,
-			"applied": false,
-			"outcome": applyOutcomeCode(outcome.Status),
-			"review":  reviewID,
-		})
-		return
+		return "", errMetadataReviewNotPending
+	default:
+		return "", fmt.Errorf("unknown apply status %q", status)
 	}
-
-	updated, _ := c.series.GetSeries(r.Context(), outcome.SeriesID)
-	jsonResponse(w, http.StatusOK, map[string]any{
-		"success":          true,
-		"applied":          true,
-		"outcome":          applyOutcomeCode(outcome.Status),
-		"applied_fields":   outcome.Applied,
-		"remaining_fields": outcome.Remaining,
-		"series":           updated,
-		"review":           reviewID,
-	})
 }
 
-func (c *organizationHTTP) bulkApplyMetadataReviews(w http.ResponseWriter, r *http.Request) {
-	ids, mode, ok := metadataReviewIDsFromRequest(w, r)
-	if !ok {
-		return
+// applyMetadataReview applies every field of one proposal. A proposal the series locks entirely, or
+// that would change nothing, is not a failure: it answers its outcome and stays pending.
+func (c *organizationHTTP) applyMetadataReview(r *http.Request) (MetadataReviewApplication, error) {
+	reviewID, err := parseID(r, "reviewId")
+	if err != nil {
+		return MetadataReviewApplication{}, err
 	}
+	result, err := c.proposals.Apply(r.Context(), reviewID, proposal.ApplyModeAll)
+	if err != nil {
+		return MetadataReviewApplication{}, err
+	}
+	outcome, err := applyOutcome(result.Status)
+	if err != nil {
+		return MetadataReviewApplication{}, err
+	}
+	return MetadataReviewApplication{ReviewID: reviewID, Outcome: outcome, AppliedFields: result.Applied, RemainingFields: result.Remaining}, nil
+}
 
-	result := metadataReviewBulkResponse{
-		Success:  true,
-		Applied:  make([]int64, 0, len(ids)),
-		Partial:  make([]int64, 0),
-		Skipped:  make([]int64, 0),
-		Conflict: make([]int64, 0),
-		Failed:   make([]int64, 0),
-		Total:    len(ids),
-		Mode:     mode,
+func (c *organizationHTTP) bulkApplyMetadataReviews(r *http.Request, in MetadataReviewBatch) (MetadataReviewBatchResult, error) {
+	ids, mode, err := metadataReviewBatchIDs(in)
+	if err != nil {
+		return MetadataReviewBatchResult{}, err
 	}
+	result := MetadataReviewBatchResult{Mode: mode, Total: len(ids)}
 	for _, id := range ids {
 		outcome, err := c.proposals.Apply(r.Context(), id, proposal.ApplyMode(mode))
 		if err != nil {
+			slog.ErrorContext(r.Context(), "Failed to apply metadata review", "review_id", id, "error", err)
 			result.Failed = append(result.Failed, id)
 			continue
 		}
@@ -450,56 +423,40 @@ func (c *organizationHTTP) bulkApplyMetadataReviews(w http.ResponseWriter, r *ht
 			result.Failed = append(result.Failed, id)
 		}
 	}
-	if len(result.Failed) > 0 {
-		result.Success = false
-	}
-	jsonResponse(w, http.StatusOK, result)
+	return result, nil
 }
 
-func (c *organizationHTTP) rejectMetadataReview(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) rejectMetadataReview(r *http.Request) (MetadataReviewRejection, error) {
 	reviewID, err := parseID(r, "reviewId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid review ID")
-		return
+		return MetadataReviewRejection{}, err
 	}
-
 	outcome, err := c.proposals.Reject(r.Context(), reviewID)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to reject metadata review")
-		return
+		return MetadataReviewRejection{}, err
 	}
 	switch outcome.Status {
+	case proposal.RejectRejected:
+		return MetadataReviewRejection{ReviewID: reviewID}, nil
 	case proposal.RejectNotFound:
-		jsonError(w, http.StatusNotFound, "Metadata review not found")
-		return
+		return MetadataReviewRejection{}, errMetadataReviewNotFound
 	case proposal.RejectConflict:
-		jsonError(w, http.StatusConflict, "Metadata review is not pending")
-		return
+		return MetadataReviewRejection{}, errMetadataReviewNotPending
+	default:
+		return MetadataReviewRejection{}, fmt.Errorf("unknown reject status %q", outcome.Status)
 	}
-
-	jsonResponse(w, http.StatusOK, map[string]any{
-		"success": true,
-		"review":  reviewID,
-	})
 }
 
-func (c *organizationHTTP) bulkRejectMetadataReviews(w http.ResponseWriter, r *http.Request) {
-	ids, mode, ok := metadataReviewIDsFromRequest(w, r)
-	if !ok {
-		return
+func (c *organizationHTTP) bulkRejectMetadataReviews(r *http.Request, in MetadataReviewBatch) (MetadataReviewBatchResult, error) {
+	ids, mode, err := metadataReviewBatchIDs(in)
+	if err != nil {
+		return MetadataReviewBatchResult{}, err
 	}
-
-	result := metadataReviewBulkResponse{
-		Success:  true,
-		Rejected: make([]int64, 0, len(ids)),
-		Conflict: make([]int64, 0),
-		Failed:   make([]int64, 0),
-		Total:    len(ids),
-		Mode:     mode,
-	}
+	result := MetadataReviewBatchResult{Mode: mode, Total: len(ids)}
 	for _, id := range ids {
 		outcome, err := c.proposals.Reject(r.Context(), id)
 		if err != nil {
+			slog.ErrorContext(r.Context(), "Failed to reject metadata review", "review_id", id, "error", err)
 			result.Failed = append(result.Failed, id)
 			continue
 		}
@@ -514,8 +471,5 @@ func (c *organizationHTTP) bulkRejectMetadataReviews(w http.ResponseWriter, r *h
 			result.Failed = append(result.Failed, id)
 		}
 	}
-	if len(result.Failed) > 0 {
-		result.Success = false
-	}
-	jsonResponse(w, http.StatusOK, result)
+	return result, nil
 }

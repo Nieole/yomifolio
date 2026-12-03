@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"testing"
 
@@ -214,9 +213,8 @@ func TestQueuedRunCanBeCancelledThroughTheEndpoint(t *testing.T) {
 	}
 
 	runID := strconv.FormatInt(queuedID, 10)
-	rec := httptest.NewRecorder()
-	controller.families.runs.cancelRun(rec, requestWithRouteParam(http.MethodPost, "/api/system/runs/"+runID+"/cancel", nil, "runID", runID))
-	if rec.Code != http.StatusAccepted {
+	rec := adminRoutesOf(t, controller).serve(http.MethodPost, "/api/system/runs/"+runID+"/cancel")
+	if rec.Code != http.StatusOK {
 		t.Fatalf("取消排队中的运行返回 %d, body=%s", rec.Code, rec.Body.String())
 	}
 
@@ -248,9 +246,8 @@ func TestPauseAllGateReachesTheLiveFrame(t *testing.T) {
 		t.Fatal("没人按过全部暂停，实况帧却说闸门关着")
 	}
 
-	rec := httptest.NewRecorder()
-	controller.families.runs.pauseAllTasks(rec, httptest.NewRequest(http.MethodPost, "/api/system/tasks/pause-all", nil))
-	if rec.Code != http.StatusAccepted {
+	rec := adminRoutesOf(t, controller).serve(http.MethodPost, "/api/system/tasks/pause-all")
+	if rec.Code != http.StatusOK {
 		t.Fatalf("全部暂停返回 %d, body=%s", rec.Code, rec.Body.String())
 	}
 
@@ -262,9 +259,8 @@ func TestPauseAllGateReachesTheLiveFrame(t *testing.T) {
 		t.Fatal("一条运行都没有，paused 却是 true —— 它答的是「有没有运行被暂停」")
 	}
 
-	rec = httptest.NewRecorder()
-	controller.families.runs.resumeAllTasks(rec, httptest.NewRequest(http.MethodPost, "/api/system/tasks/resume-all", nil))
-	if rec.Code != http.StatusAccepted {
+	rec = adminRoutesOf(t, controller).serve(http.MethodPost, "/api/system/tasks/resume-all")
+	if rec.Code != http.StatusOK {
 		t.Fatalf("全部恢复返回 %d, body=%s", rec.Code, rec.Body.String())
 	}
 	if liveFrame(t, controller).PausedAll {
@@ -277,9 +273,8 @@ func TestPauseAllGateReachesTheLiveFrame(t *testing.T) {
 func TestPauseAllHoldsNewRunsInTheQueue(t *testing.T) {
 	controller, _, _, _ := newTestController(t)
 
-	rec := httptest.NewRecorder()
-	controller.families.runs.pauseAllTasks(rec, httptest.NewRequest(http.MethodPost, "/api/system/tasks/pause-all", nil))
-	if rec.Code != http.StatusAccepted {
+	rec := adminRoutesOf(t, controller).serve(http.MethodPost, "/api/system/tasks/pause-all")
+	if rec.Code != http.StatusOK {
 		t.Fatalf("全部暂停返回 %d", rec.Code)
 	}
 

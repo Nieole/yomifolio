@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"net/http"
 
 	"yomifolio/internal/application/diskjobs"
 	"yomifolio/internal/application/intelligence"
@@ -14,7 +13,6 @@ import (
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
 	"yomifolio/internal/external"
-	"yomifolio/internal/metadata"
 	"yomifolio/internal/relocation"
 	"yomifolio/internal/task"
 )
@@ -41,10 +39,9 @@ type libraryHTTP struct {
 	scans             *scanning.Service
 }
 type maintenanceHTTP struct {
-	initials           interface{ BackfillSeriesInitials(context.Context) error }
-	maintenance        *maintenance.Service
-	intelligence       *intelligence.Service
-	getMetadataFetcher func(string) metadata.Fetcher
+	initials     interface{ BackfillSeriesInitials(context.Context) error }
+	maintenance  *maintenance.Service
+	intelligence *intelligence.Service
 }
 type diskHTTP struct {
 	store    ComicInfoQueries
@@ -67,10 +64,6 @@ type removalHTTP struct {
 	engine                        *task.Engine
 	databasePath                  func() string
 	invalidateDashboardStatsCache func(string)
-}
-
-func (c *removalHTTP) guardLibraryRead(w http.ResponseWriter, id int64) (func(), bool) {
-	return guardLibraryRead(w, id, c.engine)
 }
 
 type relocationHTTP struct {
@@ -121,56 +114,16 @@ type httpFamilies struct {
 	runs        *runsHTTP
 }
 
-func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snapshot func() config.Config, projection *taskEngine, fetcher func(string) metadata.Fetcher, databasePath func() string, invalidate func(string)) httpFamilies {
+// bindHTTPFamilies is only the legacy construction adapter. Host binds once from
+// composition-root inputs and never consults these compatibility feature fields.
+func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snapshot func() config.Config, projection *taskEngine, databasePath func() string, invalidate func(string)) httpFamilies {
 	return httpFamilies{
 		removal:     &removalHTTP{store: d.Removal, engine: d.Runs.Engine, databasePath: databasePath, invalidateDashboardStatsCache: invalidate},
 		library:     &libraryHTTP{store: d.Queries, libraryManagement: d.Management, scans: d.Scans},
-		maintenance: &maintenanceHTTP{initials: d.Initials, maintenance: d.Maintenance, intelligence: d.Intelligence, getMetadataFetcher: fetcher},
+		maintenance: &maintenanceHTTP{initials: d.Initials, maintenance: d.Maintenance, intelligence: d.Intelligence},
 		disk:        &diskHTTP{store: d.ComicInfo, diskJobs: d.Disk, external: d.External, content: content, engine: d.Runs.Engine},
 		relocation:  &relocationHTTP{store: d.Queries, moves: d.Moves, relocation: d.Relocation},
 		storage:     &storageHTTP{store: d.Queries, currentConfig: snapshot, taskEngine: projection},
 		runs:        &runsHTTP{taskEngine: projection, currentConfig: snapshot},
 	}
-}
-
-// httpFamilies is only the legacy construction adapter. Host binds once from
-// composition-root inputs and never consults these compatibility feature fields.
-func (c *diskHTTP) guardLibraryRead(w http.ResponseWriter, libraryID int64) (func(), bool) {
-	return guardLibraryRead(w, libraryID, c.engine)
-}
-
-func guardLibraryRead(w http.ResponseWriter, libraryID int64, engine *task.Engine) (func(), bool) {
-	release, err := engine.AcquireLibraryRead(libraryID)
-	if err != nil {
-		writeLibraryUnavailable(w)
-		return nil, false
-	}
-	return release, true
-}
-func (c *diskHTTP) guardBookRead(w http.ResponseWriter, r *http.Request, bookID int64) (func(), bool) {
-	return guardContentRead(w, r, bookID, c.content, c.engine)
-}
-
-func (c *libraryHTTP) getLibraries(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	libs, err := c.store.ListLibraries(ctx)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to fetch libraries")
-		return
-	}
-
-	type libraryStatus struct {
-		database.Library
-		RelocationProtected bool `json:"relocation_protected"`
-	}
-	result := make([]libraryStatus, 0, len(libs))
-	for _, lib := range libs {
-		protection, protectionErr := c.store.LibraryRelocationProtection(ctx, lib.ID)
-		if protectionErr != nil {
-			jsonError(w, http.StatusInternalServerError, "Unable to read relocation protection")
-			return
-		}
-		result = append(result, libraryStatus{Library: lib, RelocationProtected: protection != nil})
-	}
-	jsonResponse(w, http.StatusOK, result)
 }

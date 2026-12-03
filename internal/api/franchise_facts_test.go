@@ -2,9 +2,8 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 	"yomifolio/internal/seriescontext"
@@ -50,9 +49,7 @@ func TestFranchiseFactCoverageUsesMetadataHTTPAndProposalUseCases(t *testing.T) 
 	if err != nil || queued.Status != proposal.QueueQueued {
 		t.Fatalf("proposal=%+v %v", queued, err)
 	}
-	rec := httptest.NewRecorder()
-	c.organizationHTTP.applyMetadataReview(rec, requestWithRouteParam(http.MethodPost, "/api/metadata/reviews/x/apply", nil, "reviewId", strconv.FormatInt(queued.Proposal.ID, 10)))
-	if rec.Code != http.StatusOK {
+	if rec := adminRoutesOf(t, c).serve(http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", queued.Proposal.ID)); rec.Code != http.StatusOK {
 		t.Fatalf("proposal HTTP%d %s", rec.Code, rec.Body.String())
 	}
 	applied, err := c.relations.FranchiseState(ctx)
@@ -87,8 +84,7 @@ func TestLibraryDeletionHTTPCascadesToDurableFranchiseRepair(t *testing.T) {
 	if len(before) != 1 {
 		t.Fatalf("before=%+v", before)
 	}
-	rec := httptest.NewRecorder()
-	c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(other.ID, 10)))
+	rec := signedInRouter(t, c).send(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", other.ID), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete HTTP%d %s", rec.Code, rec.Body.String())
 	}

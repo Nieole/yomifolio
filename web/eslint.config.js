@@ -26,17 +26,6 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
-      // 统一走 src/api/client 的 apiClient 实例（含鉴权 X-API-Token 与 locale 头拦截器）。
-      // 直接 import axios 的值会绕过这些横切逻辑，故禁止；type 导入（如 AxiosResponse）无运行时、放行。
-      // 基础设施文件在下方 override 中豁免。用 typescript-eslint 版本以支持 allowTypeImports。
-      'no-restricted-imports': 'off',
-      '@typescript-eslint/no-restricted-imports': ['error', {
-        paths: [{
-          name: 'axios',
-          allowTypeImports: true,
-          message: '请从 src/api/client 导入 apiClient / isAxiosError / isCancel，不要直接 import axios 的值（否则绕过统一实例的鉴权与 locale 拦截器）。',
-        }],
-      }],
       'react-hooks/config': 'off',
       'react-hooks/error-boundaries': 'off',
       'react-hooks/gating': 'off',
@@ -54,16 +43,20 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/**/*Provider.tsx', 'src/**/*Context.tsx'],
+    // 测试里的 `new Promise(r => setTimeout(r, n))` 是盲等，规则见 CODING_STANDARDS.md「不靠固定期限或盲等」。
+    // 确实只要让出一轮宏任务的，就地 eslint-disable 并在 `--` 后写明在等什么，让评审在 diff 里看得见。
+    files: ['src/**/*.test.{ts,tsx}'],
     rules: {
-      'react-refresh/only-export-components': 'off',
+      'no-restricted-syntax': ['error', {
+        selector: "NewExpression[callee.name='Promise'] CallExpression[callee.name='setTimeout'], NewExpression[callee.name='Promise'] CallExpression[callee.property.name='setTimeout']",
+        message: '不靠盲等：否定断言先等那件事真被处理过（fetchStub 的 responseHandled），再断言。确实只要让出一轮宏任务的，eslint-disable-next-line 并写明在等什么。',
+      }],
     },
   },
   {
-    // 基础设施文件：client 需 axios.create/isAxiosError，apiAuth 需 axios.interceptors；豁免 axios 禁令。
-    files: ['src/api/client.ts', 'src/utils/apiAuth.ts'],
+    files: ['src/**/*Provider.tsx', 'src/**/*Context.tsx'],
     rules: {
-      '@typescript-eslint/no-restricted-imports': 'off',
+      'react-refresh/only-export-components': 'off',
     },
   },
 ])

@@ -6,19 +6,25 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/en-US';
 import Dashboard from './Dashboard';
 import Stats from './Stats';
+import { fetchStub } from '../test/fetchStub';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), user: { id: 1 }, refresh: 0 }));
-vi.mock('../api/client', () => ({ apiClient: { get: mocks.get, defaults: { headers: { common: {} } } }, getApiErrorMessage: () => 'failed' }));
+const mocks = vi.hoisted(() => ({ user: { id: 1 }, refresh: 0 }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: mocks.user, isAdmin: true }) }));
-vi.mock('../session/ApplicationSessionProvider', () => ({ useLibraryRefresh: () => mocks.refresh }));
+vi.mock('../session/ApplicationSessionProvider', async (importOriginal) => ({ ...(await importOriginal<object>()), useLibraryRefresh: () => mocks.refresh }));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 function page(Component: typeof Dashboard) {
   return <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Component /></MemoryRouter></LocaleProvider>;
 }
+// respond 按请求的路径加查询串应答；返回 Promise 的由用例决定何时兑现，抛错即请求失败。
+let respond: (url: string) => unknown;
+function offline(): never {
+  throw new TypeError('Failed to fetch');
+}
 beforeEach(() => {
   mocks.user = { id: 1 };
   mocks.refresh = 0;
-  mocks.get.mockReset().mockRejectedValue(new Error('offline'));
+  respond = offline;
+  fetchStub().on('GET', /^\/api\//, (req) => respond(req.path + req.url.search));
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -27,7 +33,7 @@ it('Dashboard reports unavailable libraries instead of false onboarding and can 
   render(page(Dashboard));
   expect(await screen.findByText('Libraries: unavailable.')).toBeTruthy();
   expect(screen.queryByText(messages['dashboard.onboarding.title'])).toBeNull();
-  mocks.get.mockResolvedValue({ data: [] });
+  respond = () => [];
   fireEvent.click(screen.getByRole('button', { name: 'Retry Libraries' }));
   expect(await screen.findByText(messages['dashboard.onboarding.title'])).toBeTruthy();
 });
@@ -39,16 +45,16 @@ it('Stats fails independently without fabricated zeroes and recovers to a genuin
   expect(await screen.findByText('Period review: unavailable.')).toBeTruthy();
   expect(screen.queryByText('0 days')).toBeNull();
   expect(screen.queryByText(messages['stats.readingTime.empty'])).toBeNull();
-  mocks.get.mockResolvedValue({ data: { pages: 0, read_seconds: 0, active_days: 0, books_touched: 0, books_completed: 0, top_series: [] } });
+  respond = () => ({ pages: 0, read_seconds: 0, active_days: 0, books_touched: 0, books_completed: 0, top_series: [] });
   fireEvent.click(screen.getByRole('button', { name: 'Retry Period review' }));
   expect(await screen.findByText(messages['stats.review.empty'])).toBeTruthy();
   expect(screen.getByText('Reading streak: unavailable.')).toBeTruthy();
 });
 
 function deferred() {
-  let resolve!: (value: { data: unknown }) => void;
+  let resolve!: (value: unknown) => void;
   let reject!: (error: Error) => void;
-  const promise = new Promise<{ data: unknown }>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<unknown>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
 const overview = { total_series: 4, total_books: 17, read_books: 3, total_pages: 230, active_days_7: 2, library_sizes: [] };
@@ -64,26 +70,23 @@ function success(url: string) {
 }
 
 it('Dashboard preserves labelled stale overview while optional failures are retryable, then clears stale on recovery', async () => {
-  mocks.get.mockImplementation(async (url: string) => ({ data: success(url) }));
+  respond = success;
   const view = render(page(Dashboard));
   expect(await screen.findByText('17')).toBeTruthy();
-  mocks.get.mockRejectedValue(new Error('offline'));
+  respond = offline;
   mocks.refresh++;
   view.rerender(page(Dashboard));
   expect(await screen.findByRole('button', { name: 'Retry Overview' })).toBeTruthy();
   expect(screen.getByText('Overview: showing earlier results; update not confirmed.')).toBeTruthy();
   expect(screen.getByText('17')).toBeTruthy();
-  mocks.get.mockImplementation(async (url: string) => ({ data: success(url) }));
+  respond = success;
   fireEvent.click(screen.getByRole('button', { name: 'Retry Overview' }));
   await screen.findByText('17');
   await waitFor(() => expect(screen.queryByText('Overview: showing earlier results; update not confirmed.')).toBeNull());
 });
 
 it('Dashboard optional panels fail independently of the overview, and recommendations recover', async () => {
-  mocks.get.mockImplementation(async (url: string) => {
-    if (url === '/api/libraries' || url === '/api/stats/dashboard') return { data: success(url) };
-    throw new Error('offline');
-  });
+  respond = (url) => (url === '/api/libraries' || url === '/api/stats/dashboard' ? success(url) : offline());
   render(page(Dashboard));
   expect(await screen.findByText('17')).toBeTruthy();
   for (const panel of ['Continue reading', 'Review inbox', 'Reading activity']) {
@@ -91,82 +94,82 @@ it('Dashboard optional panels fail independently of the overview, and recommenda
   }
   fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
   expect(await screen.findByText('Recommendations: unavailable.')).toBeTruthy();
-  mocks.get.mockResolvedValue({ data: [{ series_id: 9, title: 'Recovered recommendation', reason: 'For you', cover_path: '' }] });
+  respond = () => [{ series_id: 9, title: 'Recovered recommendation', reason: 'For you', cover_path: '' }];
   fireEvent.click(screen.getByRole('button', { name: 'Retry Recommendations' }));
   expect(await screen.findByText('Recovered recommendation')).toBeTruthy();
 });
 
 it('Stats keeps same-period values labelled stale but never relabels another period or accepts its late reply', async () => {
-  mocks.get.mockImplementation(async (url: string) => ({ data: success(url) }));
+  respond = success;
   const view = render(page(Stats));
   expect(await screen.findByText('321')).toBeTruthy();
-  mocks.get.mockRejectedValue(new Error('offline'));
+  respond = offline;
   mocks.refresh++;
   view.rerender(page(Stats));
   expect(await screen.findByRole('button', { name: 'Retry Period review' })).toBeTruthy();
   expect(screen.getByText('Period review: showing earlier results; update not confirmed.')).toBeTruthy();
   expect(screen.getByText('321')).toBeTruthy();
   const old = deferred();
-  mocks.get.mockImplementation((url: string) => url.includes('month=1') ? old.promise : Promise.reject(new Error('offline')));
+  respond = (url) => (url.includes('month=1') ? old.promise : offline());
   fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: '1' } });
   expect(screen.queryByText('321')).toBeNull();
   fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: '2' } });
   expect(await screen.findByText('Period review: unavailable.')).toBeTruthy();
-  await act(async () => old.resolve({ data: { ...periodData, pages: 999 } }));
+  await act(async () => old.resolve({ ...periodData, pages: 999 }));
   expect(screen.queryByText('999')).toBeNull();
-  mocks.get.mockResolvedValue({ data: { ...periodData, pages: 222 } });
+  respond = () => ({ ...periodData, pages: 222 });
   fireEvent.click(screen.getByRole('button', { name: 'Retry Period review' }));
   expect(await screen.findByText('222')).toBeTruthy();
 });
 
 it.each([Dashboard, Stats])('%s discards prior-identity values and late successes/failures', async Component => {
-  mocks.get.mockImplementation(async (url: string) => ({ data: success(url) }));
+  respond = success;
   const view = render(page(Component));
   expect(await screen.findByText(Component === Dashboard ? '17' : '321')).toBeTruthy();
   const old = deferred();
-  mocks.get.mockImplementation(() => old.promise);
+  respond = () => old.promise;
   mocks.refresh++;
   view.rerender(page(Component));
   mocks.user = { id: 2 };
-  mocks.get.mockRejectedValue(new Error('new identity offline'));
+  respond = offline;
   view.rerender(page(Component));
   expect(await screen.findByText(Component === Dashboard ? 'Libraries: unavailable.' : 'Period review: unavailable.')).toBeTruthy();
   expect(screen.queryByText(Component === Dashboard ? '17' : '321')).toBeNull();
-  await act(async () => old.resolve({ data: Component === Dashboard ? overview : periodData }));
+  await act(async () => old.resolve(Component === Dashboard ? overview : periodData));
   expect(screen.queryByText(Component === Dashboard ? '17' : '321')).toBeNull();
 });
 
 it('recommendations in flight cannot populate the next identity', async () => {
   const old = deferred();
-  mocks.get.mockImplementation((url: string) => url.includes('/recommendations') ? old.promise : Promise.resolve({ data: success(url) }));
+  respond = (url) => (url.includes('/recommendations') ? old.promise : success(url));
   const view = render(page(Dashboard));
   await screen.findByText('17');
   fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
   mocks.user = { id: 2 };
   view.rerender(page(Dashboard));
-  await act(async () => old.resolve({ data: [{ series_id: 9, title: 'Private recommendation', reason: '', cover_path: '' }] }));
+  await act(async () => old.resolve([{ series_id: 9, title: 'Private recommendation', reason: '', cover_path: '' }]));
   expect(screen.queryByText('Private recommendation')).toBeNull();
 });
 
 it('heatmap range replies are fenced and failure does not fabricate a blank activity grid', async () => {
   const old = deferred();
-  mocks.get.mockImplementation((url: string) => url.includes('weeks=13') ? old.promise : Promise.resolve({ data: success(url) }));
+  respond = (url) => (url.includes('weeks=13') ? old.promise : success(url));
   render(page(Dashboard));
   await screen.findByText('17');
   fireEvent.change(screen.getByRole('combobox'), { target: { value: '13' } });
-  mocks.get.mockRejectedValue(new Error('range unavailable'));
+  respond = offline;
   fireEvent.change(screen.getByRole('combobox'), { target: { value: '26' } });
   expect(await screen.findByText('Reading activity: unavailable.')).toBeTruthy();
-  await act(async () => old.resolve({ data: [{ date: '2026-10-01', page_count: 300 }] }));
+  await act(async () => old.resolve([{ date: '2026-10-01', page_count: 300 }]));
   expect(screen.getByText('Reading activity: unavailable.')).toBeTruthy();
   expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('26');
 });
 
 it.each([Dashboard, Stats])('%s ignores an older refresh failure after a newer refresh succeeds', async Component => {
   const old = deferred();
-  mocks.get.mockImplementation(() => old.promise);
+  respond = () => old.promise;
   const view = render(page(Component));
-  mocks.get.mockImplementation(async (url: string) => ({ data: success(url) }));
+  respond = success;
   mocks.refresh++;
   view.rerender(page(Component));
   expect(await screen.findByText(Component === Dashboard ? '17' : '321')).toBeTruthy();
@@ -175,7 +178,7 @@ it.each([Dashboard, Stats])('%s ignores an older refresh failure after a newer r
 });
 
 it('successful zero streak and empty time ranking remain real data, not unavailable', async () => {
-  mocks.get.mockImplementation(async (url: string) => ({ data: success(url) }));
+  respond = success;
   render(page(Stats));
   expect(await screen.findByText(messages['stats.readingTime.empty'])).toBeTruthy();
   expect(screen.getByText('0 days')).toBeTruthy();
@@ -183,10 +186,10 @@ it('successful zero streak and empty time ranking remain real data, not unavaila
 });
 
 it('Dashboard labels an earlier empty library stale when its refresh fails', async () => {
-  mocks.get.mockResolvedValue({ data: [] });
+  respond = () => [];
   const view = render(page(Dashboard));
   await screen.findByText(messages['dashboard.onboarding.title']);
-  mocks.get.mockRejectedValue(new Error('offline'));
+  respond = offline;
   mocks.refresh++;
   view.rerender(page(Dashboard));
   expect(await screen.findByRole('button', { name: 'Retry Libraries' })).toBeTruthy();
@@ -194,7 +197,7 @@ it('Dashboard labels an earlier empty library stale when its refresh fails', asy
 });
 
 it('Dashboard shows genuine zero totals and explicitly empty lists after successful requests', async () => {
-  mocks.get.mockImplementation(async (url: string) => ({ data: url === '/api/stats/dashboard' ? { ...overview, total_books: 0, total_series: 0, read_books: 0, total_pages: 0 } : success(url) }));
+  respond = (url) => (url === '/api/stats/dashboard' ? { ...overview, total_books: 0, total_series: 0, read_books: 0, total_pages: 0 } : success(url));
   render(page(Dashboard));
   expect(await screen.findByText('No recent reading yet.')).toBeTruthy();
   expect(screen.getAllByText('0').length).toBeGreaterThan(0);

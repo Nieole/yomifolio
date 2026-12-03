@@ -96,11 +96,9 @@ func TestReadEndpointsHideHostPathFromRegularUser(t *testing.T) {
 		adminSeesPath bool
 	}{
 		{name: "libraries", path: "/api/libraries", adminSeesPath: true},
-		{name: "books by series", path: "/api/books/" + seriesID, adminSeesPath: true},
-		{name: "book info", path: "/api/book-info/" + bookID, adminSeesPath: true},
-		{name: "next book", path: "/api/book-next/" + strconv.FormatInt(f.order[0].ID, 10), adminSeesPath: true},
-		{name: "prev book", path: "/api/book-prev/" + strconv.FormatInt(f.order[1].ID, 10), adminSeesPath: true},
-		{name: "series by library", path: "/api/series/" + libID, adminSeesPath: true},
+		{name: "book info", path: "/api/book-info/" + bookID},
+		{name: "next book", path: "/api/book-next/" + strconv.FormatInt(f.order[0].ID, 10)},
+		{name: "prev book", path: "/api/book-prev/" + strconv.FormatInt(f.order[1].ID, 10)},
 		{name: "series info", path: "/api/series/info/" + seriesID, adminSeesPath: true},
 		{name: "series search", path: "/api/series/search?libraryId=" + libID, adminSeesPath: true},
 		{name: "series context", path: "/api/series/" + seriesID + "/context", adminSeesPath: true},
@@ -231,14 +229,14 @@ func TestJSONResponseRedactsHostPathsByDefault(t *testing.T) {
 // TestRedactHostPathsSkipsExemptTypes 两处对普通用户回显路径是现行可见行为（整理页的健康问题、
 // 读不到字节时的错误提示），净化必须放过它们，否则会静默改掉界面上已有的显示。
 func TestRedactHostPathsSkipsExemptTypes(t *testing.T) {
-	issue := database.HealthIssue{Type: "missing_file", Path: "/srv/manga/x.cbz"}
-	if got := redactHostPaths(issue).(database.HealthIssue); got.Path != issue.Path {
+	issue := HealthIssue{Type: "missing_file", Path: "/srv/manga/x.cbz"}
+	if got := redactHostPaths(issue).(HealthIssue); got.Path != issue.Path {
 		t.Fatalf("HealthIssue.Path 不该被裁：%+v", got)
 	}
-	failure := StorageFailureResponse{Error: "e", LibraryPath: "/srv/manga", Path: "/srv/manga/x.cbz"}
-	got := redactHostPaths(failure).(StorageFailureResponse)
+	failure := StorageFailure{LibraryPath: "/srv/manga", Path: "/srv/manga/x.cbz"}
+	got := redactHostPaths(failure).(StorageFailure)
 	if got.Path != failure.Path || got.LibraryPath != failure.LibraryPath {
-		t.Fatalf("StorageFailureResponse 的路径不该被裁：%+v", got)
+		t.Fatalf("StorageFailure 的路径不该被裁：%+v", got)
 	}
 }
 
@@ -253,7 +251,7 @@ var hostPathSweepSkip = map[string]string{
 // （整理页的健康问题列表、读不到字节时的错误提示），改动需要产品裁决，不在本轮范围内。
 var hostPathSweepExempt = map[string]string{
 	"/api/health/report":               "整理页在非管理员分支里就渲染 issue.path",
-	"/api/books/{bookId}/file":         "StorageFailureResponse 要说清是哪个盘掉了",
+	"/api/books/{bookId}/file":         "存储故障拒绝的详情（StorageFailure）要说清是哪个盘掉了",
 	"/api/pages/{bookId}":              "同上",
 	"/api/pages/{bookId}/{pageNumber}": "同上",
 }

@@ -13,10 +13,13 @@ import (
 	"image/png"
 	"io"
 	"math/rand"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"yomifolio/internal/config"
@@ -263,7 +266,32 @@ func assertMCPWireBudget(t *testing.T, client *http.Client, endpoint string, ser
 	}
 }
 
-func assertImageRequestRelease(t *testing.T, session *mcp.ClientSession, engine *task.Engine, cfg config.Config, path string, library, series, book int64, disconnect func()) {
+// leaving traces ctx so that leave closes, from the client's side, the connection a call sent on
+// ctx went out on, as a caller that goes away does. The client's other connections stay open, so
+// no later call is handed a keep-alive the server has already closed.
+func leaving(t *testing.T, ctx context.Context) (context.Context, func()) {
+	var mu sync.Mutex
+	var conn net.Conn
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		mu.Lock()
+		defer mu.Unlock()
+		conn = info.Conn
+	}})
+	return traced, func() {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if conn == nil {
+			t.Fatal("the call went out on no connection")
+		}
+		_ = conn.Close()
+	}
+}
+
+// assertImageRequestRelease proves that call, a local image read of the archive at path, holds the
+// library's read admission while it waits on saturated storage and returns it, with every archive
+// borrow, when the caller cancels or disconnects.
+func assertImageRequestRelease(t *testing.T, session *mcp.ClientSession, engine *task.Engine, cfg config.Config, path string, library int64, call *mcp.CallToolParams) {
 	t.Helper()
 	policy := config.ResolveStoragePolicy(cfg, path)
 	limit := policy.IOPolicy.ArchiveOpenConcurrency
@@ -289,10 +317,11 @@ func assertImageRequestRelease(t *testing.T, session *mcp.ClientSession, engine 
 			}()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			ctx, leave := leaving(t, ctx)
 			returned := make(chan struct{})
 			go func() {
 				defer close(returned)
-				_, _ = session.CallTool(ctx, &mcp.CallToolParams{Name: "library_get_page_thumbnails", Arguments: map[string]any{"series_id": series, "book_id": book, "pages": []int{1}}})
+				_, _ = session.CallTool(ctx, call)
 			}()
 			waitReads := func(want bool) {
 				t.Helper()
@@ -324,7 +353,7 @@ func assertImageRequestRelease(t *testing.T, session *mcp.ClientSession, engine 
 			if mode == "cancel" {
 				cancel()
 			} else {
-				disconnect()
+				leave()
 			}
 			waitReads(false)
 			select {

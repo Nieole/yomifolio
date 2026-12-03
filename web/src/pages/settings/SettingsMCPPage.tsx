@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { apiClient, getApiErrorMessage } from '../../api/client';
-import type { Credential, IssuedCredential, Restrictions } from '../../api/generated';
+import { useEffect, useState } from 'react';
+import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import type { Account, Credential, IssuedCredential, LibraryView, Restrictions } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettings } from '../../features/settings-editor';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -10,7 +11,7 @@ import { McpServerSettings } from './McpServerSettings';
 import { McpSetupGuide } from './McpSetupGuide';
 import { SettingsPageIntro, inputClassName, sectionClassName } from './shared';
 
-const capabilities = ['read', 'metadata_write', 'scan_control', 'internal_llm', 'cleanup'];
+const capabilities = ['read', 'metadata_write', 'scan_control', 'cleanup'];
 const buttonClass = 'rounded-lg border border-gray-700 px-4 py-2 text-sm text-white hover:bg-gray-800 disabled:opacity-50';
 type Choice = { id: number; name: string };
 
@@ -22,7 +23,9 @@ export function SettingsMCPPage() {
 function CredentialManager() {
   const { t } = useI18n();
   const { config } = useSettings();
-  const alive = useRef(false);
+  const load = useLatestRequest();
+  // 发放、收窄与吊销只 follow，彼此不取代；卸载或会话结束后迟到的结果不再落地。写请求不接 follow 的 signal。
+  const writes = useLatestRequest();
   const [docsOpen, setDocsOpen] = useState(false);
   const [rows, setRows] = useState<Credential[]>([]);
   const [users, setUsers] = useState<Choice[]>([]);
@@ -36,53 +39,79 @@ function CredentialManager() {
   const [form, setForm] = useState<Restrictions>({ user_id: 0, name: '', library_ids: [], capabilities: ['read'] });
 
   useEffect(() => {
-    alive.current = true;
-    let active = true;
-    Promise.all([
-      apiClient.get<Credential[]>('/api/mcp/credentials'),
-      apiClient.get<{ id: number; username: string }[]>('/api/users'),
-      apiClient.get<Choice[]>('/api/libraries'),
-    ]).then(([credentials, accounts, libs]) => {
-      if (!active) return;
-      setRows(credentials.data);
-      setUsers(accounts.data.map((u) => ({ id: u.id, name: u.username })));
-      setLibraries(libs.data);
-      setForm((current) => ({ ...current, user_id: accounts.data[0]?.id || 0 }));
-    }).catch((err) => { if (active) setError(getApiErrorMessage(err, t('mcp.failed'))); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; alive.current = false; };
-  }, [t]);
+    void load.run((signal) => Promise.all([
+      fetch('/api/mcp/credentials', { headers: localeHeaders(), signal })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Credential[]; }),
+      fetch('/api/users', { headers: localeHeaders(), signal })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Account[]; }),
+      fetch('/api/libraries', { headers: localeHeaders(), signal })
+        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as LibraryView[]; }),
+    ]), {
+      onSuccess: ([credentials, accounts, libs]) => {
+        setRows(credentials);
+        setUsers(accounts.map((u) => ({ id: u.id, name: u.username })));
+        setLibraries(libs.map((lib) => ({ id: lib.id, name: lib.name })));
+        setForm((current) => ({ ...current, user_id: accounts[0]?.id || 0 }));
+      },
+      onError: (err) => setError(getApiErrorMessage(err, t('mcp.failed'))),
+      onSettled: () => setLoading(false),
+    });
+  }, [load, t]);
 
-  const save = async (event: React.FormEvent) => {
+  const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
     setBusy(true); setError(''); setSecret('');
-    try {
+    const init = (method: string): RequestInit => ({
+      method,
+      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+      body: JSON.stringify(form),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    void writes.follow(async () => {
       if (editing) {
-        const { data } = await apiClient.patch<Credential>(`/api/mcp/credentials/${editing.id}`, form);
-        if (!alive.current) return;
-        setRows((current) => current.map((row) => row.id === data.id ? data : row));
-        setEditing(null);
-      } else {
-        const { data } = await apiClient.post<IssuedCredential>('/api/mcp/credentials', form);
-        if (!alive.current) return;
-        const { token, ...credential } = data;
-        setRows((current) => [credential, ...current]); setSecret(token);
+        const res = await fetch(`/api/mcp/credentials/${editing.id}`, init('PATCH'));
+        await throwIfNotOk(res);
+        return { narrowed: (await res.json()) as Credential };
       }
-      setForm({ user_id: users[0]?.id || 0, name: '', library_ids: [], capabilities: ['read'] });
-    } catch (err) { if (alive.current) setError(getApiErrorMessage(err, t('mcp.failed'))); }
-    finally { if (alive.current) setBusy(false); }
+      const res = await fetch('/api/mcp/credentials', init('POST'));
+      await throwIfNotOk(res);
+      return { issued: (await res.json()) as IssuedCredential };
+    }, {
+      onSuccess: ({ narrowed, issued }) => {
+        if (narrowed) {
+          setRows((current) => current.map((row) => row.id === narrowed.id ? narrowed : row));
+          setEditing(null);
+        }
+        if (issued) {
+          const { token, ...credential } = issued;
+          setRows((current) => [credential, ...current]); setSecret(token);
+        }
+        setForm({ user_id: users[0]?.id || 0, name: '', library_ids: [], capabilities: ['read'] });
+      },
+      onError: (err) => setError(getApiErrorMessage(err, t('mcp.failed'))),
+      onSettled: () => setBusy(false),
+    });
   };
-  const revokeCredential = async () => {
+  const revokeCredential = () => {
     if (!revoke || busy) return;
+    const revoked = revoke;
     setBusy(true); setError('');
-    try {
-      await apiClient.delete(`/api/mcp/credentials/${revoke.id}`);
-      if (!alive.current) return;
-      setRows((current) => current.map((row) => row.id === revoke.id ? { ...row, revoked: true } : row));
-      setRevoke(null); setSecret('');
-    } catch (err) { if (alive.current) setError(getApiErrorMessage(err, t('mcp.failed'))); }
-    finally { if (alive.current) setBusy(false); }
+    void writes.follow(async () => {
+      const res = await fetch(`/api/mcp/credentials/${revoked.id}`, {
+        method: 'DELETE',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+    }, {
+      onSuccess: () => {
+        setRows((current) => current.map((row) => row.id === revoked.id ? { ...row, revoked: true } : row));
+        setRevoke(null); setSecret('');
+      },
+      onError: (err) => setError(getApiErrorMessage(err, t('mcp.failed'))),
+      onSettled: () => setBusy(false),
+    });
   };
   const toggleLibrary = (id: number) => setForm((current) => ({ ...current, library_ids: current.library_ids.includes(id) ? current.library_ids.filter((v) => v !== id) : [...current.library_ids, id] }));
   const toggleCapability = (cap: string) => setForm((current) => ({ ...current, capabilities: current.capabilities.includes(cap) ? current.capabilities.filter((v) => v !== cap) : [...current.capabilities, cap] }));
@@ -97,7 +126,7 @@ function CredentialManager() {
       <p>{t('mcp.secretHint')}</p><code className="block break-all select-all text-amber-200">{secret}</code>
       <button className={buttonClass} onClick={() => setSecret('')}>{t('mcp.dismiss')}</button>
     </section>}
-    <form onSubmit={(event) => { void save(event); }} className={sectionClassName}>
+    <form onSubmit={save} className={sectionClassName}>
       <h3 className="text-lg font-semibold">{editing ? t('mcp.narrow') : t('mcp.issue')}</h3>
       <label className="block">{t('mcp.user')}<select className={inputClassName} disabled={!!editing || busy} value={form.user_id} onChange={(e) => setForm({ ...form, user_id: Number(e.target.value) })}>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
       <label className="block">{t('mcp.name')}<input className={inputClassName} required maxLength={100} disabled={!!editing || busy} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
@@ -121,7 +150,7 @@ function CredentialManager() {
         </div>}
       </article>)}
     </section>
-    <ConfirmDialog open={!!revoke} title={t('mcp.revoke')} description={t('mcp.revokeHint')} confirmLabel={t('mcp.confirmRevoke')} loading={busy} tone="danger" onClose={() => setRevoke(null)} onConfirm={() => { void revokeCredential(); }} />
+    <ConfirmDialog open={!!revoke} title={t('mcp.revoke')} description={t('mcp.revokeHint')} confirmLabel={t('mcp.confirmRevoke')} loading={busy} tone="danger" onClose={() => setRevoke(null)} onConfirm={revokeCredential} />
     <McpDocsDialog open={docsOpen} onClose={() => setDocsOpen(false)} />
   </div>;
 }

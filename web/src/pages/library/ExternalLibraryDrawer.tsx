@@ -164,7 +164,7 @@ export function ExternalLibraryDrawer({
                   <Cell label={t('home.external.matched')} value={`${externalSession.matched_books}/${externalSession.total_books}`} />
                   <Cell label={t('home.external.unmatched')} value={externalSession.unmatched_files} />
                 </div>
-                {externalSession.error && <p className="mt-3 text-xs text-red-300">{externalSession.error}</p>}
+                {externalSession.failure && <p className="mt-3 text-xs text-red-300">{t(`home.external.failure.${externalSession.failure}`)}</p>}
               </div>
             )}
 

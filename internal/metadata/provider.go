@@ -107,7 +107,8 @@ type SeriesAuthor struct {
 type SeriesMetadata struct {
 	MatchEvidence *MatchEvidence `json:",omitempty"`
 	Title         string
-	OriginalTitle string // 原名/别名
+	OriginalTitle string   // 原名
+	Aliases       []string `json:",omitempty"` // 来源给出的其它名称，不含 Title 与 OriginalTitle；拿不到别名的来源留空
 	Summary       string
 	Publisher     string
 	Status        string
@@ -115,6 +116,7 @@ type SeriesMetadata struct {
 	SiteRating    *SiteRating `json:",omitempty"`
 	Rating        float64
 	Tags          []string
+	TagVotes      []TagVote      `json:",omitempty"` // 投票类来源的标签及票数，与 Tags 同序；其它来源留空
 	Authors       []SeriesAuthor // 作者/绘师等参与人员
 	SourceID      int            // 外部数据源条目 ID（如 Bangumi subject ID）
 	SourceURL     string
@@ -144,7 +146,8 @@ type FieldEvidence struct {
 // SourceFacts retains source values without recursively embedding decision records.
 type SourceFacts struct {
 	Title         string
-	OriginalTitle string // 原名/别名
+	OriginalTitle string   // 原名
+	Aliases       []string `json:",omitempty"` // 来源给出的其它名称，不含 Title 与 OriginalTitle；拿不到别名的来源留空
 	Summary       string
 	Publisher     string
 	Status        string
@@ -152,6 +155,7 @@ type SourceFacts struct {
 	SiteRating    *SiteRating `json:",omitempty"`
 	Rating        float64
 	Tags          []string
+	TagVotes      []TagVote      `json:",omitempty"` // 投票类来源的标签及票数，与 Tags 同序；其它来源留空
 	Authors       []SeriesAuthor // 作者/绘师等参与人员
 	SourceID      int            // 外部数据源条目 ID（如 Bangumi subject ID）
 	SourceURL     string
@@ -160,6 +164,39 @@ type SourceFacts struct {
 	ReleaseDate   string // 发行日期
 	VolumeCount   int    // 册数/卷数
 }
+
+// maxAliases bounds the names a source result keeps besides its title and original title.
+const maxAliases = 20
+
+// aliasesOf keeps the distinct non-empty names other than the title and the original title, in
+// the order given, at most maxAliases of them. Names compare after trimming, ignoring case.
+func aliasesOf(title, original string, names ...string) []string {
+	seen := map[string]bool{strings.ToLower(strings.TrimSpace(title)): true, strings.ToLower(strings.TrimSpace(original)): true}
+	var out []string
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		key := strings.ToLower(name)
+		if name == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, name)
+		if len(out) == maxAliases {
+			break
+		}
+	}
+	return out
+}
+
+// TagVote is one source tag with the number of users who applied it.
+type TagVote struct {
+	Name  string `json:"name"`
+	Votes int    `json:"votes"`
+}
+
+// TagsAreVoted reports whether a catalogue source's tags are user votes that carry counts. Only
+// Bangumi's are; the other sources' tags are curated genres and categories that carry none.
+func TagsAreVoted(source string) bool { return source == "bangumi" }
 
 func siteScore(value, scale float64) *SiteRating {
 	if value <= 0 {

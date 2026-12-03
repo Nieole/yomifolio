@@ -78,6 +78,13 @@ func EnrichmentLocked(current database.Series, field string) bool {
 	return false
 }
 
+// TitlePlaceholder reports whether the series title is still exactly its directory name, the
+// placeholder a scan sets and locks. Identification enrichment alone may replace it, and the
+// replacement keeps the lock; a title that differs from the directory name is someone's choice.
+func TitlePlaceholder(current database.Series) bool {
+	return current.Title.Valid && current.Title.String == current.Name
+}
+
 // EnrichmentQueries is the transaction-bound persistence for prepared enrichment states.
 type EnrichmentQueries interface {
 	ClearSeriesAuthors(context.Context, int64) error
@@ -158,20 +165,55 @@ func WriteEnrichmentState(ctx context.Context, q EnrichmentQueries, current data
 	return q.RefreshSeriesStats(ctx, current.ID)
 }
 
-// RecordEnrichmentProvenance links an actual supplemented field to its proposal.
+// FieldOrigin is what a supplemented field's latest provenance points to: the
+// operation that wrote it and, when its evidence came from a proposal, that proposal.
+// Proposal is zero for evidence confirmed elsewhere, such as a series identification.
+type FieldOrigin struct {
+	Operation string
+	Proposal  int64
+}
+
+func (o FieldOrigin) proposal() sql.NullInt64 {
+	return sql.NullInt64{Int64: o.Proposal, Valid: o.Proposal > 0}
+}
+
+// RecordEnrichmentProvenance links an actual supplemented field to its origin.
 // The receipt retains full evidence; this remains only the latest field origin.
-func RecordEnrichmentProvenance(ctx context.Context, q *database.Queries, series, proposalID int64, field, stored string, source metadata.FieldEvidence) error {
-	_, err := q.UpsertSeriesMetadataProvenance(ctx, database.UpsertSeriesMetadataProvenanceParams{SeriesID: series, FieldName: field, Value: stored, Source: source.Source, SourceUrl: source.Metadata.SourceURL, ReviewID: sql.NullInt64{Int64: proposalID, Valid: true}})
+func RecordEnrichmentProvenance(ctx context.Context, q *database.Queries, series int64, origin FieldOrigin, field, stored string, source metadata.FieldEvidence) error {
+	_, err := q.UpsertSeriesMetadataProvenance(ctx, database.UpsertSeriesMetadataProvenanceParams{SeriesID: series, FieldName: field, Value: stored, Source: source.Source, SourceUrl: source.Metadata.SourceURL, ReviewID: origin.proposal(), OperationID: sql.NullString{String: origin.Operation, Valid: true}})
 	return err
 }
 
-// ForgetEnrichmentProvenance clears only the undone operation's latest origins.
-// Prior origins are unknown, not reconstructed from a proposal or stale diff.
-func ForgetEnrichmentProvenance(ctx context.Context, tx *sql.Tx, series, proposalID int64, fields []string) error {
+// ForgetEnrichmentProvenance clears only the latest origins origin.Operation wrote,
+// never another writer's. Records written before writers were recorded name no
+// operation; origin.Proposal claims those, so undo passes it only for receipts
+// confirmed by that proposal. Prior origins are unknown, not reconstructed.
+func ForgetEnrichmentProvenance(ctx context.Context, tx *sql.Tx, series int64, origin FieldOrigin, fields []string) error {
 	for _, field := range fields {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM series_metadata_provenance WHERE series_id=? AND review_id=? AND field_name=?`, series, proposalID, field); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM series_metadata_provenance WHERE series_id=? AND field_name=? AND (operation_id=? OR (operation_id IS NULL AND review_id=?))`, series, field, origin.Operation, origin.proposal()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// FieldRecord is the source record of one field's value, as RestoreFieldProvenance puts it back.
+type FieldRecord struct {
+	Value      string
+	Source     string
+	SourceURL  string
+	Confidence float64
+	Origin     FieldOrigin
+}
+
+// RestoreFieldProvenance puts back a field's earlier source record, when undoing a write that
+// replaced it brings its value back. A proposal deleted since is no longer named.
+func RestoreFieldProvenance(ctx context.Context, tx *sql.Tx, series int64, field string, record FieldRecord) error {
+	operation := sql.NullString{String: record.Origin.Operation, Valid: record.Origin.Operation != ""}
+	_, err := tx.ExecContext(ctx, `INSERT INTO series_metadata_provenance (series_id, field_name, value, source, source_url, confidence, review_id, operation_id)
+		VALUES (?, ?, ?, ?, ?, ?, (SELECT id FROM metadata_reviews WHERE id = ?), ?)
+		ON CONFLICT(series_id, field_name) DO UPDATE SET value = excluded.value, source = excluded.source, source_url = excluded.source_url,
+			confidence = excluded.confidence, review_id = excluded.review_id, operation_id = excluded.operation_id, updated_at = CURRENT_TIMESTAMP`,
+		series, field, record.Value, record.Source, record.SourceURL, record.Confidence, record.Origin.proposal(), operation)
+	return err
 }

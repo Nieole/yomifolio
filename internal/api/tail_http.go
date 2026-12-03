@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"net/http"
 	"yomifolio/internal/bookcontent"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
@@ -30,6 +29,7 @@ type CatalogueMaintenanceStore interface {
 	GetSeries(context.Context, int64) (database.Series, error)
 	UpdateSeriesFavorite(context.Context, database.UpdateSeriesFavoriteParams) error
 	ReplaceSeriesCustomFields(context.Context, int64, []database.SeriesCustomField) error
+	ListSeriesCustomFields(context.Context, int64) ([]database.SeriesCustomField, error)
 	RenameTag(context.Context, int64, string) error
 	MergeTags(context.Context, int64, int64) error
 	DeleteTag(context.Context, int64) error
@@ -39,10 +39,6 @@ type catalogMaintenanceHTTP struct {
 	engine                        *task.Engine
 	openPath                      func(string) error
 	invalidateDashboardStatsCache func(string)
-}
-
-func (c *catalogMaintenanceHTTP) guardLibraryRead(w http.ResponseWriter, id int64) (func(), bool) {
-	return guardLibraryRead(w, id, c.engine)
 }
 
 type coverHTTP struct {

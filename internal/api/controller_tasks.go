@@ -5,12 +5,12 @@ package api
 import (
 	"context"
 	"errors"
-	"log/slog"
+	"fmt"
+	"math"
 	"net/http"
-	"strconv"
 	"strings"
-	"yomifolio/internal/database"
 
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/task"
 )
 
@@ -52,26 +52,8 @@ type taskDispatchKey struct {
 // errTaskAlreadyRunning 是重试时"同类任务已在运行"的哨兵错误。
 var errTaskAlreadyRunning = errors.New("task already running")
 
-// writeTaskLaunchError 把启动入口的错误翻成 HTTP 响应：只有「同类任务已在运行」是 409。
-//
-// 启动入口今天只会返回这一个哨兵错误，但签名已经放开成 error，把任何错误都翻成 409 会让
-// 将来某个真正的内部错误伪装成「已在运行」，用户等一个永远不会出现的任务。
-// 判定口径与 retryTask 一致；conflict 与 failure 是两条分支各自的英文提示。
-func writeTaskLaunchError(w http.ResponseWriter, err error, conflict, failure string) {
-	if errors.Is(err, database.ErrLibraryProtected) {
-		writeRelocationProtected(w)
-		return
-	}
-	if errors.Is(err, errLibraryUnavailable) {
-		writeLibraryUnavailable(w)
-		return
-	}
-	if errors.Is(err, errTaskAlreadyRunning) {
-		jsonResponse(w, http.StatusConflict, map[string]string{"error": conflict})
-		return
-	}
-	jsonError(w, http.StatusInternalServerError, failure)
-}
+// errTaskNotRetryable 是这个（类型，变体）没有注册**重启函数**：没人发得起它的第二次。
+var errTaskNotRetryable = errors.New("task is not retryable")
 
 func runDomainIdentity(run RunSnapshot) task.Identity {
 	id := task.Identity{Type: task.Type(run.Type), Scope: task.Scope(run.Scope), Variant: task.Variant(run.Variant)}
@@ -81,214 +63,191 @@ func runDomainIdentity(run RunSnapshot) task.Identity {
 	return id
 }
 
-// taskFiltersFromQuery parses the shared run/task query filters.
-func taskFiltersFromQuery(r *http.Request) taskFilters {
+// taskFiltersFromQuery parses the shared run/task query filters: status a run status, scope a task
+// scope, scope_id and task_id positive IDs, limit 1 to maxListLimit (every match when left out).
+func taskFiltersFromQuery(r *http.Request) (taskFilters, error) {
 	query := r.URL.Query()
 	filters := taskFilters{
-		Status: strings.TrimSpace(query.Get("status")),
-		Scope:  strings.TrimSpace(query.Get("scope")),
-		Type:   strings.TrimSpace(query.Get("type")),
-		Query:  strings.ToLower(strings.TrimSpace(query.Get("q"))),
+		Type:  strings.TrimSpace(query.Get("type")),
+		Query: strings.ToLower(strings.TrimSpace(query.Get("q"))),
 	}
-	if raw := strings.TrimSpace(query.Get("scope_id")); raw != "" {
-		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil {
-			filters.ScopeID = &parsed
-		}
+	status, err := parseQueryChoice(r, "status", task.RunStatuses()...)
+	if err != nil {
+		return filters, err
 	}
-	if raw := strings.TrimSpace(query.Get("task_id")); raw != "" {
-		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
-			filters.TaskID = parsed
-		}
+	scope, err := parseQueryChoice(r, "scope", task.Scopes()...)
+	if err != nil {
+		return filters, err
 	}
-	if raw := query.Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			filters.Limit = parsed
-		}
+	filters.Status, filters.Scope = string(status), string(scope)
+	scopeID, err := parseQueryInt(r, "scope_id", int64(0), 1, math.MaxInt64)
+	if err != nil {
+		return filters, err
 	}
-	return filters
+	if scopeID > 0 {
+		filters.ScopeID = &scopeID
+	}
+	if filters.TaskID, err = parseQueryInt(r, "task_id", int64(0), 1, math.MaxInt64); err != nil {
+		return filters, err
+	}
+	filters.Limit, err = parseQueryInt(r, "limit", 0, 1, maxListLimit)
+	return filters, err
+}
+
+// mountRuns serves the task center: the run and task listings, controls on a run (by run id) and on
+// a task (by task id), and a run's events and samples. Retrying is a launch and answers 202; every
+// other control answers what it did with 200.
+//
+// 重试与禁用作用在**任务**上（前者再发起一次同一件事，后者关掉它的自动发起），一律按**任务 id**
+// 寻址（ADR 0007：**任务键**退出寻址）——禁用是身份上的长期属性，而外部库那两类的键带着会话 id，
+// 同一身份的两次运行键并不相同。暂停 / 恢复 / 取消作用在**运行**上，按运行 id 寻址——同一个任务
+// 此刻可以有两条仍会变化的运行（一条在跑、一条排队），按任务寻址答不出用户按的是哪一条。
+// 事件流与**采样**也按**运行**寻址，且**不进推送通道**：详情页打开时才来问这两条。
+func (c *runsHTTP) mountRuns(r chi.Router) {
+	refusals := runRefusals
+	jsonRoute(r, http.MethodGet, "/system/tasks", http.StatusOK, refusals, c.listTasks)
+	jsonRoute(r, http.MethodDelete, "/system/tasks", http.StatusOK, refusals, c.clearTasks)
+	jsonRoute(r, http.MethodGet, "/system/tasks/live", http.StatusOK, refusals, c.getTaskCenterLive)
+	jsonRoute(r, http.MethodGet, "/system/tasks/summary", http.StatusOK, refusals, c.listTaskSummaries)
+	jsonRoute(r, http.MethodPost, "/system/tasks/pause-all", http.StatusOK, refusals, c.pauseAllTasks)
+	jsonRoute(r, http.MethodPost, "/system/tasks/resume-all", http.StatusOK, refusals, c.resumeAllTasks)
+	jsonRoute(r, http.MethodPost, "/system/tasks/{taskID}/retry", http.StatusAccepted, refusals, c.retryTask)
+	jsonRoute(r, http.MethodPost, "/system/tasks/{taskID}/disable", http.StatusOK, refusals, c.disableTask)
+	jsonRoute(r, http.MethodPost, "/system/tasks/{taskID}/enable", http.StatusOK, refusals, c.enableTask)
+	jsonRoute(r, http.MethodPost, "/system/runs/{runID}/pause", http.StatusOK, refusals, c.pauseRun)
+	jsonRoute(r, http.MethodPost, "/system/runs/{runID}/resume", http.StatusOK, refusals, c.resumeRun)
+	jsonRoute(r, http.MethodPost, "/system/runs/{runID}/cancel", http.StatusOK, refusals, c.cancelRun)
+	jsonRoute(r, http.MethodGet, "/system/runs/{runID}/events", http.StatusOK, refusals, c.getRunEvents)
+	jsonRoute(r, http.MethodGet, "/system/runs/{runID}/samples", http.StatusOK, refusals, c.getRunSamples)
+}
+
+// RunsCleared is how many finished runs a clear removed.
+type RunsCleared struct {
+	Removed int64 `json:"removed"`
+}
+
+// RunsPaused is how many runs pause-all held at their pause gate; runs that cannot pause are skipped.
+type RunsPaused struct {
+	Paused int `json:"paused"`
+}
+
+// RunsResumed is how many runs resume-all let go.
+type RunsResumed struct {
+	Resumed int `json:"resumed"`
+}
+
+// TaskRetry names the task a retry launched again; the run it queued arrives on the push channel.
+type TaskRetry struct {
+	TaskID int64 `json:"task_id"`
+}
+
+// RunControl names the run a pause, resume or cancel acted on; its new state arrives on the push
+// channel.
+type RunControl struct {
+	RunID int64 `json:"run_id"`
 }
 
 // listTasks 取一页**运行**。任务中心展开某一行时带上 task_id，取回的就是那个任务的历次运行。
-func (c *runsHTTP) listTasks(w http.ResponseWriter, r *http.Request) {
-	items, err := c.taskEngine.listRunSnapshots(r.Context(), taskFiltersFromQuery(r))
+func (c *runsHTTP) listTasks(r *http.Request) ([]RunSnapshot, error) {
+	filters, err := taskFiltersFromQuery(r)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to list tasks")
-		return
+		return nil, err
 	}
-	jsonResponse(w, http.StatusOK, items)
+	return c.taskEngine.listRunSnapshots(r.Context(), filters)
 }
 
 // listTaskSummaries 取**任务清单**：一个任务一行，带它最近一次运行，不带历次运行。
-func (c *runsHTTP) listTaskSummaries(w http.ResponseWriter, r *http.Request) {
-	items, err := c.taskEngine.listTaskSummaries(r.Context(), taskFiltersFromQuery(r))
+func (c *runsHTTP) listTaskSummaries(r *http.Request) ([]TaskSummary, error) {
+	filters, err := taskFiltersFromQuery(r)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to list tasks")
-		return
+		return nil, err
 	}
-	jsonResponse(w, http.StatusOK, items)
+	return c.taskEngine.listTaskSummaries(r.Context(), filters)
 }
 
 // getTaskCenterLive 取**实况区**那一帧：仍会变化的运行与它们的汇总。它不看筛选参数，理由见 RunLive。
-func (c *runsHTTP) getTaskCenterLive(w http.ResponseWriter, r *http.Request) {
-	frame, err := c.taskEngine.live(r.Context())
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to load live runs")
-		return
-	}
-	jsonResponse(w, http.StatusOK, frame)
+func (c *runsHTTP) getTaskCenterLive(r *http.Request) (RunLive, error) {
+	return c.taskEngine.live(r.Context())
 }
 
-func (c *runsHTTP) clearTasks(w http.ResponseWriter, r *http.Request) {
-	// 关键词与条数由引擎自己丢掉（它们只用于列表展示，用来做删除条件会让「删了什么」不可预期）：
-	// 判据只留一处，别的调用方绕不过去。
-	removed, err := c.taskEngine.clear(r.Context(), taskFiltersFromQuery(r))
+// clearTasks 按筛选删掉已收尾的运行。关键词与条数由引擎自己丢掉（它们只用于列表展示，用来做删除
+// 条件会让「删了什么」不可预期）：判据只留一处，别的调用方绕不过去。
+func (c *runsHTTP) clearTasks(r *http.Request) (RunsCleared, error) {
+	filters, err := taskFiltersFromQuery(r)
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to clear tasks")
-		return
+		return RunsCleared{}, err
 	}
-
-	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"removed": removed,
-	})
+	removed, err := c.taskEngine.clear(r.Context(), filters)
+	return RunsCleared{Removed: removed}, err
 }
 
-func (c *runsHTTP) retryTask(w http.ResponseWriter, r *http.Request) {
+// retryTask 用这个任务最近一次跑完的运行的作用域与入参，再发起一次同一件事。
+//
+// 这里**不判一次「是不是已经在跑」**：准入只有一处，它的答案不是拒绝而是排队——
+// 重启函数回到同一个**身份**上，撞上活动运行就进**排队中**，撞上排队的就被**合并**进去。
+// 在这里补一道 409 等于让「什么叫已经在跑」重新有两个答案，而其中一个还会把这次重试丢掉。
+func (c *runsHTTP) retryTask(r *http.Request) (TaskRetry, error) {
 	taskID, err := parseID(r, "taskID")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid task ID")
-		return
+		return TaskRetry{}, err
 	}
-
+	// 「任务不存在」与「它一条跑完的运行都没有」是两条拒绝：后者此刻正跑着第一次，就明明白白列在
+	// 任务中心里，答「任务不存在」会把用户支去查一个并不存在的数据丢失。
 	run, err := c.taskEngine.snapshotForRetry(r.Context(), taskID)
 	if err != nil {
-		// 两条都是 404，但话不一样：一个任务此刻正跑着第一次、还没有可重放的东西，与它压根不存在
-		// 是两回事。前者就明明白白列在任务中心里，答「任务不存在」会把用户支去查一个并不存在的数据丢失。
-		if errors.Is(err, errNoRetryableRun) {
-			jsonError(w, http.StatusNotFound, "No finished run to retry")
-			return
-		}
-		if errors.Is(err, errTaskNotFound) {
-			jsonError(w, http.StatusNotFound, "Task not found")
-			return
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to load task")
-		return
+		return TaskRetry{}, err
 	}
-	// 这里**不再判一次「是不是已经在跑」**：准入只剩一处，而那一处如今的答案不是拒绝而是排队——
-	// 重启函数回到同一个**身份**上，撞上活动运行就进**排队中**，撞上排队的就被**合并**进去。
-	// 在这里补一道 409 等于让「什么叫已经在跑」重新有两个答案，而其中一个还会把这次重试丢掉。
-	if !run.Retryable {
-		jsonError(w, http.StatusConflict, "Task is not retryable")
-		return
-	}
-
 	relaunch, ok := c.taskEngine.relauncherFor(run.Type, run.Variant)
-	if !ok {
-		jsonError(w, http.StatusBadRequest, "Unsupported retry type")
-		return
+	if !run.Retryable || !ok {
+		return TaskRetry{}, errTaskNotRetryable
 	}
-
 	// 用本次重试请求自身的 Accept-Language 构造 ctx，供 relauncher（如 AI 分组）在无持久化
 	// locale 时恢复语言。**发起方是手动**：重试是用户按下的那一下，重启之后的续跑另有一条路。
 	if err := relaunch(requestContextWithLocale(r), run, task.TriggerManual); err != nil {
-		if errors.Is(err, database.ErrLibraryProtected) {
-			writeRelocationProtected(w)
-			return
-		}
-		if errors.Is(err, errTaskAlreadyRunning) {
-			jsonError(w, http.StatusConflict, "Task is already running")
-			return
-		}
-		// 区分错误语义：仅"已在运行"是 409，其它（缺少 scope、GetLibrary 失败等内部错误）返回 500。
-		slog.Error("Task retry failed", "task_id", taskID, "run_id", run.RunID, "task_type", run.Type, "error", err)
-		jsonError(w, http.StatusInternalServerError, "Failed to retry task")
-		return
+		return TaskRetry{}, fmt.Errorf("retry task %d from run %d (%s): %w", taskID, run.RunID, run.Type, err)
 	}
-
-	jsonResponse(w, http.StatusAccepted, map[string]string{"message": "Task retry queued"})
+	return TaskRetry{TaskID: taskID}, nil
 }
 
-// taskControlResponses 把任务引擎的控制哨兵错误映射为 HTTP 状态码与响应文案。
-// 引擎只判断「为什么不行」，传输层语义留在这里，两侧改动互不牵连。
-var taskControlResponses = map[error]struct {
-	status  int
-	message string
-}{
-	errTaskNotFound:          {http.StatusNotFound, "Task not found"},
-	errTaskNotRunning:        {http.StatusConflict, "Task is not running"},
-	errTaskNotPaused:         {http.StatusConflict, "Task is not paused"},
-	errTaskNotPausable:       {http.StatusConflict, "Task cannot be paused"},
-	errTaskNotCancelable:     {http.StatusConflict, "Task cannot be cancelled"},
-	errTaskGateUnavailable:   {http.StatusConflict, "Task pause gate is not available"},
-	errTaskCancelUnavailable: {http.StatusConflict, "Task cancellation is not available"},
-}
-
-func writeTaskControlError(w http.ResponseWriter, err error) {
-	if mapped, ok := taskControlResponses[err]; ok {
-		jsonError(w, mapped.status, mapped.message)
-		return
-	}
-	jsonError(w, http.StatusInternalServerError, "Task control failed")
-}
-
-// runControlHandler 生成暂停/恢复/取消三个端点：它们只在「调哪个引擎方法」和「成功文案」上不同。
+// runControl 是暂停 / 恢复 / 取消三条共用的形状：它们只在「调哪个引擎方法」上不同。
 //
-// 寻址用**运行 id** 而不是**任务键**：队列出现之后，同一个键此刻可以有两条仍会变化的运行
+// 寻址用**运行 id** 而不是**任务键**：同一个键此刻可以有两条仍会变化的运行
 // （一条在跑、一条排队），按键寻址就答不出用户按的是哪一张卡片上的按钮（见 taskEngine.pauseRun）。
-//
-// **重试加不进这个生成器，也加不进 setTaskAutoLaunch**——键退出寻址之后六个端点都按对象寻址了，
-// 看着只差一个参数名，实则不然：重试要先取回**终态**快照、从注册表里认出**重启函数**、再发起，
-// 并带自己那条「没有可重试的运行」的 404，这三步在两个生成器里都无处安放。真要合并，还得给
-// 暂停 / 恢复 / 取消三个引擎方法各补一个它们用不上的 ctx 形参。能合并的仍只有原来那两组。
-func (c *runsHTTP) runControlHandler(control func(int64) error, okMessage string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		runID, err := parseID(r, "runID")
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, "Invalid run ID")
-			return
-		}
-		if err := control(runID); err != nil {
-			writeTaskControlError(w, err)
-			return
-		}
-		jsonResponse(w, http.StatusAccepted, map[string]string{"message": okMessage})
+// 「这次运行还能不能接受这个动作」一律由领域裁决，拒绝的翻译在 runRefusals。
+func (c *runsHTTP) runControl(r *http.Request, control func(int64) error) (RunControl, error) {
+	runID, err := parseID(r, "runID")
+	if err != nil {
+		return RunControl{}, err
 	}
+	if err := control(runID); err != nil {
+		return RunControl{}, err
+	}
+	return RunControl{RunID: runID}, nil
 }
 
-func (c *runsHTTP) pauseRun(w http.ResponseWriter, r *http.Request) {
-	c.runControlHandler(c.taskEngine.pauseRun, "Run pause requested")(w, r)
+func (c *runsHTTP) pauseRun(r *http.Request) (RunControl, error) {
+	return c.runControl(r, c.taskEngine.pauseRun)
 }
 
-func (c *runsHTTP) resumeRun(w http.ResponseWriter, r *http.Request) {
-	c.runControlHandler(c.taskEngine.resumeRun, "Run resumed")(w, r)
+func (c *runsHTTP) resumeRun(r *http.Request) (RunControl, error) {
+	return c.runControl(r, c.taskEngine.resumeRun)
 }
 
-func (c *runsHTTP) cancelRun(w http.ResponseWriter, r *http.Request) {
-	c.runControlHandler(c.taskEngine.cancelRun, "Run cancellation requested")(w, r)
+func (c *runsHTTP) cancelRun(r *http.Request) (RunControl, error) {
+	return c.runControl(r, c.taskEngine.cancelRun)
 }
 
 // pauseAllTasks 与 resumeAllTasks 是任务中心顶部那对按钮：**全部暂停就是逐个按下暂停闸门**，
 // 不是第二套机制。它们按对象作用在**运行**上，因此不按**任务键**寻址，也没有 404 这条分支。
 //
-// 响应里回的是真正动到的条数：不可暂停的运行被跳过（界面上另有说明），
+// 答复里是真正动到的条数：不可暂停的运行被跳过（界面上另有说明），
 // 而「一条都没动到」与「按下了三条」对用户不是同一件事。
-func (c *runsHTTP) pauseAllTasks(w http.ResponseWriter, r *http.Request) {
-	c.bulkControlHandler(c.taskEngine.pauseAll, "paused", "Failed to pause runs")(w, r)
+func (c *runsHTTP) pauseAllTasks(r *http.Request) (RunsPaused, error) {
+	paused, err := c.taskEngine.pauseAll(r.Context())
+	return RunsPaused{Paused: paused}, err
 }
 
-func (c *runsHTTP) resumeAllTasks(w http.ResponseWriter, r *http.Request) {
-	c.bulkControlHandler(c.taskEngine.resumeAll, "resumed", "Failed to resume runs")(w, r)
-}
-
-// bulkControlHandler 生成全部暂停 / 全部恢复两个端点：它们只在「调哪个引擎方法」、
-// 计数字段名与失败文案上不同。
-func (c *runsHTTP) bulkControlHandler(control func(context.Context) (int, error), countField, failure string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		affected, err := control(r.Context())
-		if err != nil {
-			jsonError(w, http.StatusInternalServerError, failure)
-			return
-		}
-		jsonResponse(w, http.StatusAccepted, map[string]int{countField: affected})
-	}
+func (c *runsHTTP) resumeAllTasks(r *http.Request) (RunsResumed, error) {
+	resumed, err := c.taskEngine.resumeAll(r.Context())
+	return RunsResumed{Resumed: resumed}, err
 }

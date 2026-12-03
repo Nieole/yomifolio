@@ -8,9 +8,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -48,16 +46,8 @@ func TestReviewInboxSummaryCountsUnmatchedKOReaderProgress(t *testing.T) {
 				t.Fatalf("播种未匹配进度失败: %v", err)
 			}
 
-			rec := httptest.NewRecorder()
-			controller.organizationHTTP.getReviewInboxSummary(rec, httptest.NewRequest(http.MethodGet, "/api/reviews/inbox/summary", nil))
-			if rec.Code != http.StatusOK {
-				t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
-			}
-
-			var resp reviewInboxSummaryResponse
-			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-				t.Fatalf("解析响应失败: %v", err)
-			}
+			var resp ReviewInboxSummary
+			adminRoutesOf(t, controller).call(http.MethodGet, "/api/reviews/inbox/summary", http.StatusOK, &resp)
 			if resp.Counts.KOReaderUnmatched != tc.wantUnmatched {
 				t.Errorf("koreader_unmatched = %d, want %d —— 设置页与审核中心会显示互相矛盾的数字",
 					resp.Counts.KOReaderUnmatched, tc.wantUnmatched)

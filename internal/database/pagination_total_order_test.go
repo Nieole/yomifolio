@@ -75,7 +75,7 @@ var pagedOrderClauseBuilders = map[string]func() []string{
 	},
 }
 
-var seriesSortFieldsForOrderGuard = []string{"name", "rating", "books", "volumes", "pages", "read", "created", "updated", "favorite", ""}
+var seriesSortFieldsForOrderGuard = append(SeriesSortFields(), "")
 
 var (
 	pagedLimitOffsetPattern = regexp.MustCompile(`(?i)LIMIT\s+\?\s+OFFSET\s+\?`)
@@ -166,7 +166,7 @@ func TestSmartCollectionPagingSurvivesFullTies(t *testing.T) {
 		}
 	}
 
-	for _, field := range []string{"name", "rating", "books", "favorite"} {
+	for _, field := range []SeriesSortField{SortByName, SortByRating, SortByBooks, SortByFavorite} {
 		for _, dir := range []string{"asc", "desc"} {
 			filter := SmartCollectionFilter{LibraryID: lib.ID, SortByField: field, SortDir: dir}
 

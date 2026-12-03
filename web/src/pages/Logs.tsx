@@ -1,22 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Info, RefreshCw, Search, Terminal } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
-import { apiClient, getApiErrorMessage } from '../api/client';
-
-interface LogEntry {
-  time: string;
-  level: string;
-  msg: string;
-  raw: string;
-}
-
-interface LogsResponse {
-  items: LogEntry[];
-  summary: {
-    total: number;
-    by_level: Record<string, number>;
-  };
-}
+import { getApiErrorMessage, localeHeaders, query as queryString, throwIfNotOk } from '../api/http';
+import { useLatestRequest } from '../hooks/useLatestRequest';
+import { isImeComposing } from '../utils/keyboard';
+import { copyFailureKey } from '../utils/clipboard';
+import type { LogEntry, LogsResponse, SystemPerformanceResponse } from '../api/generated';
 
 function logLevelBadgeClass(level: string) {
   switch (level) {
@@ -29,16 +18,6 @@ function logLevelBadgeClass(level: string) {
     default:
       return 'border-blue-500/30 bg-blue-500/10 text-blue-500';
   }
-}
-
-interface LogsPerformanceSummary {
-  average_ms: number;
-  p95_ms: number;
-  page_image_requests: number;
-  page_image_cache_hits: number;
-  page_image_io_wait_ms: number;
-  page_image_archive_opens: number;
-  total_bytes: number;
 }
 
 interface LogsProps {
@@ -62,41 +41,42 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   const [appliedQuery, setAppliedQuery] = useState('');
   // 提交同一份关键词时也要重取一次，靠它把 effect 推一下。
   const [reloadToken, setReloadToken] = useState(0);
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const [performance, setPerformance] = useState<LogsPerformanceSummary | null>(null);
-  const requestIDRef = useRef(0);
+  // 复制原文的结果只挂在被点的那一行按钮上，过一会儿撤掉。
+  const [copyFeedback, setCopyFeedback] = useState<{ index: number; copied: boolean } | null>(null);
+  const copyFeedbackTimerRef = useRef<number | undefined>(undefined);
+  const [performance, setPerformance] = useState<SystemPerformanceResponse | null>(null);
+  // 慢网下先发的响应后到，不能盖掉按新条件取回的那一份。
+  const request = useLatestRequest();
 
-  const fetchData = useCallback(async () => {
-    // 世代号对不上就整份丢弃：慢网下先发的响应后到，不能盖掉按新条件取回的那一份。
-    const requestID = requestIDRef.current + 1;
-    requestIDRef.current = requestID;
+  const fetchData = useCallback(() => {
     setLoading(true);
     setError(null);
-    try {
-      const params = new URLSearchParams({ limit: '300', level: filterLevel });
-      if (appliedQuery) params.set('q', appliedQuery);
-      if (runID) params.set('run_id', runID);
-      // 走 apiClient 而非裸 fetch：后者绕过 401 全局登出与 locale 头。
-      const [logsResp, perfResp] = await Promise.all([
-        apiClient.get<LogsResponse>(`/api/system/logs?${params.toString()}`),
-        apiClient.get('/api/system/performance').catch(() => null),
+    return request.run((signal) => {
+      const init = { headers: localeHeaders(), signal };
+      // 性能摘要是附带的：它失败不影响日志本身，只是不显示。
+      return Promise.all([
+        fetch(`/api/system/logs${queryString({ limit: 300, level: filterLevel, q: appliedQuery || undefined, run_id: runID || undefined })}`, init)
+          .then(async (res) => {
+            await throwIfNotOk(res);
+            return (await res.json()) as LogsResponse;
+          }),
+        fetch('/api/system/performance', init)
+          .then(async (res) => {
+            await throwIfNotOk(res);
+            return (await res.json()) as SystemPerformanceResponse;
+          })
+          .catch(() => null),
       ]);
-      if (requestID !== requestIDRef.current) return;
-
-      const logsData = logsResp.data;
-      setLogs(logsData.items || []);
-      setSummary(logsData.summary || { total: 0, by_level: { DEBUG: 0, ERROR: 0, WARN: 0, INFO: 0 } });
-
-      if (perfResp) {
-        setPerformance(perfResp.data);
-      }
-    } catch (err) {
-      if (requestID !== requestIDRef.current) return;
-      setError(getApiErrorMessage(err, t('logs.error.unknown')));
-    } finally {
-      if (requestID === requestIDRef.current) setLoading(false);
-    }
-  }, [appliedQuery, filterLevel, runID, t]);
+    }, {
+      onSuccess: ([logsData, perfData]) => {
+        setLogs(logsData.items);
+        setSummary(logsData.summary);
+        if (perfData) setPerformance(perfData);
+      },
+      onError: (err) => setError(getApiErrorMessage(err, t('logs.error.unknown'))),
+      onSettled: () => setLoading(false),
+    });
+  }, [request, appliedQuery, filterLevel, runID, t]);
 
   // 回车与刷新按钮都走这里：把输入框里的关键词提交为生效条件，并重取一次。
   const applyQuery = useCallback(() => {
@@ -105,17 +85,21 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   }, [query]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData, reloadToken]);
 
   const copyRawLog = async (raw: string, index: number) => {
+    let copied = true;
     try {
       await navigator.clipboard.writeText(raw);
-      setCopiedIndex(index);
-      window.setTimeout(() => setCopiedIndex(null), 1500);
     } catch (err) {
       console.error('copy failed', err);
+      copied = false;
     }
+    // 连点时重新计时，否则上一次的定时器会提前撤掉这一次的反馈。
+    window.clearTimeout(copyFeedbackTimerRef.current);
+    setCopyFeedback({ index, copied });
+    copyFeedbackTimerRef.current = window.setTimeout(() => setCopyFeedback(null), 1500);
   };
 
   return (
@@ -133,7 +117,7 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && applyQuery()}
+              onKeyDown={(e) => !isImeComposing(e) && e.key === 'Enter' && applyQuery()}
               placeholder={t('logs.searchPlaceholder')}
               className="w-full sm:w-64 rounded-lg border border-gray-700 bg-gray-900 pl-10 pr-4 py-2 text-sm text-white focus:outline-hidden focus:ring-2 focus:ring-komgaPrimary/40"
             />
@@ -218,7 +202,8 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
                         className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-gray-500 hover:bg-gray-800 hover:text-white"
                       >
                         <Copy className="w-3 h-3" />
-                        {copiedIndex === index ? t('logs.copied') : t('logs.copyRaw')}
+                        {copyFeedback?.index !== index ? t('logs.copyRaw')
+                          : copyFeedback.copied ? t('logs.copied') : t(copyFailureKey('logs.copyFailed'))}
                       </button>
                     </div>
                     <p className="mt-2 whitespace-pre-wrap wrap-break-word text-white">{log.msg || log.raw}</p>

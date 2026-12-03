@@ -3,7 +3,6 @@ package bootstrap_test
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"yomifolio/internal/api"
 	"yomifolio/internal/bootstrap"
 	"yomifolio/internal/database"
 
@@ -53,7 +53,7 @@ func TestBoundReaderPositionRatingAndProtocolConsumers(t *testing.T) {
 	var session struct {
 		CSRF string `json:"csrf_token"`
 	}
-	if setup.Code != 200 || json.Unmarshal(setup.Body.Bytes(), &session) != nil || session.CSRF == "" {
+	if setup.Code != 201 || json.Unmarshal(setup.Body.Bytes(), &session) != nil || session.CSRF == "" {
 		t.Fatalf("setup=%d %s", setup.Code, setup.Body.String())
 	}
 	cookie := setup.Result().Cookies()[0]
@@ -77,11 +77,8 @@ func TestBoundReaderPositionRatingAndProtocolConsumers(t *testing.T) {
 	request("GET", "/api/stats/dashboard", "", false)
 	request("POST", fmt.Sprintf("/api/mihon/v1/books/%d/progress", book.ID), `{"page":10}`, true)
 	rec := request("GET", fmt.Sprintf("/api/book-info/%d", book.ID), "", false)
-	var view struct {
-		LastReadPage sql.NullInt64 `json:"last_read_page"`
-		IsRead       bool          `json:"is_read"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil || view.LastReadPage.Int64 != 10 || view.IsRead {
+	var view api.BookView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil || view.LastReadPage == nil || *view.LastReadPage != 10 || view.IsRead {
 		t.Fatalf("book=%s err=%v", rec.Body.String(), err)
 	}
 	rec = request("GET", "/api/stats/dashboard", "", false)
@@ -100,7 +97,6 @@ func TestBoundReaderPositionRatingAndProtocolConsumers(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"exists":false`) {
 		t.Fatal(rec.Body.String())
 	}
-	request("GET", fmt.Sprintf("/api/books/%d", series.ID), "", false)
 	request("GET", "/api/books/duplicates", "", false)
 	rec = request("GET", fmt.Sprintf("/opds/v1.2/series/%d", series.ID), "", true)
 	if !strings.Contains(rec.Body.String(), "/opds/v1.2/books/") {

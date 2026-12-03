@@ -65,7 +65,7 @@ func newCoverService(t *testing.T, background func(func()), slots func() int) (*
 	manager := config.NewManager(&cfg)
 	scan := scanner.NewScanner(store, manager)
 	engine := task.New(task.Config{Store: taskstore.New(store.(*database.SqlStore).DB()), RunBackground: background, Slots: slots, DecorateRunContext: application.DecorateRunContext})
-	effects := scanning.Effects{PurgeReadingPaths: func() {}, InvalidateStats: func(string) {}, WarmStats: func(string) {}, Backfill: func(context.Context, string) {}, Publish: func(string) {}}
+	effects := scanning.Effects{PurgeReadingPaths: func() {}, InvalidateStats: func(string) {}, WarmStats: func(string) {}, Backfill: func(context.Context, string) {}, Publish: func(application.Refresh) {}}
 	service := scanning.New(application.NewRuns(engine, nil), store, scan, manager.Snapshot, effects)
 	scan.SetCoverRunLauncher(service.DispatchCoverBatch)
 	scan.SetBatchCallback(service.BatchEvent)
@@ -287,7 +287,7 @@ func TestCoverPauseCancellationAndRestartBackfill(t *testing.T) {
 	// Fresh orchestration and engine have no surviving in-memory batch.
 	restartedScan := scanner.NewScanner(store, manager)
 	restartedEngine := task.New(task.Config{Store: taskstore.New(store.(*database.SqlStore).DB()), RunBackground: func(fn func()) { fn() }, DecorateRunContext: application.DecorateRunContext})
-	restarted := scanning.New(application.NewRuns(restartedEngine, nil), store, restartedScan, manager.Snapshot, scanning.Effects{Publish: func(string) {}})
+	restarted := scanning.New(application.NewRuns(restartedEngine, nil), store, restartedScan, manager.Snapshot, scanning.Effects{Publish: func(application.Refresh) {}})
 	launched, err := restarted.BackfillCovers(lib.ID, task.TriggerResumed)
 	if err != nil {
 		t.Fatal(err)
@@ -433,7 +433,9 @@ func TestCoverRestartReplaysBackfillIndependentlyOfTrigger(t *testing.T) {
 		t.Run(string(trigger), func(t *testing.T) {
 			service, store, lib, scan, engine, _ := newCoverService(t, func(fn func()) { fn() }, nil)
 			coverArchive(t, lib, "missing.cbz")
-			scan.SetCoverRunLauncher(nil)
+			// Take the scan's batch and never drain it: with no launcher at all the scanner drains
+			// the batch itself in the background, and that cover would race the backfill=false check.
+			scan.SetCoverRunLauncher(func(context.Context, *scanner.CoverBatch) {})
 			if err := scan.ScanLibrary(context.Background(), lib.ID, lib.Path, true, nil); err != nil {
 				t.Fatal(err)
 			}

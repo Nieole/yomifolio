@@ -7,10 +7,13 @@
  */
 
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { createElement, type PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiClient } from '../../../api/client';
-import type { Series } from '../types';
+import { fetchStub, hang, type FetchStub } from '../../../test/fetchStub';
+import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
+import type { SeriesListItem } from '../../../api/generated';
+import { seriesListItem, seriesPage } from '../../../test/fixtures';
 import { EMPTY_ADVANCED_FILTERS } from './libraryFilterParams';
 import { useLibrarySeries } from './useLibrarySeries';
 
@@ -18,33 +21,31 @@ const PAGE_SIZE = 3;
 const BOOKS_PER_SERIES = 5;
 
 // 假后端持有的整库数据：批量操作直接改这里，模拟「服务端已经写好、只等前端来取」。
-let serverSeries: Series[] = [];
+let serverSeries: SeriesListItem[] = [];
 // 假后端每页给哪几条；默认按 limit 等分，去重用例改成相邻两屏重叠。
-let pageItemsFor: (page: number, limit: number) => Series[];
+let pageItemsFor: (page: number, limit: number) => SeriesListItem[];
 const requests: string[] = [];
+let stub: FetchStub;
 
-function seriesOf(id: number, readCount = 0): Series {
-  return {
-    id,
-    name: `系列${id}`,
+function seriesOf(id: number, readPages = 0): SeriesListItem {
+  return seriesListItem(id, {
     volume_count: BOOKS_PER_SERIES,
-    actual_book_count: BOOKS_PER_SERIES,
-    read_count: readCount,
-    total_pages: { Float64: BOOKS_PER_SERIES, Valid: true },
-    is_favorite: false,
-  };
+    book_count: BOOKS_PER_SERIES,
+    read_pages: readPages,
+    total_pages: BOOKS_PER_SERIES,
+  });
 }
 
-/** 服务端侧的批量标记已读：整本读完即 read_count 追平 actual_book_count。 */
+/** 服务端侧的批量标记已读：每本一页，整本读完即 read_pages 追平总页数。 */
 function markReadOnServer(ids: number[]) {
-  serverSeries = serverSeries.map((s) => (ids.includes(s.id) ? { ...s, read_count: BOOKS_PER_SERIES } : s));
+  serverSeries = serverSeries.map((s) => (ids.includes(s.id) ? { ...s, read_pages: BOOKS_PER_SERIES } : s));
 }
 
-function readCountOf(list: Series[], id: number) {
-  return list.find((s) => s.id === id)?.read_count;
+function readCountOf(list: SeriesListItem[], id: number) {
+  return list.find((s) => s.id === id)?.read_pages;
 }
 
-const idsOf = (list: Series[]) => list.map((s) => s.id);
+const idsOf = (list: SeriesListItem[]) => list.map((s) => s.id);
 const pagesRequested = () => requests.map((q) => new URLSearchParams(q).get('page'));
 
 /**
@@ -52,54 +53,69 @@ const pagesRequested = () => requests.map((q) => new URLSearchParams(q).get('pag
  * （后端不做 COUNT）；游标 cur-N 表示「第 N 页的起点」，与真实游标链一致。
  */
 function mockSeriesSearch() {
-  vi.spyOn(apiClient, 'get').mockImplementation((async (url: string) => {
-    const query = url.replace('/api/series/search?', '');
-    requests.push(query);
-    const params = new URLSearchParams(query);
-    const limit = Number(params.get('limit') || PAGE_SIZE);
-    const cursor = params.get('cursor');
-    const page = cursor ? Number(cursor.replace('cur-', '')) : Number(params.get('page') || '1');
-    return {
-      data: {
-        items: pageItemsFor(page, limit).map((s) => ({ ...s })),
-        total: cursor ? 0 : serverSeries.length,
-        next_cursor: `cur-${page + 1}`,
-      },
-    };
-  }) as never);
+  stub.on('GET', '/api/series/search', (req) => {
+    requests.push(req.url.search.slice(1));
+    const limit = Number(req.query.get('limit') || PAGE_SIZE);
+    const cursor = req.query.get('cursor');
+    const page = cursor ? Number(cursor.replace('cur-', '')) : Number(req.query.get('page') || '1');
+    return seriesPage(pageItemsFor(page, limit).map((s) => ({ ...s })), {
+      total: cursor ? 0 : serverSeries.length,
+      page,
+      limit,
+      next_cursor: `cur-${page + 1}`,
+      has_more: true,
+    });
+  });
 }
 
 interface HarnessProps {
   libId: string;
   page: number;
   appendMode: boolean;
-  refreshTrigger?: number;
+}
+
+function seriesParams({ libId, page, appendMode }: HarnessProps) {
+  return {
+    libId,
+    page,
+    pageSize: PAGE_SIZE,
+    activeTag: null,
+    activeAuthor: null,
+    activeStatus: null,
+    activeLetter: null,
+    advanced: EMPTY_ADVANCED_FILTERS,
+    // name 支持游标分页，无限滚动的翻页会带上 cursor——正是前几屏难以重取的那条链路。
+    sortByField: 'name',
+    sortDir: 'asc',
+    enabled: true,
+    appendMode,
+  };
 }
 
 function renderSeries(props: HarnessProps) {
   return renderHook(
-    ({ libId, page, appendMode, refreshTrigger = 0 }: HarnessProps) =>
-      useLibrarySeries({
-        libId,
-        page,
-        pageSize: PAGE_SIZE,
-        activeTag: null,
-        activeAuthor: null,
-        activeStatus: null,
-        activeLetter: null,
-        advanced: EMPTY_ADVANCED_FILTERS,
-        // name 支持游标分页，无限滚动的翻页会带上 cursor——正是前几屏难以重取的那条链路。
-        sortByField: 'name',
-        sortDir: 'asc',
-        refreshTrigger,
-        enabled: true,
-        appendMode,
-      }),
+    (current: HarnessProps) => useLibrarySeries(seriesParams(current)),
     { initialProps: props },
   );
 }
 
-// 推进请求 promise 与在途去重表的 100ms 清理窗口，直到列表静止。
+class QuietEventSource {
+  static CLOSED = 2;
+  readyState = 0;
+  close() {}
+}
+
+// renderSharedSeries 在应用会话里渲染列表，连同会话的失效入口：扫描等共享刷新经它推进水位。
+function renderSharedSeries(props: HarnessProps) {
+  vi.stubGlobal('EventSource', QuietEventSource);
+  const wrapper = ({ children }: PropsWithChildren) => createElement(ApplicationSessionProvider, { identity: '1:admin', isAdmin: true }, children);
+  return renderHook(
+    (current: HarnessProps) => ({ list: useLibrarySeries(seriesParams(current)), invalidate: useLibraryInvalidation() }),
+    { initialProps: props, wrapper },
+  );
+}
+
+// 推进请求与响应体的读取，直到列表静止。
 async function settle() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(200);
@@ -111,10 +127,12 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
   vi.useFakeTimers();
+  stub = fetchStub();
   requests.length = 0;
   serverSeries = Array.from({ length: 9 }, (_, i) => seriesOf(i + 1));
   pageItemsFor = (page, limit) => serverSeries.slice((page - 1) * limit, page * limit);
@@ -195,15 +213,116 @@ describe('资料库列表刷新范围', () => {
 });
 
 it('shared scan refresh updates every loaded page without resetting its cursor chain', async () => {
-  const view = renderSeries({ libId: 'shared-refresh', page: 1, appendMode: true });
+  const view = renderSharedSeries({ libId: 'shared-refresh', page: 1, appendMode: true });
   await settle();
   view.rerender({ libId: 'shared-refresh', page: 2, appendMode: true });
   await settle();
   markReadOnServer([1, 4]);
-  view.rerender({ libId: 'shared-refresh', page: 2, appendMode: true, refreshTrigger: 1 });
+  act(() => view.result.current.invalidate({ libraryId: 'shared-refresh' }));
   await settle();
-  expect(readCountOf(view.result.current.allSeries, 1)).toBe(BOOKS_PER_SERIES);
-  expect(readCountOf(view.result.current.allSeries, 4)).toBe(BOOKS_PER_SERIES);
-  expect(idsOf(view.result.current.allSeries)).toEqual([1, 2, 3, 4, 5, 6]);
-  expect(view.result.current.pageCursorMap[3]).toBe('cur-3');
+  expect(readCountOf(view.result.current.list.allSeries, 1)).toBe(BOOKS_PER_SERIES);
+  expect(readCountOf(view.result.current.list.allSeries, 4)).toBe(BOOKS_PER_SERIES);
+  expect(idsOf(view.result.current.list.allSeries)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(view.result.current.list.pageCursorMap[3]).toBe('cur-3');
+});
+
+it('another library refreshing leaves this list alone', async () => {
+  const view = renderSharedSeries({ libId: 'quiet-library', page: 1, appendMode: false });
+  await settle();
+  requests.length = 0;
+  act(() => view.result.current.invalidate({ libraryId: 'other-library' }));
+  await settle();
+  expect(requests).toEqual([]);
+});
+
+describe('资料库列表按识别状态筛选', () => {
+  it('把识别状态与其它条件一起带进查询', async () => {
+    serverSeries = [seriesOf(1)];
+    renderHook(() =>
+      useLibrarySeries({
+        libId: '1',
+        page: 1,
+        pageSize: PAGE_SIZE,
+        activeTag: null,
+        activeAuthor: null,
+        activeStatus: 'ongoing',
+        activeIdentification: 'not_found',
+        activeLetter: null,
+        advanced: EMPTY_ADVANCED_FILTERS,
+        sortByField: 'name',
+        sortDir: 'asc',
+        enabled: true,
+      }),
+    );
+    await settle();
+
+    const query = new URLSearchParams(requests[0]);
+    expect(query.get('identification')).toBe('not_found');
+    expect(query.get('status')).toBe('ongoing');
+  });
+});
+
+describe('资料库系列搜索去重', () => {
+  it('两个同时发起的相同搜索只发一次请求，两边拿到同一份数据', async () => {
+    const params = {
+      libId: 'dedup',
+      page: 1,
+      pageSize: PAGE_SIZE,
+      activeTag: null,
+      activeAuthor: null,
+      activeStatus: null,
+      activeLetter: null,
+      advanced: EMPTY_ADVANCED_FILTERS,
+      sortByField: 'name',
+      sortDir: 'asc',
+      enabled: true,
+    };
+    const view = renderHook(() => ({ first: useLibrarySeries(params), second: useLibrarySeries(params) }));
+    await settle();
+
+    expect(stub.requests('GET', '/api/series/search')).toHaveLength(1);
+    expect(idsOf(view.result.current.first.allSeries)).toEqual([1, 2, 3]);
+    // Response 的 body 只能读一次：共享的若是 Response，后到的那一边读不出数据、报成失败。
+    expect(idsOf(view.result.current.second.allSeries)).toEqual([1, 2, 3]);
+    expect(view.result.current.second.error).toBeNull();
+  });
+});
+
+describe('资料库系列搜索中止', () => {
+  const searchesOf = (libraryId: string) => stub.requests('GET', '/api/series/search').filter((req) => req.query.get('libraryId') === libraryId);
+
+  it('换了查询条件，旧查询的请求随之中止', async () => {
+    stub.on('GET', '/api/series/search', (req) => (req.query.get('libraryId') === 'slow' ? hang()(req) : seriesPage([seriesOf(1)])));
+    const view = renderSeries({ libId: 'slow', page: 1, appendMode: false });
+    await settle();
+
+    view.rerender({ libId: 'fast', page: 1, appendMode: false });
+    await settle();
+
+    expect(searchesOf('slow')[0].signal?.aborted).toBe(true);
+    expect(idsOf(view.result.current.allSeries)).toEqual([1]);
+  });
+
+  it('同一搜索还有别的等待方时，一方换走不中止共用的请求', async () => {
+    const gate = Promise.withResolvers<unknown>();
+    stub.on('GET', '/api/series/search', (req) => (req.query.get('libraryId') === 'shared' ? gate.promise : seriesPage([])));
+    const view = renderHook(
+      ({ firstLib }: { firstLib: string }) => ({
+        first: useLibrarySeries(seriesParams({ libId: firstLib, page: 1, appendMode: false })),
+        second: useLibrarySeries(seriesParams({ libId: 'shared', page: 1, appendMode: false })),
+      }),
+      { initialProps: { firstLib: 'shared' } },
+    );
+    await settle();
+    expect(searchesOf('shared')).toHaveLength(1);
+
+    view.rerender({ firstLib: 'elsewhere' });
+    await settle();
+    expect(searchesOf('shared')[0].signal?.aborted).toBe(false);
+
+    gate.resolve(seriesPage([seriesOf(5)]));
+    await settle();
+    expect(idsOf(view.result.current.second.allSeries)).toEqual([5]);
+    expect(view.result.current.second.error).toBeNull();
+  });
 });

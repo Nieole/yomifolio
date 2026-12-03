@@ -59,14 +59,24 @@ var healthIssueDefinitions = []healthDef{
 	{Type: "unmatched_koreader", Severity: "info"},
 }
 
+// MaxHealthIssues is how many issues of each type a health report lists at most.
+const MaxHealthIssues = 200
+
+// HealthIssueTypes are the kinds of issue a health report checks for.
+func HealthIssueTypes() []string {
+	types := make([]string, len(healthIssueDefinitions))
+	for i, def := range healthIssueDefinitions {
+		types[i] = def.Type
+	}
+	return types
+}
+
 func (s *SqlStore) GetHealthReport(ctx context.Context, filters HealthIssueFilters) (HealthReport, error) {
 	limit := filters.Limit
 	if limit <= 0 {
 		limit = 50
 	}
-	if limit > 200 {
-		limit = 200
-	}
+	limit = min(limit, MaxHealthIssues)
 
 	report := HealthReport{
 		Summary: make([]HealthIssueSummary, 0, len(healthIssueDefinitions)),

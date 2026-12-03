@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"testing"
 
@@ -11,19 +10,14 @@ import (
 )
 
 func TestCollectionAddMissingSeriesReturnsNotFoundAndKeepsBatchAtomic(t *testing.T) {
-	c, store, _, root := newTestController(t)
-	_, _, book := seedBookFixture(t, store, root, "Lib", "Series", "01.cbz", 20)
-	collections := organize.NewCollections(store)
+	c, admin, root := collectionRoutes(t)
+	_, _, book := seedBookFixture(t, c.store, root, "Lib", "Series", "01.cbz", 20)
+	collections := organize.NewCollections(c.store)
 	id, err := collections.Create(context.Background(), "Picks", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := requestWithRouteParam(http.MethodPost, "/", []byte(`{"series_ids":[`+strconv.FormatInt(book.SeriesID, 10)+`,999999]}`), "collectionId", strconv.FormatInt(id, 10))
-	rec := httptest.NewRecorder()
-	c.organizationHTTP.addSeriesToCollection(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("missing series status=%d body=%s", rec.Code, rec.Body.String())
-	}
+	admin.refused(http.MethodPost, collectionPath(id, "/series"), map[string]any{"series_ids": []int64{book.SeriesID, 999999}}, http.StatusNotFound, "series_not_found")
 	members, err := collections.Members(context.Background(), id)
 	if err != nil || len(members) != 0 {
 		t.Fatalf("partial batch=%+v err=%v", members, err)
@@ -31,23 +25,31 @@ func TestCollectionAddMissingSeriesReturnsNotFoundAndKeepsBatchAtomic(t *testing
 }
 
 func TestSnapshotMissingMemberReturnsNotFoundAndRollsBackCollection(t *testing.T) {
-	c, store, _, root := newTestController(t)
-	_, _, book := seedBookFixture(t, store, root, "Lib", "Series", "01.cbz", 20)
-	filter, err := organize.NewSmartCollections(store).Save(context.Background(), book.LibraryID, organize.SaveSmartFilter{Name: "Shelf"})
+	c, admin, root := collectionRoutes(t)
+	_, _, book := seedBookFixture(t, c.store, root, "Lib", "Series", "01.cbz", 20)
+	filter, err := organize.NewSmartCollections(c.store).Save(context.Background(), book.LibraryID, organize.SaveSmartFilter{Name: "Shelf"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TRIGGER remove_snapshot_member AFTER INSERT ON collections BEGIN DELETE FROM series;END`); err != nil {
+	if _, err := c.store.DB().Exec(`CREATE TRIGGER remove_snapshot_member AFTER INSERT ON collections BEGIN DELETE FROM series;END`); err != nil {
 		t.Fatal(err)
 	}
-	req := requestWithRouteParam(http.MethodPost, "/", []byte(`{"name":"Snapshot"}`), "filterId", strconv.FormatInt(filter.ID, 10))
-	rec := httptest.NewRecorder()
-	c.organizationHTTP.snapshotSmartCollection(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("missing snapshot member status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	list, err := organize.NewCollections(store).List(context.Background())
+	admin.refused(http.MethodPost, "/api/collection-views/smart/"+strconv.FormatInt(filter.ID, 10)+"/snapshot", map[string]any{"name": "Snapshot"}, http.StatusNotFound, "series_not_found")
+	list, err := organize.NewCollections(c.store).List(context.Background())
 	if err != nil || len(list) != 0 {
 		t.Fatalf("partial snapshot=%+v err=%v", list, err)
 	}
+}
+
+func TestSnapshotWhoseCollectionVanishesReturnsNotFound(t *testing.T) {
+	c, admin, root := collectionRoutes(t)
+	_, _, book := seedBookFixture(t, c.store, root, "Lib", "Series", "01.cbz", 20)
+	filter, err := organize.NewSmartCollections(c.store).Save(context.Background(), book.LibraryID, organize.SaveSmartFilter{Name: "Shelf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.store.DB().Exec(`CREATE TRIGGER remove_snapshot_owner AFTER INSERT ON collections BEGIN DELETE FROM collections;END`); err != nil {
+		t.Fatal(err)
+	}
+	admin.refused(http.MethodPost, "/api/collection-views/smart/"+strconv.FormatInt(filter.ID, 10)+"/snapshot", map[string]any{"name": "Snapshot"}, http.StatusNotFound, "collection_not_found")
 }

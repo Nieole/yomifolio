@@ -398,7 +398,6 @@ func init() {
 	rememberTaskKey("rebuild_file_identities", systemTask("rebuild_file_identities", variantSole))
 	rememberTaskKey("reconcile_koreader_progress", systemTask("reconcile_koreader_progress", variantSole))
 	rememberTaskKey("refresh_koreader_matching", systemTask("refresh_koreader_matching", variantSole))
-	rememberTaskKey("scrape_all_series", systemTask("scrape", variantScrapeAllLibraries))
 	rememberTaskKey(cleanupRunHistoryTaskKey, systemTask(cleanupRunHistoryTaskKey, variantSole))
 	// 哈希重建两个**变体**共用一个类型，各有自己的键：前台重建与低优先级回填是两个身份。
 	rememberTaskKey(rebuildBookHashesTaskKey, systemTask("rebuild_book_hashes", variantHashRebuildForeground))
@@ -510,17 +509,13 @@ func cancelByKey(e *taskEngine, key string) error {
 	return controlByKey(e, key, e.cancelRun)
 }
 
-// runControlRequest 向暂停 / 恢复 / 取消三个端点之一发一次请求，寻址用这个**任务键**最近那次
-// 运行的 id——端点按运行 id 寻址（见 Controller.families.runs.pauseRun），而用例手里往往只有键。
-func runControlRequest(t testing.TB, c *apiFixture, handler http.HandlerFunc, key string) *httptest.ResponseRecorder {
+// runControlRequest 经路由表向暂停 / 恢复 / 取消（action）之一发一次请求，寻址用这个**任务键**
+// 最近那次运行的 id——端点按运行 id 寻址（见 runsHTTP.mountRuns），而用例手里往往只有键。
+func runControlRequest(t *testing.T, c *apiFixture, action, key string) *httptest.ResponseRecorder {
 	t.Helper()
 	run, err := latestRunForKey(context.Background(), c.taskEngine, key)
 	if err != nil {
 		t.Fatalf("任务键 %q 取不到运行: %v", key, err)
 	}
-	runID := strconv.FormatInt(run.ID, 10)
-	req := requestWithRouteParam(http.MethodPost, "/api/system/runs/"+runID+"/control", nil, "runID", runID)
-	rec := httptest.NewRecorder()
-	handler(rec, req)
-	return rec
+	return adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(run.ID, 10)+"/"+action)
 }

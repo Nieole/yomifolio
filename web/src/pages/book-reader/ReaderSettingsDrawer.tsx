@@ -3,7 +3,8 @@ import { BookmarkPanel } from './BookmarkPanel';
 import { OfflineReadingPanel } from './OfflineReadingPanel';
 import type { OfflineBookStatus } from '../../features/offline/offlineReader';
 import { isResamplingFilter } from './readerImageSizing';
-import type { ImageFilter, ReaderImageFormat, ReaderTheme, ReadDirection, ReadingBookmark, ReadMode, ScaleMode } from './types';
+import type { ImageFilter, ReaderImageFormat, ReaderTheme, ReadDirection, ReadMode, ScaleMode } from './types';
+import type { ReadingBookmark } from '../../api/generated';
 
 type Translate = (key: string, params?: Record<string, string | number | boolean | null | undefined>) => string;
 type ReaderSettingsTab = 'reading' | 'image' | 'cache' | 'bookmarks';
@@ -184,7 +185,7 @@ export function ReaderSettingsDrawer({
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 max-h-[70vh] overflow-y-auto pr-1">
+      <div className="min-h-0 flex-1 max-h-[70dvh] overflow-y-auto pr-1">
         {activeTab === 'reading' && (
           <div className="space-y-4">
             <div>

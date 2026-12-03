@@ -2,6 +2,7 @@ import { Infinity as InfinityIcon, ListOrdered } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { PaginationMode } from './types';
 import { getVisiblePageNumbers } from './paginationRange';
+import { isImeComposing } from '../../utils/keyboard';
 
 interface LibraryPaginationProps {
   paginationMode: PaginationMode;
@@ -126,6 +127,7 @@ export function LibraryPagination({
               placeholder={page.toString()}
               onMouseDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => {
+                if (isImeComposing(e)) return;
                 if (e.key === 'Enter') {
                   const val = parseInt(e.currentTarget.value, 10);
                   if (val > 0 && val <= totalPages) {

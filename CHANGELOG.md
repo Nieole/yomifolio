@@ -4,11 +4,170 @@
 
 ---
 
-### 🏷️ 未发布
+### 🏷️ v1.14.0 — 2026-12-02（页面局部自刷新、切换不串数据与错误说明原因）
 
-- 修复 MCP 工具清单不随凭据能力变化：`tools/list` 只列出当前凭据已授予能力覆盖的工具，收紧能力后下一次清单立即不再出现被收回的工具（此前始终列出全部 26 个）。运行读取与运行清单（`library_get_run`、`library_wait_run`、`library_cancel_run`、`library_list_runs`）随任一能力可见，其余工具各归一项能力。清单只是披露当前授权：工具仍全部注册，调用清单之外的工具照旧进入处理器并被同一句拒绝挡住，因此不会因清单过滤而改变鉴权行为。
+这一版整理了网页与服务端之间的接口：后台改动之后，开着的页面只刷新受影响的那部分；快速切换时不再串数据；出错时按界面语言说明原因，不再显示服务端的内部报错原文。阅读器与系列页改用同一份书序与分卷。
 
-- 修复 MCP 工具结果只把载荷放进 `structuredContent`、文本块仅有“见 structuredContent”提示：发现、匹配、元数据与清理类工具现在同时返回载荷 JSON 文本，仅供文本读取的客户端也能拿到结果；相应把传输层信封放宽到覆盖两份序列化结果与 64 KiB 请求体上限。
+**升级须知**
+
+- 自己写脚本调用浏览器用的 `/api` JSON 接口的，这一版有大量不兼容改动：错误答复改用稳定的 `code`，可空值改为值或 `null`，结果改为枚举，成功状态码统一，查询参数给错一律回 400，刷新帧改为带作用域的 `refresh:{json}`，还删除了几个接口。升级前请对照下面「`/api` 脚本」一节修改。
+- Mihon 扩展、OPDS、KOReader 同步与 MCP 的协议不变。唯一的例外是读页图或下载出错时：Mihon 与 OPDS 拿到的答复体改用 `code` 判别，取代原来的 `reason`，状态码不变。
+- 部分系列的书序与分卷会变化，比如日文「巻」的卷名、带年份的卷名，详见下面「改进」的第二条。无需重新扫描。
+
+**改进**
+
+- 打开网页时首屏要下载的脚本少了约三分之一（压缩后少约 46 KiB）：只有阅读器用到的 Comimi 主题库不再随首屏一起加载，改为打开阅读器时才加载。
+- 阅读器与系列页用服务端给的同一份书序与分卷：从系列页点开一本、读完翻到下一本不再跳顺序，阅读器顶栏的卷内列表与系列页的分卷相同。部分系列的顺序与分卷会因此变化：卷名用日文「巻」的按卷号排（「第二巻 / 第十巻 / 第十二巻」不再排成第二巻、第十二巻、第十巻）；带年份的卷不按年份排（「2021年 第一巻」排在「2020年 第二巻」之前，书名开头方括号里的年份如「[2019] Title 10」不参与排序）；文件名里取不到序号的书按标题里的序号排（标题为「第3话」的书排在第 2 话与第 4 话之间，不再排到最后）；卷名只差首尾空格的书归为同一卷。无需重新扫描。
+- 开着的页面自己刷新，而且只刷新受影响的那部分：
+  - 资料库扫描完成后（手动、定时或监听文件变动触发的都算），开着的书架、资料库页和统计页自己刷新，新书直接出现。
+  - 系列的元数据被补全、撤销、加了关联或被识别（含 agent 经 MCP 识别）后，开着的那个系列页自己更新，别的系列页不再跟着重新加载、闪一下；保存或删除资料库、外部库扫描或转移结束，刷新那个资料库的书架和统计等汇总页，别的资料库的书架不受打扰；AI 分组生成后审核页刷新，应用后合集页和审核页刷新。改变待审队列的改动（系列被识别、资料库被删除、AI 分组生成与应用）让开着的审核页和仪表盘的待审核横幅自己更新。
+  - 网络断开又恢复后，书架和系列页自己刷新一次，补上断线期间别人或后台做的改动。
+- 快速切换时不再串数据：连着切换系列、资料库、阅读清单、书、筛选条件或目录时，只显示最后选中那一项的内容，前面还没回来的请求直接取消，晚到的结果不会盖上来。切换账号或退出登录后，上一个账号迟到的请求不再弹出提示，也不写进离线阅读数据。全局搜索等被接着输入打断的旧请求不提示失败，真正超时才提示。
+- 错误提示随界面语言显示，并说明原因；服务端出了意料之外的错，提示说的是哪项操作失败，不再显示服务端的内部错误原文或「Failed to fetch series」这类英文句子，原文记在服务端日志里。涉及的页面与新给出的原因：
+  - 登录、首次建管理员、改密、用户管理、系统设置与诊断页面（连接中心、日志、健康报告、目录选择）。另一个标签页先保存了系统设置时，这边保存会被拒绝并提示「设置已在别处保存过」，改动留在页面上。LLM 连通测试失败时按原因提示：密钥被拒、找不到模型、连不上或超时、服务答复异常，各自说明该检查什么。
+  - 资料库：删除正在使用的资料库时，删除弹窗写明「资料库正在使用，未删除」，并逐条列出占着它的阅读与运行。新增或编辑资料库被拒时，说明在表单弹窗里显示，草稿留着：资料库暂时被占用时提示稍后重试并列出是哪些阅读与运行占着它，设置有误时逐条列出有问题的字段。扫描与清理失败的提示同样随界面语言。
+  - 书架、系列短评与标签管理页读取失败，以及保存短评时评分越界。
+  - 系列识别（待人工页的各项决定、系列详情页的识别页签、手动搜索挑中条目、证据包预取）：参数不合法、请求格式不对时提示一致；预取被拒绝时提示原因（如资料库暂时不可用）。
+  - 系列编辑、刮削、标签管理、自定义字段、封面、ComicInfo 写回与重复文件：编辑期间元数据已在别处改过、同名标签已存在、标签名为空、上传的不是图片或超过 16 MiB、归档格式不支持写入、系列在服务器上没有可打开的文件夹等。刮削与搜索候选时元数据来源出错，按原因提示：来源拒绝了密钥或缺少密钥、连不上或超时、被来源限制了请求频率、来源答复了错误或读不懂的内容、LLM 上找不到设置的模型，各自说明该检查什么。从资料库书架发起的刮削、搜索候选与挑选条目失败时，也和系列页一样说出这些原因，此前书架只说「刮削失败」。
+  - 系列关联与阅读清单：阅读清单新建、改名、删除失败或清单列表取不到时提示原因，不再点了没反应；新建与改名的弹窗留着，输入不丢。修改一条已被别处删除的关联时提示它已不存在，不再报成修改成功。
+  - 关系图谱页取不到关系时在页面上说明原因，不再显示一张空图。
+  - 合集与智能书架：新建、改名合集或固化智能书架撞名时提示换个名字；改动作品群时提示它由系列关联推导、不能手动修改；智能书架的条件不对时说明各项的取值范围；书架里一个系列都没有时提示没有可固化的成员。删除合集、移除合集里的系列、修改或删除智能书架、从书架把系列加入合集失败时会提示原因，不再点了没反应；修改智能书架的弹窗留着，输入不丢。
+  - 元数据提案审核、AI 分组审核与批量编辑：提案已在别处处理过或已随系列删除，AI 分组候选撞上已有的合集名、候选里的系列都已删除、编辑时名称为空、没留系列或选了提案之外的系列。资料库的「AI 智能分组」发起被拒时提示原因（如同样的任务已在运行），不再只说「提交失败」。
+  - KOReader 设置页与 MCP 设置页（凭据、操作记录）：新建 KOReader 账号时提示用户名不能为空或已存在，账号操作失败时提示账号已不存在；另一个标签页先保存了 KOReader 设置时提示「设置已在别处保存过」，改动留在页面上；MCP 凭据设置无效、凭据已不存在或操作记录找不到时各自说明。
+  - 资料库路径迁移、恢复自动处理与外部库的每种失败，不再落到通用的「操作失败」：确认迁移或恢复被拒时说明原因（如检查后文件、记录或设置已变化，需先接受文件异常，相关读取或工作尚未退出，检查尚未完成）；发起检查被拒时说明原因（如这个资料库已经排着一次检查、资料库暂时不可用）；外部库扫描或传输失败时说明原因（如目录不存在、不是绝对路径、与资料库重叠、会话已失效、仍在扫描）。
+- 新建或编辑资料库后，如果保存成功而资料库列表没刷新出来，会提示「资料库已保存，但导航刷新失败」；之前这条提示总被随后的自动刷新吞掉，从来不出现。
+- 打开一本归档里一页都没有的书时，阅读器说「当前书籍没有可读取的页面」，不再报「归档打不开」。升级前下载到本机离线阅读的书照样能打开，书名与上次读到的页不变。
+- 刮削与写回的结果说得准确：
+  - 系列页与书架用同一份口径提示刮削结果：从书架应用一条刮削结果后，加入审核时说出提案里有几个字段（此前总说 0 个），没加入时说明是已有相同提案、此前拒绝过、差异字段都锁着还是没有变化，不再一律按失败提示。
+  - 从资料库书架对系列发起刮削时，弹窗按这个系列锁定的字段处理，锁定的字段不再被当成可改；此前书架读错了系列详情，锁定在书架发起的刮削里不生效。
+  - 整系列写回 ComicInfo 后提示「已在后台开始写回 N 本」，进度在任务中心看；此前提示的是一句数字全为空的「写入完成」。
+  - 保存系列的自定义字段后，编辑区显示服务端实际留下的字段：字段名去掉首尾空白，重复的字段名只留第一个。
+- 书架批量收藏写入出错时提示失败，此前出错也报成功。
+- 外部库扫描失败时，抽屉里说明是扫描被中止还是没能完成，不再显示服务端的错误原文（其中可能带服务器路径）；原文记在服务端日志里。
+- 手动搜索弹窗（系列页与资料库书架）翻到来源允许的最远一页后，「下一页」按钮变灰，不再点出「参数不对」的报错；系列页打开弹窗时第一页就显示正确的页数，可以直接翻页。
+
+**`/api` 脚本**
+
+下面汇总浏览器用的 `/api` JSON 接口这一版的全部破坏性改动，按主题归类；同一个接口可能出现在几个主题里。Mihon（`/api/mihon/…`）、OPDS、KOReader 设备端点（`/koreader/…`）与 `/mcp` 不变；页图、封面、整卷下载等二进制接口只改了会话闸门与读不到书时的拒绝（见「错误答复」）。
+
+- **错误答复**：每个错误都带稳定的 `code`，脚本请按 `code` 分支，不要匹配文案。`error` 按 `X-App-Locale`（没有时按 `Accept-Language`）给中文或英文文案。意外错误只回 500 `{"code":"internal"}`，不带 `error`，内部错误原文（如 `AI inference failed: …`、来源的答复）只进服务端日志。后台工作失败的原因也不再出现在答复里，见「结果改为枚举」里的外部库会话与作品群状态。
+  - 会话闸门在路由之前的拒绝也带 `code`，状态码不变：没有有效会话回 401 `login_required`，写请求的 `X-CSRF-Token` 不对回 403 `csrf_invalid`，普通账号碰管理员接口回 403 `admin_required`，初始密码还没改回 403 `password_change_required`。
+  - 请求本身不对：路径 ID 不是正整数（含 `0` 与负数）回 400 `invalid_id`，此前多为 404 或空结果（AI 分组候选的路径 ID 此前回 404）；请求体格式不对回 400 `invalid_body`，MCP 管理接口的请求体写了没声明的字段也回它，缺 `target_series_id`、`series_id`、合并标签的 `target_id`、`expected_version` 为空串、设封面页码小于 1、批量裁决的 `mode` 不认得或没有提案 ID 也回它；固化智能书架快照（`POST /api/collection-views/smart/{id}/snapshot`）的请求体格式不对时回它，此前当作空体；查询参数不对回 400 `invalid_query`（见「查询参数」）。
+  - 各接口共用的拒绝：资料库暂时不可用回 503 `library_unavailable` 与 `Retry-After: 1`，`conflicts` 列出占着它的阅读与运行，没有可列的时为空数组；迁移保护中回 409 `relocation_protected`；同样的任务已在运行回 409 `task_already_running`，此前 409 没有 `code`；保存带版本的设置（`POST /api/system/config`、`POST /api/system/koreader`）缺 `If-Match` 回 428 `version_required`，`If-Match` 不是当前版本回 409 `version_changed`，校验不过回 422 `config_invalid`（照旧带 `validation`）。
+  - 读不到书的字节时（页清单、页图、整卷下载，含 Mihon 与 OPDS 的页图和下载）改用 `code` 判别，取代原来的 `reason`：`storage_offline`（503，带 `Retry-After: 30`）、`file_missing`（404）、`archive_unreadable`（422）、`path_unreadable`（500），状态码不变。`library_id`、`library_name`、`library_path`、`path` 照旧与 `code` 并列；`error` 改为按界面语言给出的一句说明，不再拼路径。
+  - 会话与用户（`/api/auth/…`、`/api/users…`）：`invalid_credentials`、`too_many_attempts`、`setup_done`、`password_incorrect`、`role_invalid`、`username_required`、`password_too_short`、`username_taken`、`last_admin`、`cannot_delete_self`、`user_not_found`。首个管理员已建好但没能登录时回 500 `admin_created_without_session`，改密已生效但没能重新登录时回 500 `password_changed_without_session`；原有的 `account_committed`、`warnings` 与 `password_committed`、`login_required` 照旧在响应里。
+  - 系统配置与诊断（`/api/system/config`、`capabilities`、`client-connections`、`logs`、`performance`、`test-llm`，`/api/health/report`，`/api/browse-dirs`）：`config_invalid`、`llm_target_unsupported`、`not_a_directory`；LLM 连通测试失败按原因回 500 `llm_auth_failed`、`llm_model_not_found`、`llm_unreachable`、`llm_upstream_error`，其余为 `llm_test_failed`。
+  - 系列识别（`/api/identification/…`）：如 `series_not_found`、`not_pending`、`candidate_unavailable`、`not_a_note`、`note_not_found`、`no_conclusion`、`not_identifiable`、`invalid_research`；`invalid_awaiting` 只用于决定引用的候选不对，待人工列表的查询参数不对改回 `invalid_query`。
+  - 资料库：保存（`POST /api/libraries`、`PUT /api/libraries/{id}`）设置有误回 422 `library_invalid`，字段问题在 `issues: [{field, message}]`，不再在 `validation` 里，缺名称或路径也回它，不再是 400；资料库暂时被占用回上面的 `library_unavailable`。删除（`DELETE /api/libraries/{id}`）没删成时回 `library_busy`（409）、`library_delete_cancelled`（408）、`library_delete_failed`（500）或 `library_not_found`（404），前三种照旧带取消、退出与占用的事实（`cancellation_requested`、`exited_runs`、`conflicts`、`drain_timed_out` 等）。
+  - 系列、书与标签：`series_not_found`、`book_not_found`、`no_next_book`、`no_previous_book`（404）；编辑期间元数据被改过回 409 `series_metadata_changed`，`current_version` 照旧与 `code` 并列；短评评分越界回 400 `invalid_rating`；系列在服务器上没有文件夹回 400 `series_directory_missing`，服务器打不开文件管理器回 500 `series_directory_open_failed`；书的 ComicInfo 格式不支持写入回 415 `comicinfo_unsupported`，已有的 ComicInfo.xml 无法安全合并回 415 `comicinfo_not_mergeable`，写入失败回 500 `comicinfo_write_failed`；上传封面不是表单回 400 `cover_upload_invalid`，缺 `file` 回 400 `cover_file_missing`，超过 16 MiB 回 413 `cover_too_large`（整个请求超限也回它，此前回 400），不是图片回 415 `cover_not_image`；标签名为空回 400 `tag_name_required`，与别的标签重名回 409 `tag_name_taken`。
+  - 阅读进度、书签与统计：后面的批次失败、前面已写进去时回 500 `read_marks_incomplete`，`committed_book_ids` 列出已写进去的书；一次标记超过上限回 400 `read_marks_over_limit`；删除的书签不存在或不是自己的回 404 `bookmark_not_found`；读书签时书库读不出这本书回 500 `internal`，此前回 404。
+  - 系列关联、作品群与阅读清单：`relation_self`（422）；`relation_not_found`、`reading_list_not_found`、`reading_list_item_not_found`、`series_not_found`（404）；`relation_type_required`、`reading_list_name_required`、`invalid_reading_list_order`（400）。改一条不存在的关联（`PUT /api/relations/{id}`）回 404 `relation_not_found`，此前回 200。
+  - 合集、合集视图与智能书架：`collection_not_found`、`collection_member_not_found`、`smart_filter_not_found`、`library_not_found`（404），`collection_read_only`（403），`collection_name_taken`、`smart_filter_name_taken`、`smart_snapshot_empty`（409），`collection_name_required`、`smart_filter_invalid`（400）；往合集加系列时 `series_ids` 为空或超过 1000 个回 400 `invalid_collection_members`。
+  - 审核与批量编辑：`metadata_review_not_found`、`ai_grouping_not_found`（404），`metadata_review_not_pending`、`ai_grouping_not_pending`、`ai_grouping_series_gone`、`collection_name_taken`（409，与合集撞名相同），`metadata_review_batch_too_large`、`ai_grouping_name_required`、`ai_grouping_series_required`、`ai_grouping_series_foreign`（400）。
+  - 刮削与元数据来源（`/api/series/{id}/scrape`、`/scrape-apply`、`/scrape-search`、`/api/metadata/search`）：来源出错时按原因回 500 `metadata_source_auth_failed`（来源拒绝了凭据或缺少凭据）、`metadata_source_unreachable`（连不上或超时）、`metadata_source_rate_limited`（被来源限流）、`metadata_source_upstream_error`（来源答复了错误状态或读不懂的内容）、`metadata_source_model_not_found`（LLM 上没有设置的模型），其余为 `metadata_source_failed`，`error` 不再拼来源的原文。`provider` 写了服务端不认得的来源时回 400（查询参数里的为 `invalid_query`，`scrape` 请求体里的为 `invalid_body`），不再悄悄改问 Bangumi。
+  - 任务中心（`/api/system/tasks…`、`/api/system/runs/…`）：`task_not_found`、`run_not_found`、`no_retryable_run`、`task_not_retryable`、`run_not_paused`、`run_not_pausable`、`run_not_cancelable`。
+  - KOReader 与 MCP 管理（`/api/system/koreader…`、`/api/mcp/credentials…`、`/api/mcp/operations…`、`/api/mcp/cleanups/…`）：`koreader_username_required`（422，不再带 `validation`）、`koreader_username_taken`（409）、`koreader_account_not_found` 与 `koreader_progress_not_found`（404）、`credential_denied`（403）、`credential_invalid`（400）、`metadata_operation_denied`（403）、`metadata_operation_invalid`（400，请求键无效或已用于别的操作）。
+  - 迁移、恢复与外部库（`/api/libraries/{id}/relocation-…`、`/api/relocation-plans/…`、`/api/relocation-operations/…`、`/api/libraries/{id}/external-libraries/session…`）：原有的 `relocation_check_queued`、`relocation_conflict`、`relocation_stale_plan`、`relocation_anomalies_require_confirmation`、`relocation_plan_not_ready` 不变；新增 `relocation_not_found`（404，计划、操作或资料库不存在，此前没有 `code`）、`restoration_check_not_found`（404）、`relocation_target_required`（400）、`external_session_not_found`（404）、`external_session_not_ready`（409）、`external_path_required`、`external_path_invalid`、`external_path_missing`、`external_path_unreadable`、`external_series_required`、`external_too_many_series`（均为 400，此前没有 `code`，不存在的路径等还带服务端错误原文）与 `library_not_found`（404，此前为 400）。建外部库会话时，目录与资料库重叠（`external_root_overlap`）或目录边界无法安全解析（`external_root_unresolvable`）由 400 改为 409，与传输相同。`relocation_persistence_failed` 取消。
+- **空值**：可空的值由 `{"String": …, "Valid": …}`、`{"Time": …, "Valid": …}` 这类对象改为值或 `null`；没有值的字段写出 `null`，不再缺席；列表没有项时是 `[]`，不是 `null`。
+  - 改为值或 `null`：系列上下文与书信息的书（`title`、`last_read_page`）；系列（`title`、`summary`、`publisher`、`status`、`rating`、`language`、`locked_fields`），出现在系列上下文、`GET /api/series/search`、`/api/series/recent-read`、`/api/series/info/{id}`（读与 `PUT`）、`/api/series/{id}/tags|authors|links|custom-fields|continue|review`、`/api/search`、`/api/tags/all|search`、`/api/authors/all|search`；书架项与合集成员（`GET /api/collections/{id}/series`）的 `cover_path`；资料库列表与保存结果的 `created_at`；`GET /api/system/koreader` 的 `stats.latest_sync_at`；`GET /api/stats/recent-read` 的 `book_title`、`last_read_page`、`last_read_at`。
+  - 总在、没有值时为 `null`：短评的 `updated_at`（没写过短评时）；AI 分组审核与候选的 `applied_at`、`rejected_at`、`created_collection_id`；提案（`/api/metadata/reviews`、`/api/series/{id}/metadata-review`、系列上下文的 `metadata_review`）的 `applied_at`、`rejected_at`；刮削结果的 `review_id`；系列上下文每卷没有封面时的 `cover_book_id`。
+  - 总是数组：`GET /api/series/{id}/scrape-search` 没有候选时的 `results`；资料库保存结果的 `warnings`；批量应用、拒绝提案的各桶；`GET /api/system/logs` 在还没有日志文件时回 `{items: [], summary}`，此前回 `[]`。
+  - 由缺席改为 `null`：继续阅读（`GET /api/series/{id}/continue` 与系列上下文的 `continue`）的 `next_unread_book_id`（全部读完时）、`last_read_book_id`、`last_read_page`、`last_read_at`（还没读过时）；系列上下文 `failed_task_summary.latest_at`（没有失败的运行时）；KOReader 设置的 `latest_error`、设备账号的 `last_used_at` 与 `latest_error`、设备诊断里设备的 `latest_sync_at` 与 `latest_error`、冲突的 `progress_id` 与 `book_id`；健康报告（`GET /api/health/report`）每个问题的 `library_id`、`series_id`、`book_id`、`last_run_id`。健康报告问题的 `library_name`、`series_name`、`book_name`、`path`、`detail` 没有值时是空串、`count` 是数字，都不再缺席。
+- **书视图**：系列上下文（`GET /api/series/{id}/context`）与书信息、上一本、下一本（`GET /api/book-info/{id}`、`/api/book-next/{id}`、`/api/book-prev/{id}`）的书只剩 `id`、`series_id`、`name`、`title`、`volume`、`page_count`、`last_read_page`、`is_read` 与取代 `cover_path` 的 `has_cover`；不再带资料库 ID、路径、大小、修改时间、哈希与指纹、`summary`、`number`、`sort_number`、`cover_locked`、`last_read_at`、`created_at`、`updated_at`。系列上下文的书按服务端的书序；每卷新增按书序排列的 `book_ids`，去掉 `cover_path` 与 `updated_at`；标签只剩 `id`、`name`，作者只剩 `id`、`name`、`role`，链接只剩 `id`、`name`、`url`。页清单 `GET /api/pages/{id}` 的项只剩 `number`，去掉指向不存在路由的 `url`。
+- **删除的接口与字段**：
+  - 删除 `GET /api/books/{seriesId}`（系列的书改读 `GET /api/series/{id}/context`）、`GET /api/series/{libraryId}`（书架按页读 `GET /api/series/search?libraryId=…`）、`GET /api/reviews/inbox`（元数据提案读 `GET /api/metadata/reviews`，AI 分组审核读 `GET /api/ai-grouping/reviews`）。三者网页端都已不调用。
+  - 书架项（`GET /api/series/search`、智能书架成员与快照预览的 `items`）是系列自身字段加 `cover_path`、`read_pages`、`last_read_at`、`last_read_book_id`、`last_read_page`：`read_count` 改名 `read_pages`，`actual_book_count` 改名 `book_count`，`total_pages` 改为数字，去掉 `tags_string`。`/api/series/recent-read` 的每一项是系列自身字段加 `cover_path`、`recent_book_id`、`last_read_at`、`last_read_page`。
+  - 标签（`/api/tags/all` 另带 `series_count`）、作者与链接都不再带 `created_at`；书签去掉 `user_id`；迁移保护（`GET /api/libraries/{id}/relocation-restoration` 与计划里的 `protection`）去掉 `facts_digest`；`GET /api/metadata/search` 没找到时只回 `found: false` 与 `provider`，条目字段为空，不再带 `message`。
+- **结果改为枚举、`code` 或结构化的答复**：响应体不再用英文句子或 `{"status": …}`、`{"success": …}` 表达结果。
+  - 阅读进度上报 `POST /api/books/{id}/progress` 回 `{outcome}`，`outcome` 为 `updated` 或 `unchanged`，取代 `{"status":"Progress updated"}` 与 `{"status":"Progress unchanged"}`。离线补传 `POST /api/books/bulk-progress/sync` 每条结果去掉英文 `message`，`status` 照旧。标记阅读状态（`POST /api/books/bulk-progress`、`POST /api/series/bulk-progress`）成功时回 `{updated, committed_book_ids, warnings}`，没选书时也是这个形状，不再带 `message`；部分失败见 `read_marks_incomplete`，那时不带 `updated`、`warnings`、`message`。
+  - 刮削 `POST /api/series/{id}/scrape` 与 `/scrape-apply` 回 `{outcome, review_id, field_count}`：`outcome` 为 `queued`、`duplicate_ignored`、`no_changes`、`all_locked`、`rejected_before`，`scrape` 另有来源没找到时的 `not_found`；只有 `queued` 带 `review_id` 与字段数，其余 `review_id` 为 `null`、`field_count` 为 `0`。不再带 `success`、`scraped`、`queued`、`message`、`provider`、`series`、`metadata`。
+  - 删除资料库成功回删除结果（`deleted: true`），不再带 `status: "deleted"`；没删成按 `code` 判别（见「错误答复」）。
+  - 发起后台运行的接口回 `{run_id, outcome}`，`outcome` 为 `started`，或在并进已排队的同一运行时为 `coalesced`：资料库扫描与清理（`POST /api/libraries/{id}/scan`、`/cleanup`，取代 `{"status":"Scan initiated"}` 这类句子；强制扫描并进不带强制的排队扫描时照旧带 `message`）、系列重扫（`POST /api/series/{id}/rescan`）、发起 AI 分组（`POST /api/libraries/{id}/ai-grouping`，去掉英文 `message`）。整系列写回 ComicInfo（`POST /api/series/{id}/comicinfo`）去掉 `status`，回 `{run_id, task_key, total}`。
+  - 外部库传输（`POST …/external-libraries/session/{sessionId}/transfer`）去掉英文 `message`，用 `outcome` 区分 `queued`（带 `task_key`）与 `already_present`（不带 `task_key`）。
+  - 外部库会话（`POST …/external-libraries/session`、`GET …/external-libraries/session/{sessionId}`）去掉带错误原文的 `error`，改为 `failure`：扫描被中止为 `canceled`，其余失败为 `failed`，没有失败时为 `null`；原因记在服务端日志里。作品群状态（`GET /api/franchise-state`、`POST /api/system/rebuild-franchises`）去掉 `last_error`，重建失败看 `status: "failed"`。
+  - 成功的答复不再带恒为 `"ok"` 的 `status`：登出（`POST /api/auth/logout`）、删除账户（`DELETE /api/users/{id}`）与上报阅读时长（`POST /api/books/{id}/reading-time`）回空对象 `{}`；改密（`POST /api/auth/change-password`）回 `user`、`csrf_token`、`password_committed`，管理员重置密码（`POST /api/users/{id}/password`）回 `password_committed`、`user`。
+  - 建关联（`POST /api/series/{id}/relations`）由 `{"status":"created"}` / `{"status":"exists","id"}` 改为 `{outcome, id}`，`outcome` 为 `created` 或 `exists`，两种情况都带 `id`。
+  - 应用一条提案回 `{review_id, outcome, applied_fields, remaining_fields}`，`outcome` 为 `applied`、`partial`、`locked_skipped`、`no_changes`，去掉 `success`、`applied`、`review` 与系列行 `series`；拒绝一条提案回 `{review_id}`，去掉 `success`、`review`；批量应用、拒绝去掉 `success`。AI 分组的裁决都带操作后的整条审核 `review`：应用一条候选回 `{review, created_collection_id}`，应用整条回 `{review, applied, skipped}`（`collections` 改名 `applied`），驳回回 `{review}`；去掉 `success`、`review_id`、`collection_id`。审核与候选的 `status` 只会是 `pending`、`applied`、`rejected`。
+  - 回被操作对象的标识，取代 `{"status": …}`：改关联、删关联回 `{id}`；删阅读清单、重排条目回清单的 `{id}`，移除条目回条目的 `{id}`；改合集、删合集回 `{id}`，从合集移除系列回 `{collection_id, series_id}`，删智能书架回 `{id}`；删书签回 `{bookmark_id}`；打开系列文件夹（`POST /api/series/{id}/open-dir`）回 `{series_id}`，不再是 `{"success":true}`；书的 ComicInfo 写回（`POST /api/books/{id}/comicinfo`）回 `{book_id}`；标签改名回 `{id, name}`，合并回 `{source_id, target_id}`，删除回 `{id}`。任务中心的暂停、恢复、取消回 `{run_id}`，禁用、启用回 `{task_id, disabled}`，重试回 `{task_id}`。
+  - 回改完之后的样子：删短评（`DELETE /api/series/{id}/review`）回删除后的短评（`exists: false`）；保存自定义字段（`PUT /api/series/{id}/custom-fields`）回保存后的字段列表；`PUT /api/series/info/{id}` 回系列视图；手动重建作品群（`POST /api/system/rebuild-franchises`）回重建后的作品群状态（与 `GET /api/franchise-state` 相同），取代 `{"status":"success"}`。
+  - 其余：`rebuild-initials` 由 `{"status":"success"}` 改为与其它重建相同的 `{message}`；清空页缓存的结果去掉 `message`；`POST /api/books/remove` 没选书时也回 `{removed, trashed, failed}`，不再只有 `removed`；批量编辑失败时什么都没提交，只回 500 `{"code":"internal"}`，不再带 `updated`、`committed` 等字段，成功的结果去掉 `error`；书架批量收藏（`POST /api/series/bulk-update`）回 `{updated}`，取代英文 `message`，写入出错回 500，此前照样回成功。阅读时长上报照旧免 CSRF、要会话。
+- **成功状态码**：创建回 201，启动后台运行回 202，其余回 200；一条接口有几种结局时由响应体的枚举区分，不换状态码。与此前不同的：
+  - 由 200 改为 201：建首个管理员（`POST /api/auth/setup`）、建账户（`POST /api/users`）、签发 MCP 凭据（`POST /api/mcp/credentials`）、建关联（不论新建还是两部系列早已关联）、往阅读清单加系列、往合集加系列（`POST /api/collections/{id}/series`）、保存书签（`POST /api/books/{id}/bookmarks`，同一页再存是改笔记）。
+  - 由 200 改为 202：识别预取（`POST /api/identification/prefetch`）与重搜（`POST /api/identification/series/{id}/research`）、`rebuild-index`、`rebuild-thumbnails`、`cleanup-thumbnails`、资料库扫描与清理、系列重扫；外部库传输不论有没有书要复制都回 202，此前所选系列已全部在外部库时回 200。
+  - 由 202 改为 200：运行的暂停、恢复、取消，任务的禁用、启用，以及全部暂停、全部恢复。
+  - 页清单 `GET /api/pages/{id}` 在归档里一页都没有时回 200 与 `[]`，不再回 422 `archive_unreadable`。
+- **刷新帧**：`/api/events` 的刷新帧从 `refresh` 改为 `refresh:{json}`，载荷是 `{areas?, library_id?, series_id?}`，三项都不带即全量刷新。扫描完成与资料库保存带 `library_id` 和 `["catalog","stats"]`，删除资料库带 `library_id` 和 `["catalog","stats","reviews"]`；外部库扫描与转移结束带 `library_id`；元数据补全、撤销与关联变更带 `series_id` 和 `library_id`，系列识别（确认、挑选、撤回、纠正、替换、裁决）带 `series_id`、`library_id` 和 `["catalog","reviews"]`；AI 分组生成带 `library_id` 和 `["reviews"]`，应用带 `["collections","reviews"]`；作品群重建仍是全量刷新。不再发出没有消费者的 `batch_inserted`、`scan_completed`、`thumbnail_updated`、`refresh_thumbnails` 和 `hot_reload:`。运行推送帧 `run_snapshot:`、`run_live:` 不变。
+- **查询参数**：没给或给了空串用默认值；给了却不是接口收的值（不是数、越出上下限、不在可选值里）一律回 400 `invalid_query`，不再按默认值处理，也不再夹到上下限。各接口的取值：
+  - 书架 `GET /api/series/search`：`libraryId` 必带，非负整数（`0` 为全部资料库）；`limit` 1–200（默认 50），`page` 1–100000；`readState` 为 `unread`、`reading`、`completed`；`minRating`、`maxRating` 0–10，`minProgress`、`maxProgress` 0–100，`addedWithinDays` 1–3650；`sortBy` 为 `name`、`created`、`updated`、`rating`、`volumes`、`books`、`pages`、`read`、`favorite` 之一加 `_asc` 或 `_desc`；`identification` 为六种识别状态之一，非管理员带它回 403 `admin_required`。服务端发的游标用不上时照旧按 `page` 取这一页。`GET /api/series/recent-read` 的 `libraryId` 同上，`limit` 1–200（默认 10）。`/api/tags/search`、`/api/authors/search` 的 `limit` 1–100（默认 30）。全局搜索 `/api/search` 的 `target`、`limit`（1–100）不合法回 `invalid_query`，游标接不上照旧回 400 `invalid_search_cursor`。
+  - 统计与推荐：热力图 `weeks` 1–52（默认 16），阅读时长排行 `limit` 1–100（默认 10），期间回顾 `year` 1–9999（默认今年）、`month` 0–12（0 或不给为全年），继续阅读 `limit` 1–500（默认 20）；`/api/recommendations` 与 `/api/stats/recommendations` 的 `refresh` 认下面的是非值。
+  - 是非值（`force`、`refresh`）认 `1`、`true`、`yes`、`on` 与 `0`、`false`、`no`、`off`，不分大小写：资料库扫描与系列重扫的 `force` 此前只认 `true`。
+  - 任务中心 `GET`、`DELETE /api/system/tasks` 与 `GET /api/system/tasks/summary`：`status` 为运行状态之一（`queued`、`running`、`paused`、`cancelling`、`completed`、`cancelled`、`failed`、`interrupted`），`scope` 为 `system`、`library`、`series`，`scope_id`、`task_id` 为正整数，`limit` 1–500（不给不限）。日志 `GET /api/system/logs`：`limit` 1–2000（默认 100），`level` 为 `ALL`、`DEBUG`、`INFO`、`WARN`、`ERROR`，不分大小写（默认 `ERROR`）。
+  - 健康报告 `GET /api/health/report`：`library_id` 正整数，`limit` 1–200（默认 50），`type` 为报告的七种问题之一。KOReader 诊断 `/api/system/koreader/unmatched`、`/devices` 的 `limit` 1–200。MCP 操作记录 `GET /api/mcp/operations`：`series_id`、`before` 正整数，`limit` 1–50（默认 20），此前越界回 `metadata_operation_invalid`。
+  - 审核：`GET /api/metadata/reviews`、`/api/ai-grouping/reviews` 的 `library_id` 非负（`0` 为全部资料库），`limit` 1–100（默认 30），`offset` 非负，AI 分组的 `status` 为 `pending`、`applied`、`rejected` 或不给。识别待人工 `GET /api/identification/pending`：`offset` 非负，`limit` 0–50（默认 20，`0` 只回计数），`category` 不超过 64 字节，此前越界回 `invalid_awaiting`。
+  - 智能书架：成员 `GET /api/collection-views/smart/{id}/series` 的 `limit` 1–100（不给按书架自己的每页条数）、`offset` 非负；快照预览 `…/snapshot-preview` 的 `limit` 1–1000、`preview_limit` 1–50（默认 12）。
+  - 迁移：检查明细 `GET /api/relocation-plans/{id}/details` 的 `kind` 为 `blocker`、`anomaly`、`mapping`、`policy` 或不给，`offset` 非负，`limit` 1–100（默认 50）；外部库覆盖查询的 `ids` 为逗号分隔的正整数。
+  - 刮削：`GET /api/series/{id}/scrape-search` 的 `limit` 1–50（默认 20）、`offset` 0–1000，此前超出时截到 50 与 1000；答复新增 `next_offset`，是下一页的 `offset`，来源没有更多候选或下一页超出 1000 时为 `null`；`GET /api/metadata/search` 缺 `q` 回 `invalid_query`；`provider` 见「错误答复」。
+
+### 🏷️ v1.13.0 — 2026-11-28（输入法、手机视口与弹窗无障碍）
+
+这一版改进浏览器端的日常使用：拼音输入、手机浏览、局域网 HTTP 访问和读屏软件下的弹窗都更顺手，首屏加载的第三方脚本也少了一半。
+
+**升级须知**
+
+- 网页端的浏览器兼容下限定为 Chrome/Edge 111、Safari/iOS 16.4、Firefox 128，低于这些版本的浏览器不再保证可用。
+
+**改进**
+
+- 用拼音等输入法打字时，按回车选词不再误提交：标签和作者不会加成半截拼音，全局搜索不会直接打开第一条结果，标签重命名、刮削搜索、日志与任务中心搜索、资料库跳页也不会拿拼音去执行；组字时按逗号不会切出标签，方向键不会挪动搜索选中项，Esc 只取消组字，不会关掉弹窗或退出重命名。不用输入法时行为不变。
+- 请求超时或网络断开时，提示显示该操作本地化的失败文案，而不是 `timeout of 30000ms exceeded`、`Network Error` 这类英文报错。
+- 任务中心的相对时间按当前语言自然显示，文案随之改变：「大约 2 小时前」变成「2小时前」，前一天显示「昨天」，英文为「2 hours ago」「yesterday」；刚发生的事显示「现在」，服务器时钟快几秒也不会显示成「几秒后」。首屏也少加载一份日期库。
+- 用局域网 HTTP 地址（如 `http://192.168.x.x:8080`）访问时，元数据操作页的「撤销」和 MCP 操作的「清理」不再报错，可以正常使用。
+- 手机上主内容区的底部不再被浏览器工具栏挡住，也不再出现两层滚动；关系图谱页底部的控件看得见，登录页表单在可见区域里居中。Android 上的资料库、设置等页面和 webtoon 阅读可以双指缩放，翻页阅读器的手势不变。
+- 复制失败时说明原因：用局域网 HTTP 访问时，复制 KOReader 同步密钥、连接地址、书籍识别码、日志原文和 MCP 接入地址会提示「复制需要 HTTPS 或 localhost」；日志原文和 MCP 接入指南的复制按钮失败时也会在按钮上显示，不再点了没反应。
+- 弹窗（含快捷键面板）的键盘与读屏支持：弹窗打开时，背后的页面对读屏软件隐藏，鼠标和 Tab 也碰不到，弹窗按标题朗读；弹窗里打开的操作菜单按 Esc 只关菜单，不再连弹窗一起关掉。
+- 阅读清单里搜索系列失败时会提示「搜索系列失败」，不再只是什么都不显示；服务端卡住时 30 秒后提示。接着输入打断的旧搜索不提示。
+
+### 🏷️ v1.12.0 — 2026-11-26（MCP 系列识别与批量整理）
+
+这一版把元数据整理交给 agent：服务端预先为每个系列备好证据包，agent 经 MCP 按「领取 → 提交裁决 → 难判时上报」的主循环批量识别，识别一经确认，服务端按固定策略补充元数据；你只需处理待人工与待复核的系列。系统持久记住每个系列识别到哪个来源条目，已处理的系列不会被重复处理，新系列自然进入待处理。
+
+**升级须知**
+
+- 首次启动会从历史提案推导识别状态：已应用（含部分应用）的提案记为人工确认的识别，驳回过的条目记为排除候选、不会再被 agent 选中，已识别系列的其余待审提案以「被识别取代」结案（可与驳回区分）。推导只做一次，重复执行结果不变。
+- 存量系列需要在网页上点一次原「批量刮削」入口（全库或资料库），它现在启动的是证据包预取：在后台按来源限速搜索 Bangumi、AniList、MangaDex（以及配了凭据的 MyAnimeList、Comic Vine），可在任务中心暂停、取消，中断后再次发起从还没备好的系列继续。之后每次扫描结束会自动为新出现的系列预取。
+- 给整理用的 agent 签发 `read` + `metadata_write` 能力的凭据；客户端重新连接后会读到新的工具清单与初始化说明（其中写明主循环）。按旧工具写的提示词需要改写，见下方「不兼容」。
+- 管理员接口 `POST /api/libraries/{id}/scrape`、`POST /api/system/batch-scrape` 由 `POST /api/identification/prefetch` 取代；任务中心里已有的批量刮削运行照常显示，但不能再重试。
+- 新增配置项 `identification.source_priority`（来源优先级）、`identification.source_intervals_ms`（各来源限速）、`identification.tags`（标签过滤），都有默认值，见 `config.example.yaml`，不配置也能用。
+
+**新功能**
+
+- **系列识别与识别状态**：按「系列 × 来源」保存识别结论（来源条目、确认者、确认时间、理由、原名与别名），一个系列可识别到多个来源；识别状态（未处理、已识别、待人工、待复核、查无此作、已审定）由结论推导。资料库路径迁移后结论保留，系列删除时一并删除。不想让流程碰的系列可设为已审定，随时可撤回。
+- **证据包**：本地线索（目录名、书数、前几本文件名、ComicInfo 系列名、作者、年份）加上每个来源至多 3 条候选与可核对的比对信号（标题是否一致、作者是否与 ComicInfo 一致、来源卷数与本地书数），只含文本、体积受控。搜索词由服务端从去掉卷号、汉化组、方括号标签等噪声的目录名与 ComicInfo 生成；单个来源失败不影响其它来源。超过 30 天的证据包在被领取时先刷新；新启用 MyAnimeList 或 Comic Vine 后，查无此作的系列只对新来源重新开放。
+- **MCP 识别主循环**：`library_claim_series` 一次领取至多 20 个带证据包的系列（租约 30 分钟，并行会话不会拿到同一批；没有可领取的系列时说明是全部处理完、预取未就绪还是都已被领取）；`library_submit_verdicts` 一次提交整批裁决——识别到一个或多个来源、查无此作或带分类上报，逐系列返回结果，同一请求键重放返回原结果；`library_research_series` 用自定义搜索词重搜并并入证据包；`library_identification_progress` 查看各识别状态的系列数与预取进度。
+- **识别后自动补充元数据**：无论 agent 还是你确认识别，服务端都在同一项操作里补充，并留下可查询、可撤销的收据。标题、简介、出版社、状态只填空值，按来源优先级取第一个有值的（默认 Bangumi > AniList > MangaDex > MyAnimeList > Comic Vine，Bangumi 标题优先取中文名）；仍等于目录名的占位标题替换为来源标题并保持锁定；缺失的评分按所有已识别来源等权计算，新来源到达时重算仍由公式得出的评分；来源链接取并集；作者只补系列缺少的角色；来源标签经票数阈值、屏蔽列表（媒介、地区、年份、个人状态等）与每系列上限过滤后才追加。封面不随识别变化。
+- **扫描不再冲掉补充的值**：已有系列加入带 ComicInfo 的新书或强制重扫时，由识别补充或提案应用写入、之后没人改过的字段不被 ComicInfo 覆盖或清空，也不为此加锁。扫描期间的人工编辑与锁也不会再被扫描开始时的旧数据回退。
+- **待复核**：已识别系列新加入的书，ComicInfo 系列名与该系列所有来源结论的标题、原名、别名都对不上时，系列转为待复核，原识别带来的字段保持不变。
+- **审核中心「待人工」页**：集中列出 agent 上报的难判系列、待复核系列和备注，显示证据包与 agent 的理由，可按分类筛选。可挑候选（一次点击即记为人工确认并补充元数据）、否决候选、判查无此作、自定义重搜、设为已审定；待复核系列可确认「识别无误」，同一个 ComicInfo 系列名以后不再报；备注关闭后同一系列同一分类不再重复上报。
+- **系列详情页「识别」页签**（仅管理员）：查看各来源的识别结论、确认者、时间与条目链接，可撤换或撤回识别（旧条目记为排除候选，并撤回它带来、之后没被改动的字段），可设为或撤回已审定。单系列手动搜索挑中条目即记为人工确认的识别并补充，不再生成提案；挑中之前排除过的条目会先确认再解除排除。资料库筛选新增识别状态。
+- **MCP 原语**：`library_replace_identification` 撤换 agent 自己的识别，`library_correct_series_field` 改正来源写入、之后没人改过的字段，作者校正与封面改善拆为独立的 `library_correct_authors`、`library_improve_cover`（配合只读的 `library_get_series_authors`），`library_get_identification_images` 一次取本地封面、指定页缩略图与候选封面（候选封面只从各来源自己的图片域名拉取并缩小），`library_add_series_relation` 添加可撤销的作品群关系。只读凭据可用 `library_find_duplicate_series`、`library_count_tags` 巡检，用 `library_report_series` 挂备注（目录分组、疑似重复、标签问题、受保护的值疑似有误）；有写入能力的 agent 还可以质疑一个识别，系列进入待复核、字段不动，由你决定。
+- **你的工作 agent 碰不到**：人工编辑过的值、ComicInfo 导入的值、锁定字段、人工封面和你确认的识别一律拒绝改动，agent 会被提示改为上报；agent 也不能撤销你操作留下的收据，或你已确认的识别带来的补充。
+
+**不兼容**
+
+- MCP 下线细粒度识别链 `library_search_sources`、`library_get_source_search`、`library_propose_match`、`library_get_match_proposal`、`library_get_enrichment_state`、`library_enrich_metadata`、`library_enrich_metadata_batch`，以及内部模型工具 `library_assess_match`、`library_get_model_operation` 和 `internal_llm` 能力。它们不再出现在工具清单中，调用时得到未知工具错误；签发与收窄凭据不再接受 `internal_llm`，已有凭据上的这项能力不再授权任何东西，网页签发界面去掉了该选项。已有的模型额度记录保留在数据库中，但不再提供查询入口。
+- `library_find_series` 的 `missing_fields` 改为所列字段**任一**缺失即命中（此前要求全部缺失）。
+
+**MCP 改进与修复**
+
+- 工具清单只列出当前凭据实际可用的工具，收紧能力后下一次清单立即生效；普通用户的凭据只列查询类工具，初始化说明也不再介绍它用不了的写入工具。运行类工具（`library_get_run`、`library_wait_run`、`library_cancel_run`、`library_list_runs`）随任一能力可用，只有元数据写入能力的凭据也能跟进自己的重搜运行。
+- 每个工具结果都附带载荷的 JSON 文本，只读取文本内容的客户端也能拿到结果；图片工具的文本块同样是结构化结果。
+- 工具描述压到 400 字符以内并各附一个调用示例；被拒绝时附一句下一步提示，仍不区分「对象不存在」与「无权访问」。签发凭据页的能力说明改正为当前的权限规则。[MCP 接入配置指南](docs/mcp.zh-CN.md)更新了工具与能力对照、主循环说明和已知限制。
+- 修复 stdio 代理（`mcp-proxy`）在上游断线后可能连续失败两次：同一次断线至多让一个后续请求失败（返回 `MCP upstream unavailable`，不重放），下一个请求即重新连接。
+
+**其它改进与修复**
+
+- 系列关系图谱依赖 @xyflow/react 升级至 13.0.3：图谱内置的控件、小地图、框选等部件的深浅色跟随应用主题，浅色主题不再被系统的深色偏好带偏，深色主题下画布仍保持透明、透出主题渐变；连线方向箭头、适配视图的留白、缩放和节点点击/拖动行为不变。
+- 修复 AI 分组审核「全部应用」与单条应用同时发生时整批失败：被单条应用抢先提交的候选不再让整批回滚，其余仍待裁决的候选照常应用。
 
 ### 🏷️ v1.11.1 — 2026-11-25（修复 MCP 公开地址无法键入）
 

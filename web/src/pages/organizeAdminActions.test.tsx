@@ -7,26 +7,17 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
+import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
+import { scrapeResult } from '../test/fixtures';
 import Organize from './Organize';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), isAdmin: { value: false } }));
-
-vi.mock('../api/client', () => ({
-  apiClient: {
-    get: mocks.get,
-    post: mocks.post,
-    defaults: { headers: { common: {} as Record<string, string> } },
-  },
-  isAxiosError: () => false,
-  isCancel: () => false,
-  getApiErrorMessage: (_error: unknown, fallback: string) => fallback,
-}));
+const mocks = vi.hoisted(() => ({ isAdmin: { value: false } }));
 
 // 只替掉「当前登录的是谁」，页面自己的判定照跑。
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.isAdmin.value }) }));
@@ -41,15 +32,14 @@ const ISSUE = {
   last_run_id: 7,
 };
 
+let stub: FetchStub;
+
 function renderOrganize(isAdmin: boolean) {
   mocks.isAdmin.value = isAdmin;
-  mocks.get.mockImplementation((url: string) => {
-    if (url.startsWith('/api/libraries')) return Promise.resolve({ data: [{ id: 1, name: '主库' }] });
-    if (url.startsWith('/api/health/report')) {
-      return Promise.resolve({ data: { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 } });
-    }
-    return Promise.resolve({ data: {} });
-  });
+  stub = fetchStub()
+    .on('GET', '/api/libraries', [{ id: 1, name: '主库' }])
+    .on('GET', '/api/health/report', { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 })
+    .on('GET', '/api/books/duplicates', { groups: [] });
   return render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
@@ -64,6 +54,7 @@ function renderOrganize(isAdmin: boolean) {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('整理工作台的管理员动作', () => {
@@ -87,5 +78,25 @@ describe('整理工作台的管理员动作', () => {
     expect(screen.queryByText(zhCN['organize.identity.rebuild'] as string)).toBeTruthy();
     expect(screen.queryByText(zhCN['organize.openSourceTask'] as string)).toBeTruthy();
     expect(screen.queryByText(zhCN['dedup.title'] as string)).toBeTruthy();
+  });
+
+  it('管理员点修复：提交刮削并重取报告', async () => {
+    renderOrganize(true);
+    stub.on('POST', '/api/series/7/scrape', scrapeResult('queued'));
+    fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
+
+    expect(await screen.findByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeTruthy();
+    expect(stub.requests('POST', '/api/series/7/scrape')).toHaveLength(1);
+    expect(stub.requests('GET', '/api/health/report')).toHaveLength(2);
+  });
+
+  it('修复被拒时提示提交失败', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderOrganize(true);
+    stub.on('POST', '/api/series/7/scrape', jsonResponse({ error: 'busy' }, { status: 409 }));
+    fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
+
+    expect(await screen.findByText(zhCN['organize.toast.actionFailed'] as string)).toBeTruthy();
+    expect(screen.queryByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeNull();
   });
 });

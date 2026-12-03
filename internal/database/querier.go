@@ -51,7 +51,7 @@ type Querier interface {
 	CreateMetadataReviewField(ctx context.Context, arg CreateMetadataReviewFieldParams) (MetadataReviewField, error)
 	CreateReadingList(ctx context.Context, arg CreateReadingListParams) (ReadingList, error)
 	CreateSeries(ctx context.Context, arg CreateSeriesParams) (Series, error)
-	CreateSeriesRelation(ctx context.Context, arg CreateSeriesRelationParams) error
+	CreateSeriesRelation(ctx context.Context, arg CreateSeriesRelationParams) (int64, error)
 	CreateSimpleCollection(ctx context.Context, arg CreateSimpleCollectionParams) (int64, error)
 	DeleteAllFranchiseCollections(ctx context.Context) (int64, error)
 	DeleteBook(ctx context.Context, id int64) error
@@ -65,6 +65,7 @@ type Querier interface {
 	DeleteSeriesRelation(ctx context.Context, id int64) (int64, error)
 	DeleteSmartFilter(ctx context.Context, id int64) (int64, error)
 	DeleteStaleFranchiseCollections(ctx context.Context, keepKeys []string) (int64, error)
+	DeleteUnchangedSeriesRelation(ctx context.Context, arg DeleteUnchangedSeriesRelationParams) (int64, error)
 	FindExistingSeriesRelation(ctx context.Context, arg FindExistingSeriesRelationParams) (int64, error)
 	GetAIGroupingReview(ctx context.Context, id int64) (AiGroupingReview, error)
 	GetAIGroupingReviewCollection(ctx context.Context, id int64) (AiGroupingReviewCollection, error)
@@ -101,6 +102,7 @@ type Querier interface {
 	GetSeriesIDByBookPath(ctx context.Context, path string) (int64, error)
 	GetSeriesMetadataProvenance(ctx context.Context, seriesID int64) ([]SeriesMetadataProvenance, error)
 	GetSeriesNamesByIDs(ctx context.Context, ids []int64) ([]GetSeriesNamesByIDsRow, error)
+	GetSeriesRelation(ctx context.Context, id int64) (GetSeriesRelationRow, error)
 	GetSeriesWithoutCollection(ctx context.Context, libraryID int64) ([]GetSeriesWithoutCollectionRow, error)
 	GetSmartFilterByID(ctx context.Context, id int64) (SmartFilter, error)
 	GetStaticCollectionView(ctx context.Context, id int64) (GetStaticCollectionViewRow, error)
@@ -157,12 +159,9 @@ type Querier interface {
 	ListRecentAddedSeries(ctx context.Context, arg ListRecentAddedSeriesParams) ([]ListRecentAddedSeriesRow, error)
 	ListRecentRejectedMetadataReviewsBySeries(ctx context.Context, arg ListRecentRejectedMetadataReviewsBySeriesParams) ([]MetadataReview, error)
 	ListReverseSeriesRelations(ctx context.Context, targetSeriesID int64) ([]ListReverseSeriesRelationsRow, error)
-	ListSeriesByLibrary(ctx context.Context, libraryID int64) ([]ListSeriesByLibraryRow, error)
-	// Same series columns as ListSeriesByLibrary but WITHOUT the per-row correlated cover subquery,
-	// and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
-	// scraping, which read the series' own columns (not the cover) and do not care about ordering. On
-	// 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
-	// the cover-bearing ListSeriesByLibrary is kept for the UI series list.
+	// A library's series with their own columns only: no cover lookup and no ORDER BY, which these
+	// callers do not need. Used by scanner reconciliation and bulk scraping; on 100k+ series libraries
+	// this avoids one correlated books probe per row plus a full-library sort.
 	ListSeriesByLibraryLite(ctx context.Context, libraryID int64) ([]Series, error)
 	ListSeriesInitialBackfillCandidates(ctx context.Context) ([]ListSeriesInitialBackfillCandidatesRow, error)
 	ListSmartFilters(ctx context.Context) ([]SmartFilter, error)
@@ -202,7 +201,7 @@ type Querier interface {
 	UpdateSeriesFavorite(ctx context.Context, arg UpdateSeriesFavoriteParams) error
 	UpdateSeriesInitial(ctx context.Context, arg UpdateSeriesInitialParams) error
 	UpdateSeriesMetadata(ctx context.Context, arg UpdateSeriesMetadataParams) (Series, error)
-	UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) error
+	UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) (int64, error)
 	UpdateSeriesStatistics(ctx context.Context, arg UpdateSeriesStatisticsParams) error
 	UpdateSmartFilter(ctx context.Context, arg UpdateSmartFilterParams) (SmartFilter, error)
 	UpsertAuthor(ctx context.Context, arg UpsertAuthorParams) (Author, error)

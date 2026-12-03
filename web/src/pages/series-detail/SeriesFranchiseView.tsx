@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { Link } from 'react-router-dom';
-import type { FranchiseRelation } from './types';
+import type { FranchiseRelation } from '../../api/generated';
 import { Share2 } from 'lucide-react';
-import { apiClient } from '../../api/client';
+import { localeHeaders, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 interface SeriesFranchiseViewProps {
   seriesId: number;
@@ -14,25 +15,26 @@ export const SeriesFranchiseView: React.FC<SeriesFranchiseViewProps> = ({ series
   const [franchiseRelations, setFranchiseRelations] = useState<FranchiseRelation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const request = useLatestRequest();
+
   useEffect(() => {
-    let active = true;
     setIsLoading(true);
-    apiClient.get(`/api/series/${seriesId}/franchise`)
-      .then(res => {
-        if (active) setFranchiseRelations(res.data || []);
-      })
-      .catch(console.error)
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-    return () => { active = false; };
-  }, [seriesId]);
+    void request.run(async (signal) => {
+      const res = await fetch(`/api/series/${seriesId}/franchise`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as FranchiseRelation[];
+    }, {
+      onSuccess: setFranchiseRelations,
+      onError: console.error,
+      onSettled: () => setIsLoading(false),
+    });
+  }, [request, seriesId]);
 
   if (isLoading) {
     return <div className="animate-pulse h-32 bg-white/5 rounded-2xl w-full"></div>;
   }
 
-  if (!franchiseRelations || franchiseRelations.length === 0) {
+  if (franchiseRelations.length === 0) {
     return null; // Don't show if there are no relations (isolated series)
   }
 

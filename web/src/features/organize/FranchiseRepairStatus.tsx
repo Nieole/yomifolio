@@ -1,33 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
+import type { FranchiseState } from '../../api/generated';
 
-interface FranchiseState {
-  available: boolean;
-  stale: boolean;
-  status: 'current' | 'pending' | 'failed';
-}
-
-export function FranchiseRepairStatus({ isAdmin, refreshKey, onRepaired }: { isAdmin: boolean; refreshKey: number; onRepaired?: () => void }) {
+export function FranchiseRepairStatus({ isAdmin, onRepaired }: { isAdmin: boolean; onRepaired?: () => void }) {
   const { t } = useI18n();
-  const request = useLatestRequest();
+  // 作品群投影以合集的形式出现，跟合集区域一起刷新。
+  const request = useLatestRequest({ refresh: { area: 'collections' }, onRefresh: () => { void load(); } });
   const [state, setState] = useState<FranchiseState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const load = useCallback(() => request.run(() => apiClient.get<FranchiseState>('/api/franchise-state'), {
-    onSuccess: response => {
-      if (typeof response.data.available !== 'boolean') { setLoadFailed(true); return; }
-      setState(response.data);
+  const load = useCallback(() => request.run(async (signal) => {
+    const res = await fetch('/api/franchise-state', { headers: localeHeaders(), signal });
+    await throwIfNotOk(res);
+    return (await res.json()) as FranchiseState;
+  }, {
+    onSuccess: data => {
+      if (typeof data.available !== 'boolean') { setLoadFailed(true); return; }
+      setState(data);
       setLoadFailed(false);
     },
     onError: () => setLoadFailed(true),
   }), [request]);
   useEffect(() => {
     void load();
-    return () => request.invalidate();
-  }, [load, request, refreshKey]);
+  }, [load]);
   useEffect(() => {
     if (!state?.stale) return;
     const timer = window.setInterval(() => { void load(); }, 5000);
@@ -37,7 +36,15 @@ export function FranchiseRepairStatus({ isAdmin, refreshKey, onRepaired }: { isA
   const retry = async () => {
     setRetrying(true);
     setRetryFailed(false);
-    try { await apiClient.post('/api/system/rebuild-franchises'); onRepaired?.(); }
+    try {
+      const res = await fetch('/api/system/rebuild-franchises', {
+        method: 'POST',
+        headers: { ...localeHeaders(), ...csrfHeaders() },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      await throwIfNotOk(res);
+      onRepaired?.();
+    }
     catch { setRetryFailed(true); }
     finally { await load(); setRetrying(false); }
   };

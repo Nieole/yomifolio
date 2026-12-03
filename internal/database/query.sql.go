@@ -839,9 +839,10 @@ func (q *Queries) CreateSeries(ctx context.Context, arg CreateSeriesParams) (Ser
 	return i, err
 }
 
-const createSeriesRelation = `-- name: CreateSeriesRelation :exec
+const createSeriesRelation = `-- name: CreateSeriesRelation :one
 INSERT INTO series_relations (source_series_id, target_series_id, relation_type)
 VALUES (?, ?, ?)
+RETURNING id
 `
 
 type CreateSeriesRelationParams struct {
@@ -850,9 +851,11 @@ type CreateSeriesRelationParams struct {
 	RelationType   string `json:"relation_type"`
 }
 
-func (q *Queries) CreateSeriesRelation(ctx context.Context, arg CreateSeriesRelationParams) error {
-	_, err := q.db.ExecContext(ctx, createSeriesRelation, arg.SourceSeriesID, arg.TargetSeriesID, arg.RelationType)
-	return err
+func (q *Queries) CreateSeriesRelation(ctx context.Context, arg CreateSeriesRelationParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createSeriesRelation, arg.SourceSeriesID, arg.TargetSeriesID, arg.RelationType)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const createSimpleCollection = `-- name: CreateSimpleCollection :one
@@ -1019,6 +1022,31 @@ func (q *Queries) DeleteStaleFranchiseCollections(ctx context.Context, keepKeys 
 		query = strings.Replace(query, "/*SLICE:keep_keys*/?", "NULL", 1)
 	}
 	result, err := q.db.ExecContext(ctx, query, queryParams...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteUnchangedSeriesRelation = `-- name: DeleteUnchangedSeriesRelation :execrows
+DELETE FROM series_relations
+WHERE id = ? AND source_series_id = ? AND target_series_id = ? AND relation_type = ?
+`
+
+type DeleteUnchangedSeriesRelationParams struct {
+	ID             int64  `json:"id"`
+	SourceSeriesID int64  `json:"source_series_id"`
+	TargetSeriesID int64  `json:"target_series_id"`
+	RelationType   string `json:"relation_type"`
+}
+
+func (q *Queries) DeleteUnchangedSeriesRelation(ctx context.Context, arg DeleteUnchangedSeriesRelationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUnchangedSeriesRelation,
+		arg.ID,
+		arg.SourceSeriesID,
+		arg.TargetSeriesID,
+		arg.RelationType,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -2348,7 +2376,7 @@ func (q *Queries) GetSeriesIDByBookPath(ctx context.Context, path string) (int64
 }
 
 const getSeriesMetadataProvenance = `-- name: GetSeriesMetadataProvenance :many
-SELECT series_id, field_name, value, source, source_url, confidence, review_id, updated_at FROM series_metadata_provenance WHERE series_id = ? ORDER BY field_name
+SELECT series_id, field_name, value, source, source_url, confidence, review_id, updated_at, operation_id FROM series_metadata_provenance WHERE series_id = ? ORDER BY field_name
 `
 
 func (q *Queries) GetSeriesMetadataProvenance(ctx context.Context, seriesID int64) ([]SeriesMetadataProvenance, error) {
@@ -2369,6 +2397,7 @@ func (q *Queries) GetSeriesMetadataProvenance(ctx context.Context, seriesID int6
 			&i.Confidence,
 			&i.ReviewID,
 			&i.UpdatedAt,
+			&i.OperationID,
 		); err != nil {
 			return nil, err
 		}
@@ -2427,6 +2456,29 @@ func (q *Queries) GetSeriesNamesByIDs(ctx context.Context, ids []int64) ([]GetSe
 		return nil, err
 	}
 	return items, nil
+}
+
+const getSeriesRelation = `-- name: GetSeriesRelation :one
+SELECT id, source_series_id, target_series_id, relation_type FROM series_relations WHERE id = ?
+`
+
+type GetSeriesRelationRow struct {
+	ID             int64  `json:"id"`
+	SourceSeriesID int64  `json:"source_series_id"`
+	TargetSeriesID int64  `json:"target_series_id"`
+	RelationType   string `json:"relation_type"`
+}
+
+func (q *Queries) GetSeriesRelation(ctx context.Context, id int64) (GetSeriesRelationRow, error) {
+	row := q.db.QueryRowContext(ctx, getSeriesRelation, id)
+	var i GetSeriesRelationRow
+	err := row.Scan(
+		&i.ID,
+		&i.SourceSeriesID,
+		&i.TargetSeriesID,
+		&i.RelationType,
+	)
+	return i, err
 }
 
 const getSeriesWithoutCollection = `-- name: GetSeriesWithoutCollection :many
@@ -5052,101 +5104,6 @@ func (q *Queries) ListReverseSeriesRelations(ctx context.Context, targetSeriesID
 	return items, nil
 }
 
-const listSeriesByLibrary = `-- name: ListSeriesByLibrary :many
-SELECT
-       s.id,
-       s.library_id,
-       s.name,
-       s.title,
-       s.summary,
-       s.publisher,
-       s.status,
-       s.rating,
-       s.language,
-       s.locked_fields,
-       s.name_initial,
-       s.path,
-       s.created_at,
-       s.updated_at,
-       s.is_favorite,
-       s.volume_count,
-       s.book_count,
-       s.total_pages,
-       (SELECT b.cover_path 
-        FROM books b 
-        WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name 
-        LIMIT 1) as cover_path 
-FROM series s
-WHERE s.library_id = ?
-ORDER BY s.name
-`
-
-type ListSeriesByLibraryRow struct {
-	ID           int64           `json:"id"`
-	LibraryID    int64           `json:"library_id"`
-	Name         string          `json:"name"`
-	Title        sql.NullString  `json:"title"`
-	Summary      sql.NullString  `json:"summary"`
-	Publisher    sql.NullString  `json:"publisher"`
-	Status       sql.NullString  `json:"status"`
-	Rating       sql.NullFloat64 `json:"rating"`
-	Language     sql.NullString  `json:"language"`
-	LockedFields sql.NullString  `json:"locked_fields"`
-	NameInitial  string          `json:"name_initial"`
-	Path         string          `json:"path"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
-	IsFavorite   bool            `json:"is_favorite"`
-	VolumeCount  int64           `json:"volume_count"`
-	BookCount    int64           `json:"book_count"`
-	TotalPages   int64           `json:"total_pages"`
-	CoverPath    sql.NullString  `json:"cover_path"`
-}
-
-func (q *Queries) ListSeriesByLibrary(ctx context.Context, libraryID int64) ([]ListSeriesByLibraryRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSeriesByLibrary, libraryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSeriesByLibraryRow
-	for rows.Next() {
-		var i ListSeriesByLibraryRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.LibraryID,
-			&i.Name,
-			&i.Title,
-			&i.Summary,
-			&i.Publisher,
-			&i.Status,
-			&i.Rating,
-			&i.Language,
-			&i.LockedFields,
-			&i.NameInitial,
-			&i.Path,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IsFavorite,
-			&i.VolumeCount,
-			&i.BookCount,
-			&i.TotalPages,
-			&i.CoverPath,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSeriesByLibraryLite = `-- name: ListSeriesByLibraryLite :many
 SELECT
        s.id,
@@ -5171,11 +5128,9 @@ FROM series s
 WHERE s.library_id = ?
 `
 
-// Same series columns as ListSeriesByLibrary but WITHOUT the per-row correlated cover subquery,
-// and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
-// scraping, which read the series' own columns (not the cover) and do not care about ordering. On
-// 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
-// the cover-bearing ListSeriesByLibrary is kept for the UI series list.
+// A library's series with their own columns only: no cover lookup and no ORDER BY, which these
+// callers do not need. Used by scanner reconciliation and bulk scraping; on 100k+ series libraries
+// this avoids one correlated books probe per row plus a full-library sort.
 func (q *Queries) ListSeriesByLibraryLite(ctx context.Context, libraryID int64) ([]Series, error) {
 	rows, err := q.db.QueryContext(ctx, listSeriesByLibraryLite, libraryID)
 	if err != nil {
@@ -6149,7 +6104,7 @@ func (q *Queries) UpdateSeriesMetadata(ctx context.Context, arg UpdateSeriesMeta
 	return i, err
 }
 
-const updateSeriesRelation = `-- name: UpdateSeriesRelation :exec
+const updateSeriesRelation = `-- name: UpdateSeriesRelation :execrows
 UPDATE series_relations
 SET relation_type = ?
 WHERE id = ?
@@ -6160,9 +6115,12 @@ type UpdateSeriesRelationParams struct {
 	ID           int64  `json:"id"`
 }
 
-func (q *Queries) UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) error {
-	_, err := q.db.ExecContext(ctx, updateSeriesRelation, arg.RelationType, arg.ID)
-	return err
+func (q *Queries) UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSeriesRelation, arg.RelationType, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateSeriesStatistics = `-- name: UpdateSeriesStatistics :exec
@@ -6648,9 +6606,9 @@ func (q *Queries) UpsertSeriesByPath(ctx context.Context, arg UpsertSeriesByPath
 
 const upsertSeriesMetadataProvenance = `-- name: UpsertSeriesMetadataProvenance :one
 INSERT INTO series_metadata_provenance (
-    series_id, field_name, value, source, source_url, confidence, review_id
+    series_id, field_name, value, source, source_url, confidence, review_id, operation_id
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5, ?6, ?7
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
 )
 ON CONFLICT(series_id, field_name) DO UPDATE SET
     value = excluded.value,
@@ -6658,18 +6616,20 @@ ON CONFLICT(series_id, field_name) DO UPDATE SET
     source_url = excluded.source_url,
     confidence = excluded.confidence,
     review_id = excluded.review_id,
+    operation_id = excluded.operation_id,
     updated_at = CURRENT_TIMESTAMP
-RETURNING series_id, field_name, value, source, source_url, confidence, review_id, updated_at
+RETURNING series_id, field_name, value, source, source_url, confidence, review_id, updated_at, operation_id
 `
 
 type UpsertSeriesMetadataProvenanceParams struct {
-	SeriesID   int64         `json:"series_id"`
-	FieldName  string        `json:"field_name"`
-	Value      string        `json:"value"`
-	Source     string        `json:"source"`
-	SourceUrl  string        `json:"source_url"`
-	Confidence float64       `json:"confidence"`
-	ReviewID   sql.NullInt64 `json:"review_id"`
+	SeriesID    int64          `json:"series_id"`
+	FieldName   string         `json:"field_name"`
+	Value       string         `json:"value"`
+	Source      string         `json:"source"`
+	SourceUrl   string         `json:"source_url"`
+	Confidence  float64        `json:"confidence"`
+	ReviewID    sql.NullInt64  `json:"review_id"`
+	OperationID sql.NullString `json:"operation_id"`
 }
 
 func (q *Queries) UpsertSeriesMetadataProvenance(ctx context.Context, arg UpsertSeriesMetadataProvenanceParams) (SeriesMetadataProvenance, error) {
@@ -6681,6 +6641,7 @@ func (q *Queries) UpsertSeriesMetadataProvenance(ctx context.Context, arg Upsert
 		arg.SourceUrl,
 		arg.Confidence,
 		arg.ReviewID,
+		arg.OperationID,
 	)
 	var i SeriesMetadataProvenance
 	err := row.Scan(
@@ -6692,6 +6653,7 @@ func (q *Queries) UpsertSeriesMetadataProvenance(ctx context.Context, arg Upsert
 		&i.Confidence,
 		&i.ReviewID,
 		&i.UpdatedAt,
+		&i.OperationID,
 	)
 	return i, err
 }

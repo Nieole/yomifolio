@@ -78,7 +78,7 @@ func (o *OllamaProvider) sendRequest(ctx context.Context, prompt string, require
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := modelRequest(o.client, req)
+	resp, err := o.client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("ollama: request failed (is Ollama running at %s?): %w", o.Endpoint, sanitizeTransportError(err))
 	}
@@ -86,12 +86,12 @@ func (o *OllamaProvider) sendRequest(ctx context.Context, prompt string, require
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("ollama: API returned status %d: %s", resp.StatusCode, truncateUpstreamBody(respBody))
+		return "", &StatusError{Provider: "ollama", Status: resp.StatusCode, Body: truncateUpstreamBody(respBody)}
 	}
 
 	var ollamaResp ollamaResponse
 	if err := json.NewDecoder(resp.Body).Decode(&ollamaResp); err != nil {
-		return "", fmt.Errorf("ollama: failed to decode response: %w", err)
+		return "", malformedAnswer(fmt.Errorf("ollama: failed to decode response: %w", err))
 	}
 
 	return ollamaResp.Response, nil
