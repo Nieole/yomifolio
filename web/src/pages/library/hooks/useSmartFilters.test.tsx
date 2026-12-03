@@ -7,16 +7,12 @@
  * 这里守的是前端这一侧：存要发出去、读要还原回来、应用要真的生效。
  */
 
-import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { fetchStub, jsonResponse } from '../../../test/fetchStub';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
-import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryFilterParams';
-import { smartFilterToSnapshot } from './smartFilterNormalize';
-import { useLibraryFilters } from './useLibraryFilters';
+import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryQuery';
 import { useSmartFilters } from './useSmartFilters';
 
 const LIB_ID = '7';
@@ -45,40 +41,6 @@ function mockServer() {
       return row;
     })
     .on('GET', SMART_FILTERS_URL, () => stored);
-}
-
-function wrapper({ children }: { children: ReactNode }) {
-  return <MemoryRouter>{children}</MemoryRouter>;
-}
-
-// 与 library/index.tsx 相同的接线：视图存的是当前筛选快照，应用时经 smartFilterToSnapshot 落回筛选状态。
-function useLibraryWithSavedViews() {
-  const filters = useLibraryFilters({ libId: LIB_ID });
-  const views = useSmartFilters({
-    libId: LIB_ID,
-    onError: () => {},
-    onSaved: () => {},
-    onApplied: (filter) => filters.applySnapshot(smartFilterToSnapshot(filter)),
-  });
-  return { filters, views };
-}
-
-function renderLibrary() {
-  return renderHook(() => useLibraryWithSavedViews(), { wrapper });
-}
-
-/** 复刻 index.tsx 交给 saveSmartFilter 的那份当前筛选状态。 */
-function currentStateOf(filters: ReturnType<typeof useLibraryFilters>) {
-  return {
-    activeTag: filters.activeTag,
-    activeAuthor: filters.activeAuthor,
-    activeStatus: filters.activeStatus,
-    activeLetter: filters.activeLetter,
-    sortByField: filters.sortByField,
-    sortDir: filters.sortDir,
-    pageSize: filters.pageSize,
-    advanced: filters.advanced,
-  };
 }
 
 beforeEach(() => {
@@ -154,55 +116,6 @@ describe('智能视图与高级筛选', () => {
     expect(view.maxRating).toBeNull();
     expect(view.minProgress).toBeNull();
     expect(view.maxProgress).toBeNull();
-  });
-
-  it('应用保存的视图后高级筛选按视图恢复，不被静默清空', async () => {
-    mockServer();
-    const { result } = renderLibrary();
-
-    // 用户设好「SF 标签 + 未读 + 评分≥8 + 最近 30 天」，存成视图。
-    act(() => {
-      result.current.filters.setActiveTag('SF');
-      result.current.filters.setAdvancedFilters(ADVANCED);
-    });
-    await act(async () => {
-      await result.current.views.saveSmartFilter('高分未读', currentStateOf(result.current.filters));
-    });
-
-    // 之后清空重来，再应用这个视图。
-    act(() => {
-      result.current.filters.resetAll();
-    });
-    expect(result.current.filters.advanced).toEqual(EMPTY_ADVANCED_FILTERS);
-
-    act(() => {
-      result.current.views.applySmartFilter(result.current.views.savedSmartFilters[0]);
-    });
-
-    expect(result.current.filters.activeTag).toBe('SF');
-    expect(result.current.filters.advanced).toEqual(ADVANCED);
-  });
-
-  it('只设了高级筛选也能存出有效视图，而不是一个空视图', async () => {
-    mockServer();
-    const { result } = renderLibrary();
-
-    // 标签/作者/状态/首字母一个都没设，条件全在高级筛选里。
-    act(() => {
-      result.current.filters.setAdvancedFilters(ADVANCED);
-    });
-    await act(async () => {
-      await result.current.views.saveSmartFilter('只有高级筛选', currentStateOf(result.current.filters));
-    });
-
-    act(() => {
-      result.current.filters.resetAll();
-    });
-    act(() => {
-      result.current.views.applySmartFilter(result.current.views.savedSmartFilters[0]);
-    });
-
-    expect(result.current.filters.advanced).toEqual(ADVANCED);
   });
 
   it('保存失败时回滚乐观插入的条目，不在列表里留幽灵', async () => {

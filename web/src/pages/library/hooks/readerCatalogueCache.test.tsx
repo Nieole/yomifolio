@@ -1,14 +1,15 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { fetchStub } from '../../../test/fetchStub';
 import { seriesListItem, seriesPage } from '../../../test/fixtures';
 import { ApplicationSessionProvider } from '../../../session/ApplicationSessionProvider';
-import { EMPTY_ADVANCED_FILTERS } from './libraryFilterParams';
-import { useLibrarySeries } from './useLibrarySeries';
+import { useLibraryBrowseQuery } from './useLibraryBrowseQuery';
 
-const COMPLETED_FILTERS = { ...EMPTY_ADVANCED_FILTERS, readState: 'completed' };
+// 已读完的系列目录：读者各自的阅读状态决定谁在里面。
+const COMPLETED_CATALOGUE = '/library/reader-cache?read=completed&size=10';
 
 class Source {
   static CLOSED = 2;
@@ -26,13 +27,13 @@ async function settle() {
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 }
 
+function Session({ identity, children }: { identity: string; children: ReactNode }) {
+  return <MemoryRouter initialEntries={[COMPLETED_CATALOGUE]}><ApplicationSessionProvider identity={identity} isAdmin={false}>{children}</ApplicationSessionProvider></MemoryRouter>;
+}
+
 function Catalogue() {
   const [selection, setSelection] = useState('');
-  const view = useLibrarySeries({
-    libId: 'reader-cache', page: 1, pageSize: 10, activeTag: null, activeAuthor: null,
-    activeStatus: null, activeLetter: null, advanced: COMPLETED_FILTERS,
-    sortByField: 'name', sortDir: 'asc', enabled: true,
-  });
+  const view = useLibraryBrowseQuery({ libId: 'reader-cache', canFilterIdentification: false }).result;
   return <><output>{view.allSeries.map(item => item.name).join(',')}</output><input aria-label="selection" value={selection} onChange={event => setSelection(event.target.value)} /></>;
 }
 
@@ -41,11 +42,11 @@ it('does not reuse another reader response for the same catalogue query', async 
   vi.stubGlobal('EventSource', Source);
   let name = 'reader one';
   fetchStub().on('GET', '/api/series/search', () => seriesPage([seriesListItem(1, { name })]));
-  const view = render(<ApplicationSessionProvider identity="one:regular" isAdmin={false}><Catalogue /></ApplicationSessionProvider>);
+  const view = render(<Session identity="one:regular"><Catalogue /></Session>);
   await settle();
   expect(screen.getByText('reader one')).toBeTruthy();
   name = 'reader two';
-  view.rerender(<ApplicationSessionProvider identity="two:regular" isAdmin={false}><Catalogue /></ApplicationSessionProvider>);
+  view.rerender(<Session identity="two:regular"><Catalogue /></Session>);
   await settle();
   expect(screen.getByText('reader two')).toBeTruthy();
 });
@@ -55,7 +56,7 @@ it('refreshes completed-series facts within the dedup window while keeping selec
   vi.stubGlobal('EventSource', Source);
   let name = 'old completed series';
   const stub = fetchStub().on('GET', '/api/series/search', () => seriesPage([seriesListItem(1, { name })]));
-  render(<ApplicationSessionProvider identity="refresh:regular" isAdmin={false}><Catalogue /></ApplicationSessionProvider>);
+  render(<Session identity="refresh:regular"><Catalogue /></Session>);
   await settle();
   fireEvent.change(screen.getByLabelText('selection'), { target: { value: 'keep selected' } });
   name = 'new completed series';
