@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest, type FollowOutcome } from '../../hooks/useLatestRequest';
 import { listDirectory } from '../libraries/useDirectoryBrowser';
 import type { BrowseDirEntry, BrowseDrive } from '../../components/layout/types';
@@ -18,31 +18,22 @@ function sessionPath(libId: string, sessionId: string) {
 }
 
 // 读会话与覆盖都带 _ts：轮询期间同一地址反复请求，不能让中间缓存回旧结果。
-async function fetchSession(libId: string, sessionId: string, signal: AbortSignal): Promise<ExternalSession> {
-  const res = await fetch(`${sessionPath(libId, sessionId)}${query({ _ts: Date.now() })}`, {
-    headers: localeHeaders(),
-    signal,
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as ExternalSession;
+function fetchSession(libId: string, sessionId: string, signal: AbortSignal): Promise<ExternalSession> {
+  return sendJSON<ExternalSession>('GET', sessionPath(libId, sessionId), { query: { _ts: Date.now() }, signal });
 }
 
-async function fetchSeriesStatus(libId: string, sessionId: string, ids: number[], signal: AbortSignal): Promise<ExternalSeriesCoverage[]> {
-  const res = await fetch(`${sessionPath(libId, sessionId)}/series${query({ ids: ids.join(','), _ts: Date.now() })}`, {
-    headers: localeHeaders(),
+function fetchSeriesStatus(libId: string, sessionId: string, ids: number[], signal: AbortSignal): Promise<ExternalSeriesCoverage[]> {
+  return sendJSON<ExternalSeriesCoverage[]>('GET', `${sessionPath(libId, sessionId)}/series`, {
+    query: { ids: ids.join(','), _ts: Date.now() },
     signal,
   });
-  await throwIfNotOk(res);
-  return (await res.json()) as ExternalSeriesCoverage[];
 }
 
-async function fetchTransferRuns(libId: string, signal: AbortSignal): Promise<RunSnapshot[] | null> {
-  const res = await fetch(`/api/system/tasks${query({ type: 'transfer_external_library', scope: 'library', scope_id: libId, limit: 20 })}`, {
-    headers: localeHeaders(),
+function fetchTransferRuns(libId: string, signal: AbortSignal): Promise<RunSnapshot[] | null> {
+  return sendJSON<RunSnapshot[] | null>('GET', '/api/system/tasks', {
+    query: { type: 'transfer_external_library', scope: 'library', scope_id: libId, limit: 20 },
     signal,
   });
-  await throwIfNotOk(res);
-  return (await res.json()) as RunSnapshot[] | null;
 }
 
 interface UseExternalLibraryParams {

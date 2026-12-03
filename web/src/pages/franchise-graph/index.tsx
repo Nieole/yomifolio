@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import {
   ReactFlow,
@@ -326,11 +326,7 @@ export const FranchiseGraphPage: React.FC = () => {
       : `/api/series/${seriesId}/franchise`;
     setIsLoading(true);
     setLoadError(null);
-    void request.run(async (signal) => {
-      const res = await fetch(endpoint, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as FranchiseRelation[];
-    }, {
+    void request.run((signal) => sendJSON<FranchiseRelation[]>('GET', endpoint, { signal }), {
       onSuccess: showGraph,
       onError: (error) => setLoadError(getApiErrorMessage(error, t('franchise.graph.loadFailed'))),
       onSettled: () => setIsLoading(false),

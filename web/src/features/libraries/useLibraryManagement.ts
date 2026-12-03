@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 import type { LibrarySaveResult, SystemCapabilitiesResponse } from '../../api/generated';
-import { errorCode, getApiErrorMessage, localeHeaders, refusalDetail, sendJSON, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, refusalDetail, sendJSON } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useLatestRequest, type LatestRequestHandlers } from '../../hooks/useLatestRequest';
@@ -12,15 +12,11 @@ import type { Library } from './types';
 
 const EMPTY: LibraryFormValues = { name: '', path: '', scanMode: 'none', koreaderSyncEnabled: true, scanInterval: DEFAULT_SCAN_INTERVAL, scanFormats: DEFAULT_SCAN_FORMATS };
 
-async function fetchLibraryList(signal: AbortSignal): Promise<Library[]> {
-  const res = await fetch('/api/libraries', { headers: localeHeaders(), signal });
-  await throwIfNotOk(res);
-  return (await res.json()) as Library[];
+function fetchLibraryList(signal: AbortSignal): Promise<Library[]> {
+  return sendJSON<Library[]>('GET', '/api/libraries', { signal });
 }
-async function fetchCapabilities(signal: AbortSignal): Promise<SystemCapabilitiesResponse> {
-  const res = await fetch('/api/system/capabilities', { headers: localeHeaders(), signal });
-  await throwIfNotOk(res);
-  return (await res.json()) as SystemCapabilitiesResponse;
+function fetchCapabilities(signal: AbortSignal): Promise<SystemCapabilitiesResponse> {
+  return sendJSON<SystemCapabilitiesResponse>('GET', '/api/system/capabilities', { signal });
 }
 
 // saveFailure 是保存被拒时表单弹窗里的说明：后端按界面语言给的话（拿不到时用 fallback），

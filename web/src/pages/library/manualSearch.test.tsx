@@ -66,6 +66,15 @@ async function renderLibrary(configure: (stub: FetchStub) => void) {
   return stub;
 }
 
+// 在整页上等按钮按 title 或文本找：按角色找要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
+// findBy 的期限。按钮的角色由随后的 getByRole 同步再认一次。
+async function chooseScrapeProvider(provider: string) {
+  await screen.findByTitle(SCRAPE_ACTION);
+  fireEvent.click(screen.getByRole('button', { name: SCRAPE_ACTION }));
+  await screen.findByText(provider);
+  fireEvent.click(screen.getByRole('button', { name: provider }));
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -79,10 +88,10 @@ it('opens on the card with only the tags and the candidates, then reloads the lo
     .on('GET', '/api/series/1/scrape-search', scrapeCandidates([CANDIDATE]))
     .on('POST', '/api/series/1/scrape-apply', scrapeResult('queued', { field_count: 2 })));
 
-  fireEvent.click(await screen.findByRole('button', { name: SCRAPE_ACTION }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Legacy' }));
+  await chooseScrapeProvider('Legacy');
 
-  const apply = await screen.findByRole('button', { name: zhCN['series.searchModal.apply'] });
+  await screen.findByText(zhCN['series.searchModal.apply']);
+  const apply = screen.getByRole('button', { name: zhCN['series.searchModal.apply'] });
   expect(seriesRequests(stub)).toEqual(['GET /api/series/1/scrape-search', 'GET /api/series/1/tags']);
   expect(stub.requests('GET', '/api/series/1/scrape-search')[0].query.get('q')).toBe('Monster');
   // 锁定字段取卡片上已保存的值，标签取补拉回来的那份。
@@ -103,11 +112,10 @@ it('makes the LLM proposal without opening the dialog, then reloads the loaded s
   const proposal = Promise.withResolvers<Response>();
   const stub = await renderLibrary((s) => s.on('POST', '/api/series/1/scrape', () => proposal.promise));
 
-  fireEvent.click(await screen.findByRole('button', { name: SCRAPE_ACTION }));
-  fireEvent.click(await screen.findByRole('button', { name: 'LLM' }));
+  await chooseScrapeProvider('LLM');
 
   // 提案在飞时，发起它的那张卡片不能再点。
-  await waitFor(() => expect(screen.getByRole('button', { name: SCRAPE_ACTION }).hasAttribute('disabled')).toBe(true));
+  await waitFor(() => expect(screen.getByTitle(SCRAPE_ACTION).hasAttribute('disabled')).toBe(true));
   const listReads = stub.requests('GET', LIST).length;
   proposal.resolve(jsonResponse(scrapeResult('queued', { field_count: 2 })));
 

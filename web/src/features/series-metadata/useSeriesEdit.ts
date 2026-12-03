@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, refusalDetail, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, refusalDetail, sendJSON } from '../../api/http';
 import type { AuthorView, TagUsageView, TagView, UpdateSeriesRequest } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useToast } from '../../components/ToastProvider';
@@ -61,8 +61,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       request.invalidate();
       return;
     }
-    const readList = <T,>(path: string, signal: AbortSignal) => fetch(path, { headers: localeHeaders(), signal })
-      .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as T[]; })
+    const readList = <T,>(path: string, signal: AbortSignal) => sendJSON<T[]>('GET', path, { signal })
       .catch((): T[] => []);
     void request.run((signal) => Promise.all([
       readList<TagUsageView>('/api/tags/all', signal),

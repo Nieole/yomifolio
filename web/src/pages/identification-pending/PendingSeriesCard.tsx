@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, BookOpen, CheckCircle2, ExternalLink, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { errorCode, getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, sendJSON } from '../../api/http';
 import type { Escalation, EvidenceCandidate, OwnerIdentified, AwaitingSeries, ResearchResult, SeriesIdentification } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -52,11 +52,10 @@ export function PendingSeriesCard({ item, onChange }: PendingSeriesCardProps) {
 
   // reread 重读该系列，读完再做 then；重读失败就留着原样，提示已经说明了冲突。
   const reread = (then: () => void) =>
-    request.follow(async (signal) => {
-      const res = await fetch(seriesPath, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, { onSuccess: setIdentification, onSettled: then });
+    request.follow(
+      (signal) => sendJSON<SeriesIdentification>('GET', seriesPath, { signal }),
+      { onSuccess: setIdentification, onSettled: then },
+    );
 
   // decide 发一个决定，以答复的识别重绘；系列已在别处变化时提示服务端的说明并重读，读完才放开按钮。
   // settled 在决定落定时调用，不等重读。

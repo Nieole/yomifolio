@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { errorCode, localeHeaders, query as searchQuery, throwIfNotOk } from '../../api/http';
+import { errorCode, sendJSON } from '../../api/http';
 import type { SearchResult } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useSessionQueryScope } from '../../session/ApplicationSessionProvider';
@@ -55,13 +55,9 @@ export function useGlobalSearch() {
       pending = true; // synchronous guard also covers multiple clicks before React renders
       if (append) state.appendStatus = 'loading';
       publish();
-      const url = `/api/search${searchQuery({ q: query, target: session.target, cursor: append ? state.cursor : undefined })}`;
+      const params = { q: query, target: session.target, cursor: append ? state.cursor : undefined };
       // New input, close, reset and session change abandon the request silently; only a timeout reaches onError.
-      void request.run(async (signal) => {
-        const res = await fetch(url, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as SearchResult;
-      }, {
+      void request.run((signal) => sendJSON<SearchResult>('GET', '/api/search', { query: params, signal }), {
         onSuccess: (data) => {
           const hits = append ? [...state.hits] : [];
           const seen = new Set(hits.map(hit => hit.id));
