@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import Settings from '../Settings';
 import { SettingsMCPPage } from './SettingsMCPPage';
 import { SettingsProvider } from '../../features/settings-editor';
@@ -136,16 +136,14 @@ it('collapses the setup guide and remembers it', async () => {
 });
 
 // setupInLayout 把 MCP 页挂在真实的设置布局里：导航脏点、离页拦截与冲突横幅都由布局按分区名单渲染。
+// 离页拦截要数据路由。
 function setupInLayout() {
+  const router = createMemoryRouter([
+    { path: '/settings', element: <Settings />, children: [{ path: 'mcp', element: <SettingsMCPPage /> }] },
+  ], { initialEntries: ['/settings/mcp'] });
   render(
     <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}>
-      <MemoryRouter initialEntries={['/settings/mcp']}>
-        <Routes>
-          <Route path="/settings" element={<Settings />}>
-            <Route path="mcp" element={<SettingsMCPPage />} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </LocaleProvider>,
   );
 }
