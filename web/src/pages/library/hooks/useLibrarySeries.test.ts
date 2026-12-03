@@ -303,6 +303,23 @@ describe('资料库系列搜索中止', () => {
     expect(idsOf(view.result.current.allSeries)).toEqual([1]);
   });
 
+  it('换到别的一屏之后，旧那一屏留下的重取不再发出，也不盖掉新的一屏', async () => {
+    const view = renderSeries({ libId: '1', page: 1, appendMode: false });
+    await settle();
+    // 批量动作开始时拿到的是这一屏的重取；动作写完之前用户已经翻到了第 2 页。
+    const staleRefresh = view.result.current.refreshLoadedSeries;
+    view.rerender({ libId: '1', page: 2, appendMode: false });
+    await settle();
+    expect(idsOf(view.result.current.allSeries)).toEqual([4, 5, 6]);
+    const sent = requests.length;
+
+    act(() => staleRefresh());
+    await settle();
+
+    expect(requests).toHaveLength(sent);
+    expect(idsOf(view.result.current.allSeries)).toEqual([4, 5, 6]);
+  });
+
   it('同一搜索还有别的等待方时，一方换走不中止共用的请求', async () => {
     const gate = Promise.withResolvers<unknown>();
     stub.on('GET', '/api/series/search', (req) => (req.query.get('libraryId') === 'shared' ? gate.promise : seriesPage([])));

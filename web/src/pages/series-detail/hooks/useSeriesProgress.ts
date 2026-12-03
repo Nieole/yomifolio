@@ -1,23 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 
 interface UseSeriesProgressParams {
-  seriesId: string | undefined;
   reload: (requireFresh?: boolean) => Promise<void>;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
 }
 
-export function useSeriesProgress({ seriesId, reload, showToast, t }: UseSeriesProgressParams) {
-  const active = useRef({ seriesId });
-  if (active.current.seriesId !== seriesId) active.current = { seriesId };
-  const scope = active.current;
+export function useSeriesProgress({ reload, showToast, t }: UseSeriesProgressParams) {
+  // 标记写完之后，只在页面仍挂着、会话也没换时刷新、提示与收起忙碌态；失效广播照发，那是已经提交的事实。
+  const lifetime = useLatestRequest();
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    active.current = scope;
-    setBusy(false);
-    return () => { if (active.current === scope) active.current = { seriesId: undefined }; };
-  }, [scope]);
   const { markBooks } = useReadStateMutation();
 
   const update = useCallback(async (isRead: boolean, bookIds: number[], success: string) => {
@@ -26,20 +20,20 @@ export function useSeriesProgress({ seriesId, reload, showToast, t }: UseSeriesP
     try {
       let refreshFailed = false;
       const outcome = await markBooks(bookIds, isRead, async () => {
-        if (active.current !== scope) return;
+        if (!lifetime.isCurrent()) return;
         try { await reload(true); } catch { refreshFailed = true; }
       });
-      if (active.current !== scope) return;
+      if (!lifetime.isCurrent()) return;
       if (outcome.incomplete) showToast(`${t(success)} / ${t('series.toast.actionFailed')}`, 'error');
       else if (refreshFailed || outcome.warnings) showToast(`${t(success)} / ${t('series.content.loadFailed')}`, 'error');
       else showToast(t(success), 'success');
     } catch (err) {
       console.error('Progress update failed', err);
-      if (active.current === scope) showToast(t('series.toast.actionFailed'), 'error');
+      if (lifetime.isCurrent()) showToast(t('series.toast.actionFailed'), 'error');
     } finally {
-      if (active.current === scope) setBusy(false);
+      if (lifetime.isCurrent()) setBusy(false);
     }
-  }, [markBooks, reload, scope, showToast, t]);
+  }, [markBooks, reload, lifetime, showToast, t]);
 
   return {
     busy,

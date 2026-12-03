@@ -144,8 +144,6 @@ export function useLibrarySeries({
     cursors: NO_CURSORS,
   });
   const lastLoadedPageRef = useRef(1);
-  // 翻页、换筛选与刷新共用这一条最新者胜。本库的目录刷新静默重取屏幕上已有的范围，不动筛选与选择。
-  const request = useLatestRequest({ refresh: { libraryId: libId }, onRefresh: () => { if (enabled) refreshLoadedSeries(); } });
 
   // buildSearchQuery 是 /api/series/search 查询串的唯一拼装口：翻页与刷新必须带同一套筛选条件，
   // 各拼各的就会出现「刷新回来的那一页不属于当前筛选」。cursor 为空即走 offset 分页。
@@ -189,25 +187,24 @@ export function useLibrarySeries({
   // 缓存连同作用域一起存，作用域一变就自然读不到旧游标——不依赖任何 effect 谁先谁后。
   const cursorScope = useMemo(() => buildSearchQuery(0, ''), [buildSearchQuery]);
   const pageCursorMap = cursorCache.scope === cursorScope ? cursorCache.cursors : NO_CURSORS;
-  const targetKey = JSON.stringify([cursorScope, page, enabled]);
-  const active = useRef({ key: targetKey });
-  if (active.current.key !== targetKey) active.current = { key: targetKey };
-  const scope = active.current;
-  useEffect(() => {
-    active.current = scope;
-    return () => { if (active.current === scope) active.current = { key: '' }; };
-  }, [scope]);
+  // 翻页、换筛选与刷新共用这一条最新者胜。请求按屏幕要显示的那一屏分作用域：查询条件、页码或启用状态一换，
+  // 换下来的那一屏迟到的结果、错误与就地修补都不落地，它的闭包里留下的重取也不发起。本库的目录刷新静默重取
+  // 屏幕上已有的范围，不动筛选与选择。
+  const request = useLatestRequest({
+    scope: JSON.stringify([cursorScope, page, enabled]),
+    refresh: { libraryId: libId },
+    onRefresh: () => { if (enabled) refreshLoadedSeries(); },
+  });
 
   const fetchPage = useCallback(
     (pageNumber: number, silent = false) => {
-      if (!libId || active.current !== scope) return;
+      if (!libId || !request.isCurrent()) return;
       if (!silent) setLoading(true);
       setError(null);
       const cursor = supportsCursorPagination(sortByField) && pageNumber > 1 ? pageCursorMap[pageNumber] : '';
 
       void request.run((signal) => requestSeriesSearch(queryScope, buildSearchQuery(pageNumber, cursor || ''), signal, silent), {
         onSuccess: (data) => {
-          if (active.current !== scope) return;
           const items = data.items;
           const total = data.total;
           // 无限滚动往前滚（page>1）时按 id 合并：更新已存在项的最新数据、追加新增项，
@@ -250,16 +247,13 @@ export function useLibrarySeries({
           lastLoadedPageRef.current = pageNumber;
         },
         onError: (err) => {
-          if (active.current !== scope) return;
           console.error('Failed to fetch series page', err);
           setError(getApiErrorMessage(err, ''));
         },
-        onSettled: () => {
-          if (active.current === scope) setLoading(false);
-        },
+        onSettled: () => setLoading(false),
       });
     },
-    [libId, sortByField, pageCursorMap, cursorScope, appendMode, buildSearchQuery, queryScope, scope, request],
+    [libId, sortByField, pageCursorMap, cursorScope, appendMode, buildSearchQuery, queryScope, request],
   );
 
   /**
@@ -269,14 +263,13 @@ export function useLibrarySeries({
    */
   const refreshLoadedPages = useCallback(
     (lastPage: number) => {
-      if (!libId || active.current !== scope) return;
+      if (!libId || !request.isCurrent()) return;
       setError(null);
       const pages = Array.from({ length: lastPage }, (_, index) => index + 1);
       void request.run(
         (signal) => Promise.all(pages.map((pageNumber) => requestSeriesSearch(queryScope, buildSearchQuery(pageNumber, ''), signal, true))),
         {
           onSuccess: (responses) => {
-            if (active.current !== scope) return;
             const incoming = new Map<number, SeriesListItem>();
             for (const data of responses) {
               for (const item of data.items) incoming.set(item.id, item);
@@ -286,14 +279,13 @@ export function useLibrarySeries({
             setTotalSeries(responses[0]?.total || 0);
           },
           onError: (err) => {
-            if (active.current !== scope) return;
             console.error('Failed to refresh loaded series pages', err);
             setError(getApiErrorMessage(err, ''));
           },
         },
       );
     },
-    [libId, buildSearchQuery, queryScope, scope, request],
+    [libId, buildSearchQuery, queryScope, request],
   );
 
   // 查询条件、页码或启用状态变了才取当前页。fetchPage 还随游标缓存变化，经 ref 调最新的那一个，
@@ -313,10 +305,10 @@ export function useLibrarySeries({
   // 无限滚动下屏幕上是第 1..page 页的累积结果，只重取当前页会让前几屏停在旧数据上；
   // 分页模式下屏幕上就只有当前页，重取当前页即可（且必须整页替换，才能反映新增与删除）。
   const refreshLoadedSeries = useCallback(() => {
-    if (!libId || active.current !== scope) return;
+    if (!libId || !request.isCurrent()) return;
     if (appendMode && page > 1) refreshLoadedPages(page);
     else fetchPage(page, true);
-  }, [libId, appendMode, page, refreshLoadedPages, fetchPage, scope]);
+  }, [libId, appendMode, page, refreshLoadedPages, fetchPage, request]);
 
   // retry：错误条的重试入口，非静默重取当前页（显示 loading 并清除错误）。
   const retry = useCallback(() => {
@@ -324,9 +316,9 @@ export function useLibrarySeries({
   }, [libId, page, fetchPage]);
 
   const patchSeries = useCallback((id: number, partial: Partial<SeriesListItem>) => {
-    if (active.current !== scope) return;
+    if (!request.isCurrent()) return;
     setAllSeries((prev) => prev.map((s) => (s.id === id ? { ...s, ...partial } : s)));
-  }, [scope]);
+  }, [request]);
 
   return {
     allSeries,

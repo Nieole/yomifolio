@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useRef, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import { ApplicationSessionScope } from './session/ApplicationSessionProvider';
 import { useAuth } from './auth/AuthProvider';
@@ -53,6 +53,7 @@ function RouteFallback() {
 // 只有一个顶层 ErrorBoundary 时，任一页面渲染异常会把整棵树连同 Layout 一起卸载——
 // 侧边栏、SSE 长连接、任务进度气泡全没了，用户唯一的恢复手段是整页跳转。
 // 按 pathname 作 key：路由切换时重置边界状态，否则一次崩溃会让后续导航一直停在错误页。
+// 页面实例的边界不由这条 key 决定，见 PageInstance。
 function RouteBoundary({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   return <ErrorBoundary key={pathname}>{children}</ErrorBoundary>;
@@ -64,6 +65,17 @@ function withRouteFallback(element: ReactNode) {
       <Suspense fallback={<RouteFallback />}>{element}</Suspense>
     </RouteBoundary>
   );
+}
+
+// PageInstance 让路由参数变化即新的页面实例（mm-adr-0021）：页面按路由参数取 key，参数一变旧实例整个卸载，
+// 选择、弹窗、草稿与在飞请求随它一起消失。带参数的页面因此只对应一个对象，不为路由参数写防御。
+function PageInstance({ children }: { children: ReactNode }) {
+  const params = useParams();
+  return <Fragment key={JSON.stringify(params)}>{children}</Fragment>;
+}
+
+function withPageInstance(element: ReactNode) {
+  return <PageInstance>{withRouteFallback(element)}</PageInstance>;
 }
 
 // RequireAdmin 是路由级的管理员守卫，套在「整屏都是管理动作」的页面上（设置、任务与日志、审核中心）。
@@ -98,9 +110,9 @@ function App() {
           {/* 默认首页 - 仪表板 */}
           <Route index element={withRouteFallback(<Dashboard />)} />
           {/* 选择具体 Library 后的系列浏览 */}
-          <Route path="library/:libId" element={withRouteFallback(<Home />)} />
+          <Route path="library/:libId" element={withPageInstance(<Home />)} />
           {/* 点击特定系列后展示其中的电子书/卷册 */}
-          <Route path="series/:seriesId" element={withRouteFallback(<SeriesDetail />)} />
+          <Route path="series/:seriesId" element={withPageInstance(<SeriesDetail />)} />
           {/* 深度统计 */}
           <Route path="stats" element={withRouteFallback(<Stats />)} />
           {/* 合集管理 */}
@@ -139,11 +151,11 @@ function App() {
         </Route>
 
         {/* 阅读器作为需要接管全屏沉浸体验的独立路由，跳过常规 Layout */}
-        <Route path="/reader/:bookId" element={withRouteFallback(<BookReader />)} />
+        <Route path="/reader/:bookId" element={withPageInstance(<BookReader />)} />
         
         {/* 系列/库关系图谱 */}
-        <Route path="/series/:id/franchise-graph" element={withRouteFallback(<FranchiseGraphPage />)} />
-        <Route path="/libraries/:libId/franchise-graph" element={withRouteFallback(<FranchiseGraphPage />)} />
+        <Route path="/series/:id/franchise-graph" element={withPageInstance(<FranchiseGraphPage />)} />
+        <Route path="/libraries/:libId/franchise-graph" element={withPageInstance(<FranchiseGraphPage />)} />
 
         {/* 404 Catcher */}
         <Route path="*" element={<Navigate to="/" replace />} />

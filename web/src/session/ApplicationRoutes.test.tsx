@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import App from '../App';
@@ -7,7 +7,8 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
-import { fetchStub } from '../test/fetchStub';
+import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { bookView, seriesContext, seriesListItem, seriesPage } from '../test/fixtures';
 class Source {
   static CLOSED = 2;
   static instances: Source[] = [];
@@ -19,32 +20,43 @@ class Source {
   constructor() { Source.instances.push(this); }
   close() { this.closed = true; }
 }
-// 用例走过的三条懒加载路由，渲染前先把模块载好：等待期限只该覆盖会话与请求，不该替测试环境等 Vite
+// 用例走过的懒加载路由，渲染前先把模块载好：等待期限只该覆盖会话与请求，不该替测试环境等 Vite
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
-  await Promise.all([import('../pages/library'), import('../pages/BookReader'), import('../pages/franchise-graph')]);
+  await Promise.all([import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph')]);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); Source.instances = []; });
-function Navigation() {
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
+function Go({ to }: { to: string }) {
   const navigate = useNavigate();
-  return <><button onClick={() => navigate('/library/1')}>library</button><button onClick={() => navigate('/reader/1')}>reader</button><button onClick={() => navigate('/series/1/franchise-graph')}>graph</button></>;
+  return <button onClick={() => navigate(to)}>{`go ${to}`}</button>;
 }
-it('actual navigation routes share the session, refresh the library and release it in reader and graph', async () => {
+// commonReply 应答各页共用的接口：普通读者已登录，七个资料库，其余一律是空列表。
+function commonReply(url: string): unknown {
+  if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular', must_change_password: false } };
+  if (url === '/api/libraries') return Array.from({ length: 7 }, (_, index) => ({ id: index + 1, name: `My library ${index + 1}`, path: `/books/${index}` }));
+  if (url.includes('/series') && !url.includes('/franchise')) return { data: [], total: 0, items: [] };
+  if (url.includes('/settings')) return {};
+  return [];
+}
+// renderApp 从 path 起渲染整个应用，页面上方摆几个跳到 targets 的按钮；requests 按到达顺序记下每个接口地址。
+function renderApp(path: string, targets: string[], reply: (url: string) => unknown = commonReply) {
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   const requests: string[] = [];
-  const serve = (url: string): unknown => {
-    requests.push(url);
-    if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role: 'regular', must_change_password: false } };
-    if (url === '/api/libraries') return Array.from({ length: 7 }, (_, index) => ({ id: index + 1, name: `My library ${index + 1}`, path: `/books/${index}` }));
-    if (url.includes('/series') && !url.includes('/franchise')) return { data: [], total: 0, items: [] };
-    if (url.includes('/settings')) return {};
-    return [];
-  };
   const stub = fetchStub();
-  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) stub.on(method, /^\/api\//, req => serve(req.url.pathname + req.url.search));
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+    stub.on(method, /^\/api\//, req => {
+      const url = req.url.pathname + req.url.search;
+      requests.push(url);
+      return reply(url);
+    });
+  }
   // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进随后的等待。
-  render(<MemoryRouter initialEntries={['/library/1']}><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider><Navigation /><App /></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
+  render(<MemoryRouter initialEntries={[path]}><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>{targets.map(to => <Go key={to} to={to} />)}<App /></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
+  return requests;
+}
+it('actual navigation routes share the session, refresh the library and release it in reader and graph', async () => {
+  const requests = renderApp('/library/1', ['/library/1', '/reader/1', '/series/1/franchise-graph']);
   await waitFor(() => expect(Source.instances).toHaveLength(1));
   await waitFor(() => expect(requests.some(url => url.includes('/api/series'))).toBe(true));
   const sidebarFilter = screen.getByPlaceholderText('搜索资料库...');
@@ -54,11 +66,69 @@ it('actual navigation routes share the session, refresh the library and release 
   await waitFor(() => expect(requests.filter(url => url.includes('/api/series')).length).toBeGreaterThan(before));
   expect(Source.instances).toHaveLength(1);
   expect((sidebarFilter as HTMLInputElement).value).toBe('My library 1');
-  fireEvent.click(screen.getByText('reader'));
+  fireEvent.click(screen.getByText('go /reader/1'));
   await waitFor(() => expect(Source.instances[0].closed).toBe(true));
-  fireEvent.click(screen.getByText('graph'));
+  fireEvent.click(screen.getByText('go /series/1/franchise-graph'));
   expect(Source.instances).toHaveLength(1);
   expect((sidebarFilter as HTMLInputElement).value).toBe('My library 1');
-  fireEvent.click(screen.getByText('library'));
+  fireEvent.click(screen.getByText('go /library/1'));
   await waitFor(() => expect(Source.instances).toHaveLength(2));
+});
+
+// 路由参数变化即新的页面实例（mm-adr-0021）：页面里不为路由参数写防御，这几例替它们守住。
+// 判据是页面局部状态——在旧对象上打开的选择模式或帮助面板，到了新对象上必须是初始的样子。
+describe('a route parameter change starts a new page instance', () => {
+  it('series detail: selection mode opened on one series is gone on the next', async () => {
+    renderApp('/series/1', ['/series/2'], url => {
+      const context = /^\/api\/series\/(\d+)\/context$/.exec(url);
+      if (!context) return commonReply(url);
+      const id = Number(context[1]);
+      return seriesContext(id, { series: { name: `Series ${id}` }, books: [bookView(id * 100, { series_id: id })] });
+    });
+    fireEvent.click(await screen.findByText('进入批量选择'));
+    expect(screen.getByText('退出批量选择')).toBeTruthy();
+    fireEvent.click(screen.getByText('go /series/2'));
+    expect(await screen.findByText('Series 2')).toBeTruthy();
+    expect(screen.getByText('进入批量选择')).toBeTruthy();
+    expect(screen.queryByText('退出批量选择')).toBeNull();
+  });
+
+  it('library: selection mode opened in one library is gone in the next', async () => {
+    renderApp('/library/1', ['/library/2'], url => {
+      const search = /^\/api\/series\/search\?.*libraryId=(\d+)/.exec(url);
+      if (!search) return commonReply(url);
+      const id = Number(search[1]);
+      return seriesPage([seriesListItem(id * 100, { library_id: id, name: `Shelf of library ${id}` })]);
+    });
+    fireEvent.click(await screen.findByText('批量操作'));
+    expect(screen.getByText('取消选择')).toBeTruthy();
+    fireEvent.click(screen.getByText('go /library/2'));
+    expect(await screen.findByText('Shelf of library 2')).toBeTruthy();
+    expect(screen.getByText('批量操作')).toBeTruthy();
+    expect(screen.queryByText('取消选择')).toBeNull();
+  });
+
+  it('reader: the help panel opened on one book is gone on the next', async () => {
+    // jsdom 没有 Object URL；页图换成一张空图，不走接口桩（页图请求不带语言头）。
+    vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:page'; } static revokeObjectURL() {} });
+    renderApp('/reader/1', ['/reader/2'], url => {
+      const info = /^\/api\/book-info\/(\d+)$/.exec(url);
+      if (info) return bookView(Number(info[1]), { series_id: 7, title: `Book ${info[1]}`, page_count: 1 });
+      if (/^\/api\/pages\/\d+$/.test(url)) return [{ number: 1 }];
+      if (/^\/api\/book-(prev|next)\/\d+$/.test(url)) return jsonResponse({ code: 'no_next_book', error: '这已经是系列里的最后一本了。' }, { status: 404 });
+      if (url === '/api/series/7/context') return seriesContext(7, { books: [bookView(1, { series_id: 7 }), bookView(2, { series_id: 7 })] });
+      if (/^\/api\/books\/\d+\/(progress|reading-time)$/.test(url)) return {};
+      return commonReply(url);
+    });
+    const api = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => (/^\/api\/pages\/\d+\/\d+/.test(String(input))
+      ? Promise.resolve(new Response(new Blob()))
+      : api(input, init)));
+    expect(await screen.findByText('Book 1')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'h' });
+    expect(screen.getByText('快捷操作')).toBeTruthy();
+    fireEvent.click(screen.getByText('go /reader/2'));
+    expect(await screen.findByText('Book 2')).toBeTruthy();
+    expect(screen.queryByText('快捷操作')).toBeNull();
+  });
 });

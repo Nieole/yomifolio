@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { SeriesListItem } from '../../../api/generated';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 import { SERIES_LISTING_AREAS } from '../../../session/refreshScopes';
 
 interface UseLibrarySelectionParams {
-  libId?: string;
   allSeries: SeriesListItem[];
   /** 操作完成后请求重取列表：无限滚动下选中项可能在前几屏，刷新范围由 useLibrarySeries 决定。 */
   onChanged: () => void;
@@ -36,22 +36,13 @@ interface UseLibrarySelectionResult {
  * 加合集由 LibraryHeader 直接打开 modal，不进这里。
  */
 export function useLibrarySelection({
-  libId,
   allSeries,
   onChanged,
   onError,
 }: UseLibrarySelectionParams): UseLibrarySelectionResult {
   const invalidateLibrary = useLibraryInvalidation();
-  const active = useRef({ libId });
-  if (active.current.libId !== libId) active.current = { libId };
-  const scope = active.current;
-  useEffect(() => {
-    active.current = scope;
-    setSelectedSet(new Set());
-    setIsSelectionMode(false);
-    setBulkProgressUpdating(null);
-    return () => { if (active.current === scope) active.current = { libId: undefined }; };
-  }, [scope]);
+  // 批量写完之后，只在页面仍挂着、会话也没换时刷新列表、收起选择与提示；失效广播照发，那是已经提交的事实。
+  const lifetime = useLatestRequest();
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   // 内部以 Set 承载选择态：成员判定 O(1)，大选择集下逐卡判断不再是 O(n²)。selectedSeries 数组按需派生。
   const [selectedSet, setSelectedSet] = useState<Set<number>>(() => new Set());
@@ -113,15 +104,15 @@ export function useLibrarySelection({
         });
         await throwIfNotOk(res);
         invalidateLibrary({ areas: SERIES_LISTING_AREAS });
-        if (active.current !== scope) return;
+        if (!lifetime.isCurrent()) return;
         clearSelection();
         onChanged();
       } catch (err) {
         console.error('Bulk favorite failed', err);
-        if (active.current === scope) onError('home.bulkFavoriteFailed');
+        if (lifetime.isCurrent()) onError('home.bulkFavoriteFailed');
       }
     },
-    [selectedSeries, clearSelection, onChanged, onError, scope, invalidateLibrary],
+    [selectedSeries, clearSelection, onChanged, onError, lifetime, invalidateLibrary],
   );
 
   const { markSeries } = useReadStateMutation();
@@ -131,18 +122,18 @@ export function useLibrarySelection({
       setBulkProgressUpdating(isRead ? 'read' : 'unread');
       try {
         const outcome = await markSeries(selectedSeries, isRead);
-        if (active.current !== scope) return;
+        if (!lifetime.isCurrent()) return;
         if (outcome.committed || !outcome.incomplete) onChanged();
         if (outcome.incomplete || outcome.warnings) onError('home.bulkProgressFailed');
         if (!outcome.incomplete) clearSelection();
       } catch (err) {
         console.error('Bulk progress failed', err);
-        if (active.current === scope) onError('home.bulkProgressFailed');
+        if (lifetime.isCurrent()) onError('home.bulkProgressFailed');
       } finally {
-        if (active.current === scope) setBulkProgressUpdating(null);
+        if (lifetime.isCurrent()) setBulkProgressUpdating(null);
       }
     },
-    [selectedSeries, clearSelection, onChanged, onError, markSeries, scope],
+    [selectedSeries, clearSelection, onChanged, onError, markSeries, lifetime],
   );
 
   return {

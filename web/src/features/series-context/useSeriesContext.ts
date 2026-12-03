@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import type {
   AuthorView,
@@ -54,7 +54,8 @@ export interface SeriesContextState {
 
 /**
  * useSeriesContext 读一个系列的上下文，系列页与阅读器共用。书序与分卷照服务端，不在前端重排；
- * 只认最新一次请求，本系列或全局的目录刷新到来时静默重取。
+ * 只认最新一次请求，本系列或全局的目录刷新到来时静默重取。一次挂载只对应一个系列：seriesId 只会从
+ * 没有变成有（阅读器要等书信息落地才知道系列），换系列就是换页面实例（mm-adr-0021）。
  */
 export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesContextState {
   const [loading, setLoading] = useState(true);
@@ -72,14 +73,8 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
   const [continueInfo, setContinueInfo] = useState<SeriesContinue | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // 在关系图/合集/作品群里连点系列时，A 的 /context 还在飞就已经跳到了 B：写内容、写错误、清 loading 都只能
-  // 认最新一次请求，否则地址栏是 B 而页面挂着 A 的书列表，用户在这页上做批量已读就把进度写到了 A 的书 id 上。
-  // 请求按系列分作用域：A 页面上迟到的 reload（比如写完之后的刷新）不再发起，也不取代 B 的请求。
-  // 本系列或全局的目录刷新静默重取，不闪加载态。
-  const request = useLatestRequest({ scope: seriesId, refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(true); } });
-  // 当前状态属于哪个系列。只能记在 ref 里：effect 里读 series 状态拿到的是上一轮渲染的闭包值，
-  // 切系列时它还是上一个系列的非空值。
-  const shownSeriesIdRef = useRef<string | undefined>(undefined);
+  // 首次加载、重试与刷新只认最新一次请求。本系列或全局的目录刷新静默重取，不闪加载态。
+  const request = useLatestRequest({ refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(true); } });
 
   const load = useCallback(
     async (silent: boolean, requireFresh = false) => {
@@ -127,32 +122,8 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
   }, [load]);
 
   useEffect(() => {
-    if (!seriesId) {
-      request.invalidate();
-      return;
-    }
-    const switching = shownSeriesIdRef.current !== seriesId;
-    shownSeriesIdRef.current = seriesId;
-    if (switching) {
-      // 切系列时先清空上一个系列的内容：详情页的加载判据是 loading && !series，不清空就会在新
-      // 系列的上下文到达前继续渲染上一个系列的简介、书列表、标签与提案，且不给任何加载指示。
-      // 这一步同时关掉了 useSeriesEdit.save 的窗口——seriesId 已是 B 而 series 仍是 A 时保存，
-      // 会把 A 的 title/summary/tags 打到 PUT /api/series/info/{B}。
-      setSeries(null);
-      setBooks([]);
-      setVolumeSummaries([]);
-      setTags([]);
-      setAuthors([]);
-      setLinks([]);
-      setMetadataVersion(null);
-      setRelations([]);
-      setMetadataReviews([]);
-      setMetadataProvenance([]);
-      setFailedTasks([]);
-      setContinueInfo(null);
-    }
-    void load(!switching);
-  }, [seriesId, load, request]);
+    if (seriesId) void load(false);
+  }, [seriesId, load]);
 
   const { volumes, standaloneBooks } = useMemo(() => seriesVolumes(books, volumeSummaries), [books, volumeSummaries]);
 
