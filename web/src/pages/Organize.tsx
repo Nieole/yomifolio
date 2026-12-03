@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LibraryView } from '../api/generated';
-import { csrfHeaders, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { localeHeaders, query as queryString, sendJSON, throwIfNotOk, type QueryValue } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, ShieldAlert, Tags } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -9,7 +9,11 @@ import { useToast } from '../components/ToastProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { DuplicatesPanel } from '../components/DuplicatesPanel';
 import type { HealthIssue, HealthIssueSummary, HealthReport } from '../api/generated';
+import type { LibraryChange } from '../session/refreshHits';
 
+
+// 修复动作提交之后健康报告可能已变：由整理区域的刷新订阅重取下拉框里当前的资料库。
+const ORGANIZE_CHANGED: LibraryChange = { areas: ['organize'] };
 
 const ISSUE_TYPES = [
   'empty_pages',
@@ -66,8 +70,9 @@ export default function Organize() {
   const [actionKey, setActionKey] = useState<string | null>(null);
   const [severityExpanded, setSeverityExpanded] = useState<Record<string, boolean>>({ error: true, warn: true, info: false });
   const { showToast } = useToast();
-  // 整理区域刷新时重取当前库的报告。
-  const reportRequest = useLatestRequest({ refresh: { area: 'organize' }, onRefresh: () => { void fetchReport(); } });
+  // 报告的读与修复动作的写都挂在所选资料库的作用域上：切库之后，旧库迟到的报告不落地，迟到的动作答复
+  // 不再提示，声明的失效照发。整理区域刷新时重取当前库的报告。
+  const reportRequest = useLatestRequest({ scope: libraryId, refresh: { area: 'organize' }, onRefresh: () => { void fetchReport(); } });
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -183,39 +188,38 @@ export default function Organize() {
     navigate('/ops?tab=logs');
   };
 
-  const runIssueAction = async (issue: HealthIssue) => {
+  const reportActionFailure = (error: unknown) => {
+    console.error(error);
+    showToast(t('organize.toast.actionFailed'), 'error');
+  };
+
+  const runIssueAction = (issue: HealthIssue) => {
     if (!issue.series_id && !issue.library_id && issue.type !== 'unmatched_koreader') return;
     const key = issue.type === 'missing_quick_hash'
       ? 'rebuild_file_identities'
       : `${issue.type}-${issue.series_id || issue.library_id || issue.path}`;
-    setActionKey(key);
-    try {
-      let action: { url: string; queued: string } | null = null;
-      if (issue.type === 'missing_metadata' && issue.series_id) {
-        action = { url: `/api/series/${issue.series_id}/scrape`, queued: 'organize.toast.scrapeQueued' };
-      } else if ((issue.type === 'empty_pages' || issue.type === 'missing_cover') && issue.series_id) {
-        action = { url: `/api/series/${issue.series_id}/rescan${queryString({ force: true })}`, queued: 'organize.toast.rescanQueued' };
-      } else if (issue.type === 'missing_quick_hash') {
-        action = { url: '/api/system/rebuild-file-identities', queued: 'organize.toast.identityQueued' };
-      } else if (issue.type === 'unmatched_koreader') {
-        action = { url: '/api/system/koreader/reconcile', queued: 'organize.toast.koreaderQueued' };
-      }
-      if (action) {
-        const res = await fetch(action.url, {
-          method: 'POST',
-          headers: { ...localeHeaders(), ...csrfHeaders() },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        showToast(t(action.queued));
-      }
-      await fetchReport();
-    } catch (error) {
-      console.error(error);
-      showToast(t('organize.toast.actionFailed'), 'error');
-    } finally {
-      setActionKey(null);
+    let action: { path: string; query?: Record<string, QueryValue>; queued: string } | null = null;
+    if (issue.type === 'missing_metadata' && issue.series_id) {
+      action = { path: `/api/series/${issue.series_id}/scrape`, queued: 'organize.toast.scrapeQueued' };
+    } else if ((issue.type === 'empty_pages' || issue.type === 'missing_cover') && issue.series_id) {
+      action = { path: `/api/series/${issue.series_id}/rescan`, query: { force: true }, queued: 'organize.toast.rescanQueued' };
+    } else if (issue.type === 'missing_quick_hash') {
+      action = { path: '/api/system/rebuild-file-identities', queued: 'organize.toast.identityQueued' };
+    } else if (issue.type === 'unmatched_koreader') {
+      action = { path: '/api/system/koreader/reconcile', queued: 'organize.toast.koreaderQueued' };
     }
+    if (!action) {
+      void fetchReport();
+      return;
+    }
+    const { path, query, queued } = action;
+    setActionKey(key);
+    void reportRequest.write((signal) => sendJSON('POST', path, { query, signal }), {
+      invalidates: ORGANIZE_CHANGED,
+      onSuccess: () => showToast(t(queued)),
+      onError: reportActionFailure,
+      onSettled: () => setActionKey(null),
+    });
   };
 
   const canRunAction = (issue: HealthIssue) =>
@@ -226,22 +230,13 @@ export default function Organize() {
       issue.type === 'missing_quick_hash' ||
       issue.type === 'unmatched_koreader');
 
-  const rebuildFileIdentities = async () => {
+  const rebuildFileIdentities = () => {
     setActionKey('rebuild_file_identities');
-    try {
-      const res = await fetch('/api/system/rebuild-file-identities', {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      showToast(t('organize.toast.identityQueued'));
-    } catch (error) {
-      console.error(error);
-      showToast(t('organize.toast.actionFailed'), 'error');
-    } finally {
-      setActionKey(null);
-    }
+    void reportRequest.write((signal) => sendJSON('POST', '/api/system/rebuild-file-identities', { signal }), {
+      onSuccess: () => showToast(t('organize.toast.identityQueued')),
+      onError: reportActionFailure,
+      onSettled: () => setActionKey(null),
+    });
   };
 
   return (
@@ -391,7 +386,11 @@ export default function Organize() {
             <div className="grid gap-3 border-b border-gray-800/80 p-4 md:grid-cols-[200px_1fr]">
               <select
                 value={libraryId}
-                onChange={(e) => setLibraryId(e.target.value)}
+                onChange={(e) => {
+                  setLibraryId(e.target.value);
+                  // 旧库上还没答复的动作不再调 handler，它们的转圈在这里一并收起。
+                  setActionKey(null);
+                }}
                 className="rounded-xl border border-gray-800 bg-gray-900 px-3 py-2 text-xs text-gray-300 focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary/40"
               >
                 <option value="ALL">{t('organize.filters.allLibraries')}</option>
