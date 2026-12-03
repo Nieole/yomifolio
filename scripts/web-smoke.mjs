@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { openHeadlessPage } from './lib/cdp.mjs'
+import { openHeadlessPage, STARTUP_MS } from './lib/cdp.mjs'
 
 const dist = resolve(process.argv[2] ?? join(fileURLToPath(new URL('..', import.meta.url)), 'web', 'dist'))
 const TYPES = {
@@ -40,49 +40,58 @@ async function main() {
   if (!existsSync(join(dist, 'index.html'))) throw new Error(`${dist} 下没有 index.html：先在 web/ 跑 npm run build`)
   const chunks = readdirSync(join(dist, 'assets')).filter((name) => name.endsWith('.js'))
   const server = await serve()
-  const page = await openHeadlessPage()
   try {
-    await page.navigate(`http://127.0.0.1:${server.address().port}/`)
-    const problems = []
+    const page = await openHeadlessPage()
     try {
-      await page.waitFor(`document.querySelector('#root input[type=password]') !== null`, { label: '登录页的密码框' })
-      // 逐个 import 而不是 Promise.all：一个 chunk 求值失败时，报告里能看清是哪一个。
-      const failed = await page.evaluate(`(async () => {
-        const failed = []
-        for (const name of ${JSON.stringify(chunks)}) {
-          try { await import('/assets/' + name) } catch (error) { failed.push(name + ': ' + error) }
-        }
-        return failed
-      })()`)
-      problems.push(...failed.map((text) => `chunk 求值失败：${text}`))
-    } catch (error) {
-      problems.push(error.message)
+      await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+      const problems = []
+      try {
+        await page.waitFor(`document.querySelector('#root input[type=password]') !== null`, { label: '登录页的密码框' })
+        // 逐个 import 而不是 Promise.all：一个 chunk 求值失败时，报告里能看清是哪一个。
+        const failed = await page.evaluate(`(async () => {
+          const failed = []
+          for (const name of ${JSON.stringify(chunks)}) {
+            try { await import('/assets/' + name) } catch (error) { failed.push(name + ': ' + error) }
+          }
+          return failed
+        })()`)
+        problems.push(...failed.map((text) => `chunk 求值失败：${text}`))
+      } catch (error) {
+        problems.push(error.message)
+      }
+      problems.unshift(...page.exceptions.map((text) => `未捕获异常：${text}`))
+      for (const text of page.consoleErrors) console.log(`console.error（不判失败）：${text}`)
+      if (problems.length > 0) {
+        for (const text of problems) console.log(text)
+        return 1
+      }
+      console.log(`登录页已渲染，${chunks.length} 个 chunk 求值无误（Chrome 启动 ${(page.startupMs / 1000).toFixed(1)} 秒）`)
+      return 0
+    } finally {
+      await page.close()
     }
-    problems.unshift(...page.exceptions.map((text) => `未捕获异常：${text}`))
-    for (const text of page.consoleErrors) console.log(`console.error（不判失败）：${text}`)
-    if (problems.length > 0) {
-      for (const text of problems) console.log(text)
-      return 1
-    }
-    console.log(`登录页已渲染，${chunks.length} 个 chunk 求值无误`)
-    return 0
   } finally {
-    await page.close()
     server.close()
   }
 }
 
-const deadline = setTimeout(() => {
-  console.log('冒烟检查 90 秒内没有结束')
+// 期限管住整个进程：到点就退出，不论 main 卡在哪，还是有了结论却留下句柄没关。所以不清掉它，只 unref，
+// 让它不拦着进程正常退出。它要盖过 Chrome 的启动期限，再留出页面检查的时间。
+const DEADLINE_MS = STARTUP_MS + 60_000
+let verdict
+setTimeout(() => {
+  console.log(verdict === undefined
+    ? `冒烟检查 ${DEADLINE_MS / 1000} 秒内没有结束`
+    : `冒烟检查已有结论（退出码 ${verdict}），但 ${DEADLINE_MS / 1000} 秒内进程没退出：有句柄没关`)
   process.exit(1)
-}, 90_000)
+}, DEADLINE_MS).unref()
 main().then(
   (code) => {
-    clearTimeout(deadline)
+    verdict = code
     process.exitCode = code
   },
   (error) => {
-    clearTimeout(deadline)
+    verdict = 1
     console.log(error.message)
     process.exitCode = 1
   },

@@ -84,6 +84,8 @@ jobs:
         working-directory: web
         run: npm run build
       - name: Smoke test built frontend in headless Chrome
+        # The script bounds itself; this bounds the browser it launches if the script's own deadline fails.
+        timeout-minutes: 5
         run: node scripts/web-smoke.mjs
       - name: Upload shared static assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

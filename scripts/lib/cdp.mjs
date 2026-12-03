@@ -34,18 +34,34 @@ function findChrome() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// Chrome 没起来时的兜底期限，起来了立即往下走；共享的 CI 机器上冷启动可达十几秒。
+export const STARTUP_MS = 60_000
+
 /**
- * 启动无头 Chrome 并接管它的默认页面。返回的页面句柄会收集未捕获异常与 console.error；
- * 用完必须 close()，它结束 Chrome 并删掉临时 profile。
+ * 启动无头 Chrome 并接管它的默认页面。返回的页面句柄会收集未捕获异常与 console.error，startupMs 是
+ * Chrome 打开调试端口用的时间；用完必须 close()，它结束 Chrome 并删掉临时 profile。Chrome 没起来时
+ * 抛错，错误里带着它 stderr 的末尾。
  */
 export async function openHeadlessPage() {
   // Chrome 在 TMPDIR 下建 SingletonSocket，路径过长会直接 abort，所以 POSIX 上固定用 /tmp。
   const dir = await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'yomi-cdp-'))
+  const startedAt = Date.now()
   const chrome = spawn(findChrome(), [...FLAGS, `--user-data-dir=${join(dir, 'profile')}`, '--remote-debugging-port=0', 'about:blank'], {
     env: { ...process.env, TMPDIR: dir },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   })
-  const exited = new Promise((resolve) => chrome.once('exit', resolve))
+  let stderr = ''
+  chrome.stderr.setEncoding('utf8')
+  chrome.stderr.on('data', (text) => {
+    stderr = (stderr + text).slice(-2000)
+  })
+  const stderrEnded = new Promise((resolve) => chrome.stderr.once('close', resolve))
+  const said = () => (stderr.trim() ? `\nChrome 的输出：\n${stderr.trim()}` : '')
+  let exitStatus
+  const exited = new Promise((resolve) => {
+    chrome.once('exit', (code, signal) => resolve((exitStatus = `code=${code} signal=${signal}`)))
+    chrome.once('error', (error) => resolve((exitStatus = error.message)))
+  })
   const killOnExit = () => {
     chrome.kill('SIGKILL')
     rmSync(dir, { recursive: true, force: true })
@@ -56,16 +72,24 @@ export async function openHeadlessPage() {
     process.off('exit', killOnExit)
     chrome.kill('SIGKILL')
     await exited
+    // Chrome 的子进程可能还握着 stderr 管道，不再读它，免得它把本进程留住。
+    chrome.stderr.destroy()
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 
   try {
     let port
-    for (let waited = 0; !port; waited += 100) {
-      if (waited > 15_000) throw new Error('Chrome 15 秒内没有打开调试端口')
+    while (!port) {
+      if (exitStatus) {
+        // 退出时管道里可能还有没读完的话，等它读完；子进程若还握着管道，最多等 1 秒。
+        await Promise.race([stderrEnded, sleep(1000)])
+        throw new Error(`Chrome 没打开调试端口就退出了（${exitStatus}）${said()}`)
+      }
+      if (Date.now() - startedAt > STARTUP_MS) throw new Error(`Chrome ${STARTUP_MS / 1000} 秒内没有打开调试端口${said()}`)
       await sleep(100)
       port = await readFile(join(dir, 'profile', 'DevToolsActivePort'), 'utf8').then((text) => text.split('\n')[0], () => undefined)
     }
+    const startupMs = Date.now() - startedAt
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
     const ws = new WebSocket(targets.find((target) => target.type === 'page').webSocketDebuggerUrl)
     await new Promise((resolve, reject) => {
@@ -142,7 +166,7 @@ export async function openHeadlessPage() {
 
     await send('Runtime.enable')
     await send('Page.enable')
-    return { send, evaluate, waitFor, navigate, exceptions, consoleErrors, close }
+    return { send, evaluate, waitFor, navigate, exceptions, consoleErrors, startupMs, close }
   } catch (error) {
     await close()
     throw error
