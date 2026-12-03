@@ -80,6 +80,7 @@ const NO_CANDIDATES: CandidatePage = { results: [], offset: 0, total: 0, next_of
 
 const REVIEWS: LibraryChange = { areas: ['reviews'] };
 
+// Target 是弹窗打开着的那次搜索：对象、来源与打开时的识别。弹窗开着就有，关上就清掉。
 interface Target {
   subject: ManualSearchSubject;
   source: string;
@@ -95,7 +96,6 @@ export function useManualSearch({ onOutcome }: UseManualSearchOptions): ManualSe
   outcomeHandler.current = onOutcome;
 
   const [target, setTarget] = useState<Target | null>(null);
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState<CandidatePage>(NO_CANDIDATES);
   const [selected, setSelected] = useState<SeriesMetadata | null>(null);
@@ -112,7 +112,6 @@ export function useManualSearch({ onOutcome }: UseManualSearchOptions): ManualSe
   const close = useCallback(() => {
     request.invalidate();
     setSearching(false);
-    setOpen(false);
     setTarget(null);
     setPage(NO_CANDIDATES);
     setSelected(null);
@@ -165,7 +164,6 @@ export function useManualSearch({ onOutcome }: UseManualSearchOptions): ManualSe
             setTarget({ subject, source, identification });
             setQuery(keyword);
             land(candidates);
-            setOpen(true);
           },
           onError: searchFailed,
           onSettled: () => setSearching(false),
@@ -216,7 +214,7 @@ export function useManualSearch({ onOutcome }: UseManualSearchOptions): ManualSe
 
   return useMemo(
     () => ({
-      open,
+      open: target !== null,
       source: target?.source ?? '',
       series: target?.subject.series ?? null,
       tags: target?.subject.tags ?? [],
@@ -236,6 +234,6 @@ export function useManualSearch({ onOutcome }: UseManualSearchOptions): ManualSe
       apply,
       close,
     }),
-    [open, target, lockedFields, query, page, selected, searching, writing, start, search, apply, close],
+    [target, lockedFields, query, page, selected, searching, writing, start, search, apply, close],
   );
 }
