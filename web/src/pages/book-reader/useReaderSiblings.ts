@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError, localeHeaders, throwIfNotOk } from '../../api/http';
 import type { BookView } from '../../api/generated';
-import { useSeriesContext } from '../../features/series-context/useSeriesContext';
-import { volumeOfBook } from '../../features/series-context/volumes';
+import { useSeriesWorkspace } from '../../features/series-workspace/useSeriesWorkspace';
+import { volumeOfBook } from '../../features/series-workspace/volumes';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 export interface SiblingBook {
@@ -90,7 +90,7 @@ export function useReaderSiblings({
 
   // 系列 ID 由书籍数据那一侧在书信息落地时命令式写下，紧接着结束加载、重新渲染，这里在渲染时读它。
   const seriesId = seriesIdRef.current ? String(seriesIdRef.current) : undefined;
-  const { volumes, error, retry } = useSeriesContext({ seriesId });
+  const { volumes, error, retry } = useSeriesWorkspace({ seriesId });
 
   // 上下文没取到时，换书就是重取的时机：同一系列内换书不会换系列 ID，不重取的话一次网络抖动就让
   // 卷内章节列表一直空着，顶栏的章节列表按钮就此消失，且没有任何报错。

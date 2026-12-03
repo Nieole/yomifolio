@@ -1,15 +1,17 @@
 /**
  * @vitest-environment jsdom
  *
- * 守系列详情底部的「关联作品」：按作品群关系列出同世界观的其他系列，没有关系或读不到时整块不显示。
+ * 守系列详情底部的「关联作品」：按作品群关系列出同世界观的其他系列，没有关系或读不到时整块不显示；
+ * 命中本系列的刷新（关系增删改、作品群重建之后的推送）到来时重取。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { fetchStub, hang, jsonResponse } from '../../test/fetchStub';
 import { franchiseRelation } from '../../test/fixtures';
 import { SeriesFranchiseView } from './SeriesFranchiseView';
@@ -33,6 +35,7 @@ function renderView(seriesId = 2) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('SeriesFranchiseView', () => {
@@ -66,5 +69,21 @@ describe('SeriesFranchiseView', () => {
 
     await vi.waitFor(() => expect(stub.requests('GET', '/api/series/2/franchise')).toHaveLength(1));
     await vi.waitFor(() => expect(view.container.innerHTML).toBe(''));
+  });
+
+  it('rereads the franchise when a refresh for this series arrives', async () => {
+    const source = { onmessage: null as ((event: { data: string }) => void) | null, close() {} };
+    vi.stubGlobal('EventSource', class {
+      constructor() { return source; }
+    });
+    let relations = [SEQUEL];
+    fetchStub().on('GET', '/api/series/2/franchise', () => relations);
+    render(<ApplicationSessionProvider identity="1:admin" isAdmin>{page(2)}</ApplicationSessionProvider>);
+    await screen.findByRole('link', { name: /第二部/ });
+
+    relations = [SEQUEL, franchiseRelation(2, 2, 6, { source_series_name: '本作', target_series_name: '外传', relation_type: 'spinoff' })];
+    act(() => source.onmessage?.({ data: 'refresh:{"series_id":2}' }));
+
+    expect((await screen.findByRole('link', { name: /外传/ })).getAttribute('href')).toBe('/series/6');
   });
 });

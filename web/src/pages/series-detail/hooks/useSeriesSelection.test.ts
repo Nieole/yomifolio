@@ -10,7 +10,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { bookView, volumeSummary } from '../../../test/fixtures';
-import { seriesVolumes } from '../../../features/series-context/volumes';
+import { seriesVolumes } from '../../../features/series-workspace/volumes';
 import { useSeriesSelection } from './useSeriesSelection';
 
 // 一个既有卷、又有独立书的系列。

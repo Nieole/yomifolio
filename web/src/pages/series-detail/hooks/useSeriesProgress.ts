@@ -1,16 +1,17 @@
 import { useCallback, useState } from 'react';
-import type { SeriesContextResponse } from '../../../api/generated';
-import { useLatestRequest, type ReadOutcome } from '../../../hooks/useLatestRequest';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
+import { useToast } from '../../../components/ToastProvider';
+import { useI18n } from '../../../i18n/LocaleProvider';
+import type { SeriesWorkspace } from '../../../features/series-workspace/useSeriesWorkspace';
 
-interface UseSeriesProgressParams {
-  reload: () => Promise<ReadOutcome<SeriesContextResponse>>;
-  showToast: (message: string, level: 'success' | 'error') => void;
-  t: (key: string, params?: Record<string, unknown>) => string;
-}
-
-export function useSeriesProgress({ reload, showToast, t }: UseSeriesProgressParams) {
-  // 标记写完之后，只在页面仍挂着、会话也没换时重读、提示与收起忙碌态；失效广播照发，那是已经提交的事实。
+/**
+ * useSeriesProgress 在系列页上把书标记为已读或未读，写完重读工作区。标记声明的失效照发，那是已经提交的事实；
+ * 重读、提示与收起忙碌态只在页面仍有效时发生。
+ */
+export function useSeriesProgress({ reload }: Pick<SeriesWorkspace, 'reload'>) {
+  const { showToast } = useToast();
+  const { t } = useI18n();
   const request = useLatestRequest();
   const [busy, setBusy] = useState(false);
   const { markBooks } = useReadStateMutation(request);
