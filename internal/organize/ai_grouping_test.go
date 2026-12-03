@@ -13,7 +13,7 @@ func TestAIGroupingApplyCollectionOwnsIdentityAndAdjudication(t *testing.T) {
 	store, manual := newCollections(t)
 	ctx := context.Background()
 	review, candidates := seedGrouping(t, store, "Picks")
-	service := organize.NewAIGrouping(store, func() {})
+	service := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) {})
 	outcome, err := service.ApplyCollection(ctx, review.ID, candidates[0].ID)
 	id := outcome.CreatedCollectionID
 	if err != nil {
@@ -57,7 +57,7 @@ func TestAIGroupingBatchNameConflictRollsBack(t *testing.T) {
 	ctx := context.Background()
 	review, _ := seedGrouping(t, store, "Same", "same")
 	refresh := 0
-	service := organize.NewAIGrouping(store, func() { refresh++ })
+	service := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) { refresh++ })
 	if _, err := service.ApplyReview(ctx, review.ID); !errors.Is(err, organize.ErrCollectionNameTaken) {
 		t.Fatalf("conflict=%v", err)
 	}
@@ -79,7 +79,7 @@ func TestAIGroupingBatchSkipsGoneSeriesAndLeavesThemForDecision(t *testing.T) {
 	store, manual := newCollections(t)
 	ctx := context.Background()
 	review, candidates := seedGrouping(t, store, "Gone", "Alive")
-	service := organize.NewAIGrouping(store, func() {})
+	service := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) {})
 	for i, id := range []int64{1, 2} {
 		if _, err := service.EditCollection(ctx, review.ID, candidates[i].ID, organize.EditAIGroupingCollection{Name: candidates[i].Name, SeriesIDs: []int64{id}}); err != nil {
 			t.Fatal(err)
@@ -123,7 +123,7 @@ func TestAIGroupingAllGoneDoesNotPublishOrAdjudicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	refresh := 0
-	service := organize.NewAIGrouping(store, func() { refresh++ })
+	service := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) { refresh++ })
 	result, err := service.ApplyReview(ctx, review.ID)
 	if !errors.Is(err, organize.ErrAIGroupingSeriesGone) || result.Skipped != 1 || refresh != 0 {
 		t.Fatalf("result=%+v refresh=%d err=%v", result, refresh, err)
@@ -146,7 +146,7 @@ func TestAIGroupingLateFailureRollsBackIdentityAndDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	refresh := 0
-	service := organize.NewAIGrouping(store, func() { refresh++ })
+	service := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) { refresh++ })
 	outcome, err := service.ApplyCollection(ctx, review.ID, rows[0].ID)
 	id := outcome.CreatedCollectionID
 	if err == nil || id != 0 || refresh != 0 {
@@ -190,13 +190,13 @@ func TestAIGroupingApplyReviewAppliesCandidatesStillPendingAfterAConcurrentApply
 	store, manual := newCollections(t)
 	ctx := context.Background()
 	review, rows := seedGrouping(t, store, "First", "Second")
-	single := organize.NewAIGrouping(store, func() {})
+	single := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) {})
 	racing := &adjudicateBeforeWrite{AIGroupingStore: store, before: func() {
 		if _, err := single.ApplyCollection(ctx, review.ID, rows[0].ID); err != nil {
 			t.Fatal(err)
 		}
 	}}
-	outcome, err := organize.NewAIGrouping(racing, func() {}).ApplyReview(ctx, review.ID)
+	outcome, err := organize.NewAIGrouping(racing, func(organize.AIGroupingApplied) {}).ApplyReview(ctx, review.ID)
 	if err != nil || outcome.Applied != 1 {
 		t.Fatalf("batch after concurrent single apply: applied=%d err=%v", outcome.Applied, err)
 	}
@@ -220,7 +220,7 @@ func TestAIGroupingConcurrentSingleAndBatchCreateEachIdentityOnce(t *testing.T) 
 				names = append(names, "Second")
 			}
 			review, rows := seedGrouping(t, store, names...)
-			service := organize.NewAIGrouping(store, func() {})
+			service := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) {})
 			start := make(chan struct{})
 			results := make(chan error, 2)
 			go func() { <-start; _, err := service.ApplyCollection(ctx, review.ID, rows[0].ID); results <- err }()
@@ -275,7 +275,7 @@ func TestAIGroupingCASLossRollsBackNewCollection(t *testing.T) {
 	if _, err := db.Exec(trigger); err != nil {
 		t.Fatal(err)
 	}
-	service := organize.NewAIGrouping(store, func() { t.Error("failed CAS published refresh") })
+	service := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) { t.Error("failed CAS published refresh") })
 	outcome, err := service.ApplyCollection(ctx, review.ID, rows[0].ID)
 	id := outcome.CreatedCollectionID
 	if !errors.Is(err, organize.ErrAIGroupingNotPending) || id != 0 {

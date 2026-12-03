@@ -101,11 +101,11 @@ func TestApplyAIGroupingReviewRejectsPreemptedApply(t *testing.T) {
 
 			// 抢先者走的是同一条生产通路，只是提前一步提交。
 			preempted := &preemptingAIGroupingStore{Store: store, preempt: func() {
-				if _, err := organize.NewAIGrouping(store, func() {}).ApplyCollection(ctx, review.ID, target.ID); err != nil {
+				if _, err := organize.NewAIGrouping(store, func(organize.AIGroupingApplied) {}).ApplyCollection(ctx, review.ID, target.ID); err != nil {
 					t.Errorf("抢先应用失败: %v", err)
 				}
 			}}
-			controller.organizationHTTP.grouping = organize.NewAIGrouping(preempted, func() {})
+			controller.organizationHTTP.grouping = organize.NewAIGrouping(preempted, func(organize.AIGroupingApplied) {})
 
 			rec := tc.act(t, controller, review, target)
 			if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"ai_grouping_not_pending"`) {

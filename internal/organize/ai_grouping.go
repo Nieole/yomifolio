@@ -33,11 +33,19 @@ type AIGroupingStore interface {
 // AIGrouping owns generated collection suggestions and their explicit adjudication, independently of series metadata proposals.
 type AIGrouping struct {
 	store   AIGroupingStore
-	refresh func()
+	refresh func(AIGroupingApplied)
 }
 
-// NewAIGrouping publishes refresh only after a successful durable collection application.
-func NewAIGrouping(store AIGroupingStore, refresh func()) *AIGrouping {
+// AIGroupingApplied is what a committed collection application changed, as refresh hears it.
+type AIGroupingApplied struct {
+	// Whole is the review's pending candidates applied at once rather than one of them.
+	Whole bool
+	// Settled is the review leaving the pending queue: none of its candidates is pending any more.
+	Settled bool
+}
+
+// NewAIGrouping calls refresh only after a successful durable collection application.
+func NewAIGrouping(store AIGroupingStore, refresh func(AIGroupingApplied)) *AIGrouping {
 	return &AIGrouping{store: store, refresh: refresh}
 }
 
@@ -116,7 +124,7 @@ func (s *AIGrouping) applyCollection(ctx context.Context, reviewID, collectionID
 	if err != nil {
 		return 0, err
 	}
-	s.refresh()
+	s.refresh(AIGroupingApplied{Settled: outcome.Review.Status != "pending"})
 	return id, nil
 }
 
@@ -163,7 +171,7 @@ func (s *AIGrouping) applyReview(ctx context.Context, reviewID int64, outcome *A
 	if result.Applied == 0 && result.Skipped > 0 {
 		return result, ErrAIGroupingSeriesGone
 	}
-	s.refresh()
+	s.refresh(AIGroupingApplied{Whole: true, Settled: outcome.Review.Status != "pending"})
 	return result, nil
 }
 
