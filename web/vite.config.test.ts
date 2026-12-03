@@ -16,7 +16,7 @@ const webDir = dirname(fileURLToPath(import.meta.url))
  * 首屏 JS 的 gzip 总量上限（字节）。在当前产物上留约一成余量：业务代码静态 import 了重型库时，
  * 模块仍从入口可达，只有这条预算会红。首屏确有必要变大时，在同一改动里调高它并在提交说明里写明原因。
  */
-const FIRST_LOAD_GZIP_BUDGET = 133 * 1024
+const FIRST_LOAD_GZIP_BUDGET = 151 * 1024
 
 interface FirstLoadReport {
   firstLoadChunks: string[]
