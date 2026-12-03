@@ -1,3 +1,4 @@
+import type { ManualSearchDialog } from '../../features/manual-search/useManualSearch';
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 import { SeriesSearchModal } from '../series-detail/SeriesSearchModal';
 
@@ -13,27 +14,31 @@ interface LibraryScrapeModalProps {
 export function LibraryScrapeModal({ scraping, providers }: LibraryScrapeModalProps) {
   if (!scraping.scrapingSeries) return null;
 
+  const session: ManualSearchDialog = {
+    open: scraping.showScrapeModal,
+    source: scraping.scrapeProvider,
+    series: scraping.scrapeSubject,
+    tags: scraping.scrapeCurrentTags,
+    lockedFields: scraping.scrapeLockedFields,
+    identification: scraping.scrapeIdentification,
+    query: scraping.scrapeModalSearchQuery,
+    setQuery: scraping.setScrapeModalSearchQuery,
+    results: scraping.scrapeSearchResults,
+    selected: scraping.selectedScrapeResult,
+    select: scraping.setSelectedScrapeResult,
+    offset: scraping.scrapeOffset,
+    total: scraping.scrapeTotal,
+    nextOffset: scraping.scrapeNextOffset,
+    busy: scraping.isScraping,
+    search: scraping.reSearch,
+    apply: scraping.applyScrape,
+    close: scraping.closeScrapeModal,
+  };
+
   return (
     <SeriesSearchModal
-      open={scraping.showScrapeModal}
-      onClose={scraping.closeScrapeModal}
+      session={session}
       providerLabel={providers.find((p) => p.id === scraping.scrapeProvider)?.name ?? scraping.scrapeProvider}
-      provider={scraping.scrapeProvider}
-      identification={scraping.scrapeIdentification}
-      modalSearchQuery={scraping.scrapeModalSearchQuery}
-      isScraping={scraping.isScraping}
-      searchResults={scraping.scrapeSearchResults}
-      currentOffset={scraping.scrapeOffset}
-      searchTotal={scraping.scrapeTotal}
-      nextOffset={scraping.scrapeNextOffset}
-      currentSeries={scraping.scrapeSubject}
-      currentTags={scraping.scrapeCurrentTags}
-      lockedFields={scraping.scrapeLockedFields}
-      selectedResult={scraping.selectedScrapeResult}
-      onSearchQueryChange={scraping.setScrapeModalSearchQuery}
-      onReSearch={scraping.reSearch}
-      onSelectMetadata={scraping.setSelectedScrapeResult}
-      onApplyMetadata={(metadata) => void scraping.applyScrape(metadata)}
     />
   );
 }
