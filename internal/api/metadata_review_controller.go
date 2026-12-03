@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/database"
 	"yomifolio/internal/proposal"
 )
@@ -374,7 +375,8 @@ func applyOutcome(status proposal.ApplyStatus) (MetadataReviewOutcome, error) {
 }
 
 // applyMetadataReview applies every field of one proposal. A proposal the series locks entirely, or
-// that would change nothing, is not a failure: it answers its outcome and stays pending.
+// that would change nothing, is not a failure: it answers its outcome and stays pending. A write
+// (applied or partial) refreshes the catalogue of that series and its library, and the review queues.
 func (c *organizationHTTP) applyMetadataReview(r *http.Request) (MetadataReviewApplication, error) {
 	reviewID, err := parseID(r, "reviewId")
 	if err != nil {
@@ -387,6 +389,9 @@ func (c *organizationHTTP) applyMetadataReview(r *http.Request) (MetadataReviewA
 	outcome, err := applyOutcome(result.Status)
 	if err != nil {
 		return MetadataReviewApplication{}, err
+	}
+	if outcome == MetadataReviewApplied || outcome == MetadataReviewPartial {
+		c.publish(application.Refresh{LibraryID: result.LibraryID, SeriesID: result.SeriesID, Areas: proposalsDecided})
 	}
 	return MetadataReviewApplication{ReviewID: reviewID, Outcome: outcome, AppliedFields: result.Applied, RemainingFields: result.Remaining}, nil
 }
@@ -433,6 +438,8 @@ func (c *organizationHTTP) bulkApplyMetadataReviews(r *http.Request, in Metadata
 	return result, nil
 }
 
+// rejectMetadataReview rejects one proposal. A rejection refreshes the review queues, not the
+// catalogue: it writes nothing to the series.
 func (c *organizationHTTP) rejectMetadataReview(r *http.Request) (MetadataReviewRejection, error) {
 	reviewID, err := parseID(r, "reviewId")
 	if err != nil {
@@ -444,6 +451,7 @@ func (c *organizationHTTP) rejectMetadataReview(r *http.Request) (MetadataReview
 	}
 	switch outcome.Status {
 	case proposal.RejectRejected:
+		c.publish(application.Refresh{LibraryID: outcome.LibraryID, SeriesID: outcome.SeriesID, Areas: proposalsRejected})
 		return MetadataReviewRejection{ReviewID: reviewID}, nil
 	case proposal.RejectNotFound:
 		return MetadataReviewRejection{}, errMetadataReviewNotFound
@@ -454,12 +462,16 @@ func (c *organizationHTTP) rejectMetadataReview(r *http.Request) (MetadataReview
 	}
 }
 
+// bulkRejectMetadataReviews rejects a batch proposal by proposal and sorts each into its bucket. The
+// review queues of every library it rejected in are refreshed; a batch that rejected nothing
+// refreshes nothing.
 func (c *organizationHTTP) bulkRejectMetadataReviews(r *http.Request, in MetadataReviewBatch) (MetadataReviewBatchResult, error) {
 	ids, mode, err := metadataReviewBatchIDs(in)
 	if err != nil {
 		return MetadataReviewBatchResult{}, err
 	}
 	result := MetadataReviewBatchResult{Mode: mode, Total: len(ids)}
+	var rejected []int64
 	for _, id := range ids {
 		outcome, err := c.proposals.Reject(r.Context(), id)
 		if err != nil {
@@ -472,11 +484,13 @@ func (c *organizationHTTP) bulkRejectMetadataReviews(r *http.Request, in Metadat
 		switch outcome.Status {
 		case proposal.RejectRejected:
 			result.Rejected = append(result.Rejected, id)
+			rejected = append(rejected, outcome.LibraryID)
 		case proposal.RejectConflict:
 			result.Conflict = append(result.Conflict, id)
 		default:
 			result.Failed = append(result.Failed, id)
 		}
 	}
+	refreshLibraries(c.publish, rejected, proposalsRejected)
 	return result, nil
 }

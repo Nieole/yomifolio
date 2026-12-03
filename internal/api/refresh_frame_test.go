@@ -385,6 +385,21 @@ func (r *catalogueWriteRig) propose(t *testing.T, series database.Series) int64 
 	return queued.Proposal.ID
 }
 
+// decide applies or rejects a proposal behind every reader's back: the proposal service publishes
+// nothing, so the case starts from a decided proposal without a refresh of its own.
+func (r *catalogueWriteRig) decide(t *testing.T, id int64, apply bool) {
+	t.Helper()
+	if apply {
+		if out, err := r.controller.proposals.Apply(context.Background(), id, proposal.ApplyModeAll); err != nil || out.Status != proposal.ApplyApplied {
+			t.Fatalf("应用提案 %d：status=%q err=%v", id, out.Status, err)
+		}
+		return
+	}
+	if out, err := r.controller.proposals.Reject(context.Background(), id); err != nil || out.Status != proposal.RejectRejected {
+		t.Fatalf("拒绝提案 %d：status=%q err=%v", id, out.Status, err)
+	}
+}
+
 // write performs one administrator write and answers its status.
 func (r *catalogueWriteRig) write(t *testing.T, method, path string, body any) int {
 	t.Helper()
@@ -392,9 +407,9 @@ func (r *catalogueWriteRig) write(t *testing.T, method, path string, body any) i
 	return resp.StatusCode
 }
 
-// catalogueScope is the refresh scope a catalogue change announces for one library, and for one series
-// when seriesID is not 0.
-func catalogueScope(libraryID, seriesID int64, areas ...any) map[string]any {
+// writeScope is the refresh scope a write announces for one library, and for one series when seriesID
+// is not 0.
+func writeScope(libraryID, seriesID int64, areas ...any) map[string]any {
 	scope := map[string]any{"library_id": float64(libraryID), "areas": areas}
 	if seriesID != 0 {
 		scope["series_id"] = float64(seriesID)
@@ -403,8 +418,8 @@ func catalogueScope(libraryID, seriesID int64, areas ...any) map[string]any {
 }
 
 // TestCatalogueWritesRefreshWhatTheyChanged: a write that commits tells every reader's open pages which
-// libraries' catalogue it changed, and the review queues when it decided proposals; a write that commits
-// nothing announces nothing.
+// libraries' catalogue it changed, and the review queues when it decided proposals (rejecting them
+// changes only the review queues); a write that commits nothing announces nothing.
 func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -416,7 +431,7 @@ func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 			name: "保存系列元数据，带该系列与所属资料库",
 			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
 				status := r.write(t, http.MethodPut, fmt.Sprintf("/api/series/info/%d", r.a1.ID), map[string]any{"title": "Renamed"})
-				return status, http.StatusOK, []map[string]any{catalogueScope(r.alpha.ID, r.a1.ID, "catalog")}
+				return status, http.StatusOK, []map[string]any{writeScope(r.alpha.ID, r.a1.ID, "catalog")}
 			},
 		},
 		{
@@ -430,7 +445,7 @@ func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 			name: "批量收藏，每个写到的资料库各一帧",
 			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
 				status := r.write(t, http.MethodPost, "/api/series/bulk-update", map[string]any{"series_ids": []int64{r.a1.ID, r.b1.ID, r.a2.ID}, "is_favorite": true})
-				return status, http.StatusOK, []map[string]any{catalogueScope(r.alpha.ID, 0, "catalog"), catalogueScope(r.beta.ID, 0, "catalog")}
+				return status, http.StatusOK, []map[string]any{writeScope(r.alpha.ID, 0, "catalog"), writeScope(r.beta.ID, 0, "catalog")}
 			},
 		},
 		{
@@ -440,7 +455,7 @@ func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 					t.Fatal(err)
 				}
 				status := r.write(t, http.MethodPost, "/api/series/bulk-update", map[string]any{"series_ids": []int64{r.a1.ID, r.b1.ID, r.a2.ID}, "is_favorite": true})
-				return status, http.StatusInternalServerError, []map[string]any{catalogueScope(r.alpha.ID, 0, "catalog")}
+				return status, http.StatusInternalServerError, []map[string]any{writeScope(r.alpha.ID, 0, "catalog")}
 			},
 		},
 		{
@@ -455,7 +470,7 @@ func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
 				ids := []int64{r.propose(t, r.a1), r.propose(t, r.b1), r.propose(t, r.a2)}
 				status := r.write(t, http.MethodPost, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: ids})
-				return status, http.StatusOK, []map[string]any{catalogueScope(r.alpha.ID, 0, "catalog", "reviews"), catalogueScope(r.beta.ID, 0, "catalog", "reviews")}
+				return status, http.StatusOK, []map[string]any{writeScope(r.alpha.ID, 0, "catalog", "reviews"), writeScope(r.beta.ID, 0, "catalog", "reviews")}
 			},
 		},
 		{
@@ -464,7 +479,7 @@ func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 				id := r.propose(t, r.b1)
 				lockSeriesFields(t, r.controller.store, r.b1.ID, "title")
 				status := r.write(t, http.MethodPost, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: []int64{id}})
-				return status, http.StatusOK, []map[string]any{catalogueScope(r.beta.ID, 0, "catalog", "reviews")}
+				return status, http.StatusOK, []map[string]any{writeScope(r.beta.ID, 0, "catalog", "reviews")}
 			},
 		},
 		{
@@ -484,6 +499,97 @@ func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 				}
 				if len(batch.Applied)+len(batch.Partial) != 0 || len(batch.Skipped) != 1 || len(batch.Conflict) != 1 || len(batch.Failed) != 1 {
 					t.Fatalf("批量应用的分桶 = %+v，用例需要跳过、被抢先、失败各一条", batch)
+				}
+				return resp.StatusCode, http.StatusOK, nil
+			},
+		},
+		{
+			name: "单条应用提案，带该系列与所属资料库，带 reviews",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				status := r.write(t, http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", r.propose(t, r.b1)), nil)
+				return status, http.StatusOK, []map[string]any{writeScope(r.beta.ID, r.b1.ID, "catalog", "reviews")}
+			},
+		},
+		{
+			name: "单条应用只应用了一部分也推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				id := r.propose(t, r.a2)
+				lockSeriesFields(t, r.controller.store, r.a2.ID, "title")
+				status := r.write(t, http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", id), nil)
+				return status, http.StatusOK, []map[string]any{writeScope(r.alpha.ID, r.a2.ID, "catalog", "reviews")}
+			},
+		},
+		{
+			name: "字段全被锁、一个也没写的单条应用不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				id := r.propose(t, r.a1)
+				lockSeriesFields(t, r.controller.store, r.a1.ID, "title,summary")
+				status := r.write(t, http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", id), nil)
+				return status, http.StatusOK, nil
+			},
+		},
+		{
+			name: "已被拒绝的提案再应用被拒，不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				id := r.propose(t, r.a1)
+				r.decide(t, id, false)
+				status := r.write(t, http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/apply", id), nil)
+				return status, http.StatusConflict, nil
+			},
+		},
+		{
+			name: "批量编辑，每个写到的资料库各一帧",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				status := r.write(t, http.MethodPost, "/api/series/bulk-edit", map[string]any{"series_ids": []int64{r.a1.ID, r.b1.ID, r.a2.ID, 999999}, "add_tags": []string{"Edited"}})
+				return status, http.StatusOK, []map[string]any{writeScope(r.alpha.ID, 0, "catalog"), writeScope(r.beta.ID, 0, "catalog")}
+			},
+		},
+		{
+			name: "批量编辑失败整体回滚，不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				if _, err := r.controller.store.DB().Exec(fmt.Sprintf("CREATE TRIGGER reject_tag BEFORE INSERT ON series_tags WHEN NEW.series_id = %d BEGIN SELECT RAISE(ABORT, 'rejected'); END", r.b1.ID)); err != nil {
+					t.Fatal(err)
+				}
+				status := r.write(t, http.MethodPost, "/api/series/bulk-edit", map[string]any{"series_ids": []int64{r.a1.ID, r.b1.ID}, "add_tags": []string{"Edited"}})
+				return status, http.StatusInternalServerError, nil
+			},
+		},
+		{
+			name: "拒绝单条提案只刷新审核，带该系列与所属资料库",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				status := r.write(t, http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/reject", r.propose(t, r.b1)), nil)
+				return status, http.StatusOK, []map[string]any{writeScope(r.beta.ID, r.b1.ID, "reviews")}
+			},
+		},
+		{
+			name: "已被应用的提案再拒绝被拒，不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				id := r.propose(t, r.a1)
+				r.decide(t, id, true)
+				status := r.write(t, http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/reject", id), nil)
+				return status, http.StatusConflict, nil
+			},
+		},
+		{
+			name: "批量拒绝，每个拒绝到的资料库各一帧，只刷新审核",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				ids := []int64{r.propose(t, r.a1), r.propose(t, r.b1), r.propose(t, r.a2), 999999}
+				status := r.write(t, http.MethodPost, "/api/metadata/reviews/bulk-reject", MetadataReviewBatch{ReviewIDs: ids})
+				return status, http.StatusOK, []map[string]any{writeScope(r.alpha.ID, 0, "reviews"), writeScope(r.beta.ID, 0, "reviews")}
+			},
+		},
+		{
+			name: "一条也没拒成的批量拒绝不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				decided := r.propose(t, r.a1)
+				r.decide(t, decided, true)
+				resp, body := authDo(t, r.admin, http.MethodPost, r.server.URL+"/api/metadata/reviews/bulk-reject", r.csrf, MetadataReviewBatch{ReviewIDs: []int64{decided, 999999}})
+				var batch MetadataReviewBatchResult
+				if err := json.Unmarshal(body, &batch); err != nil {
+					t.Fatalf("解析批量拒绝的答复 %s: %v", body, err)
+				}
+				if len(batch.Rejected) != 0 || len(batch.Conflict) != 1 || len(batch.Failed) != 1 {
+					t.Fatalf("批量拒绝的分桶 = %+v，用例需要被抢先、失败各一条", batch)
 				}
 				return resp.StatusCode, http.StatusOK, nil
 			},

@@ -73,9 +73,12 @@ const (
 	RejectNotFound RejectStatus = "not_found"
 )
 
-// RejectResult 是一次拒绝的已分类结果。
+// RejectResult 是一次拒绝的已分类结果。SeriesID 与 LibraryID 只在拒绝成功时有值。
 type RejectResult struct {
 	Status RejectStatus
+	// SeriesID 与 LibraryID 是被拒提案的系列及其所在资料库，调用方据此宣告哪里的待审队列变了。
+	SeriesID  int64
+	LibraryID int64
 }
 
 // errPreempted 只在事务内部用来触发回滚，不出本包，也不供调用方 errors.Is——
@@ -246,6 +249,12 @@ func (s *Service) Reject(ctx context.Context, proposalID int64) (RejectResult, e
 	if !isPending(proposal.Status) {
 		return RejectResult{Status: RejectConflict}, nil
 	}
+	// 资料库要在写之前读：读失败时什么也没写，报故障才是实情。系列已不在时提案随它级联删除，
+	// 下面的 CAS 会判成冲突。
+	series, err := s.db.GetSeries(ctx, proposal.SeriesID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return RejectResult{}, err
+	}
 
 	// 与应用同一条 CAS：已是终态的行一律不被改写，原始的终态时间戳因此不会被顶掉。
 	rows, err := s.db.ResolvePendingMetadataReview(ctx, database.ResolvePendingMetadataReviewParams{
@@ -258,7 +267,7 @@ func (s *Service) Reject(ctx context.Context, proposalID int64) (RejectResult, e
 	if rows == 0 {
 		return RejectResult{Status: RejectConflict}, nil
 	}
-	return RejectResult{Status: RejectRejected}, nil
+	return RejectResult{Status: RejectRejected, SeriesID: proposal.SeriesID, LibraryID: series.LibraryID}, nil
 }
 
 func isPending(status string) bool {
