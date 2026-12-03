@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useLatestRequest, VOID } from '../../hooks/useLatestRequest';
 import type { ReadingBookmark } from '../../api/generated';
 
 interface UseReaderBookmarksOptions {
@@ -34,7 +34,7 @@ export function useReaderBookmarks({
   const loadBookmarks = useCallback(() => {
     if (!bookId) {
       read.invalidate();
-      return Promise.resolve(undefined);
+      return Promise.resolve(VOID);
     }
 
     return read.run(async (signal) => {

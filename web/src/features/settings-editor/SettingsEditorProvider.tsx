@@ -156,7 +156,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
       },
       onError: (error) => reportSaveFailure(error, section, setValidation, { invalid: 'settings.toast.configInvalid', failed: 'settings.toast.configSaveFailed' }),
     });
-    if (saved) await refreshAfterSave();
+    if (saved.status === 'landed') await refreshAfterSave();
     markSaving(section, false);
   }, [saves, markSaving, refreshAfterSave, session, showToast, t, acceptSavedConfig, reportSaveFailure]);
 
@@ -167,16 +167,14 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const draft = { ...server, protocols: { ...server.protocols, [protocol]: { ...server.protocols?.[protocol], enabled } } };
     const payload = applySectionSnapshot(server, draft, 'connections');
     markSaving('connections', true);
-    // 失败交给调用方分类提示：在 onError 里记下，收尾之后再抛。
-    let failure: { error: unknown } | undefined;
     const saved = await saves.follow(() => saveVersioned<SystemConfigSaved>('/api/system/config', payload, request.version), {
       onSuccess: (answer) => acceptSavedConfig('connections', request.sent, payload, request.version, answer),
-      onError: (error) => { failure = { error }; },
     });
-    if (saved) await refreshAfterSave();
+    if (saved.status === 'landed') await refreshAfterSave();
     markSaving('connections', false);
-    if (failure) throw failure.error;
-    return { committed: saved !== undefined };
+    // 失败交给调用方分类提示。
+    if (saved.status === 'failed') throw saved.error;
+    return { committed: saved.status === 'landed' };
   }, [saves, markSaving, refreshAfterSave, session, acceptSavedConfig]);
 
   const setKOReaderForm = useCallback<EditorValue['setKOReaderForm']>((update) => {
@@ -202,7 +200,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
         showToast(t('settings.toast.koreaderSaved'), 'success');
       },
       onError: (error) => reportSaveFailure(error, 'koreader', setKOReaderValidation, { invalid: 'settings.toast.koreaderInvalid', failed: 'settings.toast.koreaderSaveFailed' }),
-    }).then((saved) => saved?.data);
+    }).then((saved) => (saved.status === 'landed' ? saved.value.data : undefined));
     if (status) await refreshAfterSave();
     markSaving('koreader', false);
     if (!status) return { committed: false, requiresMaintenance: false };

@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import type { MetadataReviewApplication } from '../../../api/generated';
-import { useLatestRequest, type LatestRequest } from '../../../hooks/useLatestRequest';
+import type { MetadataReviewApplication, SeriesContextResponse } from '../../../api/generated';
+import { useLatestRequest, type LatestRequest, type ReadOutcome } from '../../../hooks/useLatestRequest';
 
 interface UseSeriesMetadataReviewParams {
   seriesId: string | undefined;
-  reload: (requireFresh?: boolean) => Promise<void>;
+  reload: () => Promise<ReadOutcome<SeriesContextResponse>>;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
 }
@@ -36,15 +36,11 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
         const applied = outcome === 'applied' || outcome === 'partial';
         try {
           if (!lifetime.isCurrent()) return;
-          try {
-            await reload(true);
-          } catch {
-            if (lifetime.isCurrent()) showToast(t(applied ? 'series.toast.savedRefreshFailed' : 'series.content.loadFailed'), 'error');
-            return;
-          }
-          if (lifetime.isCurrent()) showToast(t('series.toast.metadataReviewApplied'), 'success');
+          const refreshed = await reload();
+          if (refreshed.status === 'failed') showToast(t(applied ? 'series.toast.savedRefreshFailed' : 'series.content.loadFailed'), 'error');
+          else if (refreshed.status === 'landed') showToast(t('series.toast.metadataReviewApplied'), 'success');
         } finally {
-          // A known commit outlives this view; publish only after our refresh settles.
+          // A known commit outlives this view: publish even after a failed refresh or a target switch.
           if (applied) invalidateLibrary({ areas: ['catalog', 'reviews'] });
         }
       } catch (err) {
@@ -72,13 +68,9 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
         await throwIfNotOk(res);
         try {
           if (!lifetime.isCurrent()) return;
-          try {
-            await reload(true);
-          } catch {
-            if (lifetime.isCurrent()) showToast(t('series.toast.metadataReviewRejectedRefreshFailed'), 'error');
-            return;
-          }
-          if (lifetime.isCurrent()) showToast(t('series.toast.metadataReviewRejected'), 'success');
+          const refreshed = await reload();
+          if (refreshed.status === 'failed') showToast(t('series.toast.metadataReviewRejectedRefreshFailed'), 'error');
+          else if (refreshed.status === 'landed') showToast(t('series.toast.metadataReviewRejected'), 'success');
         } finally {
           invalidateLibrary({ areas: ['reviews'] });
         }

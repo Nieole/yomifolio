@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 import type { LibrarySaveResult, SystemCapabilitiesResponse } from '../../api/generated';
 import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
@@ -65,20 +65,17 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
   const editForm = useLibraryForm(EMPTY);
   const directory = useDirectoryBrowser();
 
-  // 列表读取只认最新一次。被取代的那次（保存后刷新订阅或服务端刷新帧又取了一遍）把结果交给取代它的那次：
-  // 保存要知道的是列表最终刷没刷出来，而不是自己发的那次有没有被别人抢先。
-  const latestList = useRef<Promise<boolean | undefined>>(Promise.resolve(undefined));
-  /** fetchLibraries 重取资料库列表：落地成功为 true，失败为 false，卸载或会话结束而放弃时为 undefined。 */
-  const fetchLibraries = useCallback((): Promise<boolean | undefined> => {
+  /**
+   * fetchLibraries 重取资料库列表。被保存后的刷新订阅或服务端刷新帧取代时，结局是取代链链尾的：
+   * 保存要知道的是列表最终刷没刷出来，而不是自己发的那次有没有被别人抢先。
+   */
+  const fetchLibraries = useCallback(() => {
     setLoading(true); setLibrariesError(false);
-    let landed: boolean | undefined;
-    const read: Promise<boolean | undefined> = navigation.run(fetchLibraryList, {
-      onSuccess: (list) => { landed = true; setLibraries(list); },
-      onError: () => { landed = false; setLibrariesError(true); },
+    return navigation.run(fetchLibraryList, {
+      onSuccess: setLibraries,
+      onError: () => setLibrariesError(true),
       onSettled: () => setLoading(false),
-    }).then(() => landed ?? (latestList.current === read ? undefined : latestList.current));
-    latestList.current = read;
-    return read;
+    });
   }, [navigation]);
   useEffect(() => {
     void fetchLibraries();
@@ -112,8 +109,8 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
   const afterSave = async (result: LibrarySaveResult, path: string) => {
     rememberPath(path); invalidate();
     const refreshed = await fetchLibraries();
-    if (refreshed === undefined) return;
-    if (!refreshed) showToast(t('librarySave.refreshFailed'), 'error');
+    if (refreshed.status === 'void') return;
+    if (refreshed.status === 'failed') showToast(t('librarySave.refreshFailed'), 'error');
     else if (result.warnings?.length) showToast(t('librarySave.savedWarning'), 'error');
   };
   const handleAddLibrary = async (event: React.FormEvent) => {

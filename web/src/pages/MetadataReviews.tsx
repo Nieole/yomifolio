@@ -134,7 +134,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
         },
       },
     );
-    return payload?.items || [];
+    return payload.status === 'landed' && payload.own ? payload.value.items || [] : [];
   }, [appliedQuery, libraryId, provider, reviewsRequest, showToast, t]);
 
   useEffect(() => {

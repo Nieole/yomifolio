@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import type { SeriesListItem } from '../../../api/generated';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 
 interface UseLibrarySelectionParams {
@@ -123,23 +124,25 @@ export function useLibrarySelection({
     [selectedSeries, clearSelection, onChanged, onError, scope, invalidateLibrary],
   );
 
-  const { markSeries } = useReadStateMutation();
+  const marks = useLatestRequest();
+  const { markSeries } = useReadStateMutation(marks);
   const bulkProgress = useCallback(
     async (isRead: boolean) => {
       if (selectedSeries.length === 0) return;
       setBulkProgressUpdating(isRead ? 'read' : 'unread');
-      try {
-        const outcome = await markSeries(selectedSeries, isRead);
-        if (active.current !== scope) return;
-        if (outcome.committed || !outcome.incomplete) onChanged();
-        if (outcome.incomplete || outcome.warnings) onError('home.bulkProgressFailed');
-        if (!outcome.incomplete) clearSelection();
-      } catch (err) {
-        console.error('Bulk progress failed', err);
-        if (active.current === scope) onError('home.bulkProgressFailed');
-      } finally {
-        if (active.current === scope) setBulkProgressUpdating(null);
-      }
+      await markSeries(selectedSeries, isRead, {
+        onSuccess: (outcome) => {
+          if (active.current !== scope) return;
+          if (outcome.committed || !outcome.incomplete) onChanged();
+          if (outcome.incomplete || outcome.warnings) onError('home.bulkProgressFailed');
+          if (!outcome.incomplete) clearSelection();
+        },
+        onError: (err) => {
+          console.error('Bulk progress failed', err);
+          if (active.current === scope) onError('home.bulkProgressFailed');
+        },
+        onSettled: () => { if (active.current === scope) setBulkProgressUpdating(null); },
+      });
     },
     [selectedSeries, clearSelection, onChanged, onError, markSeries, scope],
   );

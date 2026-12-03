@@ -60,12 +60,11 @@ export function formatKOReaderIndexLabel(matchMode: string, pathIgnoreExtension:
   return translateInLocale(locale, 'task.koreader.binaryHashIndex');
 }
 
-// latestOrThrow 让一份投影最新者胜：被取代、卸载或会话结束的结果与失败一律静默，仍有效的失败抛给调用方，
+// latestOrThrow 让一份投影最新者胜：卸载或会话结束一律静默；这一次或接手它的链尾失败时抛给调用方，
 // 由调用方合并几份投影的失败、决定提示哪一句。
 async function latestOrThrow<T>(request: LatestRequest, load: Load<T>, apply: (value: T) => void) {
-  let failure: { error: unknown } | undefined;
-  await request.run(load, { onSuccess: apply, onError: (error) => { failure = { error }; } });
-  if (failure) throw failure.error;
+  const outcome = await request.run(load, { onSuccess: apply });
+  if (outcome.status === 'failed') throw outcome.error;
 }
 
 export function KOReaderProvider({ children }: { children: ReactNode }) {
@@ -134,7 +133,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         setNeedsMatchingMaintenance(saved.requiresMaintenance);
       },
     });
-    if (!result?.committed) return;
+    if (result.status !== 'landed' || !result.value.committed) return;
     await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderUnmatched(), fetchKOReaderDevices()]));
   }, [actions, editor, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderUnmatched, fetchKOReaderDevices]);
 
@@ -151,7 +150,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         console.error(error);
         showToast(getApiErrorMessage(error, failureMessage), 'error');
       },
-    }).then((res) => res !== undefined), [actions, showToast]);
+    }).then((outcome) => outcome.status === 'landed'), [actions, showToast]);
 
   const handleApplyMatchingChanges = useCallback(async () => {
     setApplyingMatching(true);
@@ -173,7 +172,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         showToast(getApiErrorMessage(error, t('settings.toast.koreaderApplyMatchingFailed')), 'error');
       },
     });
-    if (message !== undefined) await refreshAfterAction(fetchKOReader);
+    if (message.status === 'landed') await refreshAfterAction(fetchKOReader);
     setApplyingMatching(false);
   }, [actions, refreshAfterAction, fetchKOReader, showToast, t]);
 
@@ -200,7 +199,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         showToast(getApiErrorMessage(error, t('settings.toast.koreaderAccountCreateFailed')), 'error');
       },
     });
-    if (created) await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderDevices()]));
+    if (created.status === 'landed') await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderDevices()]));
     setCreatingAccount(false);
   }, [actions, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderDevices, koreaderAccountForm.username, showToast, t]);
 

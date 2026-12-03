@@ -197,7 +197,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
         console.error(error);
         showToast(t(failureKey), 'error');
       },
-    });
+    }).then((outcome) => outcome.status === 'landed');
 
   // 三个控制动作作用在**运行**上，按运行 id 寻址；重试作用在**任务**上，按**任务 id** 寻址。
   // 同一个任务此刻可以有两条仍会变化的运行（一条在跑、一条排队），按任务发控制请求就答不出

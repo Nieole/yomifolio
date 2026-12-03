@@ -221,7 +221,7 @@ export function useExternalLibrary({
           },
         },
       );
-      return session ?? null;
+      return session.status === 'landed' && session.own ? session.value : null;
     },
     [libId, sessionRequest, isCurrent],
   );

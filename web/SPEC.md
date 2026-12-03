@@ -21,7 +21,7 @@ API 是规则与授权的最终裁决者；前端守卫只避免向无权限用�
 
 请求经 `src/api/http.ts`：`query` 拼查询串，`throwIfNotOk` 把失败抛成带响应体的错误；按 `errorCode` 的 `RefusalCode` 分支，按 `refusalDetail` 读拒绝详情；提示用 `getApiErrorMessage`，后端按界面语言给了 `error` 就显示它，断网、超时与意外错误（`internal` 不带 `error`）落到调用处自己的本地化文案。查询参数只发服务端收的取值，给了却越界或不在可选值里会被拒绝为 `invalid_query`，不会被悄悄改成默认值。
 
-读请求接到取数原语 `useLatestRequest`（`mm-adr-0020`）：最新者胜，被取代、卸载或会话结束的请求中止且不调用 handler，超时与被新输入打断分开归类，按刷新作用域重取。切库或切系列后旧结果不得覆盖新视图；toast、离线写入与失效广播写在 handler 里。按对象取数的（如一个系列）把对象声明为 `scope`：换了对象，旧对象在飞的请求中止，旧闭包里的 `run` 不取代新对象的请求；不走 `run` 的写请求写完之后，用 `isCurrent` 决定还要不要刷新、提示，不另写有效期守卫。页面图片缓存、离线阅读与 SSE 连接守各自的生命周期。
+读请求接到取数原语 `useLatestRequest`（`mm-adr-0020`）：最新者胜，被取代、卸载或会话结束的请求中止且不调用 handler，超时与被新输入打断分开归类，按刷新作用域重取。切库或切系列后旧结果不得覆盖新视图；toast 与离线写入写在 handler 里。按对象取数的（如一个系列）把对象声明为 `scope`：换了对象，旧对象在飞的请求中止，旧闭包里的 `run` 不取代新对象的请求。写请求走同一实例、同一作用域的写动词 `write`：它不取代读也不被读取代，已发出的写不因卸载、换作用域或会话结束而中止，handler 只在作用域仍有效时调用，不另写有效期守卫；失效是声明式的，写声明它影响的刷新范围，提交成功即由原语广播。`run`、`follow`、`write` 都返回带判别的结局，供 await 之后的控制流判断，比如「已保存但刷新失败」；被取代的 `run` 拿到取代链最终的命运，不拿值。页面图片缓存、离线阅读与 SSE 连接守各自的生命周期。
 
 locale 与 theme 提供表现偏好，不混入业务事实或用户在线会话。普通设备偏好（含阅读偏好）统一使用 `yomifolio_*` 键，由 `src/utils/browserPreferences.ts` 集中定义；新键存在时优先，否则兼容读取并复制旧 `manga_manager_*` / `manga_*` 值。保留旧值以便写入失败后重试，storage 不可用不得导致应用崩溃，解析与取值校验仍归调用方。此迁移不涉及离线书、队列、owner、cache 或认证与 Service Worker 身份。Layout 与 Dashboard 的资料库内部事件统一使用 `yomifolio:open-add-library` / `yomifolio:open-edit-library`。
 

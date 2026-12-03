@@ -138,7 +138,7 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
         },
       },
     );
-    return payload?.items || [];
+    return payload.status === 'landed' && payload.own ? payload.value.items || [] : [];
   }, [libraryId, reviewsRequest, showToast, status, t]);
 
   // 一条审核里有多个候选合集，用户逐个处置。处置完一条就把列表重置成第一页，等于把滚动
