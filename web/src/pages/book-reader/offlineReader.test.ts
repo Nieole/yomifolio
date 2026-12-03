@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setCsrfToken } from '../../utils/apiAuth';
+import { REQUEST_TIMEOUT_MS } from '../../api/http';
+import { fetchStub, hang, jsonResponse, STUB_CSRF_TOKEN, STUB_LOCALE, type FetchStub } from '../../test/fetchStub';
 import {
   buildBulkSyncItems,
   buildFallbackProgressBody,
@@ -74,69 +75,79 @@ function memStorage() {
 const KEY = 'manga-manager:offline-progress';
 
 describe('syncQueuedOfflineProgress', () => {
+  const BULK = '/api/books/bulk-progress/sync';
+  const PER_BOOK = /^\/api\/books\/\d+\/progress$/;
   let ls: ReturnType<typeof memStorage>;
+  let stub: FetchStub;
   beforeEach(() => {
     ls = memStorage();
     vi.stubGlobal('window', { localStorage: ls });
     vi.stubGlobal('localStorage', ls);
     vi.stubGlobal('navigator', { onLine: true });
+    stub = fetchStub();
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   const queue = (entries: Record<string, unknown>) => ls.setItem(KEY, JSON.stringify(entries));
   const remaining = () => Object.keys(JSON.parse(ls.getItem(KEY) || '{}'));
+  const failure = () => jsonResponse({ error: 'unavailable' }, { status: 503 });
+  // gated 让一条路由的应答由测试决定何时给出，用来制造「回执迟到」。
+  const gated = () => {
+    const gate = Promise.withResolvers<Response>();
+    return { gate, reply: () => gate.promise };
+  };
 
-  // 这两个端点是 POST，服务端 authGate 强制校验 X-CSRF-Token；请求头缺失会被拒绝，
-  // 离线进度就永远同步不回服务端。
-  it('sends the CSRF token on both the bulk and the per-book sync requests', async () => {
-    setCsrfToken('csrf-token-abc');
+  // 这两个端点是 POST，服务端 authGate 强制校验 X-CSRF-Token，缺了它离线进度会全部 403、永远同步不回去；
+  // 语言头让服务端按界面语言答复。
+  it('sends the CSRF and locale headers on both the bulk and the per-book sync requests', async () => {
     queue({ '42': { bookId: '42', page: 5, updatedAt: '2020-01-01T00:00:00Z' } });
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({}) })   // bulk：结果为空 → 逐本回退
-      .mockResolvedValueOnce({ ok: true, json: async () => ({}) });  // per-book
-    vi.stubGlobal('fetch', fetchMock);
+    stub.on('POST', BULK, {}).on('POST', PER_BOOK, {}); // bulk：结果为空 → 逐本回退
 
     await syncQueuedOfflineProgress();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    for (const call of fetchMock.mock.calls) {
-      const [, opts] = call as [string, { headers: Record<string, string> }];
-      expect(opts.headers['X-CSRF-Token']).toBe('csrf-token-abc');
-      expect(opts.headers['Content-Type']).toBe('application/json');
+    expect(stub.calls.map((req) => req.path)).toEqual([BULK, '/api/books/42/progress']);
+    for (const req of stub.calls) {
+      expect(req.headers.get('X-CSRF-Token')).toBe(STUB_CSRF_TOKEN);
+      expect(req.headers.get('X-App-Locale')).toBe(STUB_LOCALE);
+      expect(req.headers.get('Content-Type')).toBe('application/json');
     }
-    setCsrfToken('');
+  });
+
+  it('gives up on a server that never answers after the request timeout, and keeps the queue', async () => {
+    vi.useFakeTimers();
+    queue({ '42': { bookId: '42', page: 5, updatedAt: '2020-01-01T00:00:00Z' } });
+    stub.on('POST', BULK, hang()).on('POST', PER_BOOK, hang());
+
+    const syncing = syncQueuedOfflineProgress();
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS); // bulk 超时 → 逐本回退
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS); // 逐本也超时
+
+    await expect(syncing).resolves.toEqual({ synced: 0, failed: 1, remaining: 1 });
+    expect(stub.calls.map((req) => req.signal?.aborted)).toEqual([true, true]);
+    expect(remaining()).toEqual(['42']);
   });
 
   // 回归 (bug: results 为空即清空队列)：bulk 返回 200 但结果不可解析时不能删队列，应逐本回退。
   it('does not drop the queue when bulk returns 200 with an unparseable body; falls back per-book', async () => {
     queue({ '42': { bookId: '42', page: 5, updatedAt: '2020-01-01T00:00:00Z' } });
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('blank'); } }) // bulk
-      .mockResolvedValueOnce({ ok: true, json: async () => ({}) }); // per-book fallback
-    vi.stubGlobal('fetch', fetchMock);
+    stub.on('POST', BULK, new Response('blank', { status: 200 })).on('POST', PER_BOOK, {});
 
     const res = await syncQueuedOfflineProgress();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [url, opts] = fetchMock.mock.calls[1] as [string, { body: string }];
-    expect(url).toBe('/api/books/42/progress');
-    expect(JSON.parse(opts.body)).toEqual({ page: 5, updated_at: '2020-01-01T00:00:00Z' });
+    const [fallback] = stub.requests('POST', PER_BOOK);
+    expect(fallback.path).toBe('/api/books/42/progress');
+    expect(fallback.body).toEqual({ page: 5, updated_at: '2020-01-01T00:00:00Z' });
     expect(res.synced).toBe(1);
     expect(remaining()).toEqual([]);
   });
 
   it('keeps the queue when bulk is unconfirmed AND the per-book fallback fails (no data loss)', async () => {
     queue({ '42': { bookId: '42', page: 5, updatedAt: '2020-01-01T00:00:00Z' } });
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => null }) // bulk ok but empty results
-      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) }); // fallback fails
-    vi.stubGlobal('fetch', fetchMock);
+    stub.on('POST', BULK, null).on('POST', PER_BOOK, jsonResponse({ error: 'boom' }, { status: 500 }));
 
     const res = await syncQueuedOfflineProgress();
 
@@ -150,15 +161,11 @@ describe('syncQueuedOfflineProgress', () => {
       '42': { bookId: '42', page: 5, updatedAt: 'T1' },
       '43': { bookId: '43', page: 9, updatedAt: 'T2' },
     });
-    const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ results: [{ book_id: 42, status: 'updated' }] }), // 43 not reported => kept
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    stub.on('POST', BULK, { results: [{ book_id: 42, status: 'updated' }] }); // 43 not reported => kept
 
     const res = await syncQueuedOfflineProgress();
 
-    expect(fetchMock).toHaveBeenCalledTimes(1); // bulk confirmed, no fallback
+    expect(stub.calls).toHaveLength(1); // bulk confirmed, no fallback
     expect(res.synced).toBe(1);
     expect(remaining()).toEqual(['43']);
   });
@@ -169,29 +176,24 @@ describe('syncQueuedOfflineProgress', () => {
       '43': { bookId: '43', page: 9, updatedAt: 'T2' },
     });
     vi.stubGlobal('navigator', { onLine: false });
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
 
     const res = await syncQueuedOfflineProgress();
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stub.calls).toHaveLength(0);
     expect(res).toEqual({ synced: 0, failed: 0, remaining: 2 });
     expect(remaining().sort()).toEqual(['42', '43']);
   });
 
   it.each(['bulk', 'fallback', 'bulk-failure', 'fallback-failure'])('keeps newer queued facts when a late %s response confirms the old fact', async (transport) => {
     queueOfflineProgress('42', 5, 'Book', '2026-10-20T10:00:00Z');
-    let finish!: (value: unknown) => void;
-    const late = new Promise((resolve) => { finish = resolve; });
-    const fetchMock = vi.fn();
-    if (transport.startsWith('fallback')) fetchMock.mockResolvedValueOnce({ ok: false, status: 404 });
-    fetchMock.mockReturnValueOnce(late);
-    vi.stubGlobal('fetch', fetchMock);
+    const late = gated();
+    if (transport.startsWith('fallback')) stub.on('POST', BULK, failure()).on('POST', PER_BOOK, late.reply);
+    else stub.on('POST', BULK, late.reply).on('POST', PER_BOOK, failure());
     const syncing = syncQueuedOfflineProgress();
-    if (transport.startsWith('fallback')) await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(stub.calls).toHaveLength(transport.startsWith('fallback') ? 2 : 1));
     queueOfflineProgress('42', 9, 'Book', '2026-10-20T11:00:00Z');
     queueOfflineProgress('43', 3, 'Other', '2026-10-20T11:30:00Z');
-    finish({ ok: !transport.endsWith('failure'), json: async () => ({ results: [{ book_id: 42, status: 'updated' }] }) });
+    late.gate.resolve(transport.endsWith('failure') ? failure() : jsonResponse({ results: [{ book_id: 42, status: 'updated' }] }));
     const result = await syncing;
     expect(getQueuedOfflineProgress('42')?.page).toBe(9);
     expect(getQueuedOfflineProgress('43')?.page).toBe(3);
@@ -201,54 +203,46 @@ describe('syncQueuedOfflineProgress', () => {
     reconcileOfflineOwner(1);
     queueOfflineProgress('42', 5, 'Old', '2026-10-20T10:00:00Z');
     queueOfflineProgress('43', 6, 'Old second', '2026-10-20T10:01:00Z');
-    let finish!: (value: unknown) => void;
-    const late = new Promise((resolve) => { finish = resolve; });
-    const fetchMock = vi.fn();
-    if (scenario === 'fallback-failure') fetchMock.mockResolvedValueOnce({ ok: false, status: 404 });
-    fetchMock.mockReturnValueOnce(late);
-    vi.stubGlobal('fetch', fetchMock);
+    const late = gated();
+    if (scenario === 'fallback-failure') stub.on('POST', BULK, failure()).on('POST', PER_BOOK, late.reply);
+    else stub.on('POST', BULK, late.reply);
     const syncing = syncQueuedOfflineProgress();
-    if (scenario === 'fallback-failure') await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(stub.calls).toHaveLength(scenario === 'fallback-failure' ? 2 : 1));
     if (scenario === 'logout') releaseOfflineOwner();
     else {
       reconcileOfflineOwner(2);
       queueOfflineProgress('42', 9, 'New', '2026-10-20T11:00:00Z');
     }
-    finish({ ok: scenario === 'bulk-success', json: async () => ({ results: [{ book_id: 42, status: 'updated' }] }) });
+    late.gate.resolve(scenario === 'bulk-success' ? jsonResponse({ results: [{ book_id: 42, status: 'updated' }] }) : failure());
     await syncing;
-    expect(fetchMock).toHaveBeenCalledTimes(scenario === 'fallback-failure' ? 2 : 1);
+    expect(stub.calls).toHaveLength(scenario === 'fallback-failure' ? 2 : 1);
     expect(listQueuedOfflineProgress().map((item) => item.page)).toEqual(scenario === 'logout' ? [] : [9]);
   });
   it('retains a new same-tick queue fact and sends one stable identity through fallback and retry', async () => {
     queueOfflineProgress('42', 5, 'Book', '2026-10-20T10:00:00Z');
-    let finish!: (value: unknown) => void;
-    const late = new Promise((resolve) => { finish = resolve; });
-    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false }).mockReturnValueOnce(late);
-    vi.stubGlobal('fetch', fetchMock);
+    const late = gated();
+    stub.on('POST', BULK, failure()).on('POST', PER_BOOK, late.reply);
     const syncing = syncQueuedOfflineProgress();
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    const bulk = JSON.parse(fetchMock.mock.calls[0][1].body).items[0];
-    const fallback = JSON.parse(fetchMock.mock.calls[1][1].body);
-    expect(bulk.fact_id).toEqual(expect.any(String));
-    expect(fallback.fact_id).toBe(bulk.fact_id);
+    await vi.waitFor(() => expect(stub.calls).toHaveLength(2));
+    const fact = (index: number) => {
+      const body = stub.calls[index].body as { items?: { fact_id?: string }[]; fact_id?: string };
+      return body.items ? body.items[0].fact_id : body.fact_id;
+    };
+    expect(fact(0)).toEqual(expect.any(String));
+    expect(fact(1)).toBe(fact(0));
     queueOfflineProgress('42', 5, 'Book', '2026-10-20T10:00:00Z');
-    finish({ ok: true });
+    late.gate.resolve(jsonResponse({}));
     await syncing;
     expect(getQueuedOfflineProgress('42')).not.toBeNull();
-    fetchMock.mockResolvedValue({ ok: false });
+    stub.on('POST', PER_BOOK, failure());
     await syncQueuedOfflineProgress();
-    const retryBulk = JSON.parse(fetchMock.mock.calls[2][1].body).items[0];
-    const retryFallback = JSON.parse(fetchMock.mock.calls[3][1].body);
-    expect(retryBulk.fact_id).not.toBe(bulk.fact_id);
-    expect(retryFallback.fact_id).toBe(retryBulk.fact_id);
+    expect(fact(2)).not.toBe(fact(0));
+    expect(fact(3)).toBe(fact(2));
   });
   it('short-circuits without fetching when the queue is empty', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-
     const res = await syncQueuedOfflineProgress();
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stub.calls).toHaveLength(0);
     expect(res).toEqual({ synced: 0, failed: 0, remaining: 0 });
   });
 });

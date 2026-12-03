@@ -1,20 +1,6 @@
 import type { BulkSyncProgressItem, BulkSyncProgressResult, PageView, SyncStatus, UpdateProgressRequest } from '../../api/generated';
-import { getCsrfToken } from '../../utils/apiAuth';
+import { sendJSON } from '../../api/http';
 import { randomId } from '../../utils/randomId';
-
-// syncRequestHeaders 构造离线进度回传所需的请求头。
-//
-// 这两个端点是 POST，服务端的 authGate 对改写类方法强制校验 X-CSRF-Token，
-// 缺了它离线进度会全部 403 且永远同步不回去。同源 fetch 默认就带 Cookie
-//（credentials 默认 same-origin），这里显式写出以免日后被改错。
-function syncRequestHeaders(): HeadersInit {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const csrf = getCsrfToken();
-  if (csrf) {
-    headers['X-CSRF-Token'] = csrf;
-  }
-  return headers;
-}
 
 // 离线存储名称是稳定数据身份，与 Service Worker 共用；品牌更名不迁移这些数据。
 const OFFLINE_BOOK_CACHE = 'manga-manager-offline-books-v1';
@@ -540,37 +526,29 @@ export async function syncQueuedOfflineProgress(): Promise<OfflineProgressSyncRe
   let bulkOk = false;
 
   try {
-    const response = await fetch('/api/books/bulk-progress/sync', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: syncRequestHeaders(),
-      body: JSON.stringify({ items: payload }),
-    });
-    if (response.ok) {
-      const data = await response.json().catch(() => null) as BulkSyncProgressResult | null;
-      const results = data?.results ?? [];
-      // 仅当确实拿到逐条结果时才据此增删队列。结果为空（响应解析失败/异常返回）不能证明服务端已处理，
-      // 此时不删队列、bulkOk 保持 false，改走逐本回退——避免把未落库的离线进度误当已同步而丢弃。
-      if (stillOwned() && results.length > 0) {
-        bulkOk = true;
-        const successIds = new Set<number>();
-        for (const row of results) {
-          if (SYNC_SUCCESS_STATUSES.has(row.status)) {
-            successIds.add(Number(row.book_id));
-          }
+    const data = await sendJSON<BulkSyncProgressResult | undefined>('POST', '/api/books/bulk-progress/sync', { body: { items: payload } });
+    const results = data?.results ?? [];
+    // 仅当确实拿到逐条结果时才据此增删队列。结果为空（响应为空或 null）不能证明服务端已处理，
+    // 此时不删队列、bulkOk 保持 false，改走逐本回退——避免把未落库的离线进度误当已同步而丢弃。
+    if (stillOwned() && results.length > 0) {
+      bulkOk = true;
+      const successIds = new Set<number>();
+      for (const row of results) {
+        if (SYNC_SUCCESS_STATUSES.has(row.status)) {
+          successIds.add(Number(row.book_id));
         }
-        for (const [bookId, item] of entries) {
-          if (successIds.has(Number(item.bookId))) {
-            confirmQueuedFact(bookId, item);
-            synced += 1;
-          } else {
-            failed += 1;
-          }
+      }
+      for (const [bookId, item] of entries) {
+        if (successIds.has(Number(item.bookId))) {
+          confirmQueuedFact(bookId, item);
+          synced += 1;
+        } else {
+          failed += 1;
         }
       }
     }
   } catch {
-    // fall through to per-book fallback
+    // 失败、超时或响应解析不了：同样证明不了服务端处理过，走逐本回退。
   }
 
   if (!bulkOk && stillOwned()) {
@@ -579,15 +557,10 @@ export async function syncQueuedOfflineProgress(): Promise<OfflineProgressSyncRe
     for (const [bookId, item] of entries) {
       if (!stillOwned()) break;
       try {
-        const response = await fetch(`/api/books/${bookId}/progress`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: syncRequestHeaders(),
-          // 带上 updated_at，让单本端点也能做「服务端已有更新进度则跳过」的陈旧判定，
-          // 否则 bulk 端点不可用时逐本回退会把服务端较新的跨设备进度覆盖回退。
-          body: JSON.stringify(buildFallbackProgressBody(item)),
-        });
-        if (response.ok && stillOwned()) {
+        // 请求体带上 updated_at，让单本端点也能做「服务端已有更新进度则跳过」的陈旧判定，
+        // 否则 bulk 端点不可用时逐本回退会把服务端较新的跨设备进度覆盖回退。
+        await sendJSON('POST', `/api/books/${bookId}/progress`, { body: buildFallbackProgressBody(item) });
+        if (stillOwned()) {
           confirmQueuedFact(bookId, item);
           synced += 1;
         } else {

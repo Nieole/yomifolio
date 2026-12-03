@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider, useAuth } from './AuthProvider';
 import { isOfflineReadableRoute } from './offlineAccess';
-import { csrfHeaders, localeHeaders, setRequestLocale, throwIfNotOk } from '../api/http';
+import { csrfHeaders, localeHeaders, throwIfNotOk } from '../api/http';
 import { getQueuedOfflineProgress, hasOfflineOwner, queueOfflineProgress } from '../features/offline/offlineReader';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../test/fetchStub';
 
@@ -72,11 +72,6 @@ function Probe() {
       <button type="button" onClick={() => { void login('b', 'pw'); }}>login-b</button>
     </div>
   );
-}
-
-// 离线进度回传是离线阅读自己的 fetch，不带界面语言；登出的用例因此在「还没有界面语言」下跑。
-function withoutLocale() {
-  setRequestLocale('');
 }
 
 async function renderProvider() {
@@ -167,7 +162,6 @@ describe('显式登出交还这台设备', () => {
   it('先把队列回传上去，再清掉书目、字节与队列', async () => {
     // 队列是用户的劳动成果，登出这一刻会话还有效，是最后一次能传上去的机会。
     const deleted = stubCacheStorage();
-    withoutLocale();
     seedOwnedOfflineData();
     stub.on('GET', '/api/auth/status', AUTHENTICATED_A);
     stub.on('POST', '/api/books/bulk-progress/sync', { results: [{ book_id: 42, status: 'updated' }] });
@@ -211,7 +205,6 @@ describe('真正换用户时仍然清干净', () => {
 
 it('explicit logout releases offline ownership even when upload and server logout fail', async () => {
   stubCacheStorage();
-  withoutLocale();
   seedOwnedOfflineData();
   stub.on('GET', '/api/auth/status', AUTHENTICATED_A);
   // 批量回传失败后逐本回退，同样断网。

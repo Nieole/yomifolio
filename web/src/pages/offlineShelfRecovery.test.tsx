@@ -14,6 +14,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import OfflineShelf from './OfflineShelf';
 import { cacheBookForOffline, queueOfflineProgress, getQueuedOfflineProgress, reconcileOfflineOwner } from '../features/offline/offlineReader';
+import { fetchStub, jsonResponse } from '../test/fetchStub';
 
 class FakeCache {
   entries = new Map<string, unknown>();
@@ -175,13 +176,15 @@ describe('offline shelf progress consumer', () => {
     reconcileOfflineOwner(7);
     queueOfflineProgress('42', 9, 'Flight reading', '2026-10-01T08:30:00.000Z');
     const fact = getQueuedOfflineProgress('42');
-    const requests: Array<{ url: string; body: unknown }> = [];
     let connected = false;
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      requests.push({ url, body: JSON.parse(String(init.body)) });
+    // 断开时服务端收到了请求、回执却丢了；连上之后批量端点不可用，逐本端点可用。
+    const answer = (reply: () => Response) => () => {
       if (!connected) throw new TypeError('Lost acknowledgement');
-      return { ok: !url.includes('bulk-progress'), status: 503 } as Response;
-    });
+      return reply();
+    };
+    const stub = fetchStub()
+      .on('POST', '/api/books/bulk-progress/sync', answer(() => jsonResponse({ error: 'unavailable' }, { status: 503 })))
+      .on('POST', '/api/books/42/progress', answer(() => jsonResponse({})));
 
     renderShelf();
     await screen.findByText('Flight reading');
@@ -195,7 +198,7 @@ describe('offline shelf progress consumer', () => {
     await act(async () => { fireEvent.click(button(zhCN['offlineShelf.syncNow'])); });
     await waitFor(() => expect(screen.queryByText('Flight reading')).toBeNull());
     expect(getQueuedOfflineProgress('42')).toBeNull();
-    expect(requests).toEqual([
+    expect(stub.calls.map((req) => ({ url: req.path, body: req.body }))).toEqual([
       { url: '/api/books/bulk-progress/sync', body: { items: [{ book_id: 42, page: 9, updated_at: '2026-10-01T08:30:00.000Z', fact_id: fact?.factId }] } },
       { url: '/api/books/42/progress', body: { page: 9, updated_at: '2026-10-01T08:30:00.000Z', fact_id: fact?.factId } },
       { url: '/api/books/bulk-progress/sync', body: { items: [{ book_id: 42, page: 9, updated_at: '2026-10-01T08:30:00.000Z', fact_id: fact?.factId }] } },
