@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { SmartFilter } from '../../../api/generated';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
-import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryFilterParams';
+import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryQuery';
 import { normalizeRemoteSmartFilter, smartFilterRequestBody } from './smartFilterNormalize';
 
 interface UseSmartFiltersParams {
@@ -106,32 +106,16 @@ export function useSmartFilters({
   onSaved,
   onApplied,
 }: UseSmartFiltersParams): UseSmartFiltersResult {
-  const [savedSmartFilters, setSavedSmartFilters] = useState<SavedSmartFilter[]>([]);
-  const loadedLibIdRef = useRef<string | null>(null);
+  // 挂载时只用本地缓存即时填充，不发网络请求。
+  const [savedSmartFilters, setSavedSmartFilters] = useState<SavedSmartFilter[]>(() => (libId ? readCachedSmartFilters(libId) : []));
+  const loadedRef = useRef(false);
   const listRequest = useLatestRequest();
 
-  // 切库或挂载：仅用 localStorage 缓存即时填充，不发任何网络请求。
-  // 同时作废在飞的远端请求——路由是 library/:libId，组件不卸载，甲库的响应回来照样会写进乙库的面板。
-  useEffect(() => {
-    listRequest.invalidate();
-    if (!libId) {
-       
-      setSavedSmartFilters([]);
-      loadedLibIdRef.current = null;
-      return;
-    }
-     
-    setSavedSmartFilters(readCachedSmartFilters(libId));
-    loadedLibIdRef.current = null;
-  }, [libId, listRequest]);
-
-  // ensureLoaded：在用户真正展开"智能筛选视图"面板时再去拉服务端列表。
-  // 「只跑一次」按资料库各记一次（loadedLibIdRef 存的是库 id，切库即重置），响应还要是最新一次才落地。
-  // 迁移旧视图是写请求，不接原语的 signal：切库只丢弃结果，已经发出的迁移照常走完。
+  // ensureLoaded：在用户真正展开"智能筛选视图"面板时再去拉服务端列表。只取一次：取过或正在取就直接返回，失败了下次展开再取。
+  // 迁移旧视图是写请求，不接原语的 signal：离页只丢弃结果，已经发出的迁移照常走完。
   const ensureLoaded = useCallback(() => {
-    if (!libId) return;
-    if (loadedLibIdRef.current === libId) return;
-    loadedLibIdRef.current = libId;
+    if (!libId || loadedRef.current) return;
+    loadedRef.current = true;
     void listRequest.run(
       async (signal) => {
         const legacyItems = readSavedSmartFilters(libId);
@@ -156,7 +140,7 @@ export function useSmartFilters({
         },
         onError: (err) => {
           console.error('Failed to load smart filters', err);
-          loadedLibIdRef.current = null;
+          loadedRef.current = false;
           setSavedSmartFilters(readSavedSmartFilters(libId));
         },
       },

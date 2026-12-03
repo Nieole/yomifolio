@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   advancedFromSmartFilter,
   normalizeRemoteSmartFilter,
+  smartFilterConditions,
   smartFilterRequestBody,
-  smartFilterToSnapshot,
+  smartFilterView,
 } from './smartFilterNormalize';
-import { EMPTY_ADVANCED_FILTERS } from './libraryFilterParams';
+import { EMPTY_ADVANCED_FILTERS } from './libraryQuery';
 import type { SmartFilter } from '../../../api/generated';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
 
@@ -146,13 +147,13 @@ describe('smartFilterRequestBody', () => {
   });
 });
 
-describe('smartFilterToSnapshot', () => {
-  it('应用视图时把六个高级筛选维度收回 advanced', () => {
-    const snapshot = smartFilterToSnapshot(
+describe('smartFilterView', () => {
+  it('套用视图时把六个高级筛选维度收回 advanced', () => {
+    const view = smartFilterView(
       saved({ id: '1', name: 'x', activeTag: 'SF', readState: 'unread', minRating: 8, maxRating: null, minProgress: null, maxProgress: null, addedWithinDays: 30 }),
     );
-    expect(snapshot.activeTag).toBe('SF');
-    expect(snapshot.advanced).toEqual({
+    expect(view.activeTag).toBe('SF');
+    expect(view.advanced).toEqual({
       readState: 'unread',
       minRating: 8,
       maxRating: null,
@@ -163,12 +164,32 @@ describe('smartFilterToSnapshot', () => {
   });
 
   it('六列皆空的旧视图收敛为「哪一维都不筛选」', () => {
-    const snapshot = smartFilterToSnapshot(saved({ id: '1', name: 'x' }));
-    expect(snapshot.advanced).toEqual(EMPTY_ADVANCED_FILTERS);
+    const view = smartFilterView(saved({ id: '1', name: 'x' }));
+    expect(view.advanced).toEqual(EMPTY_ADVANCED_FILTERS);
     expect(advancedFromSmartFilter(saved({ id: '1', name: 'x' }))).toEqual(EMPTY_ADVANCED_FILTERS);
   });
 
-  it('关键字不属于视图条件，应用时一律清空', () => {
-    expect(smartFilterToSnapshot(saved({ id: '1', name: 'x' })).keyword).toBe('');
+  it('排序与每页数缺省时回到默认，而不是把空值换上去', () => {
+    const view = smartFilterView(saved({ id: '1', name: 'x', sortByField: '', sortDir: '', pageSize: 0 }));
+    expect(view).toMatchObject({ sortByField: 'name', sortDir: 'asc', pageSize: DEFAULT_PAGE_SIZE });
+  });
+
+  it('服务端的行收成视图条件再平铺回去，各列原样，0 不丢', () => {
+    const row = remote({ id: 3, name: 'x', activeTag: 'SF', activeLetter: 'A', minRating: 0, maxProgress: 100, sortByField: 'updated', sortDir: 'desc', pageSize: 50 });
+    expect(smartFilterConditions(smartFilterView(row))).toEqual({
+      activeTag: 'SF',
+      activeAuthor: null,
+      activeStatus: null,
+      activeLetter: 'A',
+      readState: null,
+      minRating: 0,
+      maxRating: null,
+      minProgress: null,
+      maxProgress: 100,
+      addedWithinDays: null,
+      sortByField: 'updated',
+      sortDir: 'desc',
+      pageSize: 50,
+    });
   });
 });
