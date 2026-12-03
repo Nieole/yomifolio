@@ -183,6 +183,8 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
       body: plan.anomaly_count ? { accept_anomalies: acceptedPlan === plan.id } : {},
       signal,
     }), {
+      // A completed relocation moved this library's catalog; the list refreshes even if the modal has closed by then.
+      invalidates: (data) => (data.status === 'completed' ? { libraryId: String(library.id) } : null),
       onSuccess: (data) => {
         setOperation(data);
         if (data.status === 'completed') onCompleted?.();
