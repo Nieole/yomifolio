@@ -8,9 +8,8 @@
  * jsdom 不实现 Object URL，用 liveObjectUrls/revoked 两个替身表判断泄漏与否。
  */
 
-import { renderHook, act } from '@testing-library/react';
+import { cleanup, renderHook, act, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRef } from 'react';
 
 import { usePageImageCache } from './usePageImageCache';
 
@@ -59,15 +58,16 @@ beforeEach(() => {
   );
 });
 
+// 缓存是阅读器级的、跨实例存活：每个用例结束时卸载，离开阅读器才把它清空，下一个用例从空缓存开始。
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
 });
 
 function setup(bookId = '42', overrides: Partial<Parameters<typeof usePageImageCache>[0]> = {}) {
-  const currentBookIdRef = createRef<string | null>() as { current: string | null };
-  currentBookIdRef.current = bookId;
   return renderHook(() =>
     usePageImageCache({
+      bookId,
       imageFilter: 'none',
       w2xScale: 2,
       w2xNoise: 1,
@@ -77,7 +77,6 @@ function setup(bookId = '42', overrides: Partial<Parameters<typeof usePageImageC
       readerImageQuality: 80,
       targetWidth: 0,
       targetHeight: 0,
-      currentBookIdRef,
       ...overrides,
     }),
   );
@@ -87,10 +86,9 @@ type CacheOptions = Parameters<typeof usePageImageCache>[0];
 
 // setupRerenderable 把取图参数交给 rerender，好模拟拖窗口跨档这类「参数换了一套」的动作。
 function setupRerenderable(initialProps: Partial<CacheOptions>) {
-  const currentBookIdRef = createRef<string | null>() as { current: string | null };
-  currentBookIdRef.current = '42';
   return renderHook((props: Partial<CacheOptions>) =>
     usePageImageCache({
+      bookId: '42',
       imageFilter: 'none',
       w2xScale: 2,
       w2xNoise: 1,
@@ -100,7 +98,6 @@ function setupRerenderable(initialProps: Partial<CacheOptions>) {
       readerImageQuality: 80,
       targetWidth: 0,
       targetHeight: 0,
-      currentBookIdRef,
       ...props,
     }),
   { initialProps });
@@ -169,24 +166,51 @@ describe('页图缓存的 Object URL 生命周期', () => {
     expect(first.signal.aborted).toBe(true);
   });
 
-  it('清空缓存之后迟到的响应要自我吊销，不写回缓存', async () => {
-    const { result } = setup();
+  it('离开阅读器之后迟到的响应要自我吊销，不写回缓存', async () => {
+    const { result, unmount } = setup();
     let settled: unknown;
     await act(async () => {
-      result.current.ensurePageImageLoaded('42', 1).catch((err) => {
+      void result.current.ensurePageImageLoaded('42', 1);
+    });
+    await settleFirst();
+    await act(async () => {
+      result.current.ensurePageImageLoaded('42', 2).catch((err) => {
         settled = err;
       });
     });
+    const late = pending.shift()!;
 
-    act(() => result.current.clearAllPageImageCaches());
-    await settleFirst();
+    unmount();
+    // 没有下一个阅读器挂上，卸载登记的释放才落地：已取回的那页被撤销。
+    await waitFor(() => expect(revoked).toEqual(['blob:mock/1']));
+    await act(async () => {
+      late.resolve({});
+      await Promise.resolve();
+    });
 
-    // 没有这道代际判定，迟到的 blob 会写进一个已经被清空的缓存：
-    // 它既不会被后续的 release 扫到（窗口算的是新一轮的页），也没人再 revoke 它。
+    // 没有这道判定，迟到的 blob 会写进一个已经被清空的缓存，再也没人 revoke 它。
     expect(settled).toBeInstanceOf(DOMException);
     expect((settled as DOMException).name).toBe('AbortError');
-    expect(result.current.cachedPageImageUrls).toEqual({});
     expect(liveObjectUrls.size).toBe(0);
+  });
+
+  it('卸载后紧接着挂上的阅读器接手缓存，已取回的页不撤销、不重取', async () => {
+    const first = setup('42');
+    await act(async () => {
+      void first.result.current.ensurePageImageLoaded('42', 1);
+    });
+    await settleFirst();
+
+    // 切书：同一次提交里旧实例卸载、新实例挂载。
+    first.unmount();
+    const next = setup('42');
+    await act(async () => {
+      void next.result.current.ensurePageImageLoaded('42', 1);
+    });
+
+    expect(next.result.current.cachedPageImageUrls[1]).toBe('blob:mock/1');
+    expect(pending).toHaveLength(0);
+    expect(revoked).toEqual([]);
   });
 
   it('切书丢弃的整本缓存要逐个 revoke', async () => {
