@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { CleanupResult, Operation } from '../../api/generated';
 import { useLatestRequest, type WriteHandlers } from '../../hooks/useLatestRequest';
 import { randomId } from '../../utils/randomId';
@@ -17,11 +17,7 @@ export function useOperationCleanups(rows: Operation[], failedMessage: string) {
     lookups.invalidate();
     const ids = [...new Set(rows.flatMap((row) => row.cleaned_by ? [row.cleaned_by] : []))];
     for (const id of ids.filter((cleanup) => !known.current.has(cleanup))) {
-      void lookups.follow(async (signal) => {
-        const res = await fetch(`/api/mcp/cleanups/${encodeURIComponent(id)}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as CleanupResult;
-      }, {
+      void lookups.follow((signal) => sendJSON<CleanupResult>('GET', `/api/mcp/cleanups/${encodeURIComponent(id)}`, { signal }), {
         onSuccess: (data) => { known.current.add(id); setResults((old) => ({ ...old, [id]: data })); },
         onError: (err) => setError(getApiErrorMessage(err, failedMessage)),
       });

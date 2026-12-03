@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { Check, GitMerge, Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
 import type { TagMergeRequest, TagRenameRequest, TagUsageView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -38,11 +38,7 @@ export function SettingsTagsPage() {
 
   const load = useCallback(() => {
     setLoading(true);
-    void list.run(async (signal) => {
-      const res = await fetch('/api/tags/all', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as TagUsageView[];
-    }, {
+    void list.run((signal) => sendJSON<TagUsageView[]>('GET', '/api/tags/all', { signal }), {
       onSuccess: setTags,
       onError: (err) => showToast(getApiErrorMessage(err, t('settingsTags.loadFailed')), 'error'),
       onSettled: () => setLoading(false),

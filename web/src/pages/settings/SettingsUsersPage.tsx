@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, ShieldCheck, Trash2, UserPlus, KeyRound } from 'lucide-react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
@@ -37,11 +37,7 @@ export function SettingsUsersPage() {
 
   const load = useCallback(() => {
     setLoading(true);
-    void list.run(async (signal) => {
-      const res = await fetch('/api/users', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as UserRow[];
-    }, {
+    void list.run((signal) => sendJSON<UserRow[]>('GET', '/api/users', { signal }), {
       onSuccess: setUsers,
       onError: (err) => showToast(getApiErrorMessage(err, t('settingsUsers.loadFailed')), 'error'),
       onSettled: () => setLoading(false),

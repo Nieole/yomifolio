@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { REQUEST_TIMEOUT_MS, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import type { PageCacheStats, StorageIODiagnosticsResponse } from '../../api/generated';
 import { AlertTriangle, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -45,11 +45,7 @@ export function SettingsMaintenancePage() {
 
   const fetchPageCacheStats = useCallback(async () => {
     setLoadingPageCache(true);
-    await pageCache.run(async (signal) => {
-      const res = await fetch('/api/system/page-cache', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as PageCacheStats;
-    }, {
+    await pageCache.run((signal) => sendJSON<PageCacheStats>('GET', '/api/system/page-cache', { signal }), {
       onSuccess: setPageCacheStats,
       onError: (error) => {
         console.error(error);
@@ -62,9 +58,7 @@ export function SettingsMaintenancePage() {
   const fetchStorageIO = useCallback(async () => {
     setLoadingStorageIO(true);
     try {
-      const res = await fetch('/api/system/storage-io', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-      await throwIfNotOk(res);
-      setStorageIO((await res.json()) as StorageIODiagnosticsResponse);
+      setStorageIO(await sendJSON<StorageIODiagnosticsResponse>('GET', '/api/system/storage-io'));
     } catch (error) {
       console.error(error);
       showToast(t('settings.maintenance.storageIOFailed'), 'error');

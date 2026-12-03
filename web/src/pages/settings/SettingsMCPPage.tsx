@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { Account, Credential, IssuedCredential, LibraryView, Restrictions } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -39,12 +39,9 @@ function CredentialManager() {
 
   useEffect(() => {
     void request.run((signal) => Promise.all([
-      fetch('/api/mcp/credentials', { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Credential[]; }),
-      fetch('/api/users', { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Account[]; }),
-      fetch('/api/libraries', { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as LibraryView[]; }),
+      sendJSON<Credential[]>('GET', '/api/mcp/credentials', { signal }),
+      sendJSON<Account[]>('GET', '/api/users', { signal }),
+      sendJSON<LibraryView[]>('GET', '/api/libraries', { signal }),
     ]), {
       onSuccess: ([credentials, accounts, libs]) => {
         setRows(credentials);

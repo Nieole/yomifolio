@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorCode, getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, sendJSON } from '../../api/http';
 import type { RelocationSourceRoots, RelocationOperation, RelocationDetail, RelocationDetails, RelocationPlan, RelocationPolicy, RunLive, RunSnapshot } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
@@ -78,11 +78,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
 
   const sourceHintsRequest = useLatestRequest();
   useEffect(() => {
-    void sourceHintsRequest.run(async (signal) => {
-      const res = await fetch(`/api/libraries/${library.id}/relocation-source-roots`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as RelocationSourceRoots;
-    }, {
+    void sourceHintsRequest.run((signal) => sendJSON<RelocationSourceRoots>('GET', `/api/libraries/${library.id}/relocation-source-roots`, { signal }), {
       onSuccess: (data) => {
         setSourceHints(data);
         if (data.records_outside_current_root) {
@@ -97,11 +93,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
   const planRequest = useLatestRequest();
   useEffect(() => {
     const url = planID ? `/api/relocation-plans/${planID}` : `/api/libraries/${library.id}/relocation-plans/latest`;
-    void planRequest.run(async (signal) => {
-      const res = await fetch(url, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as RelocationPlan;
-    }, {
+    void planRequest.run((signal) => sendJSON<RelocationPlan>('GET', url, { signal }), {
       onSuccess: (data) => {
         if (data.library_id !== library.id) { setError('relocation.loadError'); return; }
         if (data.purpose === 'restoration') { setError('restoration.useRestoration'); return; }
@@ -125,10 +117,8 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
     }
     let timer: number | undefined;
     const refresh = () => void checkProgressRequest.run((signal) => Promise.allSettled([
-      fetch(`/api/relocation-plans/${id}`, { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RelocationPlan; }),
-      fetch('/api/system/tasks/live', { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RunLive; }),
+      sendJSON<RelocationPlan>('GET', `/api/relocation-plans/${id}`, { signal }),
+      sendJSON<RunLive>('GET', '/api/system/tasks/live', { signal }),
     ]), {
       onSuccess: ([checked, live]) => {
         if (checked.status === 'fulfilled') { setPlan(checked.value); setError(''); } else setError('relocation.loadError');
@@ -149,11 +139,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
     }
     setPageLoading(true);
     setPageError(false);
-    void detailsRequest.run(async (signal) => {
-      const res = await fetch(`/api/relocation-plans/${id}/details${query({ kind, offset, limit: 50 })}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as RelocationDetails;
-    }, {
+    void detailsRequest.run((signal) => sendJSON<RelocationDetails>('GET', `/api/relocation-plans/${id}/details`, { query: { kind, offset, limit: 50 }, signal }), {
       onSuccess: setPage,
       onError: () => setPageError(true),
       onSettled: () => setPageLoading(false),
@@ -166,9 +152,7 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
     status: operation?.status,
     onOperation: (data) => { setOperation(data); return true; },
     loadProgress: async (data, signal) => {
-      const res = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      const live = (await res.json()) as RunLive;
+      const live = await sendJSON<RunLive>('GET', '/api/system/tasks/live', { signal });
       return live.runs?.find((item) => item.run_id === data.run_id) || null;
     },
     onProgress: setCommitRun,
