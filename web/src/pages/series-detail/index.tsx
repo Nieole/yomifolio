@@ -85,10 +85,9 @@ export default function SeriesDetailPage() {
     // 可选总数取全选实际会选中的那批书，两者必须同源，否则全选后 allSelected 仍为 false、按钮文案不翻转。
     totalCount: selectableBookIds.length,
     collectAllIds: useCallback(() => selectableBookIds, [selectableBookIds]),
-    resetKey: seriesId, // 跳到别的系列时清空选择，避免批量操作写到上一个系列的书
   });
 
-  const progress = useSeriesProgress({ seriesId, reload: ctx.reload, showToast, t });
+  const progress = useSeriesProgress({ reload: ctx.reload, showToast, t });
   const actions = useSeriesActions({ seriesId, showToast, t });
   const scrape = useSeriesScrape({ seriesId, series: ctx.series, reload: ctx.reload, showToast, t });
   const edit = useSeriesEdit({

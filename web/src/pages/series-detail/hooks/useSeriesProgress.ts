@@ -1,24 +1,23 @@
 import { useCallback, useState } from 'react';
 import type { SeriesContextResponse } from '../../../api/generated';
-import { useLatestRequest, type LatestRequest, type ReadOutcome } from '../../../hooks/useLatestRequest';
+import { useLatestRequest, type ReadOutcome } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 
 interface UseSeriesProgressParams {
-  seriesId: string | undefined;
   reload: () => Promise<ReadOutcome<SeriesContextResponse>>;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
 }
 
-export function useSeriesProgress({ seriesId, reload, showToast, t }: UseSeriesProgressParams) {
-  // 标记写完之后，只在仍是这个系列的页面上重读与提示；忙碌标记跟着作用域走，换了系列就不算忙。
-  const request = useLatestRequest({ scope: seriesId });
-  const [busyOwner, setBusyOwner] = useState<LatestRequest | null>(null);
+export function useSeriesProgress({ reload, showToast, t }: UseSeriesProgressParams) {
+  // 标记写完之后，只在页面仍挂着、会话也没换时重读、提示与收起忙碌态；失效广播照发，那是已经提交的事实。
+  const request = useLatestRequest();
+  const [busy, setBusy] = useState(false);
   const { markBooks } = useReadStateMutation(request);
 
   const update = useCallback(async (isRead: boolean, bookIds: number[], success: string) => {
     if (!bookIds.length) return;
-    setBusyOwner(request);
+    setBusy(true);
     const marked = await markBooks(bookIds, isRead, {
       onError: (err) => {
         console.error('Progress update failed', err);
@@ -36,11 +35,11 @@ export function useSeriesProgress({ seriesId, reload, showToast, t }: UseSeriesP
         else showToast(t(success), 'success');
       }
     }
-    setBusyOwner((owner) => (owner === request ? null : owner));
+    if (request.isCurrent()) setBusy(false);
   }, [markBooks, reload, request, showToast, t]);
 
   return {
-    busy: busyOwner === request,
+    busy,
     bulkUpdate: useCallback((isRead: boolean, ids: number[]) => update(isRead, ids, 'series.toast.bulkProgressSuccess'), [update]),
     quickToggleBook: useCallback((id: number, isRead: boolean) => update(isRead, [id], 'series.toast.statusUpdated'), [update]),
   };

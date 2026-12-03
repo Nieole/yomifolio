@@ -89,8 +89,6 @@ export function useReaderSiblings({
   }, [bookId, loading, neighbours]);
 
   // 系列 ID 由书籍数据那一侧在书信息落地时命令式写下，紧接着结束加载、重新渲染，这里在渲染时读它。
-  // 换到别的系列时上下文当场清空：两个系列都有「第 1 卷」时（极常见），留着旧系列的书就会让
-  // 卷内章节列表在新上下文回来之前列着另一个系列的书。
   const seriesId = seriesIdRef.current ? String(seriesIdRef.current) : undefined;
   const { volumes, error, retry } = useSeriesContext({ seriesId });
 

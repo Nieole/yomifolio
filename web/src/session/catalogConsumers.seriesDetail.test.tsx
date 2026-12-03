@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useSeriesProgress } from '../pages/series-detail/hooks/useSeriesProgress';
 import { fetchStub, jsonResponse, type FetchStub, type StubRequest } from '../test/fetchStub';
@@ -14,7 +14,7 @@ import { useSeriesContext } from '../features/series-context/useSeriesContext';
 import { readMarkResult, seriesContext } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
 import { useSeriesEdit } from '../features/series-metadata/useSeriesEdit';
-import type { PropsWithChildren } from 'react';
+import { useEffect, type PropsWithChildren } from 'react';
 class Source {
   static current: Source;
   onmessage: ((event: { data: string }) => void) | null = null;
@@ -151,7 +151,7 @@ it.each(['edit', 'reading', 'partial reading'] as const)('%s retains its refresh
     return {
       ctx,
       edit: useSeriesEdit({ seriesId: '8', series: ctx.series, tags: ctx.tags, authors: ctx.authors, links: ctx.links, metadataVersion: ctx.metadataVersion, reload: ctx.reload, showToast, t }),
-      progress: useSeriesProgress({ seriesId: '8', reload: ctx.reload, showToast, t }),
+      progress: useSeriesProgress({ reload: ctx.reload, showToast, t }),
       revision: useLibraryRefresh({ area: 'stats' }),
     };
   }, { wrapper });
@@ -169,15 +169,37 @@ it.each(['edit', 'reading', 'partial reading'] as const)('%s retains its refresh
   expect(view.result.current.ctx.error).toBeTruthy();
 });
 
+// renderLeavableSeriesPage 把系列页的几个 hook 挂进一个能单独卸下的页面，旁边另挂一个一直在的刷新水位读数：
+// 离开页面之后，已经提交的写照样要广播，读数就是看它的地方。
+function renderLeavableSeriesPage(showToast: (message: string, level: 'success' | 'error') => void) {
+  const t = (key: string) => key;
+  const shown: { current?: { ctx: ReturnType<typeof useSeriesContext>; edit: ReturnType<typeof useSeriesEdit>; progress: ReturnType<typeof useSeriesProgress> } } = {};
+  function SeriesPage() {
+    const ctx = useSeriesContext({ seriesId: '8' });
+    const edit = useSeriesEdit({ seriesId: '8', series: ctx.series, tags: ctx.tags, authors: ctx.authors, links: ctx.links, metadataVersion: ctx.metadataVersion, reload: ctx.reload, showToast, t });
+    const progress = useSeriesProgress({ reload: ctx.reload, showToast, t });
+    useEffect(() => { shown.current = { ctx, edit, progress }; });
+    return null;
+  }
+  function Revision() { return <output data-testid="revision">{useLibraryRefresh({ area: 'stats' })}</output>; }
+  function Harness({ open }: { open: boolean }) { return <><Revision />{open && <SeriesPage />}</>; }
+  const view = render(<Harness open />, { wrapper });
+  return {
+    page: () => shown.current!,
+    leave: () => view.rerender(<Harness open={false} />),
+    revision: () => Number(screen.getByTestId('revision').textContent),
+  };
+}
+
 it.each([
   ['edit', 'write'], ['reading', 'write'], ['partial reading', 'write'],
   ['edit', 'refresh'], ['reading', 'refresh'], ['partial reading', 'refresh'],
-] as const)('%s delivers committed effects after switching targets during %s', async (kind, phase) => {
+] as const)('%s delivers committed effects after leaving the series page during %s', async (kind, phase) => {
   vi.stubGlobal('EventSource', Source);
   let committed = false;
   let finishWrite: (() => void) | undefined;
   let rejectRefresh: (() => void) | undefined;
-  serve(async (method, path) => {
+  const stub = serve(async (method) => {
     if (method === 'PUT' || method === 'POST') {
       if (phase === 'write') await new Promise<void>(resolve => { finishWrite = resolve; });
       committed = true;
@@ -185,33 +207,19 @@ it.each([
         ? { data: refusal('read_marks_incomplete', '标记阅读状态没有全部完成', { committed_book_ids: [7] }), status: 500 }
         : { data: readMarkResult([7]) };
     }
-    const id = Number(/series\/(\d+)\/context/.exec(path)?.[1]);
-    if (id === 8 && committed) await new Promise<void>((_, reject) => { rejectRefresh = () => reject(new Error('old refresh failed')); });
-    return { data: seriesContext(id, { series: { title: `Title ${id}` }, metadata_version: `v${id}` }) };
+    if (committed) await new Promise<void>((_, reject) => { rejectRefresh = () => reject(new Error('old refresh failed')); });
+    return { data: seriesContext(8, { series: { title: 'Title 8' }, metadata_version: 'v8' }) };
   });
-  const showToast = vi.fn(); const t = (key: string) => key;
-  const view = renderHook(({ id }) => {
-    const ctx = useSeriesContext({ seriesId: id });
-    return {
-      ctx,
-      edit: useSeriesEdit({ seriesId: id, series: ctx.series, tags: ctx.tags, authors: ctx.authors, links: ctx.links, metadataVersion: ctx.metadataVersion, reload: ctx.reload, showToast, t }),
-      progress: useSeriesProgress({ seriesId: id, reload: ctx.reload, showToast, t }),
-      revision: useLibraryRefresh({ area: 'stats' }),
-    };
-  }, { wrapper, initialProps: { id: '8' } });
-  await waitFor(() => expect(view.result.current.ctx.metadataVersion).toBe('v8'));
-  let action: Promise<void>;
-  act(() => { action = kind === 'edit' ? view.result.current.edit.save() : view.result.current.progress.quickToggleBook(7, true); });
+  const showToast = vi.fn();
+  const view = renderLeavableSeriesPage(showToast);
+  await waitFor(() => expect(view.page().ctx.metadataVersion).toBe('v8'));
+  let action!: Promise<void>;
+  act(() => { action = kind === 'edit' ? view.page().edit.save() : view.page().progress.quickToggleBook(7, true); });
   await waitFor(() => expect(phase === 'write' ? finishWrite : rejectRefresh).toBeDefined());
-  view.rerender({ id: '9' });
-  await waitFor(() => expect(view.result.current.ctx.metadataVersion).toBe('v9'));
-  act(() => { view.result.current.edit.setIsEditing(true); });
-  act(() => { view.result.current.edit.onFormChange('summary', 'Draft nine'); });
+  view.leave();
+  const contextReads = stub.requests('GET', '/api/series/8/context').length;
   await act(async () => { finishWrite?.(); rejectRefresh?.(); await action; });
-  await waitFor(() => expect(view.result.current.revision).toBeGreaterThan(0));
-  expect(view.result.current.ctx.series?.id).toBe(9);
-  expect(view.result.current.ctx.error).toBeNull();
-  expect(view.result.current.edit.isEditing).toBe(true);
-  expect(view.result.current.edit.editForm.summary).toBe('Draft nine');
+  await waitFor(() => expect(view.revision()).toBeGreaterThan(0));
+  expect(stub.requests('GET', '/api/series/8/context')).toHaveLength(contextReads);
   expect(showToast).not.toHaveBeenCalled();
 });

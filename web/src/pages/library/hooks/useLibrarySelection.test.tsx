@@ -14,7 +14,7 @@ import { useLibrarySelection } from './useLibrarySelection';
 function renderSelection() {
   const onChanged = vi.fn();
   const onError = vi.fn();
-  const view = renderHook(() => useLibrarySelection({ libId: '1', allSeries: [], onChanged, onError }));
+  const view = renderHook(() => useLibrarySelection({ allSeries: [], onChanged, onError }));
   act(() => {
     view.result.current.toggleSelectionMode();
     view.result.current.toggleSelectSeries(8);

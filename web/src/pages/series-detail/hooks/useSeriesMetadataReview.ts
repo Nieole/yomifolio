@@ -37,6 +37,8 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
         try {
           if (!lifetime.isCurrent()) return;
           const refreshed = await reload();
+          // 重读交接的是取代链最终的命运，可能属于换过来的系列；作用域换了就不提示。
+          if (!lifetime.isCurrent()) return;
           if (refreshed.status === 'failed') showToast(t(applied ? 'series.toast.savedRefreshFailed' : 'series.content.loadFailed'), 'error');
           else if (refreshed.status === 'landed') showToast(t('series.toast.metadataReviewApplied'), 'success');
         } finally {
@@ -69,6 +71,7 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
         try {
           if (!lifetime.isCurrent()) return;
           const refreshed = await reload();
+          if (!lifetime.isCurrent()) return;
           if (refreshed.status === 'failed') showToast(t('series.toast.metadataReviewRejectedRefreshFailed'), 'error');
           else if (refreshed.status === 'landed') showToast(t('series.toast.metadataReviewRejected'), 'success');
         } finally {
