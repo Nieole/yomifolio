@@ -14,7 +14,8 @@ export interface SiblingBook {
 
 export type VolumeBookEntry = SiblingBook;
 
-function toSibling(book: BookView): SiblingBook {
+/** siblingOf 是一本书在阅读器导航里显示的那几项：没有标题时用文件名。 */
+export function siblingOf(book: BookView): SiblingBook {
   return {
     id: book.id,
     name: book.name,
@@ -32,36 +33,33 @@ interface UseReaderSiblingsOptions {
 
 export interface ReaderSiblings {
   prev: SiblingBook | null;
-  next: SiblingBook | null;
   /** allInVolume 是服务端含有这本书的那一卷，按服务端的书序；不按本书卷名的原值去筛。 */
   allInVolume: VolumeBookEntry[];
 }
 
-/** useReaderSiblings 是阅读会话的相邻书：上一本、下一本与同卷的书，等这本书打开之后再取。 */
+/**
+ * useReaderSiblings 是阅读会话的上一本与同卷的书，等这本书打开之后再取。下一本不在这里：会话读到末尾要续读它，
+ * 还要据它预取，由会话自己取。
+ */
 export function useReaderSiblings({ bookId, seriesId, loading }: UseReaderSiblingsOptions): ReaderSiblings {
   const [prev, setPrev] = useState<SiblingBook | null>(null);
-  const [next, setNext] = useState<SiblingBook | null>(null);
   const neighbours = useLatestRequest();
 
   useEffect(() => {
     if (loading) return;
-    const load = (direction: 'prev' | 'next', label: string, land: (sibling: SiblingBook | null) => void) => {
-      void neighbours.follow(async (signal) => toSibling(await sendJSON<BookView>('GET', `/api/book-${direction}/${bookId}`, { signal })), {
-        onSuccess: land,
-        onError: (err) => {
-          if (!(err instanceof HttpError) || err.status !== 404) {
-            console.error(`Failed to load ${label} book`, err);
-          }
-          land(null);
-        },
-      });
-    };
-    load('prev', 'previous', setPrev);
-    load('next', 'next', setNext);
+    void neighbours.follow(async (signal) => siblingOf(await sendJSON<BookView>('GET', `/api/book-prev/${bookId}`, { signal })), {
+      onSuccess: setPrev,
+      onError: (err) => {
+        if (!(err instanceof HttpError) || err.status !== 404) {
+          console.error('Failed to load previous book', err);
+        }
+        setPrev(null);
+      },
+    });
   }, [bookId, loading, neighbours]);
 
   const { volumes } = useSeriesWorkspace({ seriesId: seriesId ? String(seriesId) : undefined });
-  const allInVolume = useMemo(() => volumeOfBook(volumes, Number(bookId))?.books.map(toSibling) ?? [], [volumes, bookId]);
+  const allInVolume = useMemo(() => volumeOfBook(volumes, Number(bookId))?.books.map(siblingOf) ?? [], [volumes, bookId]);
 
-  return { prev, next, allInVolume };
+  return { prev, allInVolume };
 }

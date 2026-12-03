@@ -249,7 +249,7 @@ describe('相邻书与下一本', () => {
     const spaced = book(41, { name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
     const plain = book(42, { name: 'a.cbz', title: '第2话', volume: '第二巻' });
     const other = book(43, { name: 'c.cbz', volume: '第十巻' });
-    stubBook(42, { pages: pages(2), info: plain, prev: spaced, next: other })
+    const stub = stubBook(42, { pages: pages(2), info: plain, prev: spaced, next: other })
       .on('GET', '/api/series/7/context', seriesContext(7, {
         books: [spaced, plain, other],
         volumes: [volumeSummary('第二巻', [spaced, plain]), volumeSummary('第十巻', [other])],
@@ -257,12 +257,13 @@ describe('相邻书与下一本', () => {
 
     const { result } = renderSession();
 
-    await waitFor(() => expect(result.current.siblings.allInVolume).toHaveLength(2));
-    expect(result.current.siblings.allInVolume.map((entry) => [entry.id, entry.title])).toEqual([[41, '第1话'], [42, '第2话']]);
-    await waitFor(() => expect(result.current.siblings.next?.id).toBe(43));
-    expect(result.current.siblings.prev).toEqual({ id: 41, name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
-    expect(result.current.seriesId).toBe(7);
-    expect(result.current.nextBookId).toBe(43);
+    await waitFor(() => expect(result.current.destinations.allInVolume).toHaveLength(2));
+    expect(result.current.destinations.allInVolume.map((entry) => [entry.id, entry.title])).toEqual([[41, '第1话'], [42, '第2话']]);
+    await waitFor(() => expect(result.current.destinations.next?.id).toBe(43));
+    expect(result.current.destinations.prev).toEqual({ id: 41, name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
+    expect(result.current.destinations.seriesId).toBe(7);
+    // 下一本既给按钮显示，也是续读与预取的那一本：只问一次。
+    expect(stub.requests('GET', '/api/book-next/42')).toHaveLength(1);
   });
 
   it('404 就是没有上一本或下一本，不当成故障记日志', async () => {
@@ -270,12 +271,11 @@ describe('相邻书与下一本', () => {
     const stub = stubBook(42, { pages: pages(2), info: book(42) });
     const { result } = renderSession();
 
-    // 前后书与下一本的读在书落地后一起发出：等到上一本那条发出，三条就都在途了。
+    // 上一本与下一本的读在书落地后一起发出：等到上一本那条发出，两条就都在途了。
     await waitFor(() => expect(stub.requests('GET', '/api/book-prev/42')).toHaveLength(1));
     await Promise.all(stub.requests('GET', /^\/api\/book-(prev|next)\/42$/).map(responseHandled));
-    expect(result.current.siblings.prev).toBeNull();
-    expect(result.current.siblings.next).toBeNull();
-    expect(result.current.nextBookId).toBeNull();
+    expect(result.current.destinations.prev).toBeNull();
+    expect(result.current.destinations.next).toBeNull();
     expect(logged).not.toHaveBeenCalled();
   });
 
@@ -287,14 +287,14 @@ describe('相邻书与下一本', () => {
     await waitFor(() => expect(logged.mock.calls.map(([message]) => message)).toEqual(expect.arrayContaining([
       'Failed to load previous book', 'Failed to load next book',
     ])));
-    expect(result.current.siblings.prev).toBeNull();
-    expect(result.current.siblings.next).toBeNull();
+    expect(result.current.destinations.prev).toBeNull();
+    expect(result.current.destinations.next).toBeNull();
   });
 
   it('读到末尾再往后翻，打开下一本', async () => {
     stubBook(42, { pages: pages(2), info: book(42, { last_read_page: 2 }), next: book(43) });
     const { result } = renderSession();
-    await waitFor(() => expect(result.current.nextBookId).toBe(43));
+    await waitFor(() => expect(result.current.destinations.next?.id).toBe(43));
 
     act(() => result.current.next());
 
@@ -318,7 +318,7 @@ describe('相邻书与下一本', () => {
     const { result } = renderSession();
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    act(() => result.current.openBook(41));
+    act(() => result.current.destinations.open(41));
 
     expect(readerLocation.pathname).toBe('/reader/41');
   });

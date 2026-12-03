@@ -1,6 +1,6 @@
 /**
  * 阅读会话：一次阅读器挂载就是一本书（mm-adr-0021），书数据、页图、位置、进度与相邻书都归它。渲染层只拿到当前页与
- * 页数、翻页与跳页、回报看到的页、取页图和加载状态，不知道书身份与缓存。
+ * 页数、翻页与跳页、回报看到的页、取页图、加载状态，以及从这本书能去的地方，不知道书身份与缓存。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -14,7 +14,7 @@ import { readerBookOf, type BookInfoBody, type ReaderBook } from './readerBook';
 import { readerBook, retainReaderBooks } from './readerBookCaches';
 import { lastPageIndex, nextPageIndex, pageNumberToIndex, prevPageIndex, reportedProgressPage } from './readerPageNavigation';
 import { usePageImageCache } from './usePageImageCache';
-import { useReaderSiblings, type ReaderSiblings } from './useReaderSiblings';
+import { siblingOf, useReaderSiblings, type SiblingBook, type VolumeBookEntry } from './useReaderSiblings';
 import { useReadingProgress, type ReadingProgress } from './useReadingProgress';
 import type { ReaderPreferences } from './useReaderPreferences';
 import { useReaderTargetSize } from './useReaderTargetSize';
@@ -26,6 +26,28 @@ export interface UseReadingSessionOptions {
   preferences: ReaderPreferences;
 }
 
+/**
+ * ReaderDestinations 是读者从这本书能去的地方：回到系列、上一本、下一本、同卷的书，以及换到其中一本。它们归会话，
+ * 因为都由这本书推出：系列取自书信息，前后书与卷内列表按这本书去问，下一本还是读到末尾续读与预取的那一本；
+ * 渲染层只拿它们画返回、前后书与章节按钮，点了交回 open。
+ */
+export interface ReaderDestinations {
+  /** seriesId 是这本书所在的系列，返回时回到它；书信息落地之前为 null。 */
+  seriesId: number | null;
+  /** prev 是上一本；没有或还不知道时为 null。 */
+  prev: SiblingBook | null;
+  /** next 是读完这本接着读的那一本，next() 在末页打开的就是它；没有或还不知道时为 null。 */
+  next: SiblingBook | null;
+  /** allInVolume 是同卷的书，按服务端的书序。 */
+  allInVolume: VolumeBookEntry[];
+  /** open 换到另一本书：那是一个新的阅读会话。 */
+  open: (bookId: number) => void;
+}
+
+/**
+ * ReadingSession 是渲染层从阅读会话拿到的全部：书名与卷、当前页与页数、翻页与跳页、回报看到的页、取页图、加载与
+ * 错误状态、进度上报的指示，以及去向。
+ */
 export interface ReadingSession {
   /** loading 在书的页清单与书信息落地之前为 true；失败了就是 false，原因在 error。 */
   loading: boolean;
@@ -33,8 +55,6 @@ export interface ReadingSession {
   error: string | null;
   title: string;
   volume: string;
-  /** seriesId 是这本书所在的系列，书信息落地之前为 null。 */
-  seriesId: number | null;
   /** pageIndex 是当前页的下标，pageCount 是页数；还没打开时为 0 与 0。 */
   pageIndex: number;
   pageCount: number;
@@ -55,12 +75,8 @@ export interface ReadingSession {
   pageImageUrl: (index: number) => string;
   /** progress 是进度上报的指示：上报到了哪一步、是否连网、待回传的页号。 */
   progress: ReadingProgress;
-  /** siblings 是上一本、下一本与同卷的书，给进度条两端与章节列表。 */
-  siblings: ReaderSiblings;
-  /** nextBookId 是读完这本接着读的那一本；没有下一本或还不知道时为 null。 */
-  nextBookId: number | null;
-  /** openBook 换到另一本书：那是一个新的阅读会话。 */
-  openBook: (bookId: number) => void;
+  /** destinations 是从这本书能去的地方。 */
+  destinations: ReaderDestinations;
 }
 
 interface OpenedBook {
@@ -95,18 +111,18 @@ async function loadBookInfo(bookId: string, signal?: AbortSignal): Promise<Reade
 }
 
 // 下一本也记进缓存：下一个阅读器实例挂上时，据它保留这本书接着要读的那一本。
-async function loadNextBookId(bookId: string, signal: AbortSignal): Promise<number | null> {
+async function loadNextBook(bookId: string, signal: AbortSignal): Promise<BookView | null> {
   const cache = readerBook(bookId);
-  if (cache.nextBookId !== undefined) return cache.nextBookId;
+  if (cache.nextBook !== undefined) return cache.nextBook;
   try {
-    cache.nextBookId = (await sendJSON<BookView>('GET', `/api/book-next/${bookId}`, { signal })).id;
+    cache.nextBook = await sendJSON<BookView>('GET', `/api/book-next/${bookId}`, { signal });
   } catch (err) {
     // 被打断或超时不等于没有下一本：不记进缓存，下次打开这本书再问。
     if (signal.aborted) throw err;
     if (!(err instanceof HttpError) || err.status !== 404) console.error('Failed to load next book', err);
-    cache.nextBookId = null;
+    cache.nextBook = null;
   }
-  return cache.nextBookId;
+  return cache.nextBook;
 }
 
 // 被换掉的取图参数、离开阅读器都会中止在途的页图，那不是故障。
@@ -122,7 +138,8 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
   const [book, setBook] = useState<OpenedBook | null>(null);
   const [failure, setFailure] = useState<OpenFailure | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
-  const [nextBookId, setNextBookId] = useState<number | null>(null);
+  const [nextBook, setNextBook] = useState<SiblingBook | null>(null);
+  const nextBookId = nextBook?.id ?? null;
   const request = useLatestRequest();
   const navigate = useNavigate();
   const target = useReaderTargetSize({ readMode, scaleMode, doublePage });
@@ -147,7 +164,7 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
   const title = book ? book.info.title ?? book.info.name : '';
   const seriesId = book?.info.series_id || null;
   const { report, ...progress } = useReadingProgress(bookId, title);
-  const siblings = useReaderSiblings({ bookId, seriesId, loading: !book });
+  const { prev: prevBook, allInVolume } = useReaderSiblings({ bookId, seriesId, loading: !book });
 
   useEffect(() => {
     void request.run((signal) => Promise.all([loadPageCount(bookId, signal), loadBookInfo(bookId, signal)]), {
@@ -158,10 +175,10 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
         }
         setBook({ pageCount: loadedCount, info });
         setPageIndex(pageNumberToIndex(info.last_read_page ?? 1, loadedCount));
-        void request.follow((signal) => loadNextBookId(bookId, signal), {
-          onSuccess: (nextId) => {
-            setNextBookId(nextId);
-            retainReaderBooks([bookId, nextId ? String(nextId) : null]);
+        void request.follow((signal) => loadNextBook(bookId, signal), {
+          onSuccess: (next) => {
+            setNextBook(next && siblingOf(next));
+            retainReaderBooks([bookId, next ? String(next.id) : null]);
           },
         });
       },
@@ -286,12 +303,16 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
       ?? (failure.error instanceof HttpError ? getApiErrorMessage(failure.error, fallback) : fallback);
   }, [failure, t]);
 
+  const destinations = useMemo<ReaderDestinations>(
+    () => ({ seriesId, prev: prevBook, next: nextBook, allInVolume, open: openBook }),
+    [allInVolume, nextBook, openBook, prevBook, seriesId],
+  );
+
   return {
     loading: !book && !failure,
     error,
     title,
     volume: book?.info.volume ?? '',
-    seriesId,
     pageIndex,
     pageCount,
     next,
@@ -304,8 +325,6 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
     pageImage,
     pageImageUrl,
     progress,
-    siblings,
-    nextBookId,
-    openBook,
+    destinations,
   };
 }

@@ -38,9 +38,9 @@ export default function BookReader() {
     const preferences = useReaderPreferences();
     const { readMode, readDirection, doublePage, scaleMode, imageFilter, autoCrop, readerImageFormat, readerImageQuality, eyeProtection } = preferences;
     const {
-        loading, error, title, volume, seriesId, pageIndex, pageCount, nextBookId, siblings, progress,
+        loading, error, title, volume, pageIndex, pageCount, progress, destinations,
         next, prev, first, last, jumpToPage: jumpSessionToPage, reportVisiblePage, reportRenderedRange,
-        pageImage, pageImageUrl, openBook,
+        pageImage, pageImageUrl,
     } = useReadingSession({ bookId, preferences });
     const webtoonReaderRef = useRef<WebtoonReaderHandle>(null);
 
@@ -94,7 +94,7 @@ export default function BookReader() {
 
     const handleBackToSeries = useCallback(() => {
         const action = computeReaderBack({
-            seriesId,
+            seriesId: destinations.seriesId,
             bookVolume: volume,
             hasInAppHistory: hadInAppHistoryRef.current,
         });
@@ -107,7 +107,7 @@ export default function BookReader() {
         } else {
             navigate('/', { replace: true });
         }
-    }, [navigate, seriesId, volume]);
+    }, [navigate, destinations.seriesId, volume]);
     const toggleHelp = useCallback(() => {
         setShowHelp((value) => !value);
     }, []);
@@ -172,12 +172,12 @@ export default function BookReader() {
                         imageFilter={imageFilter}
                         scaleMode={scaleMode}
                         doublePage={doublePage}
-                        nextBookId={nextBookId}
-                        nextBookLabel={siblings.next?.title ?? null}
+                        nextBookId={destinations.next?.id ?? null}
+                        nextBookLabel={destinations.next?.title ?? null}
                         onVisiblePageChange={reportVisiblePage}
                         onRenderRangeChange={reportRenderedRange}
                         onRenderedImageCountChange={handleWebtoonRenderedImageCountChange}
-                        onOpenNextBook={openBook}
+                        onOpenNextBook={destinations.open}
                         onCenterTap={immersive.toggle}
                     />
                 ) : (
@@ -215,10 +215,10 @@ export default function BookReader() {
                                 showHelp={showHelp}
                                 showSettings={showSettings}
                                 progressStatus={progress.status}
-                                allInVolume={siblings.allInVolume}
+                                allInVolume={destinations.allInVolume}
                                 currentBookId={Number(bookId)}
                                 currentPageNumber={currentPageNumber}
-                                onOpenBook={openBook}
+                                onOpenBook={destinations.open}
                                 onBack={handleBackToSeries}
                                 onSaveBookmark={handleSaveBookmark}
                                 onToggleHelp={toggleHelp}
@@ -266,13 +266,13 @@ export default function BookReader() {
                             sliderValue={sliderValue}
                             hoverPage={hoverPage}
                             hoverX={hoverX}
-                            prev={siblings.prev}
-                            next={siblings.next}
+                            prev={destinations.prev}
+                            next={destinations.next}
                             onSliderChange={setSliderValue}
                             onHoverPageChange={setHoverPage}
                             onHoverXChange={setHoverX}
                             onCommitPage={jumpToPage}
-                            onOpenBook={openBook}
+                            onOpenBook={destinations.open}
                         />
                     }
                 />

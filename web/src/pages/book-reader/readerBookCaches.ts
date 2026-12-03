@@ -3,6 +3,7 @@
  * 实例（mm-adr-0021），缓存放在实例里，预取好的下一本就会随旧实例整份丢掉；它因此只在离开阅读器时清空。
  */
 
+import type { BookView } from '../../api/generated';
 import type { ReaderBook } from './readerBook';
 
 interface PageImageRequest {
@@ -14,7 +15,8 @@ export interface ReaderBookCache {
   // pageCount 是页清单的页数：阅读器只按下标寻址，页清单里别的都用不上。
   pageCount?: number;
   bookInfo?: ReaderBook;
-  nextBookId?: number | null;
+  // nextBook 是读完这本接着读的那一本；没有下一本为 null，还没问过为 undefined。
+  nextBook?: BookView | null;
   // imagesQuery 是这批 Object URL 当初的取图参数；与当前参数不符即整批作废。还没取过页图时为 undefined。
   imagesQuery?: string;
   // generation 每作废一次加一，用于丢弃跨过作废点的在途响应。按书各算各的：
@@ -51,7 +53,7 @@ function releaseIfUnheld() {
  */
 export function holdReaderBooks(bookId: string): () => void {
   holders += 1;
-  retainReaderBooks([bookId, books.get(bookId)?.nextBookId?.toString()]);
+  retainReaderBooks([bookId, books.get(bookId)?.nextBook?.id.toString()]);
   let held = true;
   return () => {
     if (!held) return;
