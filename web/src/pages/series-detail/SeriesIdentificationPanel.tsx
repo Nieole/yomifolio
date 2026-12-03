@@ -1,12 +1,14 @@
 /**
  * 系列详情侧栏的识别区：展示识别状态、各来源的识别结论与排除候选，让管理员设为或撤回已审定，
- * 并从某个来源的手动搜索撤换它的识别。每次操作都以服务端返回的识别为准重绘，不按请求意图乐观改写。
+ * 并从某个来源的手动搜索撤换它的识别。每次操作都以服务端返回的识别为准重绘，不按请求意图乐观改写；
+ * 写宣告本系列的目录改动，页面上读这个系列的投影随之重取。
  */
 
 import { useEffect, useState } from 'react';
 import { BadgeCheck, ExternalLink, Loader2, Replace, ShieldCheck, Undo2, Unlink } from 'lucide-react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import type { Conclusion, OwnerWithdrawal, SeriesIdentification } from '../../api/generated';
+import type { LibraryChange } from '../../session/refreshHits';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -21,31 +23,25 @@ interface SeriesIdentificationPanelProps {
   replaceableSources?: string[];
   /** 页面别处记下人工识别后递增，识别区随之重读。 */
   revision?: number;
-  /** 撤回识别改了系列元数据之后调用，让页面重读系列。 */
-  onChanged?: () => void;
 }
 
-export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSources = [], revision = 0, onChanged }: SeriesIdentificationPanelProps) {
+export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSources = [], revision = 0 }: SeriesIdentificationPanelProps) {
   const { t, formatDateTime } = useI18n();
   const { showToast } = useToast();
   const [identification, setIdentification] = useState<SeriesIdentification | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [withdrawing, setWithdrawing] = useState<Conclusion | null>(null);
-  // 审定与撤回只 follow，换系列时一并作废：上一个系列迟到的结果既不画到新系列上，也不提示。写请求不接 follow 的 signal。
-  const read = useLatestRequest();
-  const writes = useLatestRequest();
-
-  useEffect(() => {
-    writes.invalidate();
-    setSaving(false);
-    setWithdrawing(null);
-  }, [seriesId, writes]);
+  const request = useLatestRequest();
+  // 识别状态是本系列目录的一部分（资料库按识别状态筛选）。撤回识别另改了系列元数据与待审，宣告的范围同后端
+  // 对识别决定推送的刷新。
+  const ownerReviewChange: LibraryChange = { seriesId: String(seriesId) };
+  const withdrawalChange: LibraryChange = { seriesId: String(seriesId), areas: ['catalog', 'reviews'] };
 
   useEffect(() => {
     setLoading(true);
     setIdentification(null);
-    void read.run(async (signal) => {
+    void request.run(async (signal) => {
       const res = await fetch(`/api/identification/series/${seriesId}`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
       return (await res.json()) as SeriesIdentification;
@@ -54,19 +50,12 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
       onError: (err) => showToast(getApiErrorMessage(err, t('series.identification.loadFailed')), 'error'),
       onSettled: () => setLoading(false),
     });
-  }, [seriesId, revision, t, showToast, read]);
+  }, [seriesId, revision, t, showToast, request]);
 
   const decide = (reviewed: boolean) => {
     setSaving(true);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/identification/series/${seriesId}/owner-review`, {
-        method: reviewed ? 'PUT' : 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, {
+    void request.write((signal) => sendJSON<SeriesIdentification>(reviewed ? 'PUT' : 'DELETE', `/api/identification/series/${seriesId}/owner-review`, { signal }), {
+      invalidates: ownerReviewChange,
       onSuccess: (data) => {
         setIdentification(data);
         showToast(t(reviewed ? 'series.identification.ownerReviewSet' : 'series.identification.ownerReviewWithdrawn'), 'success');
@@ -79,19 +68,11 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
   // 撤回一个来源的识别：旧条目记为排除候选，撤回它带来、之后没被改动的字段；没有其它识别时系列回到未处理。
   const withdraw = (c: Conclusion) => {
     setSaving(true);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/identification/series/${seriesId}/conclusions/${c.source}`, {
-        method: 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as OwnerWithdrawal;
-    }, {
+    void request.write((signal) => sendJSON<OwnerWithdrawal>('DELETE', `/api/identification/series/${seriesId}/conclusions/${c.source}`, { signal }), {
+      invalidates: withdrawalChange,
       onSuccess: (data) => {
         setIdentification(data.identification);
         showToast(t('series.identification.withdrawn'), 'success');
-        onChanged?.();
       },
       onError: (err) => showToast(getApiErrorMessage(err, t('series.identification.decisionFailed')), 'error'),
       onSettled: () => {

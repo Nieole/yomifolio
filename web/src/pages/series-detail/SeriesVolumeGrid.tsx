@@ -1,6 +1,6 @@
 import { bookReadingState } from '../../reading/bookState';
 import { CheckCircle2, FolderOpen } from 'lucide-react';
-import type { SeriesVolume } from '../../features/series-context/volumes';
+import type { SeriesVolume } from '../../features/series-workspace/volumes';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface SeriesVolumeGridProps {
