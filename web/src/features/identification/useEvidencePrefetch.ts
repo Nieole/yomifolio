@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import type { PrefetchLaunch } from '../../api/generated';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
+import type { IdentificationPrefetchRequest, PrefetchLaunch } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -12,19 +12,12 @@ import { useLatestRequest } from '../../hooks/useLatestRequest';
 export function useEvidencePrefetch() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  // 每次启动各报各的结果，后一次不取代前一次；菜单关掉或会话结束之后回来的结果不再提示。
+  // 每次启动是一次写，各报各的结果，后一次不取代前一次；菜单关掉或会话结束之后回来的结果不再提示。
+  // 启动只建一次运行、不改藏书，所以不声明失效。
   const request = useLatestRequest();
   return useCallback(async (libraryId?: number) => {
-    await request.follow(async () => {
-      const res = await fetch('/api/identification/prefetch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify(libraryId === undefined ? {} : { library_id: libraryId }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as PrefetchLaunch;
-    }, {
+    const body: IdentificationPrefetchRequest = libraryId === undefined ? {} : { library_id: libraryId };
+    await request.write((signal) => sendJSON<PrefetchLaunch>('POST', '/api/identification/prefetch', { body, signal }), {
       onSuccess: (launch) => showToast(launch.series > 0 ? t('identification.prefetch.started', { series: launch.series }) : t('identification.prefetch.nothingPending'), 'success'),
       onError: (error) => {
         console.error(error);

@@ -1,14 +1,15 @@
 /** @vitest-environment jsdom */
 /**
- * 守维护页自己的请求：页面缓存的统计与清空、存储 I/O 诊断，以及通用维护动作的提示取自服务端。
+ * 守维护页自己的请求：页面缓存的统计与清空、存储 I/O 诊断，以及通用维护动作的提示取自服务端；
+ * 离开页面之后才完成的清空不再提示。
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SettingsMaintenancePage } from './SettingsMaintenancePage';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages } from '../../i18n/locales/en-US';
-import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub } from '../../test/fetchStub';
 import { refusal } from '../../test/libraryFixtures';
 
 let stub: FetchStub;
@@ -68,4 +69,27 @@ it('shows the server message for a started maintenance action and the action-spe
 
   fireEvent.click(screen.getByRole('button', { name: new RegExp(messages['settings.maintenance.rebuildFranchises']) }));
   expect(await screen.findByText(messages['settings.maintenance.rebuildFranchisesFailed'])).toBeTruthy();
+});
+
+it('does not report a cache clear that finishes after the page is left', async () => {
+  const gate = Promise.withResolvers<Response>();
+  stub.on('DELETE', '/api/system/page-cache', () => gate.promise);
+  const page = (show: boolean) => (
+    <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}>
+      <ToastProvider>{show ? <SettingsMaintenancePage /> : null}</ToastProvider>
+    </LocaleProvider>
+  );
+  const view = render(page(true));
+  await screen.findByText('/cache/pages');
+  fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+  await waitFor(() => expect(stub.requests('DELETE', '/api/system/page-cache')).toHaveLength(1));
+
+  view.rerender(page(false));
+  await act(async () => {
+    gate.resolve(jsonResponse({ status: 'ok' }));
+    await responseHandled(stub.requests('DELETE', '/api/system/page-cache')[0]);
+  });
+
+  expect(screen.queryByText(messages['settings.maintenance.pageCacheClearSuccess'])).toBeNull();
+  expect(stub.requests('GET', '/api/system/page-cache')).toHaveLength(1);
 });

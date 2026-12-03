@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { fetchStub, jsonResponse, type FetchStub, type StubReply } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled, type FetchStub, type StubReply } from '../../test/fetchStub';
 import { refusal } from '../../test/libraryFixtures';
 import { RelocationModal } from './RelocationModal';
 
@@ -237,6 +237,20 @@ it('confirms only the checked server plan and disables committing an edited dest
   await screen.findByText('relocation.operation.completed');
   expect(posted('/api/relocation-plans/12/commit')).toEqual([{}]);
   expect(screen.queryByText('relocation.cancelCheck')).toBeNull();
+});
+
+it('leaves a commit that answers after the modal closed unreported', async () => {
+  answerGets((url) => url.includes('details') ? { items: [], total: 0 } : { ...plan, blocker_count: 0, anomaly_count: 0 });
+  const answer = Promise.withResolvers<Response>();
+  stub.on('POST', '/api/relocation-plans/12/commit', () => answer.promise);
+  const onCompleted = vi.fn();
+  const view = render(<RelocationModal library={library} onCompleted={onCompleted} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByText('relocation.commit'));
+  await waitFor(() => expect(posted('/api/relocation-plans/12/commit')).toHaveLength(1));
+  view.unmount();
+  answer.resolve(jsonResponse({ id: 5, plan_id: 12, library_id: 1, run_id: 9, status: 'completed', series_count: 1, book_count: 2, code: '' }));
+  await responseHandled(stub.requests('POST', '/api/relocation-plans/12/commit')[0]);
+  expect(onCompleted).not.toHaveBeenCalled();
 });
 
 it('reopens a persisted commit and shows its real stage without offering cancellation or a second commit', async () => {

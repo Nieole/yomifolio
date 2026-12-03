@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useLatestRequest, type LatestRequest, type Load } from '../../hooks/useLatestRequest';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
 import { getClientLocale, translateInLocale, useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { copyFailureKey } from '../../utils/clipboard';
 import { useKOReaderEditor } from '../settings-editor/SettingsEditorProvider';
-import type { CreateKOReaderAccountRequest, KOReaderAccountResponse, KOReaderDeviceDiagnosticsResponse, KOReaderSystemResponse, KOReaderUnmatchedItem, MaintenanceNotice } from '../../api/generated';
+import type { CreateKOReaderAccountRequest, KOReaderAccountResponse, KOReaderDeviceDiagnosticsResponse, KOReaderSystemResponse, KOReaderUnmatchedItem, MaintenanceNotice, ToggleKOReaderAccountRequest } from '../../api/generated';
 
 interface KOReaderContextValue {
   koreaderStatus: KOReaderSystemResponse | null;
@@ -60,23 +60,18 @@ export function formatKOReaderIndexLabel(matchMode: string, pathIgnoreExtension:
   return translateInLocale(locale, 'task.koreader.binaryHashIndex');
 }
 
-// latestOrThrow 让一份投影最新者胜：卸载或会话结束一律静默；这一次或接手它的链尾失败时抛给调用方，
-// 由调用方合并几份投影的失败、决定提示哪一句。
-async function latestOrThrow<T>(request: LatestRequest, load: Load<T>, apply: (value: T) => void) {
-  const outcome = await request.run(load, { onSuccess: apply });
-  if (outcome.status === 'failed') throw outcome.error;
-}
+// Refetch 重取一份投影：最新者胜，失败只交给 onError，而且只在它仍是这份投影最新那次重取时调用。
+type Refetch = (onError: (error: unknown) => void) => Promise<unknown>;
 
 export function KOReaderProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { showToast } = useToast();
   const editor = useKOReaderEditor();
+  // 每份投影一个实例，写挂在它改动的那份投影的实例上：账号操作挂在 accounts，保存与重新匹配挂在 status。
   const statusRequest = useLatestRequest();
   const accountsRequest = useLatestRequest();
   const unmatchedRequest = useLatestRequest();
   const devicesRequest = useLatestRequest();
-  // 保存与账号操作只 follow，彼此不取代；卸载或会话结束后迟到的结果不再提示，也不再重取。
-  const actions = useLatestRequest();
   const [koreaderStatus, setKOReaderStatus] = useState<KOReaderSystemResponse | null>(null);
   const [koreaderAccounts, setKOReaderAccounts] = useState<KOReaderAccountResponse[]>([]);
   const [koreaderAccountForm, setKOReaderAccountForm] = useState<CreateKOReaderAccountRequest>({ username: '' });
@@ -86,85 +81,94 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
   const [needsMatchingMaintenance, setNeedsMatchingMaintenance] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [accountActionId, setAccountActionId] = useState<number | null>(null);
-  const fetchKOReader = useCallback(() => latestOrThrow(statusRequest, async (signal) => {
+  const fetchStatus = useCallback<Refetch>((onError) => statusRequest.run(async (signal) => {
     const res = await fetch('/api/system/koreader', { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
     return (await res.json()) as KOReaderSystemResponse;
-  }, setKOReaderStatus), [statusRequest]);
+  }, { onSuccess: setKOReaderStatus, onError }), [statusRequest]);
 
-  const fetchKOReaderAccounts = useCallback(() => latestOrThrow(accountsRequest, async (signal) => {
+  const fetchAccounts = useCallback<Refetch>((onError) => accountsRequest.run(async (signal) => {
     const res = await fetch('/api/system/koreader/accounts', { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
     return (await res.json()) as KOReaderAccountResponse[];
-  }, setKOReaderAccounts), [accountsRequest]);
+  }, { onSuccess: setKOReaderAccounts, onError }), [accountsRequest]);
 
-  const fetchKOReaderUnmatched = useCallback(() => latestOrThrow(unmatchedRequest, async (signal) => {
+  const fetchUnmatched = useCallback<Refetch>((onError) => unmatchedRequest.run(async (signal) => {
     const res = await fetch(`/api/system/koreader/unmatched${query({ limit: 12 })}`, { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
     return (await res.json()) as KOReaderUnmatchedItem[];
-  }, setUnmatchedItems), [unmatchedRequest]);
+  }, { onSuccess: setUnmatchedItems, onError }), [unmatchedRequest]);
 
-  const fetchKOReaderDevices = useCallback(() => latestOrThrow(devicesRequest, async (signal) => {
+  const fetchDevices = useCallback<Refetch>((onError) => devicesRequest.run(async (signal) => {
     const res = await fetch(`/api/system/koreader/devices${query({ limit: 20 })}`, { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
     return (await res.json()) as KOReaderDeviceDiagnosticsResponse;
-  }, setKOReaderDevices), [devicesRequest]);
+  }, { onSuccess: setKOReaderDevices, onError }), [devicesRequest]);
+
+  // refresh 一起重取几份投影，这一轮的失败只提示一次。提示写在各份投影的 onError 里：被后一轮重取取代的那份
+  // 不调用，所以几轮重叠时只由接手的那一轮提示。
+  const refresh = useCallback((failureMessage: string, ...projections: Refetch[]) => {
+    let reported = false;
+    const report = (error: unknown) => {
+      console.error(error);
+      if (reported) return;
+      reported = true;
+      showToast(failureMessage, 'error');
+    };
+    return Promise.all(projections.map((refetch) => refetch(report)));
+  }, [showToast]);
 
   useEffect(() => {
-    void Promise.all([fetchKOReader(), fetchKOReaderAccounts()]).catch((error) => { console.error(error); showToast(t('settings.toast.fetchFailed'), 'error'); });
-  }, [fetchKOReader, fetchKOReaderAccounts, showToast, t]);
+    void refresh(t('settings.toast.fetchFailed'), fetchStatus, fetchAccounts);
+  }, [refresh, fetchStatus, fetchAccounts, t]);
 
-  const refreshAfterAction = useCallback(async (refresh: () => Promise<unknown>) => {
-    try { await refresh(); }
-    catch (error) { console.error(error); showToast(t('settings.toast.configRefreshFailed'), 'error'); }
-  }, [showToast, t]);
+  // 页面上的「刷新」只重取一份诊断，失败只记日志。
+  const fetchKOReaderUnmatched = useCallback(async () => { await fetchUnmatched(console.error); }, [fetchUnmatched]);
+  const fetchKOReaderDevices = useCallback(async () => { await fetchDevices(console.error); }, [fetchDevices]);
 
   // Only an explicit successful discard invalidates published status, not draft edits.
   useEffect(() => {
     if (editor.koreaderReloadVersion === 0) return;
-    void refreshAfterAction(fetchKOReader);
-  }, [editor.koreaderReloadVersion, fetchKOReader, refreshAfterAction]);
+    void refresh(t('settings.toast.configRefreshFailed'), fetchStatus);
+  }, [editor.koreaderReloadVersion, fetchStatus, refresh, t]);
 
+  // 保存由编辑器提交并提示；这里收下它答复的发布状态，提交了再重取各份诊断。
   const saveKOReader = useCallback(async () => {
-    const result = await actions.follow(() => editor.saveKOReader(), {
-      onSuccess: (saved) => {
-        if (!saved.committed) return;
-        if (saved.status) setKOReaderStatus(saved.status);
-        setNeedsMatchingMaintenance(saved.requiresMaintenance);
+    const saved = await statusRequest.write(() => editor.saveKOReader(), {
+      onSuccess: ({ committed, status, requiresMaintenance }) => {
+        if (!committed) return;
+        if (status) setKOReaderStatus(status);
+        setNeedsMatchingMaintenance(requiresMaintenance);
       },
     });
-    if (result.status !== 'landed' || !result.value.committed) return;
-    await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderUnmatched(), fetchKOReaderDevices()]));
-  }, [actions, editor, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderUnmatched, fetchKOReaderDevices]);
+    if (saved.status !== 'done' || !saved.value.committed) return;
+    await refresh(t('settings.toast.configRefreshFailed'), fetchStatus, fetchAccounts, fetchUnmatched, fetchDevices);
+  }, [statusRequest, editor, refresh, fetchStatus, fetchAccounts, fetchUnmatched, fetchDevices, t]);
 
-  // accountAction 发一次写请求，成功与失败的提示都只在仍有效时给出；成功时返回 true，调用方据此重取。
-  // 写请求不接 follow 的 signal：已经发出的写不因离开页面半路断开。
-  const accountAction = useCallback((url: string, init: RequestInit, success: () => void, failureMessage: string) =>
-    actions.follow(async () => {
-      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-      await throwIfNotOk(res);
-      return res;
-    }, {
-      onSuccess: success,
+  // accountAction 对一个账号发一次写，提交了再重取受它影响的投影；进行中标记要等重取结束才清掉。
+  const accountAction = useCallback(async (
+    account: KOReaderAccountResponse,
+    send: (signal: AbortSignal) => Promise<unknown>,
+    texts: { success: string; failure: string },
+    affected: Refetch[],
+  ) => {
+    setAccountActionId(account.id);
+    const done = await accountsRequest.write(send, {
+      onSuccess: () => showToast(texts.success, 'success'),
       onError: (error) => {
         console.error(error);
-        showToast(getApiErrorMessage(error, failureMessage), 'error');
+        showToast(getApiErrorMessage(error, texts.failure), 'error');
       },
-    }).then((outcome) => outcome.status === 'landed'), [actions, showToast]);
+    });
+    if (done.status === 'done') await refresh(t('settings.toast.configRefreshFailed'), ...affected);
+    setAccountActionId((current) => current === account.id ? null : current);
+  }, [accountsRequest, refresh, showToast, t]);
 
   const handleApplyMatchingChanges = useCallback(async () => {
     setApplyingMatching(true);
-    const message = await actions.follow(async () => {
-      const res = await fetch('/api/system/koreader/apply-matching', {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return ((await res.json()) as MaintenanceNotice).message || t('settings.toast.koreaderApplyMatchingStarted');
-    }, {
-      onSuccess: (started) => {
-        showToast(started, 'success');
+    const started = await statusRequest.write((signal) => sendJSON<MaintenanceNotice>('POST', '/api/system/koreader/apply-matching', { signal }), {
+      onSuccess: (notice) => {
+        showToast(notice.message || t('settings.toast.koreaderApplyMatchingStarted'), 'success');
         setNeedsMatchingMaintenance(false);
       },
       onError: (error) => {
@@ -172,24 +176,18 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         showToast(getApiErrorMessage(error, t('settings.toast.koreaderApplyMatchingFailed')), 'error');
       },
     });
-    if (message.status === 'landed') await refreshAfterAction(fetchKOReader);
+    if (started.status === 'done') await refresh(t('settings.toast.configRefreshFailed'), fetchStatus);
     setApplyingMatching(false);
-  }, [actions, refreshAfterAction, fetchKOReader, showToast, t]);
+  }, [statusRequest, refresh, fetchStatus, showToast, t]);
 
   const handleCreateKOReaderAccount = useCallback(async () => {
     const username = koreaderAccountForm.username;
     if (!username.trim()) return;
     setCreatingAccount(true);
-    const created = await actions.follow(async () => {
-      const res = await fetch('/api/system/koreader/accounts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ username: username.trim() }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as KOReaderAccountResponse;
-    }, {
+    const created = await accountsRequest.write((signal) => sendJSON<KOReaderAccountResponse>('POST', '/api/system/koreader/accounts', {
+      body: { username: username.trim() } satisfies CreateKOReaderAccountRequest,
+      signal,
+    }), {
       onSuccess: (account) => {
         showToast(t('settings.toast.koreaderAccountCreated', { username: account.username }), 'success');
         setKOReaderAccountForm((current) => current.username === username ? { username: '' } : current);
@@ -199,58 +197,46 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
         showToast(getApiErrorMessage(error, t('settings.toast.koreaderAccountCreateFailed')), 'error');
       },
     });
-    if (created.status === 'landed') await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderDevices()]));
+    if (created.status === 'done') await refresh(t('settings.toast.configRefreshFailed'), fetchStatus, fetchAccounts, fetchDevices);
     setCreatingAccount(false);
-  }, [actions, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderDevices, koreaderAccountForm.username, showToast, t]);
+  }, [accountsRequest, refresh, fetchStatus, fetchAccounts, fetchDevices, koreaderAccountForm.username, showToast, t]);
 
   const handleCopySyncKey = useCallback(async (account: KOReaderAccountResponse) => {
-    await actions.follow(() => navigator.clipboard.writeText(account.sync_key), {
+    await accountsRequest.write(() => navigator.clipboard.writeText(account.sync_key), {
       onSuccess: () => showToast(t('settings.toast.koreaderSyncKeyCopied', { username: account.username }), 'success'),
       onError: (error) => {
         console.error(error);
         showToast(t(copyFailureKey('settings.toast.koreaderSyncKeyCopyFailed')), 'error');
       },
     });
-  }, [actions, showToast, t]);
+  }, [accountsRequest, showToast, t]);
 
-  const handleRotateKOReaderAccount = useCallback(async (account: KOReaderAccountResponse) => {
-    setAccountActionId(account.id);
-    const done = await accountAction(`/api/system/koreader/accounts/${account.id}/rotate-key`, {
-      method: 'POST',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-    }, () => showToast(t('settings.toast.koreaderSyncKeyRotated', { username: account.username }), 'success'),
-    t('settings.toast.koreaderSyncKeyRotateFailed'));
-    if (done) await refreshAfterAction(() => Promise.all([fetchKOReaderAccounts(), fetchKOReaderDevices()]));
-    setAccountActionId((current) => current === account.id ? null : current);
-  }, [accountAction, refreshAfterAction, fetchKOReaderAccounts, fetchKOReaderDevices, showToast, t]);
+  const handleRotateKOReaderAccount = useCallback((account: KOReaderAccountResponse) => accountAction(
+    account,
+    (signal) => sendJSON('POST', `/api/system/koreader/accounts/${account.id}/rotate-key`, { signal }),
+    { success: t('settings.toast.koreaderSyncKeyRotated', { username: account.username }), failure: t('settings.toast.koreaderSyncKeyRotateFailed') },
+    [fetchAccounts, fetchDevices],
+  ), [accountAction, fetchAccounts, fetchDevices, t]);
 
-  const handleToggleKOReaderAccount = useCallback(async (account: KOReaderAccountResponse) => {
-    setAccountActionId(account.id);
-    const done = await accountAction(`/api/system/koreader/accounts/${account.id}/toggle`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ enabled: !account.enabled }),
-    }, () => showToast(
-      t('settings.toast.koreaderAccountToggled', {
+  const handleToggleKOReaderAccount = useCallback((account: KOReaderAccountResponse) => accountAction(
+    account,
+    (signal) => sendJSON('POST', `/api/system/koreader/accounts/${account.id}/toggle`, { body: { enabled: !account.enabled } satisfies ToggleKOReaderAccountRequest, signal }),
+    {
+      success: t('settings.toast.koreaderAccountToggled', {
         username: account.username,
         action: account.enabled ? t('settings.toast.koreaderAccountDisabled') : t('settings.toast.koreaderAccountEnabled'),
       }),
-      'success',
-    ), t('settings.toast.koreaderAccountToggleFailed'));
-    if (done) await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderDevices()]));
-    setAccountActionId((current) => current === account.id ? null : current);
-  }, [accountAction, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderDevices, showToast, t]);
+      failure: t('settings.toast.koreaderAccountToggleFailed'),
+    },
+    [fetchStatus, fetchAccounts, fetchDevices],
+  ), [accountAction, fetchStatus, fetchAccounts, fetchDevices, t]);
 
-  const handleDeleteKOReaderAccount = useCallback(async (account: KOReaderAccountResponse) => {
-    setAccountActionId(account.id);
-    const done = await accountAction(`/api/system/koreader/accounts/${account.id}`, {
-      method: 'DELETE',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-    }, () => showToast(t('settings.toast.koreaderAccountDeleted', { username: account.username }), 'success'),
-    t('settings.toast.koreaderAccountDeleteFailed'));
-    if (done) await refreshAfterAction(() => Promise.all([fetchKOReader(), fetchKOReaderAccounts(), fetchKOReaderDevices()]));
-    setAccountActionId((current) => current === account.id ? null : current);
-  }, [accountAction, refreshAfterAction, fetchKOReader, fetchKOReaderAccounts, fetchKOReaderDevices, showToast, t]);
+  const handleDeleteKOReaderAccount = useCallback((account: KOReaderAccountResponse) => accountAction(
+    account,
+    (signal) => sendJSON('DELETE', `/api/system/koreader/accounts/${account.id}`, { signal }),
+    { success: t('settings.toast.koreaderAccountDeleted', { username: account.username }), failure: t('settings.toast.koreaderAccountDeleteFailed') },
+    [fetchStatus, fetchAccounts, fetchDevices],
+  ), [accountAction, fetchStatus, fetchAccounts, fetchDevices, t]);
 
   const koreaderValue = useMemo<KOReaderContextValue>(
     () => ({

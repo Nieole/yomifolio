@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
+import { REQUEST_TIMEOUT_MS, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import type { PageCacheStats, StorageIODiagnosticsResponse } from '../../api/generated';
 import { AlertTriangle, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { useToast } from '../../components/ToastProvider';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useSettingsMaintenance } from '../../features/settings-actions/useSettingsMaintenance';
 import { useEvidencePrefetch } from '../../features/identification/useEvidencePrefetch';
@@ -28,7 +30,10 @@ function formatRate(value: number) {
 
 export function SettingsMaintenancePage() {
   const { t } = useI18n();
-  const { handleAction, showToast } = useSettingsMaintenance();
+  const { showToast } = useToast();
+  const { handleAction } = useSettingsMaintenance();
+  // 页面缓存的统计与清空它的写同一个实例：离开页面之后迟到的统计与清空结果都不落地、不提示。
+  const pageCache = useLatestRequest();
   const startPrefetch = useEvidencePrefetch();
   const [pageCacheStats, setPageCacheStats] = useState<PageCacheStats | null>(null);
   const [storageIO, setStorageIO] = useState<StorageIODiagnosticsResponse | null>(null);
@@ -40,17 +45,19 @@ export function SettingsMaintenancePage() {
 
   const fetchPageCacheStats = useCallback(async () => {
     setLoadingPageCache(true);
-    try {
-      const res = await fetch('/api/system/page-cache', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    await pageCache.run(async (signal) => {
+      const res = await fetch('/api/system/page-cache', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      setPageCacheStats((await res.json()) as PageCacheStats);
-    } catch (error) {
-      console.error(error);
-      showToast(t('settings.maintenance.pageCacheStatsFailed'), 'error');
-    } finally {
-      setLoadingPageCache(false);
-    }
-  }, [showToast, t]);
+      return (await res.json()) as PageCacheStats;
+    }, {
+      onSuccess: setPageCacheStats,
+      onError: (error) => {
+        console.error(error);
+        showToast(t('settings.maintenance.pageCacheStatsFailed'), 'error');
+      },
+      onSettled: () => setLoadingPageCache(false),
+    });
+  }, [pageCache, showToast, t]);
 
   const fetchStorageIO = useCallback(async () => {
     setLoadingStorageIO(true);
@@ -73,22 +80,17 @@ export function SettingsMaintenancePage() {
 
   const handleClearPageCache = useCallback(async () => {
     setClearingPageCache(true);
-    try {
-      const res = await fetch('/api/system/page-cache', {
-        method: 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      showToast(t('settings.maintenance.pageCacheClearSuccess'), 'success');
-      await fetchPageCacheStats();
-    } catch (error) {
-      console.error(error);
-      showToast(t('settings.maintenance.pageCacheClearFailed'), 'error');
-    } finally {
-      setClearingPageCache(false);
-    }
-  }, [fetchPageCacheStats, showToast, t]);
+    const cleared = await pageCache.write((signal) => sendJSON('DELETE', '/api/system/page-cache', { signal }), {
+      onSuccess: () => showToast(t('settings.maintenance.pageCacheClearSuccess'), 'success'),
+      onError: (error) => {
+        console.error(error);
+        showToast(t('settings.maintenance.pageCacheClearFailed'), 'error');
+      },
+    });
+    // 清空之后重读统计，读完才算清空结束。
+    if (cleared.status === 'done') await fetchPageCacheStats();
+    setClearingPageCache(false);
+  }, [pageCache, fetchPageCacheStats, showToast, t]);
 
   const handleRiskyAction = useCallback((url: string, successMessage: string, errorMessage: string, confirmMessage: string) => {
     setConfirmDialogState({ open: true, message: confirmMessage, url, successMessage, errorMessage });
