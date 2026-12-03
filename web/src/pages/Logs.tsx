@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Info, RefreshCw, Search, Terminal } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
-import { getApiErrorMessage, localeHeaders, query as queryString, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { isImeComposing } from '../utils/keyboard';
 import { copyFailureKey } from '../utils/clipboard';
@@ -51,23 +51,14 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   const fetchData = useCallback(() => {
     setLoading(true);
     setError(null);
-    return request.run((signal) => {
-      const init = { headers: localeHeaders(), signal };
-      // 性能摘要是附带的：它失败不影响日志本身，只是不显示。
-      return Promise.all([
-        fetch(`/api/system/logs${queryString({ limit: 300, level: filterLevel, q: appliedQuery || undefined, run_id: runID || undefined })}`, init)
-          .then(async (res) => {
-            await throwIfNotOk(res);
-            return (await res.json()) as LogsResponse;
-          }),
-        fetch('/api/system/performance', init)
-          .then(async (res) => {
-            await throwIfNotOk(res);
-            return (await res.json()) as SystemPerformanceResponse;
-          })
-          .catch(() => null),
-      ]);
-    }, {
+    // 性能摘要是附带的：它失败不影响日志本身，只是不显示。
+    return request.run((signal) => Promise.all([
+      sendJSON<LogsResponse>('GET', '/api/system/logs', {
+        query: { limit: 300, level: filterLevel, q: appliedQuery || undefined, run_id: runID || undefined },
+        signal,
+      }),
+      sendJSON<SystemPerformanceResponse>('GET', '/api/system/performance', { signal }).catch(() => null),
+    ]), {
       onSuccess: ([logsData, perfData]) => {
         setLogs(logsData.items);
         setSummary(logsData.summary);

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { localeHeaders, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import type { RelocationOperation, RunSnapshot } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 
@@ -8,7 +8,7 @@ interface Options {
   operationID?: number;
   status?: string;
   onOperation: (operation: RelocationOperation) => boolean;
-  /** loadProgress 把 signal 原样交给 fetch：轮询换了操作或弹窗关闭时，它随本次轮询一起中止。 */
+  /** loadProgress 把 signal 原样交给 sendJSON：轮询换了操作或弹窗关闭时，它随本次轮询一起中止。 */
   loadProgress?: (operation: RelocationOperation, signal: AbortSignal) => Promise<RunSnapshot | null>;
   onProgress?: (run: RunSnapshot | null) => void;
   onCompleted?: () => void;
@@ -29,11 +29,7 @@ export function useRelocationOperation({ libraryID, operationID, status, ...call
     }
     let timer: number | undefined;
     const schedule = () => { timer = window.setTimeout(refresh, 1000); };
-    const refresh = () => void request.run(async (signal) => {
-      const res = await fetch(`/api/relocation-operations/${operationID}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as RelocationOperation;
-    }, {
+    const refresh = () => void request.run((signal) => sendJSON<RelocationOperation>('GET', `/api/relocation-operations/${operationID}`, { signal }), {
       onSuccess: (data) => {
         if (!latest.current.onOperation(data)) return;
         if (data.status === 'completed') latest.current.onCompleted?.();

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { getClientLocale, translateInLocale, useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { copyFailureKey } from '../../utils/clipboard';
@@ -81,29 +81,25 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
   const [needsMatchingMaintenance, setNeedsMatchingMaintenance] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [accountActionId, setAccountActionId] = useState<number | null>(null);
-  const fetchStatus = useCallback<Refetch>((onError) => statusRequest.run(async (signal) => {
-    const res = await fetch('/api/system/koreader', { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return (await res.json()) as KOReaderSystemResponse;
-  }, { onSuccess: setKOReaderStatus, onError }), [statusRequest]);
+  const fetchStatus = useCallback<Refetch>((onError) => statusRequest.run(
+    (signal) => sendJSON<KOReaderSystemResponse>('GET', '/api/system/koreader', { signal }),
+    { onSuccess: setKOReaderStatus, onError },
+  ), [statusRequest]);
 
-  const fetchAccounts = useCallback<Refetch>((onError) => accountsRequest.run(async (signal) => {
-    const res = await fetch('/api/system/koreader/accounts', { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return (await res.json()) as KOReaderAccountResponse[];
-  }, { onSuccess: setKOReaderAccounts, onError }), [accountsRequest]);
+  const fetchAccounts = useCallback<Refetch>((onError) => accountsRequest.run(
+    (signal) => sendJSON<KOReaderAccountResponse[]>('GET', '/api/system/koreader/accounts', { signal }),
+    { onSuccess: setKOReaderAccounts, onError },
+  ), [accountsRequest]);
 
-  const fetchUnmatched = useCallback<Refetch>((onError) => unmatchedRequest.run(async (signal) => {
-    const res = await fetch(`/api/system/koreader/unmatched${query({ limit: 12 })}`, { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return (await res.json()) as KOReaderUnmatchedItem[];
-  }, { onSuccess: setUnmatchedItems, onError }), [unmatchedRequest]);
+  const fetchUnmatched = useCallback<Refetch>((onError) => unmatchedRequest.run(
+    (signal) => sendJSON<KOReaderUnmatchedItem[]>('GET', '/api/system/koreader/unmatched', { query: { limit: 12 }, signal }),
+    { onSuccess: setUnmatchedItems, onError },
+  ), [unmatchedRequest]);
 
-  const fetchDevices = useCallback<Refetch>((onError) => devicesRequest.run(async (signal) => {
-    const res = await fetch(`/api/system/koreader/devices${query({ limit: 20 })}`, { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return (await res.json()) as KOReaderDeviceDiagnosticsResponse;
-  }, { onSuccess: setKOReaderDevices, onError }), [devicesRequest]);
+  const fetchDevices = useCallback<Refetch>((onError) => devicesRequest.run(
+    (signal) => sendJSON<KOReaderDeviceDiagnosticsResponse>('GET', '/api/system/koreader/devices', { query: { limit: 20 }, signal }),
+    { onSuccess: setKOReaderDevices, onError },
+  ), [devicesRequest]);
 
   // refresh 一起重取几份投影，这一轮的失败只提示一次。提示写在各份投影的 onError 里：被后一轮重取取代的那份
   // 不调用，所以几轮重叠时只由接手的那一轮提示。

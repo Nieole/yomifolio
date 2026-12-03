@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { AdjudicationResult, Operation, Page, State } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -47,11 +47,7 @@ function OperationHistory() {
   const cleanups = useOperationCleanups(rows, t('audit.failed'));
   const [undo, setUndo] = useState<{ operation: Operation; key: string } | null>(null);
   useEffect(() => {
-    void pages.run(async (signal) => {
-      const res = await fetch('/api/mcp/operations', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as Page;
-    }, {
+    void pages.run((signal) => sendJSON<Page>('GET', '/api/mcp/operations', { signal }), {
       onSuccess: (data) => { setRows(data.operations); setNext(data.next_before); },
       onError: (err) => setError(getApiErrorMessage(err, t('audit.failed'))),
       onSettled: () => setLoading(false),
@@ -60,11 +56,7 @@ function OperationHistory() {
   function more() {
     if (!next || loading) return;
     setLoading(true); setError('');
-    void pages.run(async (signal) => {
-      const res = await fetch(`/api/mcp/operations${query({ before: next })}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as Page;
-    }, {
+    void pages.run((signal) => sendJSON<Page>('GET', '/api/mcp/operations', { query: { before: next }, signal }), {
       onSuccess: (data) => { setRows((old) => [...old, ...data.operations.filter((row) => !old.some((item) => item.id === row.id))]); setNext(data.next_before); },
       onError: (err) => setError(getApiErrorMessage(err, t('audit.failed'))),
       onSettled: () => setLoading(false),
