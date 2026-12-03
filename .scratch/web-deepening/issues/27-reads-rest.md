@@ -6,9 +6,9 @@
 
 **Blocked by:** 11, 14
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 这一家族的 JSON 读不再手拼语言头，也不再手写 `throwIfNotOk` 与 `as T`。
-- [ ] 二进制请求与 beacon 照旧直接 `fetch`，要带的头显式写出。
-- [ ] 现有测试照旧通过。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 这一家族的 JSON 读不再手拼语言头，也不再手写 `throwIfNotOk` 与 `as T`。
+- [x] 二进制请求与 beacon 照旧直接 `fetch`，要带的头显式写出。
+- [x] 现有测试照旧通过。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

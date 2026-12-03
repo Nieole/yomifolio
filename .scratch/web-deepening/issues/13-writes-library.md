@@ -6,9 +6,13 @@
 
 **Blocked by:** 10, 11
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 外部库：4 个读实例传同一个 scope 值，清掉会话时纪元加一；删除手写作用域 ref 和 cleanup 里的手动 invalidate；写经写动词。
-- [ ] 其余列出的写全部迁移；声明失效取代手写的失效调用。
-- [ ] 测试：清掉外部库会话后，迟到的会话、覆盖与传输结果都不落地；离页后写不弹提示，但失效照发。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 外部库：4 个读实例传同一个 scope 值，清掉会话时纪元加一；删除手写作用域 ref 和 cleanup 里的手动 invalidate；写经写动词。
+- [x] 其余列出的写全部迁移；声明失效取代手写的失效调用。
+- [x] 测试：清掉外部库会话后，迟到的会话、覆盖与传输结果都不落地；离页后写不弹提示，但失效照发。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 结案（2026-12-03）：已知产品缺口：外部库去重移除之后页面不刷新。

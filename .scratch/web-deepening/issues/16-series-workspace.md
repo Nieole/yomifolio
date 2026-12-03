@@ -6,12 +6,12 @@
 
 **Blocked by:** 02, 09, 10, 11
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 系列上下文成为系列工作区，持有投影、刷新订阅与「在本系列上执行命令」的能力；投影只由 load 写入。
-- [ ] 不再导出 4 个原始 setter。关系的增改删与失败任务重试改为命令，写完重读上下文，不在本地修补。
-- [ ] 兄弟 hook（进度、动作、编辑、提案裁决、关系、失败任务）不再收 `showToast`、`t`，参数只描述意图。刮削 hook 不在本票，见 20。
-- [ ] 系列家族的写改用写动词与发请求 module，并声明失效：上面这些 hook，加上系列页里的 ComicInfo 回写、自定义字段、识别面板、提案面板。
-- [ ] 删除没人用的「导出 ComicInfo」动作。
-- [ ] 测试对着工作区（renderHook + fetchStub）：关系增改删后投影等于重读结果；重试后失败任务列表来自重读；推送帧与自家重读并发时只落地一次，结局正确；失败提示照 SPEC。不再断言 setter 调用。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 系列上下文成为系列工作区，持有投影、刷新订阅与「在本系列上执行命令」的能力；投影只由 load 写入。
+- [x] 不再导出 4 个原始 setter。关系的增改删与失败任务重试改为命令，写完重读上下文，不在本地修补。
+- [x] 兄弟 hook（进度、动作、编辑、提案裁决、关系、失败任务）不再收 `showToast`、`t`，参数只描述意图。刮削 hook 不在本票，见 20。
+- [x] 系列家族的写改用写动词与发请求 module，并声明失效：上面这些 hook，加上系列页里的 ComicInfo 回写、自定义字段、识别面板、提案面板。
+- [x] 删除没人用的「导出 ComicInfo」动作。
+- [x] 测试对着工作区（renderHook + fetchStub）：关系增改删后投影等于重读结果；重试后失败任务列表来自重读；推送帧与自家重读并发时只落地一次，结局正确；失败提示照 SPEC。不再断言 setter 调用。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

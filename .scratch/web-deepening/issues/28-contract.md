@@ -6,9 +6,9 @@
 
 **Blocked by:** 12, 13, 14, 15, 16, 18, 19, 20, 21, 23, 24, 26, 27
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 全仓核对：JSON 请求不再手拼语言头与 CSRF（二进制与 beacon 除外）；没有用 `follow` 发的写；没有手写作用域 ref；没有按 `T | undefined` 使用 `run`/`follow` 返回值的地方。
-- [ ] 测试替身里逐个检查语言头与 CSRF 头的校验删除，或收窄到只查二进制请求。
-- [ ] `web/SPEC.md` 里「请求经 http」一节按发请求 module 改写，与 `mm-adr-0020`、http module 文件头一致。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --full`。
+- [x] 全仓核对：JSON 请求不再手拼语言头与 CSRF（二进制与 beacon 除外）；没有用 `follow` 发的写；没有手写作用域 ref；没有按 `T | undefined` 使用 `run`/`follow` 返回值的地方。
+- [x] 测试替身里逐个检查语言头与 CSRF 头的校验删除，或收窄到只查二进制请求。
+- [x] `web/SPEC.md` 里「请求经 http」一节按发请求 module 改写，与 `mm-adr-0020`、http module 文件头一致。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --full`。

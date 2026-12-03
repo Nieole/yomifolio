@@ -6,9 +6,13 @@
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 选择 module 接收当前可见的书与卷，持有三条规则：全选范围等于当前渲染出来的书；选中卷时展开成书并去重；批量后先关选择模式再清空。它不再导出原始 setter。
-- [ ] 系列页删除这些规则的内联实现。
-- [ ] 卷视图全选范围的测试改为对着选择 module，不再整页渲染。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 选择 module 接收当前可见的书与卷，持有三条规则：全选范围等于当前渲染出来的书；选中卷时展开成书并去重；批量后先关选择模式再清空。它不再导出原始 setter。
+- [x] 系列页删除这些规则的内联实现。
+- [x] 卷视图全选范围的测试改为对着选择 module，不再整页渲染。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 结案（2026-12-03）：用户定在本批追加（x4）：选择栏计数改为去重后的书数，「全部选中」按书判断，两者由选择 module 给出。折叠的卷在总览全选时照旧选中。

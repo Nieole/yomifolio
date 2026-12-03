@@ -6,9 +6,9 @@
 
 **Blocked by:** 07, 09
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 页图缓存移到页面实例之外：新实例挂载时声明保留当前书与下一本；实例卸载时只登记一次延迟释放，下一个阅读器挂上就取消；真正离开阅读器才清空，并 revoke 全部 object URL。
-- [ ] 取图参数变化时的作废规则不变。
-- [ ] 测试：两次挂载之间，预取好的下一本的页清单、书信息与页图被新实例命中，fetchStub 记录不到重复请求；离开阅读器后 object URL 全部被 revoke；连续切两本时只保留当前与下一本。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 页图缓存移到页面实例之外：新实例挂载时声明保留当前书与下一本；实例卸载时只登记一次延迟释放，下一个阅读器挂上就取消；真正离开阅读器才清空，并 revoke 全部 object URL。
+- [x] 取图参数变化时的作废规则不变。
+- [x] 测试：两次挂载之间，预取好的下一本的页清单、书信息与页图被新实例命中，fetchStub 记录不到重复请求；离开阅读器后 object URL 全部被 revoke；连续切两本时只保留当前与下一本。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

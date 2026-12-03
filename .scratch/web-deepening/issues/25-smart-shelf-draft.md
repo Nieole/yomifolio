@@ -6,8 +6,8 @@
 
 **Blocked by:** 24
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 合集页的 14 个字符串状态改为一个查询值；提交与回填用资料库浏览查询的规范化函数。
-- [ ] 测试：编辑往返（读入、编辑、提交出去的请求体）与资料库保存视图一致。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 合集页的 14 个字符串状态改为一个查询值；提交与回填用资料库浏览查询的规范化函数。
+- [x] 测试：编辑往返（读入、编辑、提交出去的请求体）与资料库保存视图一致。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

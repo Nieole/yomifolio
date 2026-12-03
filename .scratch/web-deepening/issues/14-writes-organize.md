@@ -6,9 +6,9 @@
 
 **Blocked by:** 10, 11
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 合集页 6 处、阅读清单 2 处原本不守卫的写纳入守卫；阅读清单与待人工卡片各自的本地写 helper 改用写动词。
-- [ ] 识别决定遇到「系列已在别处变化」时仍重读该系列，行为不变。
-- [ ] 测试：切换合集或清单后，迟到的写不改动新视图，也不弹提示。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 合集页 6 处、阅读清单 2 处原本不守卫的写纳入守卫；阅读清单与待人工卡片各自的本地写 helper 改用写动词。
+- [x] 识别决定遇到「系列已在别处变化」时仍重读该系列，行为不变。
+- [x] 测试：切换合集或清单后，迟到的写不改动新视图，也不弹提示。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

@@ -6,9 +6,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] URL 序列化从筛选 hook 的 effect 里移出，和现有解析放在同一个 module；筛选 hook 的写回调用它。
-- [ ] 往返测试改为测这对真实函数，删掉测试里复制的那份序列化。
-- [ ] 现有行为由测试守住：等于默认值的键不写进 URL；URL 里出现任意一个筛选键就整体以 URL 为准。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] URL 序列化从筛选 hook 的 effect 里移出，和现有解析放在同一个 module；筛选 hook 的写回调用它。
+- [x] 往返测试改为测这对真实函数，删掉测试里复制的那份序列化。
+- [x] 现有行为由测试守住：等于默认值的键不写进 URL；URL 里出现任意一个筛选键就整体以 URL 为准。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

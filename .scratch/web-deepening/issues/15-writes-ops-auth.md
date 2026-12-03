@@ -6,10 +6,10 @@
 
 **Blocked by:** 10, 11
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 路径迁移、恢复弹窗与任务观察里的写改用写动词。
-- [ ] 认证提供者与认证工具里的请求改用发请求 module；不在任何原语作用域内的，用默认超时。
-- [ ] 会话过期通知只由发请求 module 发出。
-- [ ] 现有认证与会话过期测试照旧通过。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 路径迁移、恢复弹窗与任务观察里的写改用写动词。
+- [x] 认证提供者与认证工具里的请求改用发请求 module；不在任何原语作用域内的，用默认超时。
+- [x] 会话过期通知只由发请求 module 发出。
+- [x] 现有认证与会话过期测试照旧通过。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。

@@ -6,10 +6,14 @@
 
 **Blocked by:** 01, 10, 11
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 上面列的写全部改用写动词加发请求 module；不再用 `follow` 发写，不再手挂超时、手拼请求头。
-- [ ] 需要广播的写声明失效，取代手写的失效调用。
-- [ ] 只为写存在的实例（`writes`、`saves`、`actions` 一类）并入所在 hook 的读实例，或按作用域合并。
-- [ ] 现有设置测试照旧通过；新增或调整的测试断言可观察结果。
-- [ ] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+- [x] 上面列的写全部改用写动词加发请求 module；不再用 `follow` 发写，不再手挂超时、手拼请求头。
+- [x] 需要广播的写声明失效，取代手写的失效调用。
+- [x] 只为写存在的实例（`writes`、`saves`、`actions` 一类）并入所在 hook 的读实例，或按作用域合并。
+- [x] 现有设置测试照旧通过；新增或调整的测试断言可观察结果。
+- [x] 门禁通过：`npm run lint`、`npm run test`、`npm run build`、`scripts/check.sh --stress`。
+
+## Comments
+
+- 结案（2026-12-03）：连接测试 `POST /api/system/test-llm` 不改服务端状态、可中止，保留用 `run`，不算写。
