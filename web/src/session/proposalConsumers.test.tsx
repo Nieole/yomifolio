@@ -118,16 +118,16 @@ for (const actionName of ['apply', 'reject'] as const) {
 }
 
 for (const actionName of ['apply', 'reject'] as const) {
-  it(`${actionName} write failure does not invalidate or refresh; an explicit write retry can succeed`, async () => {
+  it(`${actionName} write that never reaches the server says its own failure, invalidates nothing; an explicit write retry can succeed`, async () => {
     const view = setup();
     await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
     let action!: Promise<void>;
     act(() => { action = view.result.current.review[actionName](34); });
-    await act(async () => { view.write.reject(new Error('write unavailable')); await action; });
+    await act(async () => { view.write.reject(new TypeError('Failed to fetch')); await action; });
     expect(view.result.current.catalog).toBe(0);
     expect(view.result.current.reviews).toBe(0);
     expect(view.refreshing()).toBe(false);
-    expect(view.showToast.mock.calls).toEqual([[expect.stringContaining(actionName === 'apply' ? 'metadataReviewApplyFailed' : 'metadataReviewRejectFailed'), 'error']]);
+    expect(view.showToast.mock.calls).toEqual([[actionName === 'apply' ? 'series.toast.metadataReviewApplyFailed' : 'series.toast.metadataReviewRejectFailed', 'error']]);
     expect(view.result.current.review.busyMetadataReviewId).toBeNull();
     view.showToast.mockClear();
     act(() => { action = view.result.current.review[actionName](34); });
@@ -196,8 +196,7 @@ it.each(['apply', 'reject'] as const)('%s decided elsewhere first says so in the
   let action!: Promise<void>;
   act(() => { action = view.result.current.review[actionName](34); });
   await act(async () => { view.write.resolve(); await action; });
-  const failed = actionName === 'apply' ? 'series.toast.metadataReviewApplyFailed' : 'series.toast.metadataReviewRejectFailed';
-  expect(view.showToast.mock.calls).toEqual([[`${failed}: 这条元数据提案已经处理过了（可能在另一个标签页），刷新后再看。`, 'error']]);
+  expect(view.showToast.mock.calls).toEqual([['这条元数据提案已经处理过了（可能在另一个标签页），刷新后再看。', 'error']]);
   expect(view.result.current.catalog).toBe(0);
   expect(view.result.current.reviews).toBe(0);
   expect(view.refreshing()).toBe(false);

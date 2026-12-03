@@ -1,12 +1,13 @@
 import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Link, useOutletContext } from 'react-router-dom';
-import { CheckCircle2, Filter, Layers3, Loader2, Pencil, Save, Sparkles, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Filter, Layers3, Loader2, Pencil, Save, X, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
-import type { AIGroupingCollectionApplication, AIGroupingCollectionEdit, AIGroupingCollectionView, AIGroupingDecision, AIGroupingReviewPage, AIGroupingReviewView, AIGroupingSeriesView, AIGroupingStatus, LibraryView } from '../api/generated';
+import type { AIGroupingCollectionApplication, AIGroupingCollectionEdit, AIGroupingCollectionView, AIGroupingDecision, AIGroupingReviewApplication, AIGroupingReviewPage, AIGroupingReviewView, AIGroupingSeriesView, AIGroupingStatus } from '../api/generated';
+import type { LayoutOutletContext } from '../components/layout/types';
 import { REVIEWS_REFRESH } from '../session/refreshScopes';
 
 
@@ -35,26 +36,15 @@ function displaySeriesName(series: AIGroupingSeriesView) {
 }
 
 interface AIGroupingReviewsProps {
-  embedded?: boolean;
   onReviewChange?: () => void;
 }
 
-export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupingReviewsProps = {}) {
+export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsProps = {}) {
   const { t, formatDateTime } = useI18n();
   const { showToast } = useToast();
 
-  // When embedded, we don't have an outlet context, so we use defaults
   const invalidateLibrary = useLibraryInvalidation();
-  let libraries: LibraryView[] = [];
-  try {
-    if (!embedded) {
-      // eslint-disable-next-line react-hooks/rules-of-hooks
-      const ctx = useOutletContext<{ libraries?: LibraryView[] }>();
-      libraries = ctx?.libraries ?? [];
-    }
-  } catch {
-    // Fallback if not in outlet context
-  }
+  const { libraries } = useOutletContext<LayoutOutletContext>();
   const [items, setItems] = useState<AIGroupingReviewView[]>([]);
   const [total, setTotal] = useState(0);
   const [libraryId, setLibraryId] = useState('0');
@@ -241,9 +231,26 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   const runMarkedActions = async () => {
     if (markedCount === 0) return;
     setActingKey('marked');
+    // 逐条提交，每条的结局落进与元数据提案同一套的桶：建了一部分合集、审核还留在收件箱的算部分应用，
+    // 候选的系列都已删除、什么也没建的算跳过，在别处已处理过的算已被处理，其余失败算失败。
     let applied = 0;
     let rejected = 0;
+    let partial = 0;
+    let skipped = 0;
+    let conflict = 0;
     let failed = 0;
+    const countRefusal = (err: unknown) => {
+      switch (errorCode(err)) {
+        case 'ai_grouping_series_gone':
+          skipped += 1;
+          break;
+        case 'ai_grouping_not_pending':
+          conflict += 1;
+          break;
+        default:
+          failed += 1;
+      }
+    };
     try {
       for (const id of applyIds) {
         try {
@@ -253,10 +260,12 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           });
           await throwIfNotOk(res);
-          applied += 1;
+          const outcome = (await res.json()) as AIGroupingReviewApplication;
+          if (outcome.skipped > 0) partial += 1;
+          else applied += 1;
           invalidateLibrary({ areas: ['collections'] });
-        } catch {
-          failed += 1;
+        } catch (err) {
+          countRefusal(err);
         }
       }
       for (const id of rejectIds) {
@@ -268,19 +277,11 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
           });
           await throwIfNotOk(res);
           rejected += 1;
-        } catch {
-          failed += 1;
+        } catch (err) {
+          countRefusal(err);
         }
       }
-      showToast(t('reviewInbox.toast.markedApplied', {
-        applied,
-        rejected,
-        skipped: 0,
-        // AI 分组逐条提交，识别不出「已被别人处理过」这一类，因此恒为 0。
-        // 模板与元数据提案共用，缺参会在提示里留下一个空洞。
-        conflict: 0,
-        failed,
-      }), failed > 0 ? 'error' : 'success');
+      showToast(t('reviewInbox.toast.markedApplied', { applied, rejected, partial, skipped, conflict, failed }), failed > 0 ? 'error' : 'success');
       setMarkedActions({});
       await loadReviews(true);
       onReviewChange?.();
@@ -387,34 +388,11 @@ export default function AIGroupingReviews({ embedded, onReviewChange }: AIGroupi
   };
 
   return (
-    <div className={embedded ? '' : 'min-h-dvh bg-komgaDark p-6 lg:p-10'}>
-      {!embedded && (
-      <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-amber-100">
-            <Sparkles className="h-3.5 w-3.5" />
-            {t('aiGroupingReviews.badge')}
-          </div>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight text-white">{t('aiGroupingReviews.title')}</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-400">{t('aiGroupingReviews.description')}</p>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center">
-          <div className="rounded-2xl border border-white/10 bg-gray-950/60 px-4 py-3">
-            <p className="text-xs uppercase tracking-wide text-gray-500">{t('aiGroupingReviews.metric.total')}</p>
-            <p className="mt-1 text-2xl font-semibold text-white">{total}</p>
-          </div>
-          <div className="rounded-2xl border border-white/10 bg-gray-950/60 px-4 py-3">
-            <p className="text-xs uppercase tracking-wide text-gray-500">{t('reviewInbox.metric.marked')}</p>
-            <p className="mt-1 text-2xl font-semibold text-white">{markedCount}</p>
-          </div>
-        </div>
-      </div>
-      )}
-
+    <div>
       <div className="mb-6 grid gap-3 rounded-2xl border border-white/10 bg-komgaSurface/70 p-4 backdrop-blur-sm md:grid-cols-[1fr_180px_auto]">
         <select value={libraryId} onChange={(event) => setLibraryId(event.target.value)} className="rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary">
           <option value="0">{t('aiGroupingReviews.allLibraries')}</option>
-          {(libraries || []).map((library) => (
+          {libraries.map((library) => (
             <option key={library.id} value={library.id}>{library.name}</option>
           ))}
         </select>

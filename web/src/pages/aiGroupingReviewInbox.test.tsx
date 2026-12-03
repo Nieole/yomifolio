@@ -14,6 +14,7 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import type { AIGroupingCollectionApplication, AIGroupingCollectionEdit, AIGroupingCollectionView, AIGroupingDecision, AIGroupingReviewPage, AIGroupingReviewView } from '../api/generated';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { LayoutOutlet } from '../test/layoutOutlet';
 import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
 import AIGroupingReviews from './AIGroupingReviews';
@@ -148,7 +149,7 @@ async function setup() {
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
         <MemoryRouter>
-          <AIGroupingReviews embedded />
+          <LayoutOutlet><AIGroupingReviews /></LayoutOutlet>
         </MemoryRouter>
       </ToastProvider>
     </LocaleProvider>,
@@ -216,7 +217,7 @@ describe('AI 分组审阅：处置单个候选合集', () => {
       <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
         <ToastProvider>
           <MemoryRouter>
-            <AIGroupingReviews embedded />
+            <LayoutOutlet><AIGroupingReviews /></LayoutOutlet>
           </MemoryRouter>
         </ToastProvider>
       </LocaleProvider>,

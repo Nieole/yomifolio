@@ -15,6 +15,7 @@ import { messages as zhCN } from '../i18n/locales/zh-CN';
 import AIGroupingReviews from './AIGroupingReviews';
 import MetadataReviews from './MetadataReviews';
 import { fetchStub } from '../test/fetchStub';
+import { LayoutOutlet } from '../test/layoutOutlet';
 import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
 
 class FakeIntersectionObserver implements IntersectionObserver {
@@ -69,7 +70,7 @@ describe('审阅收件箱换筛选条件后旧请求失败', () => {
       return metadataReviewInboxPage([metadataItem(9, '新关键词的系列')]);
     });
 
-    renderPage(<MetadataReviews embedded />);
+    renderPage(<LayoutOutlet><MetadataReviews /></LayoutOutlet>);
 
     // 首屏那份挂着不回；用户改关键词再查，新条件这份先落地。
     fireEvent.change(screen.getByPlaceholderText(zhCN['metadataReviews.searchPlaceholder']), { target: { value: '新关键词' } });
@@ -96,7 +97,7 @@ describe('审阅收件箱换筛选条件后旧请求失败', () => {
       return aiGroupingReviewPage([aiReview(9)]);
     });
 
-    const { container } = renderPage(<AIGroupingReviews embedded />);
+    const { container } = renderPage(<LayoutOutlet><AIGroupingReviews /></LayoutOutlet>);
 
     // 首屏的「待审核」挂着不回；用户改看「已应用」，这一份先落地。
     const statusSelect = container.querySelectorAll('select')[1] as HTMLSelectElement;

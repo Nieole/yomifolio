@@ -343,7 +343,7 @@ describe('useSeriesEdit 并发保存', () => {
     });
 
     expect(result.current.edit.hasConflict).toBe(false);
-    expect(showToast).toHaveBeenCalledWith('series.toast.saveFailed: 迁移保护中', 'error');
+    expect(showToast).toHaveBeenCalledWith('迁移保护中', 'error');
   });
 
   it('看过冲突提示后再存一次，以服务端最新版本为基线覆盖', async () => {
@@ -426,8 +426,8 @@ describe('useSeriesEdit 并发保存', () => {
   });
 
   it.each([
-    ['服务端拒绝时提示它给的原因', jsonResponse({ error: '标题过长' }, { status: 400 }), 'series.toast.saveFailed: 标题过长'],
-    ['请求没到服务端时提示本地化的兜底文案', networkError(), 'series.toast.saveFailed: series.toast.saveFailed'],
+    ['服务端拒绝时提示它给的原因', jsonResponse({ error: '标题过长' }, { status: 400 }), '标题过长'],
+    ['请求没到服务端时提示本地化的兜底文案', networkError(), 'series.toast.saveFailed'],
   ])('%s，编辑态与输入原样留着', async (_name, reply, toast) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stub.on('PUT', '/api/series/info/1', reply);

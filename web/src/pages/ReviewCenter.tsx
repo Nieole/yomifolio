@@ -111,11 +111,11 @@ export default function ReviewCenter() {
         }
       >
         {activeTab === 'metadata' ? (
-          <MetadataReviews embedded onReviewChange={refreshCounts} />
+          <MetadataReviews onReviewChange={refreshCounts} />
         ) : activeTab === 'identification' ? (
           <IdentificationPending onChange={refreshCounts} />
         ) : (
-          <AIGroupingReviews embedded onReviewChange={refreshCounts} />
+          <AIGroupingReviews onReviewChange={refreshCounts} />
         )}
       </Suspense>
     </PageShell>

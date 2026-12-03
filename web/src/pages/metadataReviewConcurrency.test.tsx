@@ -6,6 +6,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { fetchStub } from '../test/fetchStub';
+import { LayoutOutlet } from '../test/layoutOutlet';
 import { metadataReviewBatch, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
 import MetadataReviews from './MetadataReviews';
 
@@ -24,7 +25,7 @@ it('shows conflicts, no changes and faults separately after a partial-apply requ
       return metadataReviewBatch({ mode: 'fill_empty', conflict: [1], skipped: [2], failed: [3] });
     })
     .on('GET', '/api/metadata/reviews', () => metadataReviewInboxPage(submitted ? [item(2), item(3)] : [item(1), item(2), item(3)]));
-  render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><MetadataReviews embedded /></ToastProvider></LocaleProvider></MemoryRouter>);
+  render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><LayoutOutlet><MetadataReviews /></LayoutOutlet></ToastProvider></LocaleProvider></MemoryRouter>);
   await screen.findAllByText('Series 1');
   screen.getAllByTitle(messages['reviewInbox.markApply']).forEach(mark => fireEvent.click(mark));
   fireEvent.click(screen.getByText(messages['reviewInbox.applyMarked']));
