@@ -25,7 +25,7 @@ interface WebtoonReaderProps {
 }
 
 export interface WebtoonReaderHandle {
-  scrollToPage: (pageNumber: number) => void;
+  scrollToIndex: (index: number) => void;
 }
 
 const TAP_MAX_MOVE = 8;
@@ -55,9 +55,8 @@ export const WebtoonReader = forwardRef<WebtoonReaderHandle, WebtoonReaderProps>
   const itemCount = pages.length + (nextBookId ? 1 : 0);
 
   useImperativeHandle(ref, () => ({
-    scrollToPage(pageNumber: number) {
-      const index = Math.max(0, Math.min(pages.length - 1, pageNumber - 1));
-      virtuosoRef.current?.scrollToIndex({ index, align: 'start', behavior: 'auto' });
+    scrollToIndex(index: number) {
+      virtuosoRef.current?.scrollToIndex({ index: Math.max(0, Math.min(pages.length - 1, index)), align: 'start', behavior: 'auto' });
     },
   }), [pages.length]);
 

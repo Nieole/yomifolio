@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lastPageIndex, nextPageIndex, pageNumberToIndex, prevPageIndex } from './readerPageNavigation';
+import { lastPageIndex, nextPageIndex, pageIndexToNumber, pageNumberToIndex, prevPageIndex } from './readerPageNavigation';
 
 describe('nextPageIndex', () => {
   it('advances by one in single-page mode', () => {
@@ -46,6 +46,19 @@ describe('prevPageIndex', () => {
     expect(prevPageIndex(8, true)).toBe(6);
     expect(prevPageIndex(1, true)).toBe(0);
     expect(prevPageIndex(0, true)).toBe(0);
+  });
+});
+
+describe('pageIndexToNumber', () => {
+  it('numbers the first page 1 and the last page with the page count', () => {
+    expect(pageIndexToNumber(0)).toBe(1);
+    expect(pageIndexToNumber(9)).toBe(10);
+  });
+
+  it('is undone by pageNumberToIndex for every page of the book', () => {
+    for (let index = 0; index < 10; index += 1) {
+      expect(pageNumberToIndex(pageIndexToNumber(index), 10)).toBe(index);
+    }
   });
 });
 

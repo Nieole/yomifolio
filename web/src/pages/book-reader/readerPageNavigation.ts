@@ -1,8 +1,7 @@
 /**
- * 翻页阅读器的页码索引运算（纯函数，便于测试）。
- * 从 useReaderPageNavigation 抽出「下一页 / 上一页 / 跳页 / 末页」的边界计算，
- * 让双页步进（step=2）、末页判定（是否触发续读下一本）、跳页越界钳制等逻辑可被单测覆盖。
- * hook 仅负责把这些结果接到 React state / 副作用，运算本身保持无副作用、行为不变。
+ * 阅读器的页下标运算与页号编码（纯函数）。阅读器内部只用页下标；页号是下标 + 1，只在上报进度、
+ * 书签、跳页与恢复位置这些边缘经 pageIndexToNumber / pageNumberToIndex 换算。后端页清单保证
+ * 页号从 1 起连续、与清单顺序一一对应，所以换算不查页清单。
  */
 
 // nextPageIndex 计算翻到下一页后的目标索引。
@@ -27,8 +26,12 @@ export function prevPageIndex(prev: number, doublePage: boolean): number {
   return Math.max(prev - step, 0);
 }
 
-// pageNumberToIndex 把 1 基页号转换为 0 基索引，并钳制到 [0, pageCount-1]；
-// pageCount=0 时退化为 0（空书无可用页）。
+// pageIndexToNumber 是下标处那一页的页号。
+export function pageIndexToNumber(index: number): number {
+  return index + 1;
+}
+
+// pageNumberToIndex 是 pageIndexToNumber 的反向，结果钳制到 [0, pageCount-1]；空书为 0。
 export function pageNumberToIndex(pageNumber: number, pageCount: number): number {
   return Math.max(0, Math.min(pageCount - 1, pageNumber - 1));
 }

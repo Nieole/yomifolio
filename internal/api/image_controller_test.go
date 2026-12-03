@@ -469,6 +469,58 @@ func TestServePageImage(t *testing.T) {
 	_ = series
 }
 
+// TestPageListNumbersArePositionsInReadingOrder: the reader takes page number = list index + 1 and
+// does not look the number up in the list. So a book's page list numbers its pages 1..N without
+// gaps, in reading order, and page n's image is the n-th readable entry — also when the archive
+// holds entries that are not pages (metadata, text, hidden files, folders).
+func TestPageListNumbersArePositionsInReadingOrder(t *testing.T) {
+	c, store, _, rootDir := newTestController(t)
+	_, _, book := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 0)
+	if err := writeTestCBZ(book.Path, map[string][]byte{
+		"ComicInfo.xml":     []byte("<ComicInfo/>"),
+		"notes.txt":         []byte("not a page"),
+		".cover.png":        []byte("hidden page"),
+		"__MACOSX/._p2.jpg": []byte("resource fork"),
+		"extras/":           nil,
+		"p10.png":           []byte("third page"),
+		"p2.jpg":            []byte("second page"),
+		"p1.webp":           []byte("first page"),
+	}); err != nil {
+		t.Fatalf("write test cbz failed: %v", err)
+	}
+	t.Cleanup(func() { parser.EvictArchiveFromPool(book.Path) })
+	info, err := os.Stat(book.Path)
+	if err != nil {
+		t.Fatalf("stat archive failed: %v", err)
+	}
+	if _, err := c.store.(*database.SqlStore).DB().Exec(
+		`UPDATE books SET size = ?, file_modified_at = ?, page_count = ? WHERE id = ?`,
+		info.Size(), info.ModTime(), 3, book.ID,
+	); err != nil {
+		t.Fatalf("update book archive metadata failed: %v", err)
+	}
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	reader := newRouteServer(t, c).signIn("reader")
+	bookPath := "/api/pages/" + strconv.FormatInt(book.ID, 10)
+
+	var pages []PageView
+	reader.call(http.MethodGet, bookPath, nil, http.StatusOK, &pages)
+	want := []string{"first page", "second page", "third page"}
+	if len(pages) != len(want) {
+		t.Fatalf("pages %+v, want %d", pages, len(want))
+	}
+	for i, page := range pages {
+		if page.Number != int64(i+1) {
+			t.Fatalf("page at index %d numbered %d, want %d: %+v", i, page.Number, i+1, pages)
+		}
+		got := reader.call(http.MethodGet, bookPath+"/"+strconv.FormatInt(page.Number, 10), nil, http.StatusOK, nil)
+		if string(got) != want[i] {
+			t.Errorf("page %d served %q, want %q", page.Number, got, want[i])
+		}
+	}
+	reader.call(http.MethodGet, bookPath+"/4", nil, http.StatusNotFound, nil)
+}
+
 func TestBookArchivePageManifestCache(t *testing.T) {
 	controller, store, _, rootDir := newTestController(t)
 	_, _, book := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)

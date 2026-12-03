@@ -4,6 +4,7 @@ import { storageFailureMessageFromError } from '../../api/storageFailure';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { BookView } from '../../api/generated';
 import { readerBookOf, type BookInfoBody } from './readerBook';
+import { pageIndexToNumber, pageNumberToIndex } from './readerPageNavigation';
 import type { ReaderBookCache } from './usePageImageCache';
 import type { Page } from './types';
 
@@ -173,7 +174,6 @@ export function useReaderBookData({
         setPagesBookId(targetBookId);
         pagesBookIdRef.current = targetBookId;
 
-        const lastPage = bookInfo.last_read_page ?? 1;
         seriesIdRef.current = bookInfo.series_id || null;
         setBookTitle(bookInfo.title ?? bookInfo.name);
         setBookVolume(bookInfo.volume || '');
@@ -187,12 +187,9 @@ export function useReaderBookData({
           },
         });
 
-        if (lastPage > 0) {
-          const safePage = Math.min(lastPage, sorted.length > 0 ? sorted.length : lastPage);
-          const targetIdx = safePage - 1;
-          deps.setSliderValue(safePage);
-          deps.setCurrentPageIndex(Math.max(0, targetIdx));
-        }
+        const restoredIndex = pageNumberToIndex(bookInfo.last_read_page ?? 1, sorted.length);
+        deps.setSliderValue(pageIndexToNumber(restoredIndex));
+        deps.setCurrentPageIndex(restoredIndex);
 
         setLoading(false);
       },

@@ -1,4 +1,5 @@
 import { SkipBack, SkipForward } from 'lucide-react';
+import { pageIndexToNumber } from './readerPageNavigation';
 import type { SiblingBook } from './useReaderSiblings';
 
 type Translate = (key: string, params?: Record<string, string | number | boolean | null | undefined>) => string;
@@ -42,8 +43,8 @@ export function ReaderProgressTray({
     const rect = target.getBoundingClientRect();
     const x = clientX - rect.left;
     const percent = x / rect.width;
-    const page = Math.round(percent * (pageCount - 1)) + 1;
-    onHoverPageChange(Math.max(1, Math.min(pageCount, page)));
+    const index = Math.round(percent * (pageCount - 1));
+    onHoverPageChange(pageIndexToNumber(Math.max(0, Math.min(pageCount - 1, index))));
     onHoverXChange(x);
   };
 
@@ -83,7 +84,7 @@ export function ReaderProgressTray({
 
         {/* Progress Slider */}
         <div className="flex-1 flex items-center gap-3 sm:gap-4 bg-komgaDark/70 px-4 sm:px-6 py-3 rounded-2xl backdrop-blur-sm border border-white/10 shadow-2xl min-w-[200px]">
-          <span className="text-white font-medium text-xs sm:text-sm whitespace-nowrap w-6 sm:w-8 text-right drop-shadow-md">{currentPageIndex + 1}</span>
+          <span className="text-white font-medium text-xs sm:text-sm whitespace-nowrap w-6 sm:w-8 text-right drop-shadow-md">{pageIndexToNumber(currentPageIndex)}</span>
           <div className="flex-1 relative h-6 flex items-center group/slider">
             {hoverPage !== null && (
               <div

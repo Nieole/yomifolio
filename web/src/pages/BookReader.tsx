@@ -23,6 +23,7 @@ import { useReaderProgressPipeline } from './book-reader/useReaderProgressPipeli
 import { useReaderProgressIndicator } from './book-reader/useReaderProgressIndicator';
 import { useReaderReadingTime } from './book-reader/useReaderReadingTime';
 import { computeReaderBack } from './book-reader/readerNavigation';
+import { pageIndexToNumber } from './book-reader/readerPageNavigation';
 import { useReaderSiblings } from './book-reader/useReaderSiblings';
 import { useReaderTargetSize } from './book-reader/useReaderTargetSize';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -88,7 +89,6 @@ export default function BookReader() {
     // 这样切换书籍时可以精确重置页码和浮层，同时保留用户长期偏好的阅读模式。
     const [showSettings, setShowSettings] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
-    // 分页模式的页码以数组索引为准，写回后端时再转换为实际页号，避免归档页号不连续时出现进度偏移。
     const [currentPageIndex, setCurrentPageIndex] = useState(0);
     // 底部进度条本地状态，用于解耦拖拽 UI 与核心渲染
     const [sliderValue, setSliderValue] = useState(1);
@@ -152,7 +152,7 @@ export default function BookReader() {
         setCurrentPageIndex,
         setSliderValue,
     });
-    const currentPageNumber = activePages[currentPageIndex]?.number ?? currentPageIndex + 1;
+    const currentPageNumber = pageIndexToNumber(currentPageIndex);
     const {
         bookmarks,
         bookmarkNote,
@@ -291,7 +291,7 @@ export default function BookReader() {
         nextBookIdRef,
         setCurrentPageIndex,
         setSliderValue,
-        onScrollToWebtoonPage: (pageNumber) => webtoonReaderRef.current?.scrollToPage(pageNumber),
+        onScrollToWebtoonIndex: (index) => webtoonReaderRef.current?.scrollToIndex(index),
         onOpenBook: handleOpenBook,
     });
 
@@ -314,7 +314,7 @@ export default function BookReader() {
 
     // 同步 sliderValue 与全局状态（当通过按钮翻页时）
     useEffect(() => {
-        setSliderValue(currentPageIndex + 1);
+        setSliderValue(pageIndexToNumber(currentPageIndex));
     }, [currentPageIndex]);
 
     useReaderKeyboardShortcuts({

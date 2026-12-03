@@ -478,7 +478,8 @@ func (c *contentHTTP) serveBookFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, displayName, handle.Info.ModTime(), handle)
 }
 
-// PageView is one page of a book's page list: its one-based number in reading order. The reader
+// PageView is one page of a book's page list: its one-based number in reading order. Numbers run
+// 1..N without gaps in list order, so a client may take number = list index + 1. The reader
 // fetches its image from /api/pages/{bookId}/{number}.
 type PageView struct {
 	Number int64 `json:"number"`
