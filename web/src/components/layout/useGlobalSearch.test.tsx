@@ -3,7 +3,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { REQUEST_TIMEOUT_MS } from '../../api/http';
 import { fetchStub, hang, jsonResponse, type StubRequest } from '../../test/fetchStub';
-import { useGlobalSearch } from './useGlobalSearch';
+import { useGlobalSearch, type GlobalSearchSession } from './useGlobalSearch';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import type { ReactNode } from 'react';
 
@@ -27,7 +28,7 @@ async function tick(ms = 300) { await act(async () => { await vi.advanceTimersBy
 it('removes old selectable hits immediately and abandons superseded requests', async () => {
   vi.useFakeTimers();
   const pending = requests();
-  const { result } = renderHook(() => useGlobalSearch());
+  const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
   act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('first'); });
   await tick();
   expect(pending[0].req.query.get('q')).toBe('first');
@@ -50,7 +51,7 @@ it('removes old selectable hits immediately and abandons superseded requests', a
 it('invalidates scope, close/reopen and reset even when old requests finish', async () => {
   vi.useFakeTimers();
   const pending = requests();
-  const { result } = renderHook(() => useGlobalSearch());
+  const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
   act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('same'); });
   await tick();
   act(() => result.current.setSearchTarget('series'));
@@ -82,7 +83,7 @@ it('drops requests and results when the effective application identity/connectio
   let identity = 'reader-1';
   const { result, rerender } = renderHook(() => useGlobalSearch(), {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <ApplicationSessionProvider identity={identity} isAdmin={false}>{children}</ApplicationSessionProvider>
+      <MemoryRouter><ApplicationSessionProvider identity={identity} isAdmin={false}>{children}</ApplicationSessionProvider></MemoryRouter>
     ),
   });
   act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('private'); });
@@ -110,7 +111,7 @@ it('reports a search the server never answers as failed once the request timeout
   vi.useFakeTimers();
   const stub = fetchStub();
   stub.on('GET', '/api/search', hang());
-  const { result } = renderHook(() => useGlobalSearch());
+  const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
   act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('stuck'); });
   await tick();
   expect(result.current.searchStatus).toBe('loading');
@@ -126,7 +127,7 @@ it('reports a continuation the server never answers as failed and keeps the acce
   const stub = fetchStub();
   stub.on('GET', '/api/search', (req) => req.query.has('cursor') ? hang()(req)
     : { hits: [{ id: 's_1', fields: { title: 'Accepted', type: 'series' } }], has_more: true, next_cursor: 'next' });
-  const { result } = renderHook(() => useGlobalSearch());
+  const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
   act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('stuck'); });
   await tick();
   expect(result.current.searchStatus).toBe('success');
@@ -141,7 +142,7 @@ it('silently abandons a stuck search when the user keeps typing, without a later
   vi.useFakeTimers();
   const stub = fetchStub();
   stub.on('GET', '/api/search', (req) => req.query.get('q') === 'stuck' ? hang()(req) : { hits: [], has_more: false });
-  const { result } = renderHook(() => useGlobalSearch());
+  const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
   act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('stuck'); });
   await tick();
   act(() => result.current.setSearchQuery('stuck then more'));
@@ -157,7 +158,7 @@ it('reports the search the user waits on as timed out after silently dropping th
   vi.useFakeTimers();
   const stub = fetchStub();
   stub.on('GET', '/api/search', hang());
-  const { result } = renderHook(() => useGlobalSearch());
+  const { result } = renderHook(() => useGlobalSearch(), { wrapper: MemoryRouter });
   act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('slow'); });
   await tick();
   await tick(REQUEST_TIMEOUT_MS - 1000);
@@ -173,4 +174,122 @@ it('reports the search the user waits on as timed out after silently dropping th
   await tick(1);
   expect(result.current.searchStatus).toBe('error');
   expect(waitedOn.signal?.aborted).toBe(true);
+});
+
+// 键盘选择与选中后导航：会话挂在 MemoryRouter 里，path 是会话导航之后的地址。
+function navigableSession(hits: { id: string; title: string }[]) {
+  const stub = fetchStub();
+  stub.on('GET', '/api/search', {
+    hits: hits.map(({ id, title }) => ({ id, score: 0.5, fields: { id, title, type: id.startsWith('s_') ? 'series' : 'book' } })),
+    has_more: false, next_cursor: '',
+  });
+  const { result } = renderHook(() => ({ search: useGlobalSearch(), path: useLocation().pathname }), { wrapper: MemoryRouter });
+  return { result, stub };
+}
+// press 把一次按键交给会话，返回事件，用来断言它有没有阻止浏览器的默认动作。
+function press(search: GlobalSearchSession, key: string, init: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent('keydown', { key, cancelable: true, ...init });
+  act(() => search.handleSearchKeyDown(event));
+  return event;
+}
+// searchFor 输入关键词并等过 300ms 防抖；桩同步应答，所以等完时结果已经落地。
+async function searchFor(search: GlobalSearchSession, query: string) {
+  act(() => { search.setIsSearchModalOpen(true); search.setSearchQuery(query); });
+  await tick();
+}
+const highlighted = (search: GlobalSearchSession) => search.searchResults[search.selectedIndex]?.fields?.title;
+
+it('keeps the arrow-key highlight inside the result list', async () => {
+  vi.useFakeTimers();
+  const { result } = navigableSession([{ id: 's_1', title: 'First' }, { id: 's_2', title: 'Second' }]);
+  await searchFor(result.current.search, 'needle');
+  expect(highlighted(result.current.search)).toBe('First');
+  expect(press(result.current.search, 'ArrowUp').defaultPrevented).toBe(true);
+  expect(highlighted(result.current.search)).toBe('First');
+  press(result.current.search, 'ArrowDown');
+  expect(highlighted(result.current.search)).toBe('Second');
+  expect(press(result.current.search, 'ArrowDown').defaultPrevented).toBe(true);
+  expect(highlighted(result.current.search)).toBe('Second');
+  press(result.current.search, 'ArrowUp');
+  expect(highlighted(result.current.search)).toBe('First');
+});
+
+it('does nothing on Enter while there is no current hit to open', async () => {
+  vi.useFakeTimers();
+  const { result } = navigableSession([]);
+  act(() => { result.current.search.setIsSearchModalOpen(true); result.current.search.setSearchQuery('nothing'); });
+  expect(result.current.search.searchStatus).toBe('debouncing');
+  press(result.current.search, 'ArrowDown');
+  press(result.current.search, 'Enter');
+  expect(result.current.path).toBe('/');
+  await tick();
+  expect(result.current.search.searchStatus).toBe('success');
+  press(result.current.search, 'Enter');
+  expect(result.current.path).toBe('/');
+  expect(result.current.search.isSearchModalOpen).toBe(true);
+  expect(result.current.search.searchQuery).toBe('nothing');
+});
+
+it('opens a series hit on its series page and a book hit in the reader, then closes and clears the search', async () => {
+  vi.useFakeTimers();
+  const { result } = navigableSession([{ id: 's_3', title: 'A series' }, { id: 'b_4', title: 'A book' }]);
+  await searchFor(result.current.search, 'mixed');
+  press(result.current.search, 'Enter');
+  expect(result.current.path).toBe('/series/3');
+  expect(result.current.search.isSearchModalOpen).toBe(false);
+  expect(result.current.search.searchQuery).toBe('');
+
+  await searchFor(result.current.search, 'mixed');
+  press(result.current.search, 'ArrowDown');
+  press(result.current.search, 'Enter');
+  expect(result.current.path).toBe('/reader/4');
+  expect(result.current.search.isSearchModalOpen).toBe(false);
+  expect(result.current.search.searchQuery).toBe('');
+});
+
+it('opens a hit picked from the list, but not one the current results no longer hold', async () => {
+  vi.useFakeTimers();
+  const { result } = navigableSession([{ id: 'b_7', title: 'Picked' }]);
+  await searchFor(result.current.search, 'first');
+  const picked = result.current.search.searchResults[0];
+  act(() => result.current.search.setSearchQuery('second'));
+  act(() => result.current.search.selectResult(picked));
+  expect(result.current.path).toBe('/');
+  await tick();
+  act(() => result.current.search.selectResult(result.current.search.searchResults[0]));
+  expect(result.current.path).toBe('/reader/7');
+});
+
+it('closes on Escape, keeps the query, and starts the highlight over when reopened', async () => {
+  vi.useFakeTimers();
+  const { result, stub } = navigableSession([{ id: 's_1', title: 'First' }, { id: 's_2', title: 'Second' }]);
+  await searchFor(result.current.search, 'kept');
+  press(result.current.search, 'ArrowDown');
+  press(result.current.search, 'Escape');
+  expect(result.current.search.isSearchModalOpen).toBe(false);
+  expect(result.current.path).toBe('/');
+  act(() => result.current.search.setIsSearchModalOpen(true));
+  expect(result.current.search.searchQuery).toBe('kept');
+  expect(result.current.search.searchResults).toEqual([]);
+  await tick();
+  expect(stub.requests('GET', '/api/search')).toHaveLength(2);
+  expect(highlighted(result.current.search)).toBe('First');
+});
+
+it.each([
+  ['isComposing', { isComposing: true }],
+  ['keyCode 229', { keyCode: 229 }],
+])('leaves arrows, Enter and Escape to the input method while composing (%s)', async (_label, composing) => {
+  vi.useFakeTimers();
+  const { result } = navigableSession([{ id: 's_1', title: 'First' }, { id: 's_2', title: 'Second' }]);
+  await searchFor(result.current.search, 'needle');
+  press(result.current.search, 'ArrowDown');
+  for (const key of ['ArrowDown', 'ArrowUp', 'Enter', 'Escape']) {
+    expect(press(result.current.search, key, composing).defaultPrevented).toBe(false);
+  }
+  expect(highlighted(result.current.search)).toBe('Second');
+  expect(result.current.path).toBe('/');
+  expect(result.current.search.isSearchModalOpen).toBe(true);
+  press(result.current.search, 'Enter');
+  expect(result.current.path).toBe('/series/2');
 });

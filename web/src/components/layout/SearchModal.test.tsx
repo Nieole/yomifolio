@@ -1,30 +1,32 @@
 // @vitest-environment jsdom
-import type { ComponentProps } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as chinese } from '../../i18n/locales/zh-CN';
 import { messages as english } from '../../i18n/locales/en-US';
 import { SearchModal } from './SearchModal';
+import type { GlobalSearchSession } from './useGlobalSearch';
 
+// 这里只看弹窗把一份给定的会话状态渲染成什么；交互与导航经真实会话的组合测试，见 SearchModal.session.test。
 afterEach(cleanup);
 
-function setup(locale: 'zh-CN' | 'en-US', overrides: Partial<ComponentProps<typeof SearchModal>> = {}) {
+function setup(locale: 'zh-CN' | 'en-US', overrides: Partial<GlobalSearchSession> = {}) {
   const messages = locale === 'zh-CN' ? chinese : english;
-  const props: ComponentProps<typeof SearchModal> = {
-    open: true, searchQuery: 'ScienceFictionAndFantasyCompleteCollection',
+  const idle = () => {};
+  const session: GlobalSearchSession = {
+    isSearchModalOpen: true, searchQuery: 'ScienceFictionAndFantasyCompleteCollection',
     searchResults: [{ id: 's_7', fields: { id: 's_7', cover_path: '', series_name: '', type: 'series', title: 'Science fiction' }, score: 0.8 }],
-    selectedIndex: 0, searchTarget: 'all', searchStatus: 'success', onRetrySearch: vi.fn(),
-    onClose: vi.fn(), onSearchQueryChange: vi.fn(), onSearchKeyDown: vi.fn(),
-    onResetSearch: vi.fn(), onSearchTargetChange: vi.fn(), onSelectResult: vi.fn(), onHighlightIndex: vi.fn(),
+    selectedIndex: 0, searchTarget: 'all', searchStatus: 'success', hasMore: false, appendStatus: 'idle',
+    setIsSearchModalOpen: idle, setSearchQuery: idle, resetSearch: idle, setSearchTarget: idle, retrySearch: idle,
+    loadMore: idle, setSelectedIndex: idle, selectResult: idle, handleSearchKeyDown: idle,
     ...overrides,
   };
   render(
     <LocaleProvider initialLocale={locale} initialMessages={messages} fallbackMessages={chinese}>
-      <SearchModal {...props} />
+      <SearchModal session={session} />
     </LocaleProvider>,
   );
-  return { props, messages };
+  return { messages };
 }
 
 it.each(['zh-CN', 'en-US'] as const)('lets the search input shrink while keeping the icon and clear action fixed (%s)', (locale) => {
@@ -38,36 +40,14 @@ it.each(['zh-CN', 'en-US'] as const)('lets the search input shrink while keeping
   expect(within(row).getByRole('button').classList.contains('shrink-0')).toBe(true);
 });
 
-it.each(['zh-CN', 'en-US'] as const)('preserves typing, keyboard navigation, reset, scope and result callbacks (%s)', (locale) => {
-  const { props, messages } = setup(locale);
-  const input = screen.getByRole('textbox');
-  fireEvent.change(input, { target: { value: 'new query' } });
-  expect(props.onSearchQueryChange).toHaveBeenCalledWith('new query');
-  fireEvent.keyDown(input, { key: 'ArrowDown' });
-  expect(props.onSearchKeyDown).toHaveBeenCalledTimes(1);
-  fireEvent.click(within(input.parentElement!).getByRole('button'));
-  expect(props.onResetSearch).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: messages['searchModal.scope.series'] }));
-  expect(props.onSearchTargetChange).toHaveBeenCalledWith('series');
-  fireEvent.mouseEnter(screen.getByText('Science fiction'));
-  expect(props.onHighlightIndex).toHaveBeenCalledWith(0);
-  fireEvent.click(screen.getByText('Science fiction'));
-  expect(props.onSelectResult).toHaveBeenCalledWith(props.searchResults[0]);
-  expect(props.onClose).not.toHaveBeenCalled();
-  // Esc 由浏览器变成 dialog 上的 cancel；jsdom 不会，这里直接派发。
-  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
-  expect(props.onClose).toHaveBeenCalledTimes(1);
-});
-
 it.each(['zh-CN', 'en-US'] as const)('localizes waiting, error and retry states (%s)', (locale) => {
   const { messages } = setup(locale, { searchStatus: 'debouncing', searchResults: [] });
   expect(screen.getByRole('status').textContent).toBe(messages['searchModal.waiting']);
   expect(screen.queryByText(messages['searchModal.empty'])).toBeNull();
   cleanup();
-  const { props } = setup(locale, { searchStatus: 'error', searchResults: [] });
+  setup(locale, { searchStatus: 'error', searchResults: [] });
   expect(screen.getByRole('alert').textContent).toBe(messages['searchModal.error']);
-  fireEvent.click(screen.getByRole('button', { name: messages['searchModal.retry'] }));
-  expect(props.onRetrySearch).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: messages['searchModal.retry'] })).toBeTruthy();
 });
 
 it('omits clear for an empty query without removing search input', () => {
@@ -77,7 +57,7 @@ it('omits clear for an empty query without removing search input', () => {
 });
 
 it('does not mount a closed modal', () => {
-  setup('en-US', { open: false });
+  setup('en-US', { isSearchModalOpen: false });
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
