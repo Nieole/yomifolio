@@ -1,11 +1,12 @@
 import { useCallback, type CSSProperties, type MouseEvent, type RefObject } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import { getFilterStyle, getPagedImages, getScaleClasses } from './helpers';
+import { getFilterStyle, getScaleClasses, pagedSpread } from './helpers';
+import { pageIndexToNumber } from './readerPageNavigation';
 import { useReaderZoom } from './useReaderZoom';
-import type { ImageFilter, Page, ReadDirection, ScaleMode } from './types';
+import type { ImageFilter, ReadDirection, ScaleMode } from './types';
 
 interface PagedReaderProps {
-  pages: Page[];
+  pageCount: number;
   currentPageIndex: number;
   doublePage: boolean;
   readDirection: ReadDirection;
@@ -13,8 +14,8 @@ interface PagedReaderProps {
   imageFilter: ImageFilter;
   isDragging: boolean;
   containerRef: RefObject<HTMLDivElement | null>;
-  cachedPageImageUrls: Record<number, string>;
-  isPagedImageReady: (pageNum: number) => boolean;
+  // pageImage 是那一页已取回的页图；还没取回时画转圈。
+  pageImage: (index: number) => string | undefined;
   onPrev: () => void;
   onNext: () => void;
   onCenterTap?: () => void;
@@ -25,7 +26,7 @@ interface PagedReaderProps {
 }
 
 export function PagedReader({
-  pages,
+  pageCount,
   currentPageIndex,
   doublePage,
   readDirection,
@@ -33,8 +34,7 @@ export function PagedReader({
   imageFilter,
   isDragging,
   containerRef,
-  cachedPageImageUrls,
-  isPagedImageReady,
+  pageImage,
   onPrev,
   onNext,
   onCenterTap,
@@ -93,8 +93,9 @@ export function PagedReader({
           className={`flex flex-col sm:flex-row items-center justify-center h-full w-full gap-0 ${doublePage ? 'drop-shadow-[0_20px_50px_rgba(0,0,0,0.9)]' : ''}`}
           style={zoom.wrapperStyle}
         >
-          {getPagedImages(pages, currentPageIndex, doublePage, readDirection).map((page, index, spread) => {
+          {pagedSpread(pageCount, currentPageIndex, doublePage, readDirection).map((pageIndex, index, spread) => {
             const isSpread = doublePage && spread.length > 1;
+            const src = pageImage(pageIndex);
             const overlapStyle: CSSProperties = isSpread ? {
               marginLeft: index === 1 ? '-0.5px' : '0',
               marginRight: index === 0 ? '-0.5px' : '0',
@@ -103,16 +104,16 @@ export function PagedReader({
 
             return (
               <div
-                key={page.number}
+                key={pageIndex}
                 className={`relative flex items-center justify-center ${doublePage ? 'max-w-none w-[50vw] sm:w-auto' : 'w-full flex-1 shrink-0'} ${scaleMode === 'fit-screen' || scaleMode === 'fit-height' ? 'h-full' : ''}`}
                 style={overlapStyle}
               >
-                {isPagedImageReady(page.number) ? (
+                {src ? (
                   <img
-                    src={cachedPageImageUrls[page.number]}
+                    src={src}
                     className={getScaleClasses(scaleMode, doublePage, !doublePage ? 'drop-shadow-2xl' : 'max-w-none')}
                     style={getFilterStyle(imageFilter)}
-                    alt={`Page ${page.number}`}
+                    alt={`Page ${pageIndexToNumber(pageIndex)}`}
                     draggable={false}
                   />
                 ) : (

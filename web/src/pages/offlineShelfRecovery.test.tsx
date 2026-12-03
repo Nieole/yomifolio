@@ -15,28 +15,7 @@ import { messages as zhCN } from '../i18n/locales/zh-CN';
 import OfflineShelf from './OfflineShelf';
 import { cacheBookForOffline, queueOfflineProgress, getQueuedOfflineProgress, reconcileOfflineOwner } from '../features/offline/offlineReader';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
-
-class FakeCache {
-  entries = new Map<string, unknown>();
-
-  async put(request: Request, response: unknown) {
-    this.entries.set(request.url, response);
-  }
-
-  async keys() {
-    return Array.from(this.entries.keys()).map((url) => new Request(url));
-  }
-
-  async match(request: Request | string) {
-    const url = typeof request === 'string' ? request : request.url;
-    return this.entries.get(url);
-  }
-
-  async delete(request: Request | string) {
-    const url = typeof request === 'string' ? request : request.url;
-    return this.entries.delete(url);
-  }
-}
+import { stubCacheStorage, type FakeCache } from '../test/fakeCacheStorage';
 
 // fakeResponse 的 clone 指回自己，好让「落盘的就是响应本身」与「统计体积要 clone().blob()」
 // 两条路径都走得通。
@@ -54,28 +33,13 @@ let cache: FakeCache;
 
 beforeEach(() => {
   localStorage.clear();
-  cache = new FakeCache();
-  vi.stubGlobal('caches', {
-    open: async () => cache,
-    delete: async () => {
-      cache.entries.clear();
-      return true;
-    },
-    has: async () => true,
-    keys: async () => [],
-    match: async () => undefined,
-  });
-  Object.defineProperty(window.navigator, 'serviceWorker', {
-    configurable: true,
-    value: { register: async () => undefined },
-  });
+  cache = stubCacheStorage();
   vi.stubGlobal('fetch', async () => fakeResponse(1024) as unknown as Response);
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  Reflect.deleteProperty(window.navigator, 'serviceWorker');
   localStorage.clear();
 });
 
@@ -83,10 +47,9 @@ async function seedBook(bookId: string) {
   await cacheBookForOffline({
     bookId,
     title: `书 ${bookId}`,
-    pages: [1, 2],
+    pageImageUrls: [1, 2].map((page) => `/api/pages/${bookId}/${page}`),
     imageProfile: 'original',
-    imageUrlForPage: (page: number) => `/api/pages/${bookId}/${page}`,
-  } as never);
+  });
 }
 
 function renderShelf() {
