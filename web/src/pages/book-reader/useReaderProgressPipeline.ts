@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { ReaderBookCache } from './usePageImageCache';
+import type { ReaderBookCache } from './readerBookCaches';
 import type { ReaderBook } from './readerBook';
 import type { Page, ReadMode } from './types';
 import { reportedProgressPage } from './readerProgress';

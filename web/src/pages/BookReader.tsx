@@ -77,7 +77,8 @@ export default function BookReader() {
     // 重采样滤镜是缩放的插值核：不把显示尺寸下发给服务端，六个滤镜就都是空操作。
     // 档位化 + 防抖收在这个 hook 里，阅读器只拿结果。
     const readerTarget = useReaderTargetSize({ readMode, scaleMode, doublePage });
-    // 图片缓存 hook 负责把同一本书、同一套图像参数下的 Object URL 生命周期管住。
+    // 图片缓存 hook 负责把同一本书、同一套图像参数下的 Object URL 生命周期管住；缓存本身是阅读器级的，
+    // 切书时留给下一个实例，离开阅读器才清空（readerBookCaches）。
     // 阅读器只声明“当前窗口需要哪些页”，释放策略由 hook 统一处理，防止长时间阅读后浏览器内存持续增长。
     const {
         cachedPageImageUrls,
@@ -85,13 +86,13 @@ export default function BookReader() {
         getBookCache,
         getImageUrlForBook,
         getImageUrl,
-        clearAllPageImageCaches,
         cachedImageUrlsForBook,
         retainBookCaches,
         releasePageImagesOutsideWindow,
         ensurePageImageLoaded,
         isPagedImageReady,
     } = usePageImageCache({
+        bookId,
         imageFilter,
         w2xScale,
         w2xNoise,
@@ -101,7 +102,6 @@ export default function BookReader() {
         readerImageQuality,
         targetWidth: readerTarget.width,
         targetHeight: readerTarget.height,
-        currentBookIdRef,
     });
     // 书籍数据 hook 是后端阅读接口的入口：先拿页清单和书籍信息，再根据当前书籍身份更新系列跳转、下一卷和标题。
     // currentBookIdRef 用于丢弃过期请求结果，解决快速切书时旧请求覆盖新页面的问题。
@@ -283,13 +283,6 @@ export default function BookReader() {
     const immersive = useReaderImmersive({
         forcedVisible: showSettings || showHelp,
     });
-
-    // 取图参数变化时的作废由 usePageImageCache 在取缓存那一刻自己完成。页面这一层再挂一条清空
-    // effect 会与预热 effect 抢跑，清在后就把当前页刚发出的请求判成迟到，页面停在转圈上；
-    // 下面这一条只管卸载。
-    useEffect(() => {
-        return () => clearAllPageImageCaches();
-    }, [clearAllPageImageCaches]);
 
     // 同步 sliderValue 与全局状态（当通过按钮翻页时）
     useEffect(() => {

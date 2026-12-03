@@ -3,39 +3,17 @@
  * 而不是以「哪几个参数变了」为准——档位、画质这些只在某些滤镜下才进地址。
  */
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isResamplingFilter } from './readerImageSizing';
-import type { ReaderBook } from './readerBook';
+import {
+  fetchPageImage,
+  holdReaderBooks,
+  openReaderBook,
+  peekReaderBook,
+  releasePageImagesOutside,
+  retainReaderBooks,
+} from './readerBookCaches';
 import type { ImageFilter, Page, ReaderImageFormat } from './types';
-
-interface PageImageRequest {
-  promise: Promise<string>;
-  controller: AbortController;
-}
-
-export interface ReaderBookCache {
-  pages?: Page[];
-  bookInfo?: ReaderBook;
-  nextBookId?: number | null;
-  // imagesQuery 是这批 Object URL 当初的取图参数；与当前参数不符即整批作废。
-  imagesQuery: string;
-  // generation 每作废一次加一，用于丢弃跨过作废点的在途响应。按书各算各的：
-  // 共用一个计数器时，另一本书的作废会把这本刚发出的请求也判成迟到。
-  generation: number;
-  imageUrls: Map<string, string>;
-  imageRequests: Map<string, PageImageRequest>;
-  preloadedImageUrls: Set<string>;
-}
-
-function createReaderBookCache(imagesQuery: string): ReaderBookCache {
-  return {
-    imagesQuery,
-    generation: 0,
-    imageUrls: new Map(),
-    imageRequests: new Map(),
-    preloadedImageUrls: new Set(),
-  };
-}
 
 function isServerSideImageFilter(imageFilter: ImageFilter) {
   return !['none', 'nearest', 'average', 'bilinear'].includes(imageFilter);
@@ -93,6 +71,8 @@ function pageImageQuery({
 }
 
 interface UsePageImageCacheOptions {
+  // bookId 是这个阅读器实例打开的书：挂载时声明保留它与已知的下一本，只有它的页图进 cachedPageImageUrls。
+  bookId?: string;
   imageFilter: ImageFilter;
   w2xScale: number;
   w2xNoise: number;
@@ -103,10 +83,10 @@ interface UsePageImageCacheOptions {
   // 重采样滤镜要下发的目标尺寸档位，0 表示这条边不作约束。见 readerImageSizing。
   targetWidth: number;
   targetHeight: number;
-  currentBookIdRef: React.MutableRefObject<string | null>;
 }
 
 export function usePageImageCache({
+  bookId,
   imageFilter,
   w2xScale,
   w2xNoise,
@@ -116,10 +96,8 @@ export function usePageImageCache({
   readerImageQuality,
   targetWidth,
   targetHeight,
-  currentBookIdRef,
 }: UsePageImageCacheOptions) {
   const [cachedPageImageUrls, setCachedPageImageUrls] = useState<Record<number, string>>({});
-  const readerBookCacheRef = useRef<Map<string, ReaderBookCache>>(new Map());
 
   const imageQuery = useMemo(() => pageImageQuery({
     imageFilter,
@@ -133,53 +111,30 @@ export function usePageImageCache({
     targetHeight,
   }), [autoCrop, imageFilter, readerImageFormat, readerImageQuality, targetHeight, targetWidth, w2xFormat, w2xNoise, w2xScale]);
 
-  const clearImagesInCache = useCallback((cache: ReaderBookCache) => {
-    cache.generation += 1;
-    cache.imageRequests.forEach(({ controller }) => controller.abort());
-    cache.imageRequests.clear();
-    cache.preloadedImageUrls.clear();
-    cache.imageUrls.forEach((objectUrl) => {
-      URL.revokeObjectURL(objectUrl);
-    });
-    cache.imageUrls.clear();
-  }, []);
+  useEffect(() => (bookId ? holdReaderBooks(bookId) : undefined), [bookId]);
 
   // getBookCache 是取到一本书缓存的唯一入口，作废也就落在这里：调用方一拿到缓存，里面的条目
   // 必定属于当前参数。作废因此是「当前状态的函数」而不是一次事件，谁先谁后跑都收敛到同一结果——
   // 挂一条 effect 去清的写法会与预热 effect 抢跑，清在后就把刚发出的请求判成迟到，当前页永久转圈。
   // 撤销 Object URL 与清空 cachedPageImageUrls 必须同处一次提交，否则 DOM 上的 <img> 会指向已撤销的地址。
   const getBookCache = useCallback((targetBookId: string) => {
-    let cache = readerBookCacheRef.current.get(targetBookId);
-    if (!cache) {
-      cache = createReaderBookCache(imageQuery);
-      readerBookCacheRef.current.set(targetBookId, cache);
-      return cache;
-    }
-    if (cache.imagesQuery !== imageQuery) {
-      cache.imagesQuery = imageQuery;
-      clearImagesInCache(cache);
-      if (targetBookId === currentBookIdRef.current) {
-        setCachedPageImageUrls({});
-      }
+    const { cache, invalidated } = openReaderBook(targetBookId, imageQuery);
+    if (invalidated && targetBookId === bookId) {
+      setCachedPageImageUrls({});
     }
     return cache;
-  }, [clearImagesInCache, currentBookIdRef, imageQuery]);
+  }, [bookId, imageQuery]);
 
   const getImageUrlForBook = useCallback((targetBookId: string, pageNum: number) => {
     return `/api/pages/${targetBookId}/${pageNum}${imageQuery ? `?${imageQuery}` : ''}`;
   }, [imageQuery]);
 
-  const getImageUrl = useCallback((bookId: string | undefined, pageNum: number) => {
-    return getImageUrlForBook(bookId ?? '', pageNum);
+  const getImageUrl = useCallback((targetBookId: string | undefined, pageNum: number) => {
+    return getImageUrlForBook(targetBookId ?? '', pageNum);
   }, [getImageUrlForBook]);
 
-  const clearAllPageImageCaches = useCallback(() => {
-    readerBookCacheRef.current.forEach((cache) => clearImagesInCache(cache));
-    setCachedPageImageUrls({});
-  }, [clearImagesInCache]);
-
   const cachedImageUrlsForBook = useCallback((targetBookId: string, bookPages: Page[]) => {
-    const cache = readerBookCacheRef.current.get(targetBookId);
+    const cache = peekReaderBook(targetBookId);
     if (!cache) return {};
     const cachedUrls: Record<number, string> = {};
     bookPages.forEach((page) => {
@@ -191,18 +146,8 @@ export function usePageImageCache({
     return cachedUrls;
   }, [getImageUrlForBook]);
 
-  const retainBookCaches = useCallback((bookIds: Array<string | null | undefined>) => {
-    const keep = new Set(bookIds.filter((id): id is string => Boolean(id)));
-    readerBookCacheRef.current.forEach((cache, cacheBookId) => {
-      if (!keep.has(cacheBookId)) {
-        clearImagesInCache(cache);
-        readerBookCacheRef.current.delete(cacheBookId);
-      }
-    });
-  }, [clearImagesInCache]);
-
   const releasePageImagesOutsideWindow = useCallback((targetBookId: string, keepPageNumbers: number[]) => {
-    const cache = readerBookCacheRef.current.get(targetBookId);
+    const cache = peekReaderBook(targetBookId);
     if (!cache) return;
 
     const keepPages = new Set(keepPageNumbers);
@@ -210,26 +155,9 @@ export function usePageImageCache({
     keepPages.forEach((pageNumber) => {
       keepUrls.add(getImageUrlForBook(targetBookId, pageNumber));
     });
+    releasePageImagesOutside(cache, keepUrls);
 
-    cache.imageRequests.forEach(({ controller }, requestUrl) => {
-      if (!keepUrls.has(requestUrl)) {
-        controller.abort();
-        cache.imageRequests.delete(requestUrl);
-      }
-    });
-    cache.preloadedImageUrls.forEach((requestUrl) => {
-      if (!keepUrls.has(requestUrl)) {
-        cache.preloadedImageUrls.delete(requestUrl);
-      }
-    });
-    cache.imageUrls.forEach((objectUrl, requestUrl) => {
-      if (!keepUrls.has(requestUrl)) {
-        URL.revokeObjectURL(objectUrl);
-        cache.imageUrls.delete(requestUrl);
-      }
-    });
-
-    if (targetBookId === currentBookIdRef.current) {
+    if (targetBookId === bookId) {
       setCachedPageImageUrls((prev) => {
         let changed = false;
         const next: Record<number, string> = {};
@@ -244,57 +172,25 @@ export function usePageImageCache({
         return changed ? next : prev;
       });
     }
-  }, [currentBookIdRef, getImageUrlForBook]);
+  }, [bookId, getImageUrlForBook]);
 
+  // 页图可能由上一个阅读器实例预取：在途请求在缓存里共享，落地后由这里把它画到本实例上。
+  // 画之前再核一次缓存仍持有这个地址，迟到的落地不会把已撤销的 Object URL 放上 <img>。
   const ensurePageImageLoaded = useCallback((targetBookId: string, pageNum: number) => {
     const cache = getBookCache(targetBookId);
     const requestUrl = getImageUrlForBook(targetBookId, pageNum);
+    const show = (objectUrl: string) => {
+      if (targetBookId === bookId && cache.imageUrls.get(requestUrl) === objectUrl) {
+        setCachedPageImageUrls((prev) => prev[pageNum] === objectUrl ? prev : { ...prev, [pageNum]: objectUrl });
+      }
+      return objectUrl;
+    };
     const cachedObjectUrl = cache.imageUrls.get(requestUrl);
     if (cachedObjectUrl) {
-      if (targetBookId === currentBookIdRef.current) {
-        setCachedPageImageUrls((prev) => prev[pageNum] ? prev : { ...prev, [pageNum]: cachedObjectUrl });
-      }
-      return Promise.resolve(cachedObjectUrl);
+      return Promise.resolve(show(cachedObjectUrl));
     }
-
-    const inFlight = cache.imageRequests.get(requestUrl);
-    if (inFlight) {
-      return inFlight.promise;
-    }
-
-    const generation = cache.generation;
-    const controller = new AbortController();
-    const request = fetch(requestUrl, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Failed to load page ${pageNum}: ${response.status}`);
-        }
-        return response.blob();
-      })
-      .then((blob) => {
-        const objectUrl = URL.createObjectURL(blob);
-        if (generation !== cache.generation || readerBookCacheRef.current.get(targetBookId) !== cache) {
-          URL.revokeObjectURL(objectUrl);
-          throw new DOMException('Stale reader image request', 'AbortError');
-        }
-        cache.imageUrls.set(requestUrl, objectUrl);
-        if (targetBookId === currentBookIdRef.current) {
-          setCachedPageImageUrls((prev) => {
-            if (prev[pageNum] === objectUrl) {
-              return prev;
-            }
-            return { ...prev, [pageNum]: objectUrl };
-          });
-        }
-        return objectUrl;
-      })
-      .finally(() => {
-        cache.imageRequests.delete(requestUrl);
-      });
-
-    cache.imageRequests.set(requestUrl, { promise: request, controller });
-    return request;
-  }, [currentBookIdRef, getBookCache, getImageUrlForBook]);
+    return fetchPageImage(targetBookId, cache, requestUrl).then(show);
+  }, [bookId, getBookCache, getImageUrlForBook]);
 
   const isPagedImageReady = useCallback((pageNum: number) => {
     return Boolean(cachedPageImageUrls[pageNum]);
@@ -306,9 +202,8 @@ export function usePageImageCache({
     getBookCache,
     getImageUrlForBook,
     getImageUrl,
-    clearAllPageImageCaches,
     cachedImageUrlsForBook,
-    retainBookCaches,
+    retainBookCaches: retainReaderBooks,
     releasePageImagesOutsideWindow,
     ensurePageImageLoaded,
     isPagedImageReady,
