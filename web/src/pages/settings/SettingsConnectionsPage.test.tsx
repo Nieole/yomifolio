@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * 守连接页的读取生命周期：离开页面时中止还在途的连接读取，它迟到的失败不提示；
- * 协议开关撞上配置已在别处改过时，重读配置并请用户再操作一次。
+ * 守连接页的读取生命周期：离开页面时中止还在途的连接读取，它迟到的失败不提示；离开页面之后才提交的协议开关
+ * 也不再提示；协议开关撞上配置已在别处改过时，重读配置并请用户再操作一次。
  */
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -104,4 +104,30 @@ it('reloads the configuration and asks to try again when a protocol toggle hits 
     expect(retry.headers.get('If-Match')).toBe('"two"');
     expect(retry.body).toEqual(expect.objectContaining({ protocols: { opds: { enabled: false }, mihon: { enabled: false } } }));
   } finally { log.mockRestore(); }
+});
+
+it('does not report a protocol toggle that commits after the page is left', async () => {
+  const gate = Promise.withResolvers<Response>();
+  const stub = fetchStub()
+    .on('GET', '/api/system/config', jsonResponse({ config: CONFIG, validation: { valid: true, issues: [] }, capabilities: {} }, { headers: { ETag: '"one"' } }))
+    .on('GET', '/api/system/koreader', KOREADER)
+    .on('GET', '/api/system/koreader/accounts', [])
+    .on('GET', '/api/system/client-connections', { base_url: 'http://localhost', endpoints: [], status: { opds_enabled: true, mihon_enabled: false } })
+    .on('POST', '/api/system/config', () => gate.promise);
+  const page = (show: boolean) => (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider><SettingsProvider>{show ? <SettingsConnectionsPage /> : null}</SettingsProvider></ToastProvider>
+    </LocaleProvider>
+  );
+  const view = render(page(true));
+  fireEvent.click(await screen.findByRole('button', { name: 'OPDS' }));
+  await waitFor(() => expect(stub.requests('POST', '/api/system/config')).toHaveLength(1));
+
+  view.rerender(page(false));
+  await act(async () => gate.resolve(jsonResponse({ validation: { valid: true, issues: [] } }, { headers: { ETag: '"two"' } })));
+  // 保存提交之后编辑器重读一次配置；这次重读处理完，开关的后续也就跑完了。
+  await waitFor(() => expect(stub.requests('GET', '/api/system/config')).toHaveLength(2));
+  await act(async () => { await responseHandled(stub.requests('GET', '/api/system/config')[1]); });
+
+  expect(screen.queryByText(/OPDS/)).toBeNull();
 });

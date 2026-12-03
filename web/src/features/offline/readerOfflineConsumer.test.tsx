@@ -1,28 +1,25 @@
-/** @vitest-environment jsdom */
+/**
+ * @vitest-environment jsdom
+ *
+ * 守阅读器里的「缓存本书」：下载在读者离开这本书之后照样下完，回到这本书时看得见它已在本机；下载失败说出原因，
+ * 删除把它从本机拿掉。破了的表现是读者以为下好了、断网时却打不开，或删了的书还挂着「已缓存」。
+ * 只替掉浏览器存储与网络，离线代码整段真跑。
+ */
+
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getQueuedOfflineProgress, listOfflineBooks, reconcileOfflineOwner } from './offlineReader';
+import { stubCacheStorage, type FakeCache } from '../../test/fakeCacheStorage';
+import { listOfflineBooks, reconcileOfflineOwner } from './offlineReader';
 import { useReaderOffline } from './useReaderOffline';
 
-// Only browser storage and HTTP are substituted; the reader consumes the real feature.
-class BrowserCache {
-  entries = new Map<string, Response>();
-  async put(request: Request, response: Response) { this.entries.set(request.url, response); }
-  async keys() { return [...this.entries.keys()].map((url) => new Request(url)); }
-  async delete(request: Request | string) {
-    return this.entries.delete(typeof request === 'string' ? request : request.url);
-  }
-}
+let cache: FakeCache;
+// requested 按到达顺序记下离线下载发出的地址。
+let requested: string[];
 
 beforeEach(() => {
   localStorage.clear();
-  const cache = new BrowserCache();
-  vi.stubGlobal('caches', {
-    open: async () => cache,
-    delete: async () => { cache.entries.clear(); return true; },
-  });
-  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: {} });
-  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  cache = stubCacheStorage();
+  requested = [];
   reconcileOfflineOwner(1);
 });
 
@@ -30,98 +27,83 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  Reflect.deleteProperty(navigator, 'serviceWorker');
   localStorage.clear();
 });
 
-function reader() {
-  return renderHook(({ bookId }) => useReaderOffline({
-    bookId,
-    bookTitle: `Book ${bookId}`,
-    pages: [{ number: 1, width: 800, height: 1200 }],
-    imageFilter: 'none',
-    autoCrop: false,
-    readerImageFormat: 'original',
-    readerImageQuality: 80,
-    getImageUrlForBook: (id, page) => `/api/pages/${id}/${page}`,
-    t: (key) => key,
-  }), { initialProps: { bookId: '42' } });
+// stubDownloads 应答离线下载的每个请求；held 给了就先等它放行。
+function stubDownloads(reply: () => Response = () => new Response('page'), held?: Promise<void>) {
+  vi.stubGlobal('fetch', async (input: Request) => {
+    requested.push(new URL(input.url).pathname + new URL(input.url).search);
+    await held;
+    return reply();
+  });
 }
 
-it('finishes a download for the original book after navigation without assigning it to the next book', async () => {
+function reader(bookId = '42') {
+  return renderHook(() => useReaderOffline({
+    bookId,
+    bookTitle: `Book ${bookId}`,
+    pageCount: 2,
+    pageImageUrl: (index) => `/api/pages/${bookId}/${index + 1}?format=webp&q=80`,
+    imageFilter: 'none',
+    autoCrop: false,
+    readerImageFormat: 'webp',
+    readerImageQuality: 80,
+    t: (key) => key,
+  }));
+}
+
+it('下载按读者选的取图参数取每一页，下完显示已缓存', async () => {
   let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  vi.stubGlobal('fetch', async () => {
-    await held;
-    return new Response('page');
-  });
-  const { result, rerender } = reader();
+  stubDownloads(undefined, new Promise<void>((resolve) => { release = resolve; }));
+  const { result } = reader();
   await act(async () => { result.current.cacheBookOffline(); });
   expect(result.current.offlineCaching).toBe(true);
 
-  rerender({ bookId: '43' });
+  await act(async () => { release(); });
+
+  await waitFor(() => expect(result.current.offlineStatus).toMatchObject({ bookId: '42', title: 'Book 42', cachedPages: 2, pageCount: 2 }));
   expect(result.current.offlineCaching).toBe(false);
+  expect(requested.filter((url) => url.startsWith('/api/pages/42/'))).toEqual(['/api/pages/42/1?format=webp&q=80', '/api/pages/42/2?format=webp&q=80']);
+});
+
+it('离开这本书之后下载照样下完，再打开它时看得见已在本机', async () => {
+  let release!: () => void;
+  stubDownloads(undefined, new Promise<void>((resolve) => { release = resolve; }));
+  const left = reader();
+  await act(async () => { left.result.current.cacheBookOffline(); });
+  left.unmount();
+
   await act(async () => { release(); });
   await waitFor(async () => expect(await listOfflineBooks()).toEqual([
-    expect.objectContaining({ bookId: '42', title: 'Book 42', cachedPages: 1, pageCount: 1 }),
+    expect.objectContaining({ bookId: '42', cachedPages: 2, pageCount: 2 }),
   ]));
-  expect(result.current.offlineStatus).toBeNull();
 
-  rerender({ bookId: '42' });
-  await waitFor(() => expect(result.current.offlineStatus?.cachedPages).toBe(1));
+  const reopened = reader();
+  await waitFor(() => expect(reopened.result.current.offlineStatus?.cachedPages).toBe(2));
+  expect(reopened.result.current.offlineCaching).toBe(false);
+});
+
+it('下载失败时说出原因，并结束下载态', async () => {
+  stubDownloads(() => new Response('unavailable', { status: 503 }));
+  const { result } = reader();
+
+  await act(async () => { result.current.cacheBookOffline(); });
+
+  await waitFor(() => expect(result.current.offlineCacheError).toContain('503'));
   expect(result.current.offlineCaching).toBe(false);
 });
 
-it('queues progress read over plain HTTP with a compliant fact identity', async () => {
-  // Plain-HTTP LAN pages are not a secure context: browsers expose getRandomValues but no randomUUID.
-  const real = globalThis.crypto;
-  vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) });
-  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+it('删除把这本书从本机拿掉', async () => {
+  stubDownloads();
   const { result } = reader();
-  await act(async () => { result.current.queueProgress(9, '2026-10-01T08:30:00.000Z'); });
-  const bodies: unknown[] = [];
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
-    bodies.push(JSON.parse(String(init.body)));
-    return new Response(JSON.stringify({ results: [{ book_id: 42, status: 'updated' }] }));
-  });
-  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
-  await act(async () => { window.dispatchEvent(new Event('online')); });
-  await waitFor(() => expect(bodies).toEqual([{ items: [
-    { book_id: 42, page: 9, updated_at: '2026-10-01T08:30:00.000Z', fact_id: expect.stringMatching(/^[\x20-\x7e]{1,128}$/) },
-  ] }]));
-});
+  await act(async () => { result.current.cacheBookOffline(); });
+  await waitFor(() => expect(result.current.offlineStatus).not.toBeNull());
 
-it('reconnect uploads original facts for both books and an old acknowledgement cannot remove a new owner fact', async () => {
-  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-  const { result, rerender } = reader();
-  await act(async () => { result.current.queueProgress(9, '2026-10-01T08:30:00.000Z'); });
-  const firstFact = getQueuedOfflineProgress('42');
-  rerender({ bookId: '43' });
-  await act(async () => { result.current.queueProgress(2, '2026-10-01T09:00:00.000Z'); });
-  const secondFact = getQueuedOfflineProgress('43');
-  let acknowledge!: () => void;
-  const held = new Promise<void>((resolve) => { acknowledge = resolve; });
-  const bodies: unknown[] = [];
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
-    bodies.push(JSON.parse(String(init.body)));
-    await held;
-    return new Response(JSON.stringify({ results: [
-      { book_id: 42, status: 'updated' }, { book_id: 43, status: 'updated' },
-    ] }));
-  });
-  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
-  await act(async () => { window.dispatchEvent(new Event('online')); });
-  expect(bodies).toEqual([{ items: [
-    { book_id: 42, page: 9, updated_at: '2026-10-01T08:30:00.000Z', fact_id: firstFact?.factId },
-    { book_id: 43, page: 2, updated_at: '2026-10-01T09:00:00.000Z', fact_id: secondFact?.factId },
-  ] }]);
+  await act(async () => { result.current.deleteBookOffline(); });
 
-  // Authentication changes ownership before the previous network response arrives.
-  reconcileOfflineOwner(2);
-  await act(async () => { result.current.queueProgress(5, '2026-10-02T10:00:00.000Z'); });
-  const newOwnerFact = getQueuedOfflineProgress('43');
-  await act(async () => { acknowledge(); });
-  expect(getQueuedOfflineProgress('42')).toBeNull();
-  expect(getQueuedOfflineProgress('43')).toEqual(newOwnerFact);
-  expect(result.current.offlineQueuedPage).toBe(5);
+  await waitFor(() => expect(result.current.offlineDeleting).toBe(false));
+  expect(result.current.offlineStatus).toBeNull();
+  expect(await listOfflineBooks()).toEqual([]);
+  expect([...cache.entries.keys()].filter((url) => url.includes('/api/pages/42'))).toEqual([]);
 });

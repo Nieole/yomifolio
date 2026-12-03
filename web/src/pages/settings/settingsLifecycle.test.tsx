@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsProvider, useSettings } from '../../features/settings-editor';
-import { fetchStub, hang, jsonResponse, networkError, timeoutError, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, responseHandled, timeoutError, type FetchStub } from '../../test/fetchStub';
 import { SettingsConnectionsPage } from './SettingsConnectionsPage';
 import { SettingsKOReaderPage } from './SettingsKOReaderPage';
 import { useConnectionTest } from '../../features/settings-actions/ConnectionTestingProvider';
@@ -27,7 +27,7 @@ function Consumer() {
  const diagnostics = useKOReaderDiagnostics();
  const editor = useKOReaderEditing();
  if (loading || !config) return <span>Loading</span>;
- return <><output>Ready</output><output aria-label="Published KOReader path">{diagnostics.koreaderStatus?.base_path}</output><output aria-label="KOReader dirty">{String(hasSectionChanges('koreader'))}</output><output aria-label="KOReader conflict">{String(hasSectionConflict('koreader'))}</output><output aria-label="KOReader path errors">{editor.koreaderFieldErrors('koreader.base_path').join('|')}</output><button onClick={() => void discardSection('koreader')}>Reload KOReader</button><input aria-label="Provider" value={config.llm.provider} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, provider: event.target.value } })} /><button onClick={() => void connection.handleTestLLM()}>Test connection</button><output aria-label="Connection result">{connection.llmTestResult}</output><button onClick={() => void diagnostics.fetchKOReaderDevices()}>Load devices</button><output aria-label="Device count">{diagnostics.koreaderDevices?.summary.device_count}</output><input aria-label="KOReader path" value={editor.koreaderForm?.base_path || ''} onChange={(event) => editor.setKOReaderForm({ ...editor.koreaderForm!, base_path: event.target.value })} /><button onClick={() => void editor.saveKOReader()}>Save KOReader</button><button onClick={() => void diagnostics.handleToggleKOReaderAccount(koreaderAccount(1, { username: 'reader', enabled: false }))}>Toggle account</button></>;
+ return <><output>Ready</output><output aria-label="Account action">{String(diagnostics.accountActionId)}</output><output aria-label="Published KOReader path">{diagnostics.koreaderStatus?.base_path}</output><output aria-label="KOReader dirty">{String(hasSectionChanges('koreader'))}</output><output aria-label="KOReader conflict">{String(hasSectionConflict('koreader'))}</output><output aria-label="KOReader path errors">{editor.koreaderFieldErrors('koreader.base_path').join('|')}</output><button onClick={() => void discardSection('koreader')}>Reload KOReader</button><input aria-label="Provider" value={config.llm.provider} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, provider: event.target.value } })} /><button onClick={() => void connection.handleTestLLM()}>Test connection</button><output aria-label="Connection result">{connection.llmTestResult}</output><button onClick={() => void diagnostics.fetchKOReaderDevices()}>Load devices</button><output aria-label="Device count">{diagnostics.koreaderDevices?.summary.device_count}</output><input aria-label="KOReader path" value={editor.koreaderForm?.base_path || ''} onChange={(event) => editor.setKOReaderForm({ ...editor.koreaderForm!, base_path: event.target.value })} /><button onClick={() => void editor.saveKOReader()}>Save KOReader</button><button onClick={() => void diagnostics.handleToggleKOReaderAccount(koreaderAccount(1, { username: 'reader', enabled: false }))}>Toggle account</button></>;
 }
 let stub: FetchStub;
 const koreaderSaves = () => stub.requests('POST', '/api/system/koreader');
@@ -140,6 +140,27 @@ it('does not let account diagnostics replace a dirty KOReader form or its versio
   expect(koreaderSaves()[0].headers.get('If-Match')).toBe('"one"');
   await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(versionChanged, 'error'));
   expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/local-draft');
+ } finally { log.mockRestore(); }
+});
+
+it('reports a refresh failure once when a later account action takes over an earlier one still refreshing', async () => {
+ stub.on('POST', '/api/system/koreader/accounts/1/toggle', {});
+ render(<SettingsProvider><Consumer /></SettingsProvider>);
+ await waitFor(() => expect(screen.getByLabelText('Published KOReader path').textContent).toBe('/koreader'));
+ await responseHandled(stub.requests('GET', '/api/system/koreader/accounts')[0]);
+ // 第一次操作之后的重取一直不答，直到被第二次操作的重取取代；第二次的重取全部失败。
+ for (const path of ['/api/system/koreader', '/api/system/koreader/accounts', '/api/system/koreader/devices']) stub.on('GET', path, hang());
+ fireEvent.click(screen.getByText('Toggle account'));
+ await waitFor(() => expect(stub.requests('GET', '/api/system/koreader/devices')).toHaveLength(1));
+ for (const path of ['/api/system/koreader', '/api/system/koreader/accounts', '/api/system/koreader/devices']) stub.on('GET', path, networkError());
+ const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+ try {
+  fireEvent.click(screen.getByText('Toggle account'));
+  await waitFor(() => expect(stub.requests('GET', '/api/system/koreader/devices')).toHaveLength(2));
+  // 两次操作的重取都结束之后，账号操作的进行中标记才清掉。
+  await waitFor(() => expect(screen.getByLabelText('Account action').textContent).toBe('null'));
+  expect(mocks.toast.mock.calls.filter(([key]) => key === 'settings.toast.koreaderAccountToggled')).toHaveLength(2);
+  expect(mocks.toast.mock.calls.filter(([key]) => key === 'settings.toast.configRefreshFailed')).toHaveLength(1);
  } finally { log.mockRestore(); }
 });
 

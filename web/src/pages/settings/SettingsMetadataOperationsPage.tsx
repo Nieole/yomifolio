@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
 import type { AdjudicationResult, Operation, Page, State } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -36,9 +36,8 @@ export function SettingsMetadataOperationsPage() {
 
 function OperationHistory() {
   const { t } = useI18n();
-  // 首页与「更多」共用一条最新者胜；撤销与清理只 follow，卸载或会话结束之后迟到的结果不落地。写请求不接 follow 的 signal。
+  // 首页与「更多」共用一条最新者胜；撤销是同一实例上的写，卸载或会话结束之后迟到的结果不落地。清理挂在清理结果的实例上。
   const pages = useLatestRequest();
-  const writes = useLatestRequest();
   const [rows, setRows] = useState<Operation[]>([]);
   const [next, setNext] = useState<number>();
   const [loading, setLoading] = useState(true);
@@ -75,16 +74,9 @@ function OperationHistory() {
     if (!undo || busy) return;
     const { operation, key } = undo;
     setBusy(true); setError(''); setNotice('');
-    void writes.follow(async () => {
-      const res = await fetch(`/api/mcp/operations/${operation.id}/undo`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ request_key: key }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as Operation;
-    }, {
+    void pages.write((signal) => sendJSON<Operation>('POST', `/api/mcp/operations/${operation.id}/undo`, { body: { request_key: key }, signal }), {
+      // 撤销真的改回了系列才刷新它的读者，与服务端的推送同一判据。
+      invalidates: (data) => data.applied ? { libraryId: String(data.library_id), seriesId: String(data.series_id) } : null,
       onSuccess: (data) => {
         setNotice(t(`audit.${data.outcome}`));
         setRows((old) => [data, ...old.filter((row) => row.id !== data.id).map((row) => row.id === operation.id && data.outcome === 'changed' ? { ...row, undone_by: data.id } : row)]);
@@ -97,7 +89,7 @@ function OperationHistory() {
   function clean(row: Operation) {
     if (busy) return;
     setBusy(true); setError(''); setNotice('');
-    void writes.follow(() => cleanups.clean(row), {
+    void cleanups.clean(row, {
       onSuccess: (data) => {
         setNotice('');
         setRows((old) => old.map((item) => item.id === row.id ? { ...item, undo_unavailable: data.undo_unavailable, cleaned_by: data.id, old_cover_material: undefined, new_cover_material: undefined, fields: [] } : item));

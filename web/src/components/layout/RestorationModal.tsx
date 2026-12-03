@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
 import type { RelocationDetails, RelocationOperation, RelocationPlan, RelocationRestoration, RunLive, RunSnapshot } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -38,8 +38,8 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   const [pageError, setPageError] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
   const [retry, setRetry] = useState(0);
-  // lifetime 属于弹窗正在看的这个资料库与这次检查：换资料库或换检查由 run 取代，重检、放行与取消都 follow 它，
-  // 换了对象之后迟到的写结果因此不会落到新对象上。
+  // lifetime 读保护事实，重检、放行与取消也经它的 write 发出。弹窗按资料库与检查取 key（RelocationEntry），一次挂载
+  // 只看一个对象，所以挂载就是作用域：关掉之后迟到的结果落不到界面上。
   const lifetime = useLatestRequest();
   const completed = useRef(onCompleted);
   useEffect(() => { completed.current = onCompleted; }, [onCompleted]);
@@ -147,22 +147,12 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     });
   }, [detailID, detailStatus, history, kind, offset, retry, detailsRequest]);
 
-  // The writes below keep their own timeout instead of the follow signal: a sent write is not abandoned midway.
   const recheck = () => {
     resetConsent(); setSubmitting(true); setError(''); setStale(true); setOperation(null); setPlan(null); setHistory(false); setOffset(0); setRun(null); setCancelling(false);
-    void lifetime.follow(async (signal) => {
-      const res = await fetch(`${base}/checks`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({}),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const check = (await res.json()) as RelocationPlan;
+    void lifetime.write(async (signal) => {
+      const check = await sendJSON<RelocationPlan>('POST', `${base}/checks`, { body: {}, signal });
       if (check.library_id !== library.id || check.purpose !== 'restoration') return { check };
-      const factsRes = await fetch(base, { headers: localeHeaders(), signal });
-      await throwIfNotOk(factsRes);
-      return { check, current: (await factsRes.json()) as RelocationRestoration };
+      return { check, current: await sendJSON<RelocationRestoration>('GET', base, { signal }) };
     }, {
       onSuccess: ({ check, current }) => {
         if (!current) { setError('restoration.invalidCheck'); return; }
@@ -178,19 +168,13 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   const release = () => {
     if (!available || !plan || !consent || !settingsValid || submitting || (plan.anomaly_count > 0 && !lossRisk)) return;
     setSubmitting(true); setError('');
-    void lifetime.follow(async () => {
-      const res = await fetch(`${base}/release`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({
-          plan_id: plan.id, confirm_release: true, accept_loss_risk: plan.anomaly_count > 0 && lossRisk,
-          scan_mode: mode, scan_interval: interval, scan_formats: formats,
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as RelocationOperation;
-    }, {
+    void lifetime.write((signal) => sendJSON<RelocationOperation>('POST', `${base}/release`, {
+      body: {
+        plan_id: plan.id, confirm_release: true, accept_loss_risk: plan.anomaly_count > 0 && lossRisk,
+        scan_mode: mode, scan_interval: interval, scan_formats: formats,
+      },
+      signal,
+    }), {
       onSuccess: (data) => {
         resetConsent(); setOperation(data);
         if (data.status === 'completed') completed.current?.();
@@ -205,14 +189,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     if (!plan?.run_id || run?.can_cancel === false) return;
     const runID = plan.run_id;
     setCancelling(true);
-    void lifetime.follow(async () => {
-      const res = await fetch(`/api/system/runs/${runID}/cancel`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    void lifetime.write((signal) => sendJSON('POST', `/api/system/runs/${runID}/cancel`, { signal }), {
       onError: () => { setError('relocation.cancelError'); setCancelling(false); },
     });
   };

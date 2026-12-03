@@ -1,27 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import { useLatestRequest, VOID } from '../../hooks/useLatestRequest';
+import { sendJSON } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { ReadingBookmark } from '../../api/generated';
 
 interface UseReaderBookmarksOptions {
-  bookId?: string;
-  currentBookIdRef: {
-    current: string | null;
-  };
-  activePageCount: number;
+  /** bookId 是这个阅读器实例打开的书，挂载期间不变。 */
+  bookId: string;
+  pageCount: number;
+  /** currentPageNumber 是读者正看着的那一页的页号，书签记在它上面。 */
   currentPageNumber: number;
 }
 
-export function useReaderBookmarks({
-  bookId,
-  currentBookIdRef,
-  activePageCount,
-  currentPageNumber,
-}: UseReaderBookmarksOptions) {
-  // 书签列表只认当前这本书的最新一次读取。保存与删除只 follow，换书时一并作废：
-  // 即便又回到同一本书，离开前发出的写也不落进列表。写请求不接 follow 的 signal。
-  const read = useLatestRequest();
-  const writes = useLatestRequest();
+export function useReaderBookmarks({ bookId, pageCount, currentPageNumber }: UseReaderBookmarksOptions) {
+  // 书签列表与它的保存、删除共用一个作用域：离开这本书（卸载）之后迟到的答复一律不落进列表。
+  const request = useLatestRequest();
   const [bookmarks, setBookmarks] = useState<ReadingBookmark[]>([]);
   const [bookmarkNote, setBookmarkNote] = useState('');
   const [savingBookmark, setSavingBookmark] = useState(false);
@@ -31,58 +23,28 @@ export function useReaderBookmarks({
     [bookmarks, currentPageNumber],
   );
 
-  const loadBookmarks = useCallback(() => {
-    if (!bookId) {
-      read.invalidate();
-      return Promise.resolve(VOID);
-    }
-
-    return read.run(async (signal) => {
-      const res = await fetch(`/api/books/${bookId}/bookmarks`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as ReadingBookmark[];
-    }, {
+  useEffect(() => {
+    void request.run((signal) => sendJSON<ReadingBookmark[]>('GET', `/api/books/${bookId}/bookmarks`, { signal }), {
       onSuccess: setBookmarks,
       onError: (err) => {
         console.error('Failed to load reading bookmarks', err);
         setBookmarks([]);
       },
     });
-  }, [bookId, read]);
+  }, [bookId, request]);
 
   useEffect(() => {
-    writes.invalidate();
-    setBookmarks([]);
-    setBookmarkNote('');
-    setSavingBookmark(false);
-  }, [bookId, writes]);
-
-  useEffect(() => {
-    void loadBookmarks();
-  }, [loadBookmarks]);
-
-  useEffect(() => {
-     
     setBookmarkNote(currentBookmark?.note || '');
   }, [currentBookmark]);
 
-  // 离开这本书之后，它的保存与删除回调不发请求。
-  const isCurrentBook = useCallback((target: string | undefined): target is string => !!target && target === currentBookIdRef.current, [currentBookIdRef]);
-
   const saveBookmark = useCallback(() => {
-    if (!isCurrentBook(bookId) || activePageCount === 0) return;
+    if (pageCount === 0) return;
 
     setSavingBookmark(true);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/books/${bookId}/bookmarks`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ page: currentPageNumber, note: bookmarkNote }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as ReadingBookmark;
-    }, {
+    void request.write((signal) => sendJSON<ReadingBookmark>('POST', `/api/books/${bookId}/bookmarks`, {
+      body: { page: currentPageNumber, note: bookmarkNote },
+      signal,
+    }), {
       onSuccess: (saved) => {
         setBookmarks((prev) => {
           const next = prev.filter((item) => item.id !== saved.id && item.page !== saved.page);
@@ -94,29 +56,14 @@ export function useReaderBookmarks({
       onError: (err) => console.error('Failed to save reading bookmark', err),
       onSettled: () => setSavingBookmark(false),
     });
-  }, [activePageCount, bookId, bookmarkNote, isCurrentBook, currentPageNumber, writes]);
+  }, [bookId, bookmarkNote, currentPageNumber, pageCount, request]);
 
   const deleteBookmark = useCallback((bookmark: ReadingBookmark) => {
-    if (!isCurrentBook(bookId)) return;
-
-    void writes.follow(async () => {
-      const res = await fetch(`/api/books/${bookId}/bookmarks/${bookmark.id}`, {
-        method: 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    void request.write((signal) => sendJSON('DELETE', `/api/books/${bookId}/bookmarks/${bookmark.id}`, { signal }), {
       onSuccess: () => setBookmarks((prev) => prev.filter((item) => item.id !== bookmark.id)),
       onError: (err) => console.error('Failed to delete reading bookmark', err),
     });
-  }, [bookId, isCurrentBook, writes]);
-
-  const resetBookmarks = useCallback(() => {
-    setBookmarks([]);
-    setBookmarkNote('');
-    setSavingBookmark(false);
-  }, []);
+  }, [bookId, request]);
 
   return {
     bookmarks,
@@ -126,6 +73,5 @@ export function useReaderBookmarks({
     currentBookmark,
     saveBookmark,
     deleteBookmark,
-    resetBookmarks,
   };
 }

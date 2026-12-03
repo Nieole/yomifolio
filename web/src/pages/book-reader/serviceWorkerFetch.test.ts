@@ -10,51 +10,35 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeCache } from '../../test/fakeCacheStorage';
 
 const SW_SOURCE = readFileSync(fileURLToPath(new URL('../../../public/sw.js', import.meta.url)), 'utf8');
 
 const STATIC_CACHE = 'manga-manager-v3';
 const OFFLINE_CACHE = 'manga-manager-offline-books-v1';
 
-class FakeCache {
-  entries = new Map<string, unknown>();
-
+// SWCache 另有安装时预缓存静态资源用的 addAll，相对地址按 Service Worker 的源解析。
+class SWCache extends FakeCache {
   async addAll(urls: string[]) {
     for (const url of urls) this.entries.set(new URL(url, 'https://app.test').toString(), {});
-  }
-
-  async put(request: Request, response: unknown) {
-    this.entries.set(request.url, response);
-  }
-
-  // match 支持 ignoreSearch：这正是页图「换了画质仍能离线读」所依赖的那一条。
-  async match(request: Request | string, options?: { ignoreSearch?: boolean }) {
-    const url = typeof request === 'string' ? request : request.url;
-    if (this.entries.has(url)) return this.entries.get(url);
-    if (!options?.ignoreSearch) return undefined;
-    const path = new URL(url).pathname;
-    for (const [key, value] of this.entries) {
-      if (new URL(key).pathname === path) return value;
-    }
-    return undefined;
   }
 }
 
 interface SWHarness {
   listeners: Record<string, (event: unknown) => void>;
-  caches: Map<string, FakeCache>;
+  caches: Map<string, SWCache>;
   deletedCaches: string[];
   fetchMock: ReturnType<typeof vi.fn>;
 }
 
 function loadServiceWorker(): SWHarness {
   const listeners: Record<string, (event: unknown) => void> = {};
-  const cacheStore = new Map<string, FakeCache>();
+  const cacheStore = new Map<string, SWCache>();
   const deletedCaches: string[] = [];
 
   const fakeCaches = {
     open: async (name: string) => {
-      if (!cacheStore.has(name)) cacheStore.set(name, new FakeCache());
+      if (!cacheStore.has(name)) cacheStore.set(name, new SWCache());
       return cacheStore.get(name)!;
     },
     keys: async () => Array.from(cacheStore.keys()),
@@ -193,7 +177,7 @@ describe('Service Worker 的接管范围', () => {
   async function loadOffline() {
     return {
       open: async () => {
-        const cache = new FakeCache();
+        const cache = new SWCache();
         sw.caches.set(OFFLINE_CACHE, cache);
         return cache;
       },
@@ -205,9 +189,9 @@ describe('Service Worker 激活时的旧缓存清理', () => {
   it('清掉旧版本静态缓存，但绝不碰离线书缓存', async () => {
     // 这是全文件风险最高的一行：升 CACHE_NAME 时若把 OFFLINE_BOOK_CACHE 从白名单里
     // 漏掉，一次版本发布就会把所有用户已下载的书全部删光，而且无法恢复。
-    sw.caches.set('manga-manager-v2', new FakeCache());
-    sw.caches.set(STATIC_CACHE, new FakeCache());
-    sw.caches.set(OFFLINE_CACHE, new FakeCache());
+    sw.caches.set('manga-manager-v2', new SWCache());
+    sw.caches.set(STATIC_CACHE, new SWCache());
+    sw.caches.set(OFFLINE_CACHE, new SWCache());
 
     const event = new FakeFetchEvent(req('https://app.test/'));
     sw.listeners.activate(event);

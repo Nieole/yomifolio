@@ -2,16 +2,17 @@
  * @vitest-environment jsdom
  *
  * 守标签设置页的重命名在输入法组字期间把回车、Esc 交给输入法：不提交半截名字，也不退出编辑；
- * 离开页面时中止还在途的标签列表读取，它迟到的失败不提示。
+ * 改名、合并与删除提交后刷新目录的读者；离开页面时中止还在途的标签列表读取，它迟到的失败不提示。
  */
 
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { ToastProvider } from '../../components/ToastProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse, responseHandled, type FetchStub } from '../../test/fetchStub';
+import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 import { SettingsTagsPage } from './SettingsTagsPage';
 
 let stub: FetchStub;
@@ -22,7 +23,7 @@ beforeEach(() => {
   stub.on('GET', '/api/tags/all', [{ id: 1, name: '热血', series_count: 3 }, { id: 2, name: '燃', series_count: 1 }]);
   stub.on('PATCH', '/api/tags/1', {});
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 async function startRename() {
   render(
@@ -114,4 +115,31 @@ it('aborts the tag list read when the page is left and never reports its late fa
 
   expect(request.signal?.aborted).toBe(true);
   expect(screen.queryByText('迟到的失败')).toBeNull();
+});
+
+// CatalogReader 是同一会话里读目录的消费者，显示它读到的刷新水位。
+function CatalogReader() {
+  return <output aria-label="Catalog refresh">{useLibraryRefresh()}</output>;
+}
+
+it('refreshes catalog readers once a tag change commits, and not when it is refused', async () => {
+  vi.stubGlobal('EventSource', class { close() {} });
+  stub.on('PATCH', '/api/tags/1', jsonResponse({ error: '标签「燃」已存在，请改用合并' }, { status: 409 }));
+  stub.on('DELETE', '/api/tags/2', {});
+  render(
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider><ApplicationSessionProvider identity="1:admin" isAdmin><SettingsTagsPage /><CatalogReader /></ApplicationSessionProvider></ToastProvider>
+    </LocaleProvider>,
+  );
+  const [renameFirst] = await screen.findAllByTitle(zhCN['settingsTags.rename']);
+  fireEvent.click(renameFirst);
+  fireEvent.change(screen.getByDisplayValue('热血'), { target: { value: '燃' } });
+  fireEvent.keyDown(screen.getByDisplayValue('燃'), { key: 'Enter' });
+  await screen.findByText('标签「燃」已存在，请改用合并');
+  expect(screen.getByLabelText('Catalog refresh').textContent).toBe('0');
+
+  const deletes = screen.getAllByTitle(zhCN['settingsTags.delete']);
+  fireEvent.click(deletes[deletes.length - 1]);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: zhCN['settingsTags.delete'] }));
+  await waitFor(() => expect(screen.getByLabelText('Catalog refresh').textContent).toBe('1'));
 });

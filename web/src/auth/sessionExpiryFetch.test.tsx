@@ -73,6 +73,35 @@ it.each([
   expect(getCsrfToken()).toBe(token);
 });
 
+function ChangePasswordProbe() {
+  const { user, loading, changePassword } = useAuth();
+  const [request, setRequest] = useState('idle');
+  const send = () => {
+    changePassword('old', 'new-password').catch((error: Error) => setRequest(error.message));
+  };
+  return (
+    <div>
+      <span data-testid="user">{loading ? 'loading' : user ? user.username : 'anonymous'}</span>
+      <span data-testid="request">{request}</span>
+      <button type="button" onClick={send}>change</button>
+    </div>
+  );
+}
+
+it('a 401 to the provider\'s own password change signs the user out', async () => {
+  const stub = fetchStub();
+  answerStatusOnce(stub);
+  stub.on('POST', '/api/auth/change-password', UNAUTHORIZED);
+  render(<AuthProvider><ChangePasswordProbe /></AuthProvider>);
+  await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a'));
+
+  fireEvent.click(screen.getByText('change'));
+  await waitFor(() => expect(screen.getByTestId('request').textContent).toBe('unauthorized'));
+
+  expect(screen.getByTestId('user').textContent).toBe('anonymous');
+  expect(getCsrfToken()).toBe('');
+});
+
 it('stops listening once the provider unmounts', async () => {
   const stub = fetchStub();
   stub.on('GET', '/api/x', UNAUTHORIZED);
