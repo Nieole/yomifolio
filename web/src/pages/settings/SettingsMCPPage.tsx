@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import type { Account, Credential, IssuedCredential, LibraryView, Restrictions } from '../../api/generated';
 import { useAuth } from '../../auth/AuthProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -23,9 +23,8 @@ export function SettingsMCPPage() {
 function CredentialManager() {
   const { t } = useI18n();
   const { config } = useSettings();
-  const load = useLatestRequest();
-  // 发放、收窄与吊销只 follow，彼此不取代；卸载或会话结束后迟到的结果不再落地。写请求不接 follow 的 signal。
-  const writes = useLatestRequest();
+  // 凭据列表只认最新一次读取；发放、收窄与吊销是同一实例上的写，彼此不取代，卸载或会话结束后迟到的结果不再落地。
+  const request = useLatestRequest();
   const [docsOpen, setDocsOpen] = useState(false);
   const [rows, setRows] = useState<Credential[]>([]);
   const [users, setUsers] = useState<Choice[]>([]);
@@ -39,7 +38,7 @@ function CredentialManager() {
   const [form, setForm] = useState<Restrictions>({ user_id: 0, name: '', library_ids: [], capabilities: ['read'] });
 
   useEffect(() => {
-    void load.run((signal) => Promise.all([
+    void request.run((signal) => Promise.all([
       fetch('/api/mcp/credentials', { headers: localeHeaders(), signal })
         .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as Credential[]; }),
       fetch('/api/users', { headers: localeHeaders(), signal })
@@ -56,28 +55,15 @@ function CredentialManager() {
       onError: (err) => setError(getApiErrorMessage(err, t('mcp.failed'))),
       onSettled: () => setLoading(false),
     });
-  }, [load, t]);
+  }, [request, t]);
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
     setBusy(true); setError(''); setSecret('');
-    const init = (method: string): RequestInit => ({
-      method,
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify(form),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    void writes.follow(async () => {
-      if (editing) {
-        const res = await fetch(`/api/mcp/credentials/${editing.id}`, init('PATCH'));
-        await throwIfNotOk(res);
-        return { narrowed: (await res.json()) as Credential };
-      }
-      const res = await fetch('/api/mcp/credentials', init('POST'));
-      await throwIfNotOk(res);
-      return { issued: (await res.json()) as IssuedCredential };
-    }, {
+    void request.write(async (signal): Promise<{ narrowed?: Credential; issued?: IssuedCredential }> => editing
+      ? { narrowed: await sendJSON<Credential>('PATCH', `/api/mcp/credentials/${editing.id}`, { body: form, signal }) }
+      : { issued: await sendJSON<IssuedCredential>('POST', '/api/mcp/credentials', { body: form, signal }) }, {
       onSuccess: ({ narrowed, issued }) => {
         if (narrowed) {
           setRows((current) => current.map((row) => row.id === narrowed.id ? narrowed : row));
@@ -97,14 +83,7 @@ function CredentialManager() {
     if (!revoke || busy) return;
     const revoked = revoke;
     setBusy(true); setError('');
-    void writes.follow(async () => {
-      const res = await fetch(`/api/mcp/credentials/${revoked.id}`, {
-        method: 'DELETE',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }, {
+    void request.write((signal) => sendJSON('DELETE', `/api/mcp/credentials/${revoked.id}`, { signal }), {
       onSuccess: () => {
         setRows((current) => current.map((row) => row.id === revoked.id ? { ...row, revoked: true } : row));
         setRevoke(null); setSecret('');

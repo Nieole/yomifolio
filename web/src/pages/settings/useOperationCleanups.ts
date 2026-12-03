@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import type { CleanupResult, Operation } from '../../api/generated';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useLatestRequest, type WriteHandlers } from '../../hooks/useLatestRequest';
 import { randomId } from '../../utils/randomId';
 
 // The durable cleaned_by link, not a browser cache, is the recovery boundary.
@@ -27,23 +27,21 @@ export function useOperationCleanups(rows: Operation[], failedMessage: string) {
       });
     }
   }, [rows, failedMessage, refresh, lookups]);
-  const clean = useCallback(async (row: Operation) => {
+  // clean 清理一条操作的回滚材料：它是查找结果实例上的写，收下的结果与调用方的 handler 都只在仍有效时落地。
+  const clean = useCallback((row: Operation, handlers: WriteHandlers<CleanupResult>) => lookups.write(async (signal) => {
     const result = row.cleaned_by ? results[row.cleaned_by] : undefined;
     // An isolated operation must NEVER allocate a new identity, even if lookup failed.
     const key = row.cleaned_by ? result?.retry_request_key : keys.current.get(row.id) ?? randomId();
     if (!key || (row.cleaned_by && (result?.outcome !== 'pending' || result.operation_id !== row.id))) throw new Error(failedMessage);
     keys.current.set(row.id, key);
-    const res = await fetch(`/api/mcp/operations/${row.id}/cleanup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ request_key: key }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    await throwIfNotOk(res);
-    const data = (await res.json()) as CleanupResult;
-    known.current.add(data.id);
-    setResults((old) => ({ ...old, [data.id]: data }));
-    return data;
-  }, [results, failedMessage]);
+    return sendJSON<CleanupResult>('POST', `/api/mcp/operations/${row.id}/cleanup`, { body: { request_key: key }, signal });
+  }, {
+    ...handlers,
+    onSuccess: (data) => {
+      known.current.add(data.id);
+      setResults((old) => ({ ...old, [data.id]: data }));
+      handlers.onSuccess?.(data);
+    },
+  }), [lookups, results, failedMessage]);
   return { results, error, clean, reload: () => { known.current.clear(); setError(''); setRefresh((old) => old + 1); } };
 }
