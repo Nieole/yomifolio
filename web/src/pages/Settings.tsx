@@ -1,10 +1,10 @@
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Outlet, UNSAFE_NavigationContext, useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
+import { Outlet, useBlocker, useLocation, useNavigate, type BlockerFunction } from 'react-router-dom';
 import { AlertTriangle, FolderOpen, HardDrive, LayoutDashboard, Link2, Palette, Settings as SettingsIcon, Sparkles, TabletSmartphone, Tags, Users, Wrench } from 'lucide-react';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useAuth } from '../auth/AuthProvider';
-import { isDraftSection, SettingsProvider, useSettings, type SettingsSectionKey } from '../features/settings-editor';
+import { DRAFT_SECTIONS, isDraftSection, SettingsProvider, useSettings, type SettingsSectionKey } from '../features/settings-editor';
 import { SettingsPublicationNotice } from './settings/SettingsPublicationNotice';
 
 function getSectionKey(pathname: string): SettingsSectionKey {
@@ -22,46 +22,34 @@ function getSectionKey(pathname: string): SettingsSectionKey {
   return 'overview';
 }
 
+function isSettingsPath(pathname: string) {
+  return pathname === '/settings' || pathname.startsWith('/settings/');
+}
+
 function SettingsLayoutInner() {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const { loading, config, validation, hasSectionChanges, hasSectionConflict, discardSection } = useSettings();
   const { isAdmin } = useAuth();
-  const navigationContext = useContext(UNSAFE_NavigationContext);
-  const navigator = navigationContext.navigator as { block?: (cb: (tx: { retry: () => void }) => void) => () => void };
-  const [pendingTransition, setPendingTransition] = useState<null | { retry: () => void }>(null);
 
   const currentSection = getSectionKey(location.pathname);
   const draftSection = isDraftSection(currentSection) ? currentSection : null;
-  const currentHasUnsaved = hasSectionChanges(currentSection);
-
-  useEffect(() => {
-    if (!currentHasUnsaved || typeof navigator.block !== 'function') {
-      return;
-    }
-
-    const unblock = navigator.block((tx) => {
-      setPendingTransition({
-        retry: () => {
-          unblock();
-          tx.retry();
-        },
-      });
-    });
-
-    return unblock;
-  }, [currentHasUnsaved, navigator]);
+  // 草稿属于整个设置页的编辑会话，切换分区时留着，离开设置页才随会话丢弃：任一分区有草稿，站内导航、
+  // 浏览器后退与关闭或刷新标签页都先确认；分区之间切换不拦。
+  const hasUnsavedDrafts = DRAFT_SECTIONS.some((section) => hasSectionChanges(section));
+  const leavesSettings = useCallback<BlockerFunction>(({ nextLocation }) => hasUnsavedDrafts && !isSettingsPath(nextLocation.pathname), [hasUnsavedDrafts]);
+  const blocker = useBlocker(leavesSettings);
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!currentHasUnsaved) return;
+      if (!hasUnsavedDrafts) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [currentHasUnsaved]);
+  }, [hasUnsavedDrafts]);
 
   const navigateSettingsSection = (path: string) => {
     if (path === location.pathname) return;
@@ -180,12 +168,9 @@ function SettingsLayoutInner() {
       </div>
 
       <ConfirmDialog
-        open={pendingTransition !== null}
-        onClose={() => setPendingTransition(null)}
-        onConfirm={() => {
-          pendingTransition?.retry();
-          setPendingTransition(null);
-        }}
+        open={blocker.state === 'blocked'}
+        onClose={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
         title={t('settings.leaveTitle')}
         description={t('settings.leaveDescription')}
         confirmLabel={t('settings.leaveConfirm')}
