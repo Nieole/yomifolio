@@ -90,7 +90,11 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 		Organization: api.OrganizationDependencies{
 			Relations: app.Relations, Proposals: app.Proposals, ProposalQueue: app.Proposals,
 			Collections: organize.NewCollections(store), Shelves: organize.NewSmartCollections(store), ReadingLists: organize.NewReadingLists(store),
-			Grouping: organize.NewAIGrouping(store, func() { effects.Publish(groupingApplied) }), GroupingQueries: store, Series: store, StaticCollections: store,
+			Grouping: organize.NewAIGrouping(store, func(decided organize.AIGroupingDecided) {
+				if refresh, ok := groupingRefresh(decided); ok {
+					effects.Publish(refresh)
+				}
+			}), GroupingQueries: store, Series: store, StaticCollections: store,
 			Metadata: seriesediting.New(seriesediting.NewSQLStore(store)), Selection: seriesediting.NewSelection(seriesediting.NewSQLStore(store), func() { effects.InvalidateStats("bulk_edit") }),
 			UnmatchedCount: store.CountUnmatchedKOReaderProgress, KOReaderEnabled: func() bool { return cfg.Snapshot().KOReader.Enabled }, Publish: effects.Publish,
 		},
@@ -105,9 +109,21 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 	return &Process{Application: app, HTTP: host}, nil
 }
 
-// groupingApplied is the refresh an applied AI grouping announces. Applying knows only the review
-// and its collections, so it names the pages listing those rather than a library.
-var groupingApplied = application.Refresh{Areas: []application.RefreshArea{application.RefreshCollections, application.RefreshReviews}}
+// groupingRefresh is the refresh an AI grouping decision announces, if any. An application names
+// the collection pages, and the review pages when it applied the whole review or the review left
+// the queue. A rejection creates no collection: it names the review pages of the review's library,
+// and only once the review left the queue. Deciding one candidate of a review that stays pending
+// leaves the review pages alone, and with them the reader's place in the queue.
+func groupingRefresh(decided organize.AIGroupingDecided) (application.Refresh, bool) {
+	if !decided.Applied {
+		return application.Refresh{LibraryID: decided.LibraryID, Areas: []application.RefreshArea{application.RefreshReviews}}, decided.Settled
+	}
+	areas := []application.RefreshArea{application.RefreshCollections}
+	if decided.Whole || decided.Settled {
+		areas = append(areas, application.RefreshReviews)
+	}
+	return application.Refresh{Areas: areas}, true
+}
 
 // recheckAddedBooks hands the books a scan added to the identification check. The check only
 // reads local state; its failure is logged and never reaches the scan.

@@ -1,6 +1,7 @@
 // These tests guard the refresh scopes the assembled process announces on /api/events for the use
 // cases whose publication bootstrap wires: an open series page refreshes when that series' metadata
-// changes, and AI grouping refreshes the review and collection pages without touching the others.
+// changes, and AI grouping refreshes the collection pages it created, and the review pages only when
+// the review queue changed, without touching the others.
 
 package bootstrap_test
 
@@ -19,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/api"
 	"yomifolio/internal/bootstrap"
+	"yomifolio/internal/config"
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
 )
@@ -127,6 +129,24 @@ func (s *refreshStream) expect(want map[string]any) {
 	}
 }
 
+// quiet requires that nothing was announced since the last refresh read. Frames arrive in the order
+// they were published, so a fresh probe arriving next proves no other refresh came before it.
+func (s *refreshStream) quiet() {
+	s.t.Helper()
+	s.saveProbe()
+	select {
+	case frame, open := <-s.frames:
+		if !open {
+			s.t.Fatal("event stream closed")
+		}
+		if !s.isProbe(frame) {
+			s.t.Fatalf("unexpected refresh %s", frame)
+		}
+	case <-time.After(30 * time.Second):
+		s.t.Fatal("the probe never arrived")
+	}
+}
+
 // TestOwnerIdentificationAndItsUndoRefreshTheIdentifiedSeries: the owner's pick refreshes the series and
 // the review queues; undoing the supplement it brought changes the series alone.
 func TestOwnerIdentificationAndItsUndoRefreshTheIdentifiedSeries(t *testing.T) {
@@ -192,4 +212,134 @@ func TestAIGroupingRefreshesTheReviewsThenTheCollections(t *testing.T) {
 		t.Fatalf("apply %d %s", rec.Code, rec.Body)
 	}
 	stream.expect(map[string]any{"areas": []any{"collections", "reviews"}})
+}
+
+// groupingCandidate is one candidate collection a queued AI grouping review proposes.
+type groupingCandidate struct {
+	name   string
+	series []int64
+}
+
+// queueGrouping queues a pending AI grouping review of library proposing candidates, and answers the
+// review and its candidates in order.
+func queueGrouping(t *testing.T, store database.Store, library int64, candidates ...groupingCandidate) (int64, []int64) {
+	t.Helper()
+	ctx := context.Background()
+	review, err := store.CreateAIGroupingReview(ctx, database.CreateAIGroupingReviewParams{LibraryID: library, Provider: "controlled", Status: "pending", CollectionCount: int64(len(candidates))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]int64, 0, len(candidates))
+	for _, candidate := range candidates {
+		members, _ := json.Marshal(candidate.series)
+		row, err := store.CreateAIGroupingReviewCollection(ctx, database.CreateAIGroupingReviewCollectionParams{ReviewID: review.ID, Name: candidate.name, SeriesIds: string(members), SeriesCount: int64(len(candidate.series)), Status: "pending"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, row.ID)
+	}
+	return review.ID, ids
+}
+
+// openGroupingStream opens the assembled process over store for its administrator and subscribes
+// them to its refreshes.
+func openGroupingStream(t *testing.T, store database.Store, cfg *config.Manager) (*identificationWeb, *refreshStream) {
+	t.Helper()
+	probe := newPrefetchLibrary(t, store, "Probe").lib
+	web := openIdentificationWeb(t, store, cfg)
+	t.Cleanup(web.process.Close)
+	web.setupAdmin()
+	return web, openRefreshStream(t, web, probe)
+}
+
+// TestApplyingOneCandidateRefreshesTheReviewsOnlyWhenItSettlesTheReview: applying one candidate
+// refreshes the collection pages; the review pages only when it leaves no candidate pending and the
+// review drops out of the queue, so working through a review keeps its reader's place in the queue.
+func TestApplyingOneCandidateRefreshesTheReviewsOnlyWhenItSettlesTheReview(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		candidates []string
+		want       []any
+	}{
+		{name: "another candidate stays pending", candidates: []string{"Applied shelf", "Pending shelf"}, want: []any{"collections"}},
+		{name: "the last candidate settles the review", candidates: []string{"Applied shelf"}, want: []any{"collections", "reviews"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, cfg := fixture(t)
+			library := newPrefetchLibrary(t, store, "Grouped")
+			series := []int64{library.series("One", ""), library.series("Two", "")}
+			candidates := make([]groupingCandidate, 0, len(tc.candidates))
+			for _, name := range tc.candidates {
+				candidates = append(candidates, groupingCandidate{name: name, series: series})
+			}
+			review, ids := queueGrouping(t, store, library.lib.ID, candidates...)
+			web, stream := openGroupingStream(t, store, cfg)
+
+			if rec := web.raw("POST", fmt.Sprintf("/api/ai-grouping/reviews/%d/collections/%d/apply", review, ids[0]), ""); rec.Code != http.StatusOK {
+				t.Fatalf("apply %d %s", rec.Code, rec.Body)
+			}
+			stream.expect(map[string]any{"areas": tc.want})
+			stream.quiet()
+		})
+	}
+}
+
+// TestApplyingTheWholeReviewRefreshesTheReviewsThoughACandidateStaysPending: a candidate whose series
+// are gone is skipped and stays pending, and applying the whole review still refreshes the review pages.
+func TestApplyingTheWholeReviewRefreshesTheReviewsThoughACandidateStaysPending(t *testing.T) {
+	store, cfg := fixture(t)
+	library := newPrefetchLibrary(t, store, "Grouped")
+	alive, gone := library.series("Alive", ""), library.series("Gone", "")
+	review, _ := queueGrouping(t, store, library.lib.ID, groupingCandidate{name: "Alive shelf", series: []int64{alive}}, groupingCandidate{name: "Gone shelf", series: []int64{gone}})
+	if _, err := store.DB().Exec(`DELETE FROM series WHERE id = ?`, gone); err != nil {
+		t.Fatal(err)
+	}
+	web, stream := openGroupingStream(t, store, cfg)
+
+	rec := web.raw("POST", fmt.Sprintf("/api/ai-grouping/reviews/%d/apply", review), "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"skipped":1`) {
+		t.Fatalf("apply %d %s", rec.Code, rec.Body)
+	}
+	stream.expect(map[string]any{"areas": []any{"collections", "reviews"}})
+	stream.quiet()
+}
+
+// TestRejectingRefreshesTheReviewsOnlyWhenItSettlesTheReview: a rejection creates no collection, so it
+// announces nothing while the review stays pending; once no candidate is left pending the review
+// drops out of the queue, and the review pages of its library refresh.
+func TestRejectingRefreshesTheReviewsOnlyWhenItSettlesTheReview(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		candidates []string
+		whole      bool
+		settles    bool
+	}{
+		{name: "another candidate stays pending", candidates: []string{"Rejected shelf", "Pending shelf"}},
+		{name: "the last candidate settles the review", candidates: []string{"Rejected shelf"}, settles: true},
+		{name: "rejecting the whole review settles it", candidates: []string{"Rejected shelf", "Pending shelf"}, whole: true, settles: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, cfg := fixture(t)
+			library := newPrefetchLibrary(t, store, "Grouped")
+			series := []int64{library.series("One", ""), library.series("Two", "")}
+			candidates := make([]groupingCandidate, 0, len(tc.candidates))
+			for _, name := range tc.candidates {
+				candidates = append(candidates, groupingCandidate{name: name, series: series})
+			}
+			review, ids := queueGrouping(t, store, library.lib.ID, candidates...)
+			web, stream := openGroupingStream(t, store, cfg)
+
+			path := fmt.Sprintf("/api/ai-grouping/reviews/%d/collections/%d/reject", review, ids[0])
+			if tc.whole {
+				path = fmt.Sprintf("/api/ai-grouping/reviews/%d/reject", review)
+			}
+			if rec := web.raw("POST", path, ""); rec.Code != http.StatusOK {
+				t.Fatalf("reject %d %s", rec.Code, rec.Body)
+			}
+			if tc.settles {
+				stream.expect(map[string]any{"library_id": float64(library.lib.ID), "areas": []any{"reviews"}})
+			}
+			stream.quiet()
+		})
+	}
 }
