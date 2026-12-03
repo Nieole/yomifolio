@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
-import { SERIES_AND_READING_LIST_AREAS } from '../../../session/refreshScopes';
 import type { MetadataReviewApplication } from '../../../api/generated';
 import { useLatestRequest, type LatestRequest } from '../../../hooks/useLatestRequest';
 
@@ -46,7 +45,7 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
           if (lifetime.isCurrent()) showToast(t('series.toast.metadataReviewApplied'), 'success');
         } finally {
           // A known commit outlives this view; publish only after our refresh settles.
-          if (applied) invalidateLibrary({ areas: [...SERIES_AND_READING_LIST_AREAS, 'reviews'] });
+          if (applied) invalidateLibrary({ areas: ['catalog', 'reviews'] });
         }
       } catch (err) {
         if (!lifetime.isCurrent()) return;

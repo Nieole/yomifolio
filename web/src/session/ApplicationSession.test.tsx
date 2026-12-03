@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ApplicationSessionProvider, refreshScopeKey, useLibraryRefresh, useSessionRunPush, useSessionRecovery, useLibraryInvalidation } from './ApplicationSessionProvider';
+import { ApplicationSessionProvider, useLibraryRefresh, useSessionRunPush, useSessionRecovery, useLibraryInvalidation } from './ApplicationSessionProvider';
 
 class Source {
   static CLOSED = 2;
@@ -90,43 +90,28 @@ it('notifies recovery when a closed connection is replaced', () => {
   } finally { vi.useRealTimers(); }
 });
 
-it('invalidates the affected library without resetting unrelated view input', () => {
-  vi.stubGlobal('EventSource', Source);
-  function View({ id }: { id: string }) {
-    const version = useLibraryRefresh({ libraryId: id });
-    const invalidate = useLibraryInvalidation();
-    return <><output data-testid={id}>{version}</output><input aria-label={id} /><button onClick={() => invalidate({ libraryId: '1' })}>change{id}</button></>;
-  }
-  render(<ApplicationSessionProvider identity="1:regular" isAdmin={false}><View id="1" /><View id="2" /></ApplicationSessionProvider>);
-  fireEvent.change(screen.getByLabelText('1'), { target: { value: 'draft' } });
-  fireEvent.click(screen.getByText('change1'));
-  expect(screen.getByTestId('1').textContent).toBe('1');
-  expect(screen.getByTestId('2').textContent).toBe('0');
-  expect((screen.getByLabelText('1') as HTMLInputElement).value).toBe('draft');
-});
-
 function Watermarks() {
   const scopes = { library1: useLibraryRefresh({ libraryId: '1' }), library2: useLibraryRefresh({ libraryId: '2' }), series5: useLibraryRefresh({ seriesId: '5' }), series6: useLibraryRefresh({ seriesId: '6' }), reviews: useLibraryRefresh({ area: 'reviews' }) };
-  return <output data-testid="watermarks">{JSON.stringify(scopes)}</output>;
+  const invalidate = useLibraryInvalidation();
+  return <><output data-testid="watermarks">{JSON.stringify(scopes)}</output><button onClick={() => invalidate({ areas: ['reviews'] })}>reviews changed</button></>;
 }
 const watermarks = () => JSON.parse(screen.getByTestId('watermarks').textContent ?? '{}') as Record<string, number>;
+/** moved 记下 action 前后哪些作用域的水位动了。 */
+function moved(action: () => void) {
+  const before = watermarks();
+  action();
+  const after = watermarks();
+  return Object.fromEntries(Object.keys(after).map(name => [name, after[name] !== before[name]]));
+}
 
-it('advances only the watermarks a scoped refresh names', () => {
+// 命中规则本身由 refreshHits.test 的矩阵守；这里只守会话把推送帧与本地失效都接到这条规则上。
+it('advances the subscriptions a pushed frame or a local invalidation hits, and only those', () => {
   vi.stubGlobal('EventSource', Source);
   render(<ApplicationSessionProvider identity="1:regular" isAdmin={false}><Watermarks /></ApplicationSessionProvider>);
-  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{"areas":["catalog","stats"],"library_id":1}' }));
-  expect(watermarks()).toEqual({ library1: 1, library2: 0, series5: 0, series6: 0, reviews: 0 });
-  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{"library_id":1,"series_id":5}' }));
-  expect(watermarks()).toEqual({ library1: 2, library2: 0, series5: 1, series6: 0, reviews: 0 });
-  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{"areas":["reviews"]}' }));
-  expect(watermarks()).toEqual({ library1: 2, library2: 0, series5: 1, series6: 0, reviews: 1 });
-});
-
-it('invalidates every watermark when a refresh names no scope', () => {
-  vi.stubGlobal('EventSource', Source);
-  render(<ApplicationSessionProvider identity="1:regular" isAdmin={false}><Watermarks /></ApplicationSessionProvider>);
-  act(() => Source.instances[0].onmessage?.({ data: 'refresh:{}' }));
-  expect(watermarks()).toEqual({ library1: 1, library2: 1, series5: 1, series6: 1, reviews: 1 });
+  expect(moved(() => act(() => Source.instances[0].onmessage?.({ data: 'refresh:{"library_id":1,"series_id":5}' }))))
+    .toEqual({ library1: true, library2: false, series5: true, series6: false, reviews: false });
+  expect(moved(() => fireEvent.click(screen.getByText('reviews changed'))))
+    .toEqual({ library1: false, library2: false, series5: false, series6: false, reviews: true });
 });
 
 it.each([
@@ -137,16 +122,9 @@ it.each([
   const recover = vi.fn();
   function Observer() { useSessionRecovery(recover); return null; }
   render(<ApplicationSessionProvider identity={isAdmin ? '1:admin' : '1:regular'} isAdmin={isAdmin}><Watermarks /><Observer /></ApplicationSessionProvider>);
-  act(() => Source.instances[0].onopen?.());
-  expect(watermarks()).toEqual({ library1: 0, library2: 0, series5: 0, series6: 0, reviews: 0 });
-  act(() => Source.instances[0].onopen?.());
-  expect(watermarks()).toEqual({ library1: 1, library2: 1, series5: 1, series6: 1, reviews: 1 });
+  expect(moved(() => act(() => Source.instances[0].onopen?.())))
+    .toEqual({ library1: false, library2: false, series5: false, series6: false, reviews: false });
+  expect(moved(() => act(() => Source.instances[0].onopen?.())))
+    .toEqual({ library1: true, library2: true, series5: true, series6: true, reviews: true });
   expect(recover).toHaveBeenCalledTimes(isAdmin ? 1 : 0);
-});
-
-it('keys a subscription by the watermarks it reads, so only scopes reading the same ones compare', () => {
-  expect(refreshScopeKey({ seriesId: '5' })).toBe(refreshScopeKey({ seriesId: '5', area: 'catalog' }));
-  expect(refreshScopeKey([{ area: 'stats' }, { area: 'reviews' }])).toBe(refreshScopeKey([{ area: 'reviews' }, { area: 'stats' }]));
-  expect(refreshScopeKey({ seriesId: '5' })).not.toBe(refreshScopeKey({ seriesId: '6' }));
-  expect(refreshScopeKey({ libraryId: '1' })).not.toBe(refreshScopeKey({ libraryId: '1', area: 'stats' }));
 });

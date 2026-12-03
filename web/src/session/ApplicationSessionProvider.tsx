@@ -1,19 +1,14 @@
 import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { RefreshArea, RunPush } from '../api/generated';
+import type { RunPush } from '../api/generated';
 import { parseRunPush, trackRunPush } from '../utils/runPush';
-import { parseRefresh } from './refreshFrame';
+import { advanceRefresh, NO_REFRESH, parseRefresh, readRefresh, type LibraryChange, type LibraryRefreshScopes, type RefreshWatermarks } from './refreshHits';
 import { useEventStream } from './useEventStream';
 import { useAuth } from '../auth/AuthProvider';
 
-export interface LibraryChange {
-  libraryId?: string;
-  seriesId?: string;
-  areas?: readonly RefreshArea[];
-}
 interface Session {
   queryScope: object;
   isActive: () => boolean;
-  refresh: Record<string, number>;
+  refresh: RefreshWatermarks;
   invalidateLibrary: (change?: LibraryChange) => void;
   runs: Set<(frame: RunPush) => void>;
   recoveries: Set<() => void>;
@@ -35,27 +30,11 @@ function SessionInstance({ isAdmin, children }: { isAdmin: boolean; children: Re
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const isActive = useCallback(() => active.current, []);
   const [queryScope] = useState(() => ({}));
-  const [refresh, setRefresh] = useState<Record<string, number>>({});
+  const [refresh, setRefresh] = useState(NO_REFRESH);
   const [runs] = useState(() => new Set<(frame: RunPush) => void>());
   const [recoveries] = useState(() => new Set<() => void>());
   const lastSequence = useRef<number | null>(null);
-  const invalidateLibrary = useCallback((change?: LibraryChange) => setRefresh(value => {
-    const next = { ...value };
-    const keys = new Set<string>();
-    if (!change) keys.add('*');
-    else {
-      for (const area of change.areas ?? ['catalog']) {
-        if (area === 'catalog') {
-          keys.add('catalog-any');
-          if (change.libraryId) keys.add(`library:${change.libraryId}`);
-          if (change.seriesId) keys.add(`series:${change.seriesId}`);
-          if (!change.libraryId && !change.seriesId) keys.add('catalog');
-        } else keys.add(area);
-      }
-    }
-    keys.forEach(key => { next[key] = (next[key] ?? 0) + 1; });
-    return next;
-  }), []);
+  const invalidateLibrary = useCallback((change?: LibraryChange) => setRefresh(watermarks => advanceRefresh(watermarks, change)), []);
   const session = useMemo(() => ({ queryScope, isActive, refresh, runs, recoveries, invalidateLibrary }), [queryScope, isActive, refresh, runs, recoveries, invalidateLibrary]);
   useEventStream('/api/events', {
     onReconnect() {
@@ -96,55 +75,12 @@ export function useSessionQueryScope() { return useContext(SessionContext)?.quer
 const ignoreInvalidation = () => {};
 export function useLibraryInvalidation() { return useContext(SessionContext)?.invalidateLibrary ?? ignoreInvalidation; }
 
-/** LibraryRefreshScope 是一个消费者关心的刷新作用域：区域（缺省 catalog）、资料库或系列。 */
-export interface LibraryRefreshScope {
-  libraryId?: string;
-  seriesId?: string;
-  area?: RefreshArea;
-}
-
-/** LibraryRefreshScopes 是一个或几个作用域；声明几个时，任一个命中就算命中。 */
-export type LibraryRefreshScopes = LibraryRefreshScope | readonly LibraryRefreshScope[];
-
-/** refreshScopeList 把一个或几个作用域统一成列表。 */
-function refreshScopeList(scopes: LibraryRefreshScopes): readonly LibraryRefreshScope[] {
-  return Array.isArray(scopes) ? scopes : [scopes as LibraryRefreshScope];
-}
-
-function addWatermarkKeys(scope: LibraryRefreshScope, keys: Set<string>) {
-  const area = scope.area ?? 'catalog';
-  if (area !== 'catalog') {
-    keys.add(area);
-    if (area !== 'reviews') keys.add('catalog-any');
-  } else {
-    keys.add('catalog');
-    if (scope.libraryId) keys.add(`library:${scope.libraryId}`);
-    if (scope.seriesId) keys.add(`series:${scope.seriesId}`);
-    if (!scope.libraryId && !scope.seriesId) keys.add('catalog-any');
-  }
-}
-
-function watermarkKeys(scopes: LibraryRefreshScopes): Set<string> {
-  const keys = new Set(['*']);
-  for (const scope of refreshScopeList(scopes)) addWatermarkKeys(scope, keys);
-  return keys;
-}
-
 /**
- * refreshScopeKey 是这些作用域读的那组水位键。键相同的两次声明读的是同一个水位，前后两个值可以比较；
- * 键不同时水位换成了另一组键的和，数字变了也不是刷新。
- */
-export function refreshScopeKey(scopes: LibraryRefreshScopes): string {
-  return [...watermarkKeys(scopes)].sort().join('\n');
-}
-
-/**
- * 只发布失效水位，查询结果和视图草稿始终由功能消费者持有。几个作用域合成一个水位：它们命中的键取并集，
- * 所以一次失效无论命中其中几个，水位都只变一次。
+ * 只发布失效水位，查询结果和视图草稿始终由功能消费者持有。命中由 `refreshHits` 的规则决定；几个作用域合成
+ * 一个水位，一次失效无论命中其中几个，水位都只变一次。
  */
 export function useLibraryRefresh(scopes: LibraryRefreshScopes = {}) {
-  const versions = useContext(SessionContext)?.refresh ?? {};
-  return [...watermarkKeys(scopes)].reduce((total, key) => total + (versions[key] ?? 0), 0);
+  return readRefresh(useContext(SessionContext)?.refresh ?? NO_REFRESH, scopes);
 }
 
 export function useSessionRunPush(onPush: (frame: RunPush) => void) {

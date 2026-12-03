@@ -3,7 +3,6 @@ import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvi
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 
 import type { SeriesListItem } from '../../../api/generated';
-import { SERIES_LISTING_AREAS } from '../../../session/refreshScopes';
 
 
 interface UseLibraryCardActionsParams {
@@ -44,7 +43,7 @@ export function useLibraryCardActions({
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         await throwIfNotOk(res);
-        invalidateLibrary({ areas: SERIES_LISTING_AREAS });
+        invalidateLibrary({ areas: ['catalog'] });
         patchSeries(series.id, { is_favorite: !series.is_favorite });
       } catch (err) {
         console.error('Toggle favorite failed', err);

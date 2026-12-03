@@ -9,7 +9,6 @@ import { isTerminalRunStatus } from '../../utils/runStatus';
 import type { ExternalSeriesCoverage, ExternalSession, ExternalSessionStart, ExternalTransferStart, RunSnapshot } from '../../api/generated';
 
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
-import { SERIES_LISTING_AREAS } from '../../session/refreshScopes';
 
 const RECENT_PATHS_KEY = PREFERENCE_KEYS.recentExternalPaths;
 const IGNORE_EXT_KEY = PREFERENCE_KEYS.externalIgnoreExtension;
@@ -374,7 +373,7 @@ export function useExternalLibrary({
     if (!alreadyRefreshed) await refreshSession();
     if (!isCurrent()) return;
     setCoverageRevision(value => value + 1);
-    if (transfer) invalidateLibrary({ libraryId: libId, areas: SERIES_LISTING_AREAS });
+    if (transfer) invalidateLibrary({ libraryId: libId });
   }, [externalSession?.session_id, externalScanTaskKey, externalTransferTaskKey, refreshSession, invalidateLibrary, libId, isCurrent]);
   useSessionRunPush(frame => { if (frame.run) void receiveRun(frame.run); });
 
