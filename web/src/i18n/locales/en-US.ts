@@ -325,6 +325,7 @@ export const messages: MessageCatalog = {
     'reviewInbox.scrollForMore': 'Scroll to load more',
     'reviewInbox.allLoaded': 'All {{total}} loaded',
     'reviewInbox.toast.markedApplied': 'Approved {{applied}}, rejected {{rejected}}, partially applied {{partial}}, skipped {{skipped}}, already handled {{conflict}}, failed {{failed}}',
+    'reviewInbox.toast.firstFailure': '{{summary}}. First failure: {{reason}}',
 
     'status.ongoing': 'Ongoing',
     'status.completed': 'Completed',

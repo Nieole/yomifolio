@@ -1,24 +1,16 @@
-import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
-import { useLatestRequest } from '../hooks/useLatestRequest';
+import { useMemo, useState } from 'react';
+import { sendJSON } from '../api/http';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Filter, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
 import type { MetadataReviewBatchResult, MetadataReviewInboxItem, MetadataReviewInboxPage, MetadataReviewMode } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
-import { useToast } from '../components/ToastProvider';
-import {
-  accumulateBulkOutcome,
-  bulkToastSeverity,
-  emptyBulkOutcome,
-  mergeBulkOutcomes,
-} from './metadataReviewBulk';
 import type { LayoutOutletContext } from '../components/layout/types';
-import { REVIEWS_REFRESH } from '../session/refreshScopes';
+import { useReviewQueue, type ReviewQueueAdapter } from '../features/review-queue/useReviewQueue';
 
+const PAGE_SIZE = 30;
 
-type ReviewMark = 'apply' | 'reject';
-
+// 批量端点一次最多收 100 条。
+const BATCH_SIZE = 100;
 
 function percent(value: number) {
   if (!Number.isFinite(value) || value <= 0) return '0%';
@@ -29,219 +21,59 @@ function displaySeriesTitle(item: MetadataReviewInboxItem) {
   return item.series_title || item.series_name;
 }
 
+interface ProposalFilters {
+  libraryId: string;
+  provider: string;
+  query: string;
+}
+
+/** proposalAdapter 是提案收件箱给审阅队列的 adapter：按筛选取页，标记经批量端点按应用模式提交，应用了就改了目录。 */
+function proposalAdapter(filters: ProposalFilters, mode: MetadataReviewMode): ReviewQueueAdapter<MetadataReviewInboxItem> {
+  return {
+    fetchPage: (offset, signal) => sendJSON<MetadataReviewInboxPage>('GET', '/api/metadata/reviews', {
+      query: { library_id: filters.libraryId, provider: filters.provider, q: filters.query, limit: PAGE_SIZE, offset },
+      signal,
+    }),
+    submit: {
+      size: BATCH_SIZE,
+      send: (action, ids, signal) => sendJSON<MetadataReviewBatchResult>('POST', `/api/metadata/reviews/bulk-${action}`, {
+        body: { review_ids: ids, mode },
+        signal,
+      }),
+      appliedChange: { areas: ['catalog'] },
+    },
+    isPending: (item) => item.status === 'pending',
+  };
+}
+
 interface MetadataReviewsProps {
   onReviewChange?: () => void;
 }
 
 export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps = {}) {
   const { t, formatDateTime } = useI18n();
-  const { showToast } = useToast();
-
-  const invalidateLibrary = useLibraryInvalidation();
   const { libraries } = useOutletContext<LayoutOutletContext>();
-  const [items, setItems] = useState<MetadataReviewInboxItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [acting, setActing] = useState(false);
-  const [markedActions, setMarkedActions] = useState<Record<number, ReviewMark>>({});
-  const [activeReviewId, setActiveReviewId] = useState<number | null>(null);
   const [libraryId, setLibraryId] = useState('0');
   const [provider, setProvider] = useState('');
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [mode, setMode] = useState<MetadataReviewMode>('fill_empty');
-  const listScrollRef = useRef<HTMLUListElement | null>(null);
-  const loadMoreRef = useRef<HTMLLIElement | null>(null);
-  const itemsLengthRef = useRef(0);
-  const hasMoreRef = useRef(true);
-  const requestBusyRef = useRef(false);
-  // 审核区的刷新重取第一页。
-  const reviewsRequest = useLatestRequest({ refresh: REVIEWS_REFRESH, onRefresh: () => { void loadReviews(true); } });
-
-  const limit = 30;
+  const queue = useReviewQueue(proposalAdapter({ libraryId, provider, query: appliedQuery }, mode), {
+    scope: JSON.stringify([libraryId, provider, appliedQuery]),
+    text: { loadFailed: t('metadataReviews.toast.loadFailed'), actionFailed: t('metadataReviews.toast.actionFailed') },
+  });
+  const { items, total, loading, loadingMore, hasMore, marked } = queue;
+  const activeReview = queue.active;
+  const markedCount = marked.apply + marked.reject;
   const providers = useMemo(() => Array.from(new Set(items.map((item) => item.provider).filter(Boolean))).sort(), [items]);
-  const activeReview = useMemo(
-    () => (activeReviewId == null ? null : items.find((item) => item.id === activeReviewId) || null),
-    [activeReviewId, items],
-  );
-  const markedEntries = useMemo(() => Object.entries(markedActions).map(([id, action]) => ({ id: Number(id), action })), [markedActions]);
-  const applyIds = useMemo(() => markedEntries.filter((item) => item.action === 'apply').map((item) => item.id), [markedEntries]);
-  const rejectIds = useMemo(() => markedEntries.filter((item) => item.action === 'reject').map((item) => item.id), [markedEntries]);
-  const markedCount = markedEntries.length;
-  const hasMore = items.length < total;
-
-  // 与 AIGroupingReviews 同型的无限滚动，同一处时序坑：这两个 ref 是屏幕上那份列表的影子，
-  // 又是下一次翻页的 offset 与「还有没有下一页」。挂在 passive effect 上，提交与副作用之间的
-  // 那个任务缝里派发的哨兵回调就会读到上一页的游标，重发已经加载过的那一页、取回的条目被去重
-  // 整份丢掉，条数不变、哨兵仍在视口里因而不再触发，无限滚动静悄悄地停在原地。
-  useLayoutEffect(() => {
-    itemsLengthRef.current = items.length;
-    hasMoreRef.current = hasMore;
-  }, [hasMore, items.length]);
-
-  // 三条路径都只认最近一次请求：失败那条尤其要认。旧条件的请求失败时无条件清空列表，会把新条件已经
-  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的元数据」。清空只对最近一次请求做。
-  const loadReviews = useCallback(async (reset = false) => {
-    if (!reset && requestBusyRef.current) return [];
-    if (reset) {
-      setLoading(true);
-    } else {
-      if (!hasMoreRef.current) return [];
-      setLoadingMore(true);
-    }
-    requestBusyRef.current = true;
-    const offset = reset ? 0 : itemsLengthRef.current;
-    const payload = await reviewsRequest.run(
-      async (signal) => {
-        const search = queryString({ library_id: libraryId, provider, q: appliedQuery, limit, offset });
-        const res = await fetch(`/api/metadata/reviews${search}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as MetadataReviewInboxPage;
-      },
-      {
-        onSuccess: (data) => {
-          const nextItems = data.items || [];
-          setItems((current) => reset ? nextItems : [...current, ...nextItems.filter((item) => !current.some((existing) => existing.id === item.id))]);
-          setTotal(data.total || 0);
-          setActiveReviewId((current) => {
-            if (!reset && current != null) return current;
-            if (current != null && nextItems.some((item) => item.id === current)) return current;
-            return nextItems[0]?.id ?? null;
-          });
-        },
-        onError: (err) => {
-          showToast(getApiErrorMessage(err, t('metadataReviews.toast.loadFailed')), 'error');
-          if (reset) {
-            setItems([]);
-            setTotal(0);
-          }
-        },
-        onSettled: () => {
-          requestBusyRef.current = false;
-          setLoading(false);
-          setLoadingMore(false);
-        },
-      },
-    );
-    return payload.status === 'landed' && payload.own ? payload.value.items || [] : [];
-  }, [appliedQuery, libraryId, provider, reviewsRequest, showToast, t]);
-
-  useEffect(() => {
-    void loadReviews(true);
-  }, [loadReviews]);
-  useEffect(() => setMarkedActions({}), [libraryId, provider, appliedQuery]);
-
-  // 同理：哨兵一进 DOM 就得被观察上，不留「已渲染但还没人盯着」的空窗。
-  useLayoutEffect(() => {
-    const node = loadMoreRef.current;
-    const root = listScrollRef.current;
-    if (!node || !root) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        void loadReviews(false);
-      }
-    }, { root, rootMargin: '160px 0px' });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [items.length, loadReviews, loading]);
 
   const submitSearch = (event: React.FormEvent) => {
     event.preventDefault();
     setAppliedQuery(query.trim());
   };
 
-  const focusNextReview = (id: number, nextMarks: Record<number, ReviewMark>) => {
-    const index = items.findIndex((item) => item.id === id);
-    if (index < 0) return;
-    const nextItem = items.slice(index + 1).find((item) => !nextMarks[item.id]);
-    if (nextItem) {
-      setActiveReviewId(nextItem.id);
-      return;
-    }
-    if (hasMoreRef.current) {
-      void loadReviews(false).then((loadedItems) => {
-        const loadedNext = loadedItems.find((item) => !nextMarks[item.id]);
-        if (loadedNext) {
-          setActiveReviewId(loadedNext.id);
-        }
-      });
-    }
-  };
-
-  const markReview = (id: number, action: ReviewMark) => {
-    const next = { ...markedActions };
-    const isClearing = next[id] === action;
-    if (isClearing) {
-      delete next[id];
-    } else {
-      next[id] = action;
-    }
-    setMarkedActions(next);
-    if (!isClearing) {
-      focusNextReview(id, next);
-    }
-  };
-
-  const clearMarks = () => setMarkedActions({});
-
-  const changedReviewBatch = useRef(false);
-  const completedReviews = useRef(new Set<number>());
-  const postMetadataBulk = async (endpoint: string, ids: number[]) => {
-    let totals = emptyBulkOutcome();
-    for (let index = 0; index < ids.length; index += 100) {
-      const batch = ids.slice(index, index + 100);
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ review_ids: batch, mode }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const outcome = (await res.json()) as MetadataReviewBatchResult;
-      totals = accumulateBulkOutcome(totals, outcome);
-      const completed = [...outcome.applied, ...outcome.rejected];
-      completed.forEach(id => completedReviews.current.add(id));
-      if (completed.length > 0 || outcome.partial.length > 0) changedReviewBatch.current = true;
-      if (outcome.applied.length + outcome.partial.length > 0) invalidateLibrary({ areas: ['catalog'] });
-    }
-    return totals;
-  };
-
   const runMarkedActions = async () => {
-    if (markedCount === 0) return;
-    setActing(true);
-    changedReviewBatch.current = false;
-    completedReviews.current.clear();
-    try {
-      const applied = applyIds.length > 0
-        ? await postMetadataBulk('/api/metadata/reviews/bulk-apply', applyIds)
-        : emptyBulkOutcome();
-      const rejected = rejectIds.length > 0
-        ? await postMetadataBulk('/api/metadata/reviews/bulk-reject', rejectIds)
-        : emptyBulkOutcome();
-      const combined = mergeBulkOutcomes(applied, rejected);
-      showToast(t('reviewInbox.toast.markedApplied', {
-        applied: applied.done,
-        rejected: rejected.done,
-        partial: combined.partial,
-        skipped: combined.skipped,
-        conflict: combined.conflict,
-        failed: combined.failed,
-      }), bulkToastSeverity(combined));
-      setMarkedActions({});
-      await loadReviews(true);
-      onReviewChange?.();
-    } catch (err: unknown) {
-      showToast(getApiErrorMessage(err, t('metadataReviews.toast.actionFailed')), 'error');
-      if (changedReviewBatch.current) {
-        setMarkedActions(current => Object.fromEntries(Object.entries(current).filter(([id]) => !completedReviews.current.has(Number(id)))));
-        await loadReviews(true);
-        onReviewChange?.();
-      }
-    } finally {
-      setActing(false);
-    }
+    if (await queue.execute()) onReviewChange?.();
   };
 
   return (
@@ -280,12 +112,12 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
           <span className="text-xs text-gray-500">{t('reviewInbox.loadedSummary', { loaded: items.length, total })}</span>
           {markedCount > 0 && (
             <span className="text-xs text-gray-500">
-              {t('reviewInbox.markedSummary', { apply: applyIds.length, reject: rejectIds.length })}
+              {t('reviewInbox.markedSummary', { apply: marked.apply, reject: marked.reject })}
             </span>
           )}
         </div>
         {markedCount > 0 && (
-          <button onClick={clearMarks} className="self-start rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/10 md:self-auto">
+          <button onClick={queue.clearMarks} className="self-start rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/10 md:self-auto">
             {t('reviewInbox.clearMarks')}
           </button>
         )}
@@ -304,23 +136,23 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
         <div className="grid gap-4 lg:grid-cols-[minmax(300px,30%)_1fr]">
           {/* 左：高密度 inbox 列表 */}
           <div className="rounded-2xl border border-white/10 bg-gray-950/40 overflow-hidden">
-            <ul ref={listScrollRef} className="max-h-[70vh] overflow-y-auto divide-y divide-white/5">
+            <ul ref={queue.scrollRootRef} className="max-h-[70vh] overflow-y-auto divide-y divide-white/5">
               {items.map((item) => {
-                const mark = markedActions[item.id];
-                const isActive = activeReviewId === item.id;
+                const mark = queue.markOf(item.id);
+                const isActive = activeReview?.id === item.id;
                 const changedFields = item.fields.filter((f) => f.current !== f.proposed).length;
                 return (
                   <li key={item.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveReviewId(item.id)}
+                      onClick={() => queue.select(item.id)}
                       className={`flex w-full items-center gap-3 border-l-2 px-3 py-2.5 text-left transition-colors ${mark === 'apply' ? 'border-emerald-400' : mark === 'reject' ? 'border-red-400' : 'border-transparent'} ${isActive ? 'bg-komgaPrimary/15 ring-1 ring-inset ring-komgaPrimary/40' : 'hover:bg-white/5'}`}
                     >
                       <span className="flex shrink-0 flex-col gap-1" onClick={(event) => event.stopPropagation()}>
                         <span
                           role="button"
                           tabIndex={0}
-                          onClick={() => markReview(item.id, 'apply')}
+                          onClick={() => queue.mark(item, 'apply')}
                           className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${mark === 'apply' ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200' : 'border-white/10 bg-white/5 text-gray-500 hover:text-emerald-200'}`}
                           title={t('reviewInbox.markApply')}
                         >
@@ -329,7 +161,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
                         <span
                           role="button"
                           tabIndex={0}
-                          onClick={() => markReview(item.id, 'reject')}
+                          onClick={() => queue.mark(item, 'reject')}
                           className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${mark === 'reject' ? 'border-red-400/50 bg-red-500/20 text-red-200' : 'border-white/10 bg-white/5 text-gray-500 hover:text-red-200'}`}
                           title={t('reviewInbox.markReject')}
                         >
@@ -363,7 +195,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
                   </li>
                 );
               })}
-              <li ref={loadMoreRef} className="flex min-h-12 items-center justify-center px-3 py-3 text-xs text-gray-500">
+              <li ref={queue.sentinelRef} className="flex min-h-12 items-center justify-center px-3 py-3 text-xs text-gray-500">
                 {loadingMore ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin text-komgaPrimary" />
@@ -412,15 +244,15 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <button
-                      onClick={() => markReview(activeReview.id, 'reject')}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${markedActions[activeReview.id] === 'reject' ? 'border-red-400/50 bg-red-500/20 text-red-100' : 'border-red-400/20 bg-red-500/10 text-red-200 hover:bg-red-500/15'}`}
+                      onClick={() => queue.mark(activeReview, 'reject')}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${queue.markOf(activeReview.id) === 'reject' ? 'border-red-400/50 bg-red-500/20 text-red-100' : 'border-red-400/20 bg-red-500/10 text-red-200 hover:bg-red-500/15'}`}
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       {t('reviewInbox.markReject')}
                     </button>
                     <button
-                      onClick={() => markReview(activeReview.id, 'apply')}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${markedActions[activeReview.id] === 'apply' ? 'bg-emerald-500 text-white' : 'bg-komgaPrimary text-white hover:bg-komgaPrimaryHover'}`}
+                      onClick={() => queue.mark(activeReview, 'apply')}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${queue.markOf(activeReview.id) === 'apply' ? 'bg-emerald-500 text-white' : 'bg-komgaPrimary text-white hover:bg-komgaPrimaryHover'}`}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       {t('reviewInbox.markApply')}
@@ -456,7 +288,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900/90 backdrop-blur-xl border border-white/10 rounded-2xl px-6 py-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex flex-col sm:flex-row items-center gap-4 animate-in slide-in-from-bottom duration-300 select-none">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-white">
-              {t('reviewInbox.markedSummary', { apply: applyIds.length, reject: rejectIds.length })}
+              {t('reviewInbox.markedSummary', { apply: marked.apply, reject: marked.reject })}
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -464,11 +296,11 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
               <option value="fill_empty">{t('metadataReviews.mode.fillEmpty')}</option>
               <option value="all">{t('metadataReviews.mode.all')}</option>
             </select>
-            <button onClick={clearMarks} disabled={acting} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-gray-200 hover:bg-white/10 transition-all active:scale-95">
+            <button onClick={queue.clearMarks} disabled={queue.executing} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-gray-200 hover:bg-white/10 transition-all active:scale-95">
               {t('reviewInbox.clearMarks')}
             </button>
-            <button onClick={runMarkedActions} disabled={acting} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-komgaPrimary px-5 py-2 text-xs font-semibold text-white hover:bg-komgaPrimaryHover shadow-lg shadow-komgaPrimary/20 transition-all active:scale-95">
-              {acting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+            <button onClick={runMarkedActions} disabled={queue.executing} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-komgaPrimary px-5 py-2 text-xs font-semibold text-white hover:bg-komgaPrimaryHover shadow-lg shadow-komgaPrimary/20 transition-all active:scale-95">
+              {queue.executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
               {t('reviewInbox.applyMarked')}
             </button>
           </div>
