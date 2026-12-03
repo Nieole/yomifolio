@@ -209,8 +209,8 @@ export interface SendOptions {
  *     await sendJSON('POST', `/api/series/${id}/tags`, { body: { tags }, signal }); // 只看成败
  *     const book = await sendJSON<BookView>('PATCH', `/api/books/${id}`, { body: patch }); // 不在原语里：默认超时
  *
- * 失败按 errorCode 分支、用 getApiErrorMessage 提示。要读响应头里的版本时用 sendJSONWithETag。页图、下载这类二进制
- * 请求与 beacon 不走它，直接写 fetch，要带的头显式写出（见 csrfHeaders、localeHeaders）。
+ * 失败按 errorCode 分支、用 getApiErrorMessage 提示。要读响应头里的版本时用 sendJSONWithETag。页图、上传、下载这类
+ * 二进制请求不走它，直接写 fetch，要带的头显式写出（见 csrfHeaders、localeHeaders）；beacon 也不走它。
  */
 export async function sendJSON<T = void>(method: HttpMethod, path: string, options: SendOptions = {}): Promise<T> {
   return (await exchange<T>(method, path, options)).data;
