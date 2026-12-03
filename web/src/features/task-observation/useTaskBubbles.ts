@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { TaskBubbleEntry } from './types';
 import { useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
-import { localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { RunSnapshot } from '../../api/generated';
 import { isTerminalRunStatus } from '../../utils/runStatus';
@@ -97,11 +97,7 @@ export function useTaskBubbles() {
     recovery.invalidate();
     for (const taskId of Object.keys(entriesRef.current).map(Number)) {
       const revision = revisions.current.get(taskId);
-      void recovery.follow(async (signal) => {
-        const res = await fetch(`/api/system/tasks${query({ task_id: taskId, limit: 1 })}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as RunSnapshot[] | null;
-      }, {
+      void recovery.follow((signal) => sendJSON<RunSnapshot[] | null>('GET', '/api/system/tasks', { query: { task_id: taskId, limit: 1 }, signal }), {
         onSuccess: (data) => {
           if (revision !== revisions.current.get(taskId) || !entriesRef.current[taskId]) return;
           const run = Array.isArray(data) ? data.find(item => item.task_id === taskId) : undefined;

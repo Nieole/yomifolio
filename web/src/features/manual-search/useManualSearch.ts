@@ -5,7 +5,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { OwnerIdentification, ScrapeCandidates, ScrapeResult, SeriesIdentification, SeriesMetadata, SeriesView, TagView } from '../../api/generated';
-import { getApiErrorMessage } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest, type Load } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -20,10 +20,13 @@ import { applyScrapedEntry, scrapeNotice, scrapeSeries, searchScrapeCandidates }
  */
 export type ManualSearchSeries = Pick<SeriesView, 'id' | 'name' | 'title' | 'summary' | 'publisher' | 'status' | 'rating' | 'locked_fields'>;
 
-/** ManualSearchSubject 是搜索对象：系列摘要与它现有的标签，弹窗拿它们与候选逐项对比。 */
+/**
+ * ManualSearchSubject 是搜索对象：系列摘要与它现有的标签，弹窗拿它们与候选逐项对比。调用方手里没有标签时省略 tags，
+ * 会话打开弹窗时随候选一起补拉。
+ */
 export interface ManualSearchSubject {
   series: ManualSearchSeries;
-  tags: TagView[];
+  tags?: TagView[];
 }
 
 /** ManualSearchOutcome 是一次应用的结局：记下的识别，或交去审核的结局（含 LLM 直接生成的提案）。 */
@@ -80,11 +83,16 @@ const NO_CANDIDATES: CandidatePage = { results: [], offset: 0, total: 0, next_of
 
 const REVIEWS: LibraryChange = { areas: ['reviews'] };
 
-// Target 是弹窗打开着的那次搜索：对象、来源与打开时的识别。弹窗开着就有，关上就清掉。
+// Target 是弹窗打开着的那次搜索：对象（标签已补齐）、来源与打开时的识别。弹窗开着就有，关上就清掉。
 interface Target {
-  subject: ManualSearchSubject;
+  subject: Required<ManualSearchSubject>;
   source: string;
   identification: SeriesIdentification | null;
+}
+
+// loadSeriesTags 补拉系列现有的标签。标签只给弹窗的对比列用，读不到时照样打开、按没有标签对比。
+function loadSeriesTags(seriesId: number, signal: AbortSignal): Promise<TagView[]> {
+  return sendJSON<TagView[]>('GET', `/api/series/${seriesId}/tags`, { signal }).catch(() => []);
 }
 
 /** useManualSearch 持有一次手动搜索会话；搜索只认最新一次，写经写动词并声明 reviews 失效。 */
@@ -158,10 +166,11 @@ export function useManualSearch({ onOutcome }: UseManualSearchOptions): ManualSe
         (signal) => Promise.all([
           keyword.trim() ? searchScrapeCandidates(seriesId, { provider: source, q: keyword, offset: 0 }, signal) : Promise.resolve(NO_CANDIDATES),
           isIdentificationSource(source) ? loadIdentification(seriesId, signal) : Promise.resolve(null),
+          subject.tags ? Promise.resolve(subject.tags) : loadSeriesTags(seriesId, signal),
         ]),
         {
-          onSuccess: ([candidates, identification]) => {
-            setTarget({ subject, source, identification });
+          onSuccess: ([candidates, identification, tags]) => {
+            setTarget({ subject: { series: subject.series, tags }, source, identification });
             setQuery(keyword);
             land(candidates);
           },

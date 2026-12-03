@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { sendJSON } from '../api/http';
 import type { MetadataProvider } from '../api/generated';
 import { useLatestRequest } from './useLatestRequest';
 
@@ -18,10 +18,8 @@ let inflight: Promise<ScrapeProvider[]> | null = null;
 export function loadScrapeProviders(): Promise<ScrapeProvider[]> {
   if (cached) return Promise.resolve(cached);
   if (!inflight) {
-    inflight = fetch('/api/metadata/providers', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        const data: unknown = await res.json();
+    inflight = sendJSON<unknown>('GET', '/api/metadata/providers')
+      .then((data) => {
         cached = Array.isArray(data) ? (data as ScrapeProvider[]) : [];
         return cached;
       })

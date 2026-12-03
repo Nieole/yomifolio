@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LibraryView } from '../api/generated';
-import { localeHeaders, query as queryString, sendJSON, throwIfNotOk, type QueryValue } from '../api/http';
+import { sendJSON, type QueryValue } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, ShieldAlert, Tags } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -76,17 +76,11 @@ export default function Organize() {
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
-    const search = queryString({ limit: 80, library_id: libraryId === 'ALL' ? undefined : libraryId });
-    const loadLibraries = async (signal: AbortSignal): Promise<LibraryView[]> => {
-      const res = await fetch('/api/libraries', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as LibraryView[];
-    };
-    const loadReport = async (signal: AbortSignal) => {
-      const res = await fetch(`/api/health/report${search}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as HealthReport;
-    };
+    const loadLibraries = (signal: AbortSignal) => sendJSON<LibraryView[]>('GET', '/api/libraries', { signal });
+    const loadReport = (signal: AbortSignal) => sendJSON<HealthReport>('GET', '/api/health/report', {
+      query: { limit: 80, library_id: libraryId === 'ALL' ? undefined : libraryId },
+      signal,
+    });
     await reportRequest.run(
       // 资料库列表只喂下拉框，取不到按空列表处理，不连累健康报告。
       (signal) => Promise.all([loadLibraries(signal).catch(() => []), loadReport(signal)]),

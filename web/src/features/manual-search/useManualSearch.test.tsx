@@ -59,6 +59,7 @@ const SEARCH = '/api/series/5/scrape-search';
 const SCRAPE_APPLY = '/api/series/5/scrape-apply';
 const SCRAPE = '/api/series/5/scrape';
 const PICK = '/api/identification/series/5/conclusions/bangumi';
+const TAGS_READ = '/api/series/5/tags';
 
 // 不能记为识别的来源（老后端或自定义来源）：挑中的条目形成提案。
 const PLAIN_SOURCE = 'legacy';
@@ -114,6 +115,26 @@ describe('打开', () => {
     });
     // 锁定字段取系列已保存的值。
     expect([...result.current.lockedFields]).toEqual(['summary', 'tags']);
+  });
+
+  it('reads the series tags alongside the candidates when the caller has none', async () => {
+    stub.on('GET', TAGS_READ, TAGS);
+    const { result } = setup();
+
+    await act(() => result.current.start({ series: SERIES }, PLAIN_SOURCE));
+
+    expect(stub.requests('GET', TAGS_READ)).toHaveLength(1);
+    expect(result.current).toMatchObject({ open: true, series: SERIES, tags: TAGS, results: [FIRST, SECOND], selected: FIRST });
+  });
+
+  it('still opens, comparing against no tags, when the tags cannot be read', async () => {
+    stub.on('GET', TAGS_READ, networkError());
+    const { result } = setup();
+
+    await act(() => result.current.start({ series: SERIES }, PLAIN_SOURCE));
+
+    expect(result.current).toMatchObject({ open: true, tags: [], results: [FIRST, SECOND] });
+    expect(toasts()).toEqual([]);
   });
 
   it('searches by the series name when the series has no title', async () => {

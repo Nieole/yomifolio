@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { getApiErrorMessage, localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { AwaitingPage } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -33,12 +33,10 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
 
   const load = useCallback(() => {
     setLoading(true);
-    const search = query({ offset, limit: PAGE_SIZE, category: category || undefined });
-    void latest.run(async (signal) => {
-      const res = await fetch(`/api/identification/pending${search}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as AwaitingPage;
-    }, {
+    void latest.run((signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', {
+      query: { offset, limit: PAGE_SIZE, category: category || undefined },
+      signal,
+    }), {
       onSuccess: (data) => {
         setPage(data);
         setError(null);
@@ -54,11 +52,10 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
 
   // 取不到计数时保留上一次的。
   const refreshCounts = useCallback(() => {
-    void countsRequest.run(async (signal) => {
-      const res = await fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as AwaitingPage;
-    }, { onSuccess: setCounts });
+    void countsRequest.run(
+      (signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', { query: { limit: 0 }, signal }),
+      { onSuccess: setCounts },
+    );
   }, [countsRequest]);
 
   useEffect(() => {

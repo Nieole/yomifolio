@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { Link } from 'react-router-dom';
 import type { FranchiseRelation } from '../../api/generated';
 import { Share2 } from 'lucide-react';
-import { localeHeaders, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 interface SeriesFranchiseViewProps {
@@ -18,11 +18,7 @@ export const SeriesFranchiseView: React.FC<SeriesFranchiseViewProps> = ({ series
   // 关系是本系列目录的一部分：侧栏增删改关系、后台重建作品群之后的刷新都命中它，静默重取。
   const request = useLatestRequest({ refresh: { seriesId: String(seriesId) }, onRefresh: () => { void load(); } });
 
-  const load = useCallback(() => request.run(async (signal) => {
-    const res = await fetch(`/api/series/${seriesId}/franchise`, { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return (await res.json()) as FranchiseRelation[];
-  }, {
+  const load = useCallback(() => request.run((signal) => sendJSON<FranchiseRelation[]>('GET', `/api/series/${seriesId}/franchise`, { signal }), {
     onSuccess: setFranchiseRelations,
     onError: console.error,
     onSettled: () => setIsLoading(false),

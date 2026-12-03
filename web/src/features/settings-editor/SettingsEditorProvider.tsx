@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { errorBody, errorCode, getApiErrorMessage, localeHeaders, sendJSONWithETag, throwIfNotOk } from '../../api/http';
+import { errorBody, errorCode, getApiErrorMessage, sendJSONWithETag } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -88,11 +88,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
   }, [session]);
 
   // fetchConfig 重取服务端配置；失败按 failureMessage 提示。afterReceive 只在这一次仍有效、配置已收下之后调用。
-  const fetchConfig = useCallback((failureMessage: string, afterReceive?: () => void) => configRequest.run(async (signal) => {
-    const res = await fetch('/api/system/config', { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return { data: (await res.json()) as SystemConfigResponse, etag: res.headers.get('etag') };
-  }, {
+  const fetchConfig = useCallback((failureMessage: string, afterReceive?: () => void) => configRequest.run((signal) => sendJSONWithETag<SystemConfigResponse>('GET', '/api/system/config', { signal }), {
     onSuccess: ({ data, etag }) => {
       session.receive(data.config, etag || data.publication?.version || '');
       publishConfig(session.draft);

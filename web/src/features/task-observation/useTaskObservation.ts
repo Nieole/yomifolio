@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { localeHeaders, query, sendJSON, throwIfNotOk, type QueryValue } from '../../api/http';
+import { sendJSON, type QueryValue } from '../../api/http';
 import type { RunEventsResponse, RunSamplesResponse, RunLive, RunSnapshot, TaskSummary } from '../../api/generated';
 import type { TaskAction, TaskCenterFilters, TaskRunHistory, RunDetailView } from './types';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -28,7 +28,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   const historyRequest = useLatestRequest();
   const detailRequest = useLatestRequest();
 
-  const buildTaskQuery = useCallback(() => query({
+  const buildTaskQuery = useCallback((): Record<string, QueryValue> => ({
     limit: 50,
     status: runStatusFilter !== 'ALL' ? runStatusFilter : undefined,
     scope: taskScopeFilter !== 'ALL' ? taskScopeFilter : undefined,
@@ -37,11 +37,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     q: appliedTaskQuery.trim() || undefined,
   }), [appliedTaskQuery, appliedTaskScopeId, taskScopeFilter, runStatusFilter, taskTypeFilter]);
 
-  const fetchLive = useCallback(() => liveRequest.run(async (signal) => {
-    const res = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return (await res.json()) as RunLive | null;
-  }, {
+  const fetchLive = useCallback(() => liveRequest.run((signal) => sendJSON<RunLive | null>('GET', '/api/system/tasks/live', { signal }), {
     // 认不出形状就当作没有实况可显示：画一片空区，而不是让一份残缺的载荷把整页拖倒。
     onSuccess: (data) => setLive(data && Array.isArray(data.runs) ? data : EMPTY_LIVE),
     onError: (error) => console.error(error),
@@ -50,11 +46,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   // 慢网下先发的响应后到，不能盖掉按新条件取回的那一份。
   const fetchTasks = useCallback(() => {
     setLoadingTasks(true);
-    return tasksRequest.run(async (signal) => {
-      const res = await fetch(`/api/system/tasks/summary${buildTaskQuery()}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as TaskSummary[] | null;
-    }, {
+    return tasksRequest.run((signal) => sendJSON<TaskSummary[] | null>('GET', '/api/system/tasks/summary', { query: buildTaskQuery(), signal }), {
       onSuccess: (data) => setTasks(Array.isArray(data) ? data : []),
       onError: (error) => {
         console.error(error);
@@ -68,11 +60,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   // 慢网下「展开 A、收起、展开 B」时 A 的响应后到，不能把 A 的历次运行画在 B 底下。
   const fetchTaskRuns = useCallback((taskId: number) => {
     setHistory({ taskId, loading: true });
-    return historyRequest.run(async (signal) => {
-      const res = await fetch(`/api/system/tasks${query({ task_id: taskId, limit: 20 })}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as RunSnapshot[] | null;
-    }, {
+    return historyRequest.run((signal) => sendJSON<RunSnapshot[] | null>('GET', '/api/system/tasks', { query: { task_id: taskId, limit: 20 }, signal }), {
       onSuccess: (data) => setHistory({ taskId, runs: Array.isArray(data) ? data : [] }),
       onError: (error) => {
         console.error(error);
@@ -91,10 +79,8 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   const fetchRunDetail = useCallback((runID: number, cardId: string) => {
     setDetail({ cardId, loading: true });
     return detailRequest.run((signal) => Promise.allSettled([
-      fetch(`/api/system/runs/${runID}/events`, { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RunEventsResponse; }),
-      fetch(`/api/system/runs/${runID}/samples`, { headers: localeHeaders(), signal })
-        .then(async (res) => { await throwIfNotOk(res); return (await res.json()) as RunSamplesResponse; }),
+      sendJSON<RunEventsResponse>('GET', `/api/system/runs/${runID}/events`, { signal }),
+      sendJSON<RunSamplesResponse>('GET', `/api/system/runs/${runID}/samples`, { signal }),
     ]), {
       onSuccess: ([eventsResult, samplesResult]) => {
         const settled = <T,>(result: PromiseSettledResult<T>) => {

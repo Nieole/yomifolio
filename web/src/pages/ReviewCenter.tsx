@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { GitCompareArrows, Layers3, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
-import { localeHeaders, query, throwIfNotOk } from '../api/http';
+import { sendJSON } from '../api/http';
 import type { AwaitingPage, ReviewInboxSummary } from '../api/generated';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 
@@ -31,21 +31,13 @@ export default function ReviewCenter() {
   const summaryRequest = useLatestRequest();
   const pendingRequest = useLatestRequest();
   const refreshCounts = useCallback(() => {
-    void summaryRequest.run(async (signal) => {
-      const res = await fetch('/api/reviews/inbox/summary', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as ReviewInboxSummary;
-    }, {
+    void summaryRequest.run((signal) => sendJSON<ReviewInboxSummary>('GET', '/api/reviews/inbox/summary', { signal }), {
       onSuccess: (data) => {
         setMetadataCount(data?.counts?.metadata ?? 0);
         setAiGroupingCount(data?.counts?.ai_grouping ?? 0);
       },
     });
-    void pendingRequest.run(async (signal) => {
-      const res = await fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as AwaitingPage;
-    }, {
+    void pendingRequest.run((signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', { query: { limit: 0 }, signal }), {
       onSuccess: (data) => setPendingCount(data.total),
     });
   }, [summaryRequest, pendingRequest]);

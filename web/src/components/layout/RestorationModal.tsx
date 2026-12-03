@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { RelocationDetails, RelocationOperation, RelocationPlan, RelocationRestoration, RunLive, RunSnapshot } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -53,15 +53,11 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
   useEffect(() => {
     setLoading(true); setFacts(null); setPlan(null); setOperation(null); setError(''); setStale(false); setConsent(false); setLossRisk(false); setRun(null); setPage(null); setOffset(0);
     void lifetime.run(async (signal) => {
-      const res = await fetch(base, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as RelocationRestoration;
+      const data = await sendJSON<RelocationRestoration>('GET', base, { signal });
       if (!planID) return { data, check: data.check };
       // The protection facts stay on screen even when the exact check fails to load.
       try {
-        const planRes = await fetch(`/api/relocation-plans/${planID}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(planRes);
-        return { data, check: (await planRes.json()) as RelocationPlan };
+        return { data, check: await sendJSON<RelocationPlan>('GET', `/api/relocation-plans/${planID}`, { signal }) };
       } catch {
         return { data, failed: true };
       }
@@ -89,20 +85,12 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
     }
     let timer: number | undefined;
     const schedule = () => { timer = window.setTimeout(refresh, 1000); };
-    const refresh = () => void checkProgressRequest.run(async (signal) => {
-      const res = await fetch(`/api/relocation-plans/${checkID}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as RelocationPlan;
-    }, {
+    const refresh = () => void checkProgressRequest.run((signal) => sendJSON<RelocationPlan>('GET', `/api/relocation-plans/${checkID}`, { signal }), {
       onSuccess: (data) => {
         if (data.library_id !== library.id || data.purpose !== 'restoration') { setStale(true); setError('restoration.invalidCheck'); return; }
         setPlan(data);
         if (data.status !== 'pending' && data.status !== 'checking') setCancelling(false);
-        void checkProgressRequest.follow(async (signal) => {
-          const liveRes = await fetch('/api/system/tasks/live', { headers: localeHeaders(), signal });
-          await throwIfNotOk(liveRes);
-          return (await liveRes.json()) as RunLive;
-        }, {
+        void checkProgressRequest.follow((signal) => sendJSON<RunLive>('GET', '/api/system/tasks/live', { signal }), {
           onSuccess: (live) => setRun(live.runs?.find((item) => item.run_id === data.run_id) || null),
           onError: () => setError('restoration.loadError'),
           onSettled: schedule,
@@ -136,11 +124,7 @@ export function RestorationModal({ library, planID, onClose, onCompleted }: Prop
       return;
     }
     setPage(null); setPageError(false); setPageLoading(true);
-    void detailsRequest.run(async (signal) => {
-      const res = await fetch(`/api/relocation-plans/${detailID}/details${query({ kind, offset, limit: 50 })}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as RelocationDetails;
-    }, {
+    void detailsRequest.run((signal) => sendJSON<RelocationDetails>('GET', `/api/relocation-plans/${detailID}/details`, { query: { kind, offset, limit: 50 }, signal }), {
       onSuccess: setPage,
       onError: () => setPageError(true),
       onSettled: () => setPageLoading(false),

@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { BadgeCheck, ExternalLink, Loader2, Replace, ShieldCheck, Undo2, Unlink } from 'lucide-react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { Conclusion, OwnerWithdrawal, SeriesIdentification } from '../../api/generated';
 import type { LibraryChange } from '../../session/refreshHits';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -41,11 +41,7 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
   useEffect(() => {
     setLoading(true);
     setIdentification(null);
-    void request.run(async (signal) => {
-      const res = await fetch(`/api/identification/series/${seriesId}`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesIdentification;
-    }, {
+    void request.run((signal) => sendJSON<SeriesIdentification>('GET', `/api/identification/series/${seriesId}`, { signal }), {
       onSuccess: setIdentification,
       onError: (err) => showToast(getApiErrorMessage(err, t('series.identification.loadFailed')), 'error'),
       onSettled: () => setLoading(false),

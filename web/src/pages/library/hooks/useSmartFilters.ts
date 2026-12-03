@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { SmartFilter } from '../../../api/generated';
-import { localeHeaders, sendJSON, throwIfNotOk } from '../../../api/http';
+import { sendJSON } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
 import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryQuery';
@@ -118,12 +118,7 @@ export function useSmartFilters({
           localStorage.setItem(smartFilterMigrationKey(libId), 'true');
         }
 
-        const res = await fetch(`/api/libraries/${libId}/smart-filters/`, {
-          headers: localeHeaders(),
-          signal,
-        });
-        await throwIfNotOk(res);
-        const items = (await res.json()) as SmartFilter[];
+        const items = await sendJSON<SmartFilter[]>('GET', `/api/libraries/${libId}/smart-filters/`, { signal });
         return items.map(normalizeRemoteSmartFilter);
       },
       {

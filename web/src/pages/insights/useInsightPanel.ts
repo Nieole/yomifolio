@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { localeHeaders, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { LibraryRefreshScopes } from '../../session/refreshHits';
 
@@ -21,11 +21,7 @@ export function useInsightPanel<T>(url: string, { refresh, enabled = true }: Ins
       return;
     }
     setResult(previous => ({ url, data: previous.url === url ? previous.data : undefined, failed: false, pending: true }));
-    void request.run(async (signal) => {
-      const response = await fetch(url, { headers: localeHeaders(), signal });
-      await throwIfNotOk(response);
-      return (await response.json()) as T;
-    }, {
+    void request.run((signal) => sendJSON<T>('GET', url, { signal }), {
       onSuccess: (data) => setResult({ url, data, failed: false, pending: false }),
       onError: () => setResult(previous => ({ ...previous, failed: true, pending: false })),
     });

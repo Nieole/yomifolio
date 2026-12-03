@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest, type Load, type WriteHandlers } from '../hooks/useLatestRequest';
 import type { LibraryChange } from '../session/refreshHits';
 import { ArrowDown, ArrowUp, BookOpen, ListOrdered, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
@@ -45,11 +45,7 @@ export default function ReadingLists() {
   const loadLists = useCallback(() => {
     setLoading(true);
     return listsRequest.run(
-      async (signal) => {
-        const res = await fetch('/api/reading-lists/', { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as ReadingListSummary[];
-      },
+      (signal) => sendJSON<ReadingListSummary[]>('GET', '/api/reading-lists/', { signal }),
       {
         onSuccess: (next) => {
           setLists(next);
@@ -75,11 +71,7 @@ export default function ReadingLists() {
     // 失败同样只认最新一次——落到空列表加一条报错，而不是把旧成员冒充成新清单的成员。
     setItems([]);
     void itemsRequest.run(
-      async (signal) => {
-        const res = await fetch(`/api/reading-lists/${selected.id}/items`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as ReadingListItemView[];
-      },
+      (signal) => sendJSON<ReadingListItemView[]>('GET', `/api/reading-lists/${selected.id}/items`, { signal }),
       {
         onSuccess: (next) => {
           setItems(next);
@@ -109,11 +101,7 @@ export default function ReadingLists() {
       return;
     }
     void searchRequest.run(
-      async (signal) => {
-        const res = await fetch(`/api/search${query({ q: term, target: 'series' })}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as SearchResult;
-      },
+      (signal) => sendJSON<SearchResult>('GET', '/api/search', { query: { q: term, target: 'series' }, signal }),
       {
         onSuccess: (data) => setSeriesResults(data.hits),
         onError: () => {

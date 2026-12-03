@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { errorCode, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, sendJSON } from '../../api/http';
 import type { ClientConnectionEndpoint, ClientConnectionsResponse } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { Activity, AlertTriangle, CheckCircle2, Clock3, Copy, ExternalLink, Layers3, Link2, PlugZap, QrCode, RefreshCw, Server, TabletSmartphone, Wifi, XCircle } from 'lucide-react';
@@ -22,11 +22,7 @@ export function SettingsConnectionsPage() {
   const connections = useLatestRequest();
   const loadConnections = useCallback(async () => {
     setLoading(true);
-    await connections.run(async (signal) => {
-      const res = await fetch('/api/system/client-connections', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as ClientConnectionsResponse;
-    }, {
+    await connections.run((signal) => sendJSON<ClientConnectionsResponse>('GET', '/api/system/client-connections', { signal }), {
       onSuccess: setData,
       onError: (error) => {
         console.error(error);

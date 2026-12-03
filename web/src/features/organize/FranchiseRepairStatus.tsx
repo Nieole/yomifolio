@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { FranchiseState } from '../../api/generated';
@@ -17,11 +17,10 @@ export function FranchiseRepairStatus({ isAdmin }: { isAdmin: boolean }) {
     setState(data);
     setLoadFailed(false);
   }, []);
-  const load = useCallback(() => request.run(async (signal) => {
-    const res = await fetch('/api/franchise-state', { headers: localeHeaders(), signal });
-    await throwIfNotOk(res);
-    return (await res.json()) as FranchiseState;
-  }, { onSuccess: apply, onError: () => setLoadFailed(true) }), [request, apply]);
+  const load = useCallback(() => request.run(
+    (signal) => sendJSON<FranchiseState>('GET', '/api/franchise-state', { signal }),
+    { onSuccess: apply, onError: () => setLoadFailed(true) },
+  ), [request, apply]);
   useEffect(() => {
     void load();
   }, [load]);

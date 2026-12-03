@@ -2,18 +2,20 @@
  * @vitest-environment jsdom
  *
  * 守 AI 分组审阅的收件箱不被单条候选合集的处置踹回队首：滚动累积的条数不缩水、右栏停在
- * 原来那条审核上。处置本身也要看得见效果（反向判据），否则「什么都不做」也能过。
+ * 原来那条审核上。处置本身也要看得见效果（反向判据），否则「什么都不做」也能过；应用了候选合集，合集页跟着刷新。
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import type { AIGroupingCollectionApplication, AIGroupingCollectionEdit, AIGroupingCollectionView, AIGroupingDecision, AIGroupingReviewPage, AIGroupingReviewView } from '../api/generated';
+import { ApplicationSessionProvider, useLibraryRefresh } from '../session/ApplicationSessionProvider';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { fakeIntersectionObserver } from '../test/intersectionObserver';
 import { LayoutOutlet } from '../test/layoutOutlet';
 import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
@@ -77,32 +79,6 @@ function createServer() {
   };
 }
 
-const observerCallbacks: IntersectionObserverCallback[] = [];
-
-class FakeIntersectionObserver {
-  root = null;
-  rootMargin = '';
-  thresholds: number[] = [];
-  private callback: IntersectionObserverCallback;
-  constructor(callback: IntersectionObserverCallback) {
-    this.callback = callback;
-    observerCallbacks.push(callback);
-  }
-  observe() {}
-  unobserve() {}
-  // 摘掉自己那份回调：组件每次重渲染都会换一个 observer，只增不减的话数组末尾可能是
-  // 已经被丢弃的那一个，触发它什么也不会发生。
-  disconnect() {
-    const at = observerCallbacks.indexOf(this.callback);
-    if (at >= 0) {
-      observerCallbacks.splice(at, 1);
-    }
-  }
-  takeRecords(): IntersectionObserverEntry[] {
-    return [];
-  }
-}
-
 // listRowCount 数左栏累积了多少条审核；末尾那条 li 是无限滚动的哨兵，不算。
 function listRowCount(container: HTMLElement) {
   const list = container.querySelector('ul');
@@ -113,23 +89,37 @@ function activeReviewTitle(container: HTMLElement) {
   return container.querySelector('h2')?.textContent ?? '';
 }
 
-// scrollForMore 让哨兵进入视口。触发所有仍存活的 observer 而不只是最后一个：
-// 哪一个绑在当前这次渲染的哨兵上取决于渲染时序，挑一个就会看机器快慢的脸色。
-// 本文件在 DOM 一提交就往下走，不等 React 把 passive effect 跑完——真实浏览器同样可能在这个
-// 缝里派发哨兵回调，因此哨兵的观察器与翻页游标必须在提交的那一刻就已就位（AIGroupingReviews
-// 里的两处 useLayoutEffect 保证了这一点）。
-async function scrollForMore() {
-  const live = [...observerCallbacks];
-  await act(async () => {
-    live.forEach((notify) => {
-      notify([{ isIntersecting: true } as IntersectionObserverEntry], null as never);
-    });
-  });
+// 会话连接用的 EventSource 桩：这里只需要它能建起来。
+class Source {
+  onmessage: ((event: { data: string }) => void) | null = null;
+  close() {}
+}
+
+// 渲染时记下合集区的水位：页面上看得到的那次提交里，它已经是最新的。
+let collectionsWatermark = 0;
+function CollectionsWatcher() {
+  collectionsWatermark = useLibraryRefresh({ area: 'collections' });
+  return null;
+}
+
+function renderPage() {
+  return render(
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider>
+        <MemoryRouter>
+          <ApplicationSessionProvider identity="1:admin" isAdmin>
+            <CollectionsWatcher />
+            <LayoutOutlet><AIGroupingReviews /></LayoutOutlet>
+          </ApplicationSessionProvider>
+        </MemoryRouter>
+      </ToastProvider>
+    </LocaleProvider>,
+  );
 }
 
 beforeEach(() => {
-  observerCallbacks.length = 0;
-  vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+  collectionsWatermark = 0;
+  vi.stubGlobal('EventSource', Source);
 });
 
 afterEach(() => {
@@ -139,24 +129,17 @@ afterEach(() => {
 
 // setup 把用户带到「已滚动加载两屏、选中第 30 条」的现场。
 async function setup() {
+  const viewport = fakeIntersectionObserver();
   const server = createServer();
   fetchStub()
     .on('GET', '/api/ai-grouping/reviews', (req) => server.get(req.query))
     .on('POST', /^\/api\/ai-grouping\/reviews\/\d+\/collections\/\d+\/(apply|reject)$/, (req) => server.post(req.path))
     .on('PUT', /^\/api\/ai-grouping\/reviews\/\d+\/collections\/\d+$/, (req) => server.put(req.path, req.body as AIGroupingCollectionEdit));
 
-  const view = render(
-    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
-      <ToastProvider>
-        <MemoryRouter>
-          <LayoutOutlet><AIGroupingReviews /></LayoutOutlet>
-        </MemoryRouter>
-      </ToastProvider>
-    </LocaleProvider>,
-  );
+  const view = renderPage();
 
   await screen.findByText(`已加载 ${LIMIT} / ${TOTAL}`);
-  await scrollForMore();
+  await viewport.scrollIntoView();
   await screen.findByText(`已加载 ${TOTAL} / ${TOTAL}`);
   expect(listRowCount(view.container)).toBe(TOTAL);
 
@@ -209,19 +192,26 @@ describe('AI 分组审阅：处置单个候选合集', () => {
     await screen.findByText('权威候选结果');
   });
 
+  it('应用了候选合集就刷新合集，拒绝的不刷新', async () => {
+    await setup();
+    fireEvent.click(screen.getByText('拒绝此合集'));
+    await screen.findByText(zhCN['aiGroupingReviews.toast.collectionRejected']);
+    expect(collectionsWatermark).toBe(0);
+
+    fireEvent.click(screen.getByText(`审核单 #${TARGET + 1}`));
+    fireEvent.click(await screen.findByText('应用此合集'));
+
+    // 提示条与卡片上是同一句话。
+    await screen.findAllByText(`已创建合集 #${CREATED_COLLECTION_ID}`);
+    expect(collectionsWatermark).toBe(1);
+  });
+
   it('裁决被拒时提示服务端说明的原因，候选合集原样留着', async () => {
+    fakeIntersectionObserver();
     const stub = fetchStub()
       .on('GET', '/api/ai-grouping/reviews', aiGroupingReviewPage([aiGroupingReview(1)]))
       .on('POST', /^\/api\/ai-grouping\/reviews\/1\/collections\/100\/apply$/, jsonResponse(refusal('collection_name_taken', '已有同名的合集，请换一个名字。'), { status: 409 }));
-    render(
-      <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
-        <ToastProvider>
-          <MemoryRouter>
-            <LayoutOutlet><AIGroupingReviews /></LayoutOutlet>
-          </MemoryRouter>
-        </ToastProvider>
-      </LocaleProvider>,
-    );
+    renderPage();
 
     fireEvent.click(await screen.findByText('应用此合集'));
 

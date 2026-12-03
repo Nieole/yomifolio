@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import { sendJSON } from '../../../api/http';
 import type { AuthorView, TagView } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 
 import type { NamedOption } from '../types';
 
 // searchOptions 取标签或作者的候选。
-async function searchOptions(kind: 'tags' | 'authors', limit: number, q?: string, signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<NamedOption[]> {
-  const res = await fetch(`/api/${kind}/search${query({ limit, q })}`, {
-    headers: localeHeaders(),
-    signal,
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as TagView[] | AuthorView[];
+function searchOptions(kind: 'tags' | 'authors', limit: number, q: string | undefined, signal: AbortSignal): Promise<NamedOption[]> {
+  return sendJSON<TagView[] | AuthorView[]>('GET', `/api/${kind}/search`, { query: { limit, q }, signal });
 }
 
 function includeActiveOption(options: NamedOption[], value: string | null) {

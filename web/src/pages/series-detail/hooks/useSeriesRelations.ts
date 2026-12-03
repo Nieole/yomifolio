@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import type { CreateRelationRequest, SeriesListItem, SeriesPage, SeriesRelation, SeriesRelationCreation, SeriesRelationRef, UpdateRelationRequest } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useToast } from '../../../components/ToastProvider';
@@ -34,12 +34,8 @@ export function useSeriesRelations({ seriesId, series, relations, command }: Pic
     }
     const timer = window.setTimeout(() => {
       setIsLoadingCandidates(true);
-      const search = query({ libraryId, q: relationSearch.trim(), limit: 20, page: 1, sortBy: 'name_asc' });
-      void candidateSearch.run(async (signal) => {
-        const res = await fetch(`/api/series/search${search}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as SeriesPage;
-      }, {
+      const params = { libraryId, q: relationSearch.trim(), limit: 20, page: 1, sortBy: 'name_asc' };
+      void candidateSearch.run((signal) => sendJSON<SeriesPage>('GET', '/api/series/search', { query: params, signal }), {
         onSuccess: (data) => {
           const existingIds = new Set(relations.map((r) => r.target_series_id));
           const items = data.items
