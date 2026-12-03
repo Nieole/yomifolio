@@ -7,12 +7,10 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -62,6 +60,7 @@ func TestMetadataReviewTerminalStatusIsGuarded(t *testing.T) {
 		{"待裁决时正常拒绝", "", "reject", http.StatusOK},
 		{"待裁决时正常应用", "", "apply", http.StatusOK},
 	}
+	const preempted = `"code":"metadata_review_not_pending"`
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,15 +68,7 @@ func TestMetadataReviewTerminalStatusIsGuarded(t *testing.T) {
 			_, review := seedPendingMetadataReview(t, controller, store, "Series-"+tc.name)
 
 			invoke := func(action string) *httptest.ResponseRecorder {
-				rec := httptest.NewRecorder()
-				req := requestWithRouteParam(http.MethodPost, "/api/metadata/reviews/x", nil,
-					"reviewId", strconv.FormatInt(review.ID, 10))
-				if action == "apply" {
-					controller.organizationHTTP.applyMetadataReview(rec, req)
-				} else {
-					controller.organizationHTTP.rejectMetadataReview(rec, req)
-				}
-				return rec
+				return adminRoutesOf(t, controller).serve(http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/%s", review.ID, action))
 			}
 
 			if tc.seed != "" {
@@ -94,37 +85,21 @@ func TestMetadataReviewTerminalStatusIsGuarded(t *testing.T) {
 			if rec.Code != tc.wantCode {
 				t.Fatalf("%s 返回 %d，期望 %d（body=%s）", tc.action, rec.Code, tc.wantCode, rec.Body.String())
 			}
+			if tc.wantCode == http.StatusConflict && !strings.Contains(rec.Body.String(), preempted) {
+				t.Fatalf("%s 被抢先的答复 %s 缺 %s", tc.action, rec.Body.String(), preempted)
+			}
 		})
 	}
 }
 
 // invokeBulk 让两个批量入口共用同一段请求构造与解析，断言因此只落在归桶上。
-func invokeBulk(t *testing.T, controller *apiFixture, action string, ids ...int64) metadataReviewBulkResponse {
+func invokeBulk(t *testing.T, controller *apiFixture, action string, ids ...int64) MetadataReviewBatchResult {
 	t.Helper()
-	encoded := make([]string, 0, len(ids))
-	for _, id := range ids {
-		encoded = append(encoded, strconv.FormatInt(id, 10))
-	}
-	body := []byte(`{"review_ids":[` + strings.Join(encoded, ",") + `],"mode":"all"}`)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/metadata/reviews/bulk", bytes.NewReader(body))
-	if action == "apply" {
-		controller.organizationHTTP.bulkApplyMetadataReviews(rec, req)
-	} else {
-		controller.organizationHTTP.bulkRejectMetadataReviews(rec, req)
-	}
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTTP %d: %s", rec.Code, rec.Body.String())
-	}
-	var resp metadataReviewBulkResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("解析响应: %v", err)
-	}
-	return resp
+	return decideReviews(t, controller, "/api/metadata/reviews/bulk-"+action, MetadataReviewBatch{ReviewIDs: ids, Mode: MetadataReviewAllFields})
 }
 
 // TestBulkMetadataReviewPutsPreemptedInConflict 钉住批量入口对已进终态提案的归桶：
-// 单独落 conflict 且不把 success 置为 false。被别人抢先是日常情形，混进 failed 会让
+// 单独落 conflict 而不进 failed。被别人抢先是日常情形，混进 failed 会让
 // 用户为一堆并没有坏掉的东西看到红色的失败提示。
 func TestBulkMetadataReviewPutsPreemptedInConflict(t *testing.T) {
 	for _, action := range []string{"apply", "reject"} {
@@ -133,19 +108,14 @@ func TestBulkMetadataReviewPutsPreemptedInConflict(t *testing.T) {
 			_, review := seedPendingMetadataReview(t, controller, store, "Bulk-"+action)
 
 			// 先把它拒了，等价于另一个标签页抢先处理。
-			rec := httptest.NewRecorder()
-			controller.organizationHTTP.rejectMetadataReview(rec, requestWithRouteParam(http.MethodPost, "/x", nil,
-				"reviewId", strconv.FormatInt(review.ID, 10)))
-			if rec.Code != http.StatusOK {
-				t.Fatalf("抢先拒绝失败：%d %s", rec.Code, rec.Body.String())
-			}
+			adminRoutesOf(t, controller).call(http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/reject", review.ID), http.StatusOK, nil)
 
 			resp := invokeBulk(t, controller, action, review.ID)
 			if len(resp.Conflict) != 1 || resp.Conflict[0] != review.ID {
 				t.Fatalf("批量%s 的响应 = %+v，期望被抢先的那条落 conflict", action, resp)
 			}
-			if len(resp.Failed) != 0 || !resp.Success {
-				t.Fatalf("批量%s 的响应 = %+v，被抢先不是故障，不该落 failed、也不该把 success 置为 false", action, resp)
+			if len(resp.Failed) != 0 {
+				t.Fatalf("批量%s 的响应 = %+v，被抢先不是故障，不该落 failed", action, resp)
 			}
 		})
 	}
@@ -159,8 +129,8 @@ func TestBulkMetadataReviewPutsMissingInFailed(t *testing.T) {
 			controller, _, _, _ := newTestController(t)
 
 			resp := invokeBulk(t, controller, action, 987654)
-			if len(resp.Failed) != 1 || len(resp.Conflict) != 0 || resp.Success {
-				t.Fatalf("批量%s 的响应 = %+v，期望查不到的那条落 failed 且 success=false", action, resp)
+			if len(resp.Failed) != 1 || len(resp.Conflict) != 0 {
+				t.Fatalf("批量%s 的响应 = %+v，期望查不到的那条落 failed", action, resp)
 			}
 		})
 	}

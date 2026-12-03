@@ -152,3 +152,25 @@ it('silently abandons a stuck search when the user keeps typing, without a later
   await tick(REQUEST_TIMEOUT_MS);
   expect(result.current.searchStatus).toBe('success');
 });
+
+it('reports the search the user waits on as timed out after silently dropping the one they typed past', async () => {
+  vi.useFakeTimers();
+  const stub = fetchStub();
+  stub.on('GET', '/api/search', hang());
+  const { result } = renderHook(() => useGlobalSearch());
+  act(() => { result.current.setIsSearchModalOpen(true); result.current.setSearchQuery('slow'); });
+  await tick();
+  await tick(REQUEST_TIMEOUT_MS - 1000);
+  act(() => result.current.setSearchQuery('slower'));
+  await tick();
+  const [typedPast, waitedOn] = stub.requests('GET', '/api/search');
+  expect(typedPast.signal?.aborted).toBe(true);
+  expect(waitedOn.query.get('q')).toBe('slower');
+  await tick(1000);
+  expect(result.current.searchStatus).toBe('loading');
+  await tick(REQUEST_TIMEOUT_MS - 1000 - 1);
+  expect(result.current.searchStatus).toBe('loading');
+  await tick(1);
+  expect(result.current.searchStatus).toBe('error');
+  expect(waitedOn.signal?.aborted).toBe(true);
+});

@@ -2,11 +2,11 @@
  * @vitest-environment jsdom
  *
  * 守审核中心标签上的待办计数：元数据与分组的计数取自收件箱汇总，待人工的取自待人工列表的总数；
- * 取不到时留着上一次的计数，不清零冒充「已处理完」。
+ * 取不到时留着上一次的计数，不清零冒充「已处理完」；离开审核中心时中止还在途的计数读取。
  */
 
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -14,6 +14,7 @@ import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, networkError } from '../test/fetchStub';
 import ReviewCenter from './ReviewCenter';
+import { metadataReviewInboxPage, reviewInboxSummary } from '../test/fixtures';
 
 // 三个标签页都是懒加载的，渲染前先把模块载好：等待期限只该覆盖计数与列表的请求，不该替测试环境等 Vite
 // 现场转换并执行整个标签页——机器一忙，单这一步就耗光 findBy 的期限，页面一直停在加载中。
@@ -48,9 +49,9 @@ function tab(key: string) {
 
 it('shows the pending count of each tab', async () => {
   const stub = fetchStub()
-    .on('GET', '/api/reviews/inbox/summary', { counts: { metadata: 3, ai_grouping: 2, total: 5 } })
+    .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(3, 2))
     .on('GET', '/api/identification/pending', { items: [], total: 4, categories: [] })
-    .on('GET', '/api/metadata/reviews', { items: [], total: 0, limit: 30, offset: 0 });
+    .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
   renderPage();
 
   // 等计数落地按文本找：tab() 按角色找，要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
@@ -66,7 +67,7 @@ it('shows no made-up count when the counts cannot be read', async () => {
   const stub = fetchStub()
     .on('GET', '/api/reviews/inbox/summary', networkError())
     .on('GET', '/api/identification/pending', networkError())
-    .on('GET', '/api/metadata/reviews', { items: [], total: 0, limit: 30, offset: 0 });
+    .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
   renderPage();
 
   await screen.findByText(zhCN['metadataReviews.empty']);
@@ -75,4 +76,25 @@ it('shows no made-up count when the counts cannot be read', async () => {
   for (const key of ['reviewCenter.tab.metadata', 'reviewCenter.tab.aiGrouping', 'reviewCenter.tab.identification']) {
     expect(tab(key).textContent).toBe(zhCN[key]);
   }
+});
+
+it('aborts the count reads still in flight when the review center is left', async () => {
+  const stub = fetchStub()
+    .on('GET', '/api/reviews/inbox/summary', () => new Promise(() => {}))
+    .on('GET', '/api/identification/pending', () => new Promise(() => {}))
+    .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
+  const page = (show: boolean) => (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider>
+        <MemoryRouter>{show ? <ReviewCenter /> : null}</MemoryRouter>
+      </ToastProvider>
+    </LocaleProvider>
+  );
+  const view = render(page(true));
+  await waitFor(() => expect(stub.requests('GET', '/api/identification/pending')).toHaveLength(1));
+
+  view.rerender(page(false));
+
+  const counts = [...stub.requests('GET', '/api/reviews/inbox/summary'), ...stub.requests('GET', '/api/identification/pending')];
+  expect(counts.map((req) => req.signal?.aborted)).toEqual([true, true]);
 });

@@ -1,171 +1,208 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
+	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/database"
 	"yomifolio/internal/organize"
 )
 
+// mountReadingLists serves the site's ordered reading lists. Browsing and continuing are open to
+// every signed-in reader; authGate keeps the edits to administrators.
+func (c *organizationHTTP) mountReadingLists(r chi.Router) {
+	r.Route("/reading-lists", func(r chi.Router) {
+		refusals := readingListRefusals
+		jsonRoute(r, http.MethodGet, "/", http.StatusOK, refusals, c.listReadingLists)
+		jsonBodyRoute(r, http.MethodPost, "/", http.StatusCreated, refusals, c.createReadingList)
+		jsonBodyRoute(r, http.MethodPut, "/{listId}", http.StatusOK, refusals, c.updateReadingList)
+		jsonRoute(r, http.MethodDelete, "/{listId}", http.StatusOK, refusals, c.deleteReadingList)
+		jsonRoute(r, http.MethodGet, "/{listId}/items", http.StatusOK, refusals, c.listReadingListItems)
+		jsonBodyRoute(r, http.MethodPost, "/{listId}/items", http.StatusCreated, refusals, c.addReadingListItem)
+		jsonBodyRoute(r, http.MethodPost, "/{listId}/items/reorder", http.StatusOK, refusals, c.reorderReadingListItems)
+		jsonRoute(r, http.MethodDelete, "/{listId}/items/{itemId}", http.StatusOK, refusals, c.removeReadingListItem)
+	})
+}
+
+// CreateReadingListRequest names a list and describes it; both are trimmed, and the name must remain.
 type CreateReadingListRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
+// AddReadingListItemRequest puts a series at the end of a list, or replaces the note of a series the
+// list already holds.
 type AddReadingListItemRequest struct {
 	SeriesID int64  `json:"series_id"`
 	Note     string `json:"note"`
 }
 
+// ReorderReadingListItemsRequest is a list's new order, first to last; members it leaves out keep
+// their place.
 type ReorderReadingListItemsRequest struct {
 	ItemIDs []int64 `json:"item_ids"`
 }
 
-type readingListItemResponse = organize.ReadingListItem
+// ReadingListView is one reading list.
+type ReadingListView struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	SortOrder   int64     `json:"sort_order"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
 
+// ReadingListSummary is a reading list as the index lists it, with how many series it holds.
+type ReadingListSummary struct {
+	ReadingListView
+	ItemCount int64 `json:"item_count"`
+}
+
+// ReadingListMembership is one series' place in a list, as adding it left it.
+type ReadingListMembership struct {
+	ID            int64     `json:"id"`
+	ReadingListID int64     `json:"reading_list_id"`
+	SeriesID      int64     `json:"series_id"`
+	SortOrder     int64     `json:"sort_order"`
+	Note          string    `json:"note"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// ReadingListItemView is one member of a list with its series and this reader's progress through it:
+// next_book_id is the book to read next (0 for a series without books), read_books counts the books
+// started and completed_books those finished.
+type ReadingListItemView struct {
+	ReadingListMembership
+	SeriesName     string `json:"series_name"`
+	SeriesTitle    string `json:"series_title"`
+	BookCount      int64  `json:"book_count"`
+	CoverPath      string `json:"cover_path"`
+	NextBookID     int64  `json:"next_book_id"`
+	ReadBooks      int64  `json:"read_books"`
+	CompletedBooks int64  `json:"completed_books"`
+	TotalBooks     int64  `json:"total_books"`
+}
+
+// ReadingListRef names the list a delete or a reorder acted on.
+type ReadingListRef struct {
+	ID int64 `json:"id"`
+}
+
+// ReadingListItemRef names the member a removal took out of its list.
+type ReadingListItemRef struct {
+	ID int64 `json:"id"`
+}
+
+// readingLists hands the reading lists to the OPDS and Mihon feeds.
 func (c *organizationHTTP) readingLists() ReadingListsCapability { return c.lists }
 
-func readingListError(w http.ResponseWriter, err error, fallback string) {
-	switch {
-	case errors.Is(err, organize.ErrReadingListMissing), errors.Is(err, organize.ErrReadingListSeriesMissing), errors.Is(err, organize.ErrReadingListItemMissing):
-		jsonError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, organize.ErrReadingListNameRequired), errors.Is(err, organize.ErrReadingListItemsRequired), errors.Is(err, organize.ErrReadingListTooManyItems):
-		jsonError(w, http.StatusBadRequest, err.Error())
-	default:
-		jsonError(w, http.StatusInternalServerError, fallback)
+func readingListViewOf(row database.ReadingList) ReadingListView {
+	return ReadingListView{ID: row.ID, Name: row.Name, Description: row.Description, SortOrder: row.SortOrder, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+}
+
+func readingListMembershipOf(row database.ReadingListItem) ReadingListMembership {
+	return ReadingListMembership{ID: row.ID, ReadingListID: row.ReadingListID, SeriesID: row.SeriesID, SortOrder: row.SortOrder, Note: row.Note, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+}
+
+func readingListItemViewOf(item organize.ReadingListItem) ReadingListItemView {
+	row := item.ListReadingListItemsRow
+	return ReadingListItemView{
+		ReadingListMembership: ReadingListMembership{ID: row.ID, ReadingListID: row.ReadingListID, SeriesID: row.SeriesID, SortOrder: row.SortOrder, Note: row.Note, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt},
+		SeriesName:            row.SeriesName, SeriesTitle: row.SeriesTitle, BookCount: row.BookCount, CoverPath: row.CoverPath, NextBookID: row.NextBookID,
+		ReadBooks: item.ReadBooks, CompletedBooks: item.CompletedBooks, TotalBooks: item.TotalBooks,
 	}
 }
 
-func (c *organizationHTTP) listReadingLists(w http.ResponseWriter, r *http.Request) {
-	items, err := c.readingLists().List(r.Context())
+func (c *organizationHTTP) listReadingLists(r *http.Request) ([]ReadingListSummary, error) {
+	rows, err := c.lists.List(r.Context())
 	if err != nil {
-		readingListError(w, err, "Failed to list reading lists")
-		return
+		return nil, err
 	}
-	if items == nil {
-		items = []database.ListReadingListsRow{}
+	out := make([]ReadingListSummary, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ReadingListSummary{
+			ReadingListView: ReadingListView{ID: row.ID, Name: row.Name, Description: row.Description, SortOrder: row.SortOrder, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt},
+			ItemCount:       row.ItemCount,
+		})
 	}
-	jsonResponse(w, http.StatusOK, items)
+	return out, nil
 }
 
-func (c *organizationHTTP) createReadingList(w http.ResponseWriter, r *http.Request) {
-	var req CreateReadingListRequest
-	if json.NewDecoder(r.Body).Decode(&req) != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request")
-		return
-	}
-	item, err := c.readingLists().Create(r.Context(), req.Name, req.Description)
-	if err != nil {
-		readingListError(w, err, "Failed to create reading list")
-		return
-	}
-	jsonResponse(w, http.StatusCreated, item)
+func (c *organizationHTTP) createReadingList(r *http.Request, in CreateReadingListRequest) (ReadingListView, error) {
+	row, err := c.lists.Create(r.Context(), in.Name, in.Description)
+	return readingListViewOf(row), err
 }
 
-func (c *organizationHTTP) updateReadingList(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) updateReadingList(r *http.Request, in CreateReadingListRequest) (ReadingListView, error) {
 	id, err := parseID(r, "listId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading list ID")
-		return
+		return ReadingListView{}, err
 	}
-	var req CreateReadingListRequest
-	if json.NewDecoder(r.Body).Decode(&req) != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid request")
-		return
-	}
-	item, err := c.readingLists().Update(r.Context(), id, req.Name, req.Description)
-	if err != nil {
-		readingListError(w, err, "Failed to update reading list")
-		return
-	}
-	jsonResponse(w, http.StatusOK, item)
+	row, err := c.lists.Update(r.Context(), id, in.Name, in.Description)
+	return readingListViewOf(row), err
 }
 
-func (c *organizationHTTP) deleteReadingList(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) deleteReadingList(r *http.Request) (ReadingListRef, error) {
 	id, err := parseID(r, "listId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading list ID")
-		return
+		return ReadingListRef{}, err
 	}
-	if err := c.readingLists().Delete(r.Context(), id); err != nil {
-		readingListError(w, err, "Failed to delete reading list")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
+	return ReadingListRef{ID: id}, c.lists.Delete(r.Context(), id)
 }
 
-func (c *organizationHTTP) listReadingListItems(w http.ResponseWriter, r *http.Request) {
+// listReadingListItems answers a list's members in order, with the signed-in reader's progress.
+func (c *organizationHTTP) listReadingListItems(r *http.Request) ([]ReadingListItemView, error) {
 	id, err := parseID(r, "listId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading list ID")
-		return
+		return nil, err
 	}
 	subject, err := c.currentReadingSubject(r)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading subject")
-		return
+		return nil, err
 	}
-	items, err := c.readingLists().Items(r.Context(), subject, id)
+	items, err := c.lists.Items(r.Context(), subject, id)
 	if err != nil {
-		readingListError(w, err, "Failed to list reading list items")
-		return
+		return nil, err
 	}
-	jsonResponse(w, http.StatusOK, items)
+	out := make([]ReadingListItemView, 0, len(items))
+	for _, item := range items {
+		out = append(out, readingListItemViewOf(item))
+	}
+	return out, nil
 }
 
-func (c *organizationHTTP) addReadingListItem(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) addReadingListItem(r *http.Request, in AddReadingListItemRequest) (ReadingListMembership, error) {
 	id, err := parseID(r, "listId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading list ID")
-		return
+		return ReadingListMembership{}, err
 	}
-	var req AddReadingListItemRequest
-	if json.NewDecoder(r.Body).Decode(&req) != nil || req.SeriesID <= 0 {
-		jsonError(w, http.StatusBadRequest, "series_id is required")
-		return
+	if in.SeriesID <= 0 {
+		return ReadingListMembership{}, fmt.Errorf("%w: no series_id", errInvalidBody)
 	}
-	item, err := c.readingLists().Add(r.Context(), id, req.SeriesID, req.Note)
-	if err != nil {
-		readingListError(w, err, "Failed to add series to reading list")
-		return
-	}
-	jsonResponse(w, http.StatusOK, item)
+	row, err := c.lists.Add(r.Context(), id, in.SeriesID, in.Note)
+	return readingListMembershipOf(row), err
 }
 
-func (c *organizationHTTP) removeReadingListItem(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) removeReadingListItem(r *http.Request) (ReadingListItemRef, error) {
 	id, err := parseID(r, "listId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading list ID")
-		return
+		return ReadingListItemRef{}, err
 	}
 	itemID, err := parseID(r, "itemId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading list item ID")
-		return
+		return ReadingListItemRef{}, err
 	}
-	if err := c.readingLists().Remove(r.Context(), id, itemID); err != nil {
-		readingListError(w, err, "Failed to remove reading list item")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "removed"})
+	return ReadingListItemRef{ID: itemID}, c.lists.Remove(r.Context(), id, itemID)
 }
 
-func (c *organizationHTTP) reorderReadingListItems(w http.ResponseWriter, r *http.Request) {
+func (c *organizationHTTP) reorderReadingListItems(r *http.Request, in ReorderReadingListItemsRequest) (ReadingListRef, error) {
 	id, err := parseID(r, "listId")
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid reading list ID")
-		return
+		return ReadingListRef{}, err
 	}
-	var req ReorderReadingListItemsRequest
-	if json.NewDecoder(r.Body).Decode(&req) != nil {
-		jsonError(w, http.StatusBadRequest, "item_ids is required")
-		return
-	}
-	if err := c.readingLists().Reorder(r.Context(), id, req.ItemIDs); err != nil {
-		readingListError(w, err, "Failed to reorder reading list items")
-		return
-	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "reordered"})
+	return ReadingListRef{ID: id}, c.lists.Reorder(r.Context(), id, in.ItemIDs)
 }

@@ -1,8 +1,9 @@
 import { useCallback, useRef } from 'react';
 import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
-import { csrfHeaders, errorBody, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { csrfHeaders, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import type { BulkUpdateBookProgressRequest, BulkUpdateSeriesProgressRequest, ReadMarkResult } from '../api/generated';
+import { SERIES_AND_READING_LIST_AREAS } from '../session/refreshScopes';
 
-interface MarkResponse { committed_book_ids?: number[]; updated?: number; warnings?: number }
 export interface MarkOutcome { committed: boolean; incomplete: boolean; warnings: boolean }
 
 interface Operation { operation_id: string; occurred_at: string; isRead: boolean }
@@ -22,39 +23,40 @@ export function useReadStateMutation() {
       };
       pending.current.set(key, operation);
     }
-    let data: MarkResponse | undefined;
+    const fact = { is_read: isRead, operation_id: operation.operation_id, occurred_at: operation.occurred_at };
+    const body: BulkUpdateBookProgressRequest | BulkUpdateSeriesProgressRequest = kind === 'books'
+      ? { book_ids: ids, ...fact } : { series_ids: ids, ...fact };
+    let committedIds: number[];
+    let warnings = 0;
     let incomplete = false;
     try {
       const res = await fetch(`/api/${kind}/bulk-progress`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({
-          [kind === 'books' ? 'book_ids' : 'series_ids']: ids,
-          is_read: isRead,
-          operation_id: operation.operation_id,
-          occurred_at: operation.occurred_at,
-        }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      data = (await res.json()) as MarkResponse;
+      const data = (await res.json()) as ReadMarkResult;
+      committedIds = data.committed_book_ids;
+      warnings = data.warnings;
     } catch (err) {
-      const response = errorBody<MarkResponse>(err);
-      if (!response?.committed_book_ids?.length) throw err;
-      data = response;
+      // 后面的批次失败时，前面几批已经写进去了：拒绝详情列出那几本书。
+      const partial = refusalDetail(err, 'read_marks_incomplete');
+      if (!partial?.committed_book_ids.length) throw err;
+      committedIds = partial.committed_book_ids;
       incomplete = true;
     }
-    const committed = Array.isArray(data?.committed_book_ids)
-      ? data.committed_book_ids.length > 0 : (data?.updated ?? 0) > 0;
+    const committed = committedIds.length > 0;
     // A partial/uncertain request must replay the same fact, including books already committed.
     if (!incomplete && pending.current.get(key) === operation) pending.current.delete(key);
     try {
       // The action's authoritative refresh must settle before its own shared invalidation.
       if (committed || !incomplete) await refreshLocal?.();
     } finally {
-      if (committed) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats', 'reading-lists'] });
+      if (committed) invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
     }
-    return { committed, incomplete, warnings: (data?.warnings ?? 0) > 0 };
+    return { committed, incomplete, warnings: warnings > 0 };
   }, [invalidateLibrary]);
   return {
     markBooks: useCallback((ids: number[], isRead: boolean, refreshLocal?: () => Promise<void>) => mark('books', ids, isRead, refreshLocal), [mark]),

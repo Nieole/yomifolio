@@ -1,16 +1,17 @@
 /**
  * @vitest-environment jsdom
  *
- * 守标签设置页的重命名在输入法组字期间把回车、Esc 交给输入法：不提交半截名字，也不退出编辑。
+ * 守标签设置页的重命名在输入法组字期间把回车、Esc 交给输入法：不提交半截名字，也不退出编辑；
+ * 离开页面时中止还在途的标签列表读取，它迟到的失败不提示。
  */
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { ToastProvider } from '../../components/ToastProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
-import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled, type FetchStub } from '../../test/fetchStub';
 import { SettingsTagsPage } from './SettingsTagsPage';
 
 let stub: FetchStub;
@@ -91,4 +92,26 @@ it('merges a tag into the chosen target and deletes a tag after confirmation', a
   fireEvent.click(deletes[deletes.length - 1]);
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: zhCN['settingsTags.delete'] }));
   await waitFor(() => expect(writes()).toContainEqual({ method: 'DELETE', path: '/api/tags/2', body: undefined }));
+});
+
+it('aborts the tag list read when the page is left and never reports its late failure', async () => {
+  const late = Promise.withResolvers<Response>();
+  stub.on('GET', '/api/tags/all', () => late.promise);
+  const page = (show: boolean) => (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider>{show ? <SettingsTagsPage /> : null}</ToastProvider>
+    </LocaleProvider>
+  );
+  const view = render(page(true));
+  await waitFor(() => expect(stub.requests('GET', '/api/tags/all')).toHaveLength(1));
+
+  const [request] = stub.requests('GET', '/api/tags/all');
+  view.rerender(page(false));
+  await act(async () => {
+    late.resolve(jsonResponse({ error: '迟到的失败' }, { status: 500 }));
+    await responseHandled(request);
+  });
+
+  expect(request.signal?.aborted).toBe(true);
+  expect(screen.queryByText('迟到的失败')).toBeNull();
 });

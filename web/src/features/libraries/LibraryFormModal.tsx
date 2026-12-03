@@ -1,7 +1,9 @@
 import { Loader2 } from 'lucide-react';
 import { DirectoryPicker } from './DirectoryPicker';
 import { DEFAULT_SCAN_INTERVAL } from './constants';
+import { LibraryConflictList } from './LibraryConflictList';
 import type { BrowseDirEntry, BrowseDrive } from './types';
+import type { LibrarySaveFailure } from './useLibraryForm';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { modalGhostButtonClass, modalInputClass, modalPrimaryButtonClass, modalSectionClass } from '../../components/ui/modalStyles';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -18,6 +20,8 @@ interface LibraryFormModalProps {
   scanInterval: number;
   scanFormats: string;
   submitting: boolean;
+  // failure 是上一次保存被拒的说明；草稿留在弹窗里，改了再存。
+  failure?: LibrarySaveFailure | null;
   browsing: boolean;
   browseCurrent: string;
   browseParent: string;
@@ -51,6 +55,7 @@ export function LibraryFormModal({
   scanInterval,
   scanFormats,
   submitting,
+  failure,
   browsing,
   browseCurrent,
   browseParent,
@@ -101,6 +106,17 @@ export function LibraryFormModal({
       }
     >
       <form id="library-form-modal" onSubmit={onSubmit} className="space-y-5">
+          {failure && (
+            <div role="alert" className="rounded-lg border border-amber-700/60 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
+              <p>{failure.message}</p>
+              {failure.issues.length > 0 && (
+                <ul className="mt-2 list-disc pl-4">
+                  {failure.issues.map((issue, index) => <li key={`${issue.field}:${index}`}>{issue.message}</li>)}
+                </ul>
+              )}
+              <LibraryConflictList conflicts={failure.conflicts} use="save" />
+            </div>
+          )}
           <div className={modalSectionClass}>
             <div className="space-y-4">
             <div>

@@ -9,18 +9,10 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { fetchStub, jsonResponse } from '../../../test/fetchStub';
-import type { Series } from '../types';
+import { seriesListItem } from '../../../test/fixtures';
 import { useLibraryCardActions } from './useLibraryCardActions';
 
-const SERIES: Series = {
-  id: 5,
-  name: '系列五',
-  volume_count: 1,
-  actual_book_count: 1,
-  read_count: 0,
-  total_pages: { Float64: 1, Valid: true },
-  is_favorite: false,
-};
+const SERIES = seriesListItem(5, { name: '系列五', volume_count: 1, book_count: 1, total_pages: 1 });
 
 const click = { preventDefault() {}, stopPropagation() {} } as MouseEvent;
 

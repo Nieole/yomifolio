@@ -308,7 +308,7 @@ export function SettingsLibraryPage() {
             </div>
             <input
               type="checkbox"
-              checked={config.tasks.resume_after_restart}
+              checked={config.tasks.resume_after_restart ?? true}
               onChange={(e) => setConfig({ ...config, tasks: { ...config.tasks, resume_after_restart: e.target.checked } })}
               className="h-5 w-5 rounded-sm border-gray-700 bg-gray-900 text-komgaPrimary"
             />

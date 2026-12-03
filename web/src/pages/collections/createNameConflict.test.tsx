@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守新建合集弹窗对后端 409（重名）的交代：弹出本地化提示、弹窗保持打开好让用户改名。
+ * 守新建合集弹窗对后端 409（重名）的交代：弹出后端按界面语言给的说明、弹窗保持打开好让用户改名。
  * 没有这一条，请求失败后界面毫无反应，用户只会反复点「创建」。
  */
 
@@ -14,19 +14,11 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
+import { collectionView, franchiseState } from '../../test/fixtures';
+import { refusal } from '../../test/libraryFixtures';
 import Collections from './index';
 
-const MANUAL_VIEW = {
-  view_id: 'collection:3',
-  kind: 'collection',
-  id: 3,
-  numeric_id: 3,
-  name: '科幻',
-  description: '',
-  series_count: 0,
-  source_type: 'manual',
-  created_at: '2026-01-01T00:00:00Z',
-};
+const NAME_TAKEN = '已有同名的合集，请换一个名字。';
 
 const ADMIN_STATUS = {
   setup_required: false,
@@ -39,8 +31,8 @@ const ADMIN_STATUS = {
 function stubPage(): FetchStub {
   return fetchStub()
     .on('GET', '/api/auth/status', ADMIN_STATUS)
-    .on('GET', '/api/collection-views', [MANUAL_VIEW])
-    .on('GET', '/api/franchise-state', { available: true, stale: false, status: 'current' });
+    .on('GET', '/api/collection-views', [collectionView(3, { name: '科幻' })])
+    .on('GET', '/api/franchise-state', franchiseState());
 }
 
 async function renderPage() {
@@ -71,24 +63,24 @@ describe('新建合集撞名', () => {
     vi.restoreAllMocks();
   });
 
-  it('后端 409 时提示重名且弹窗不关', async () => {
-    const stub = stubPage().on('POST', '/api/collections/', jsonResponse({ error: 'A collection with this name already exists' }, { status: 409 }));
+  it('后端 409 时提示后端给的重名说明且弹窗不关', async () => {
+    const stub = stubPage().on('POST', '/api/collections/', jsonResponse(refusal('collection_name_taken', NAME_TAKEN), { status: 409 }));
     await renderPage();
     await openCreateModal(' 科幻 ');
 
     await waitFor(() => expect(stub.requests('POST', '/api/collections/')).toHaveLength(1));
     expect(stub.requests('POST', '/api/collections/')[0].body).toEqual({ name: ' 科幻 ', description: '' });
-    expect(await screen.findByText(zhCN['collections.nameConflict'])).toBeTruthy();
+    expect(await screen.findByText(NAME_TAKEN)).toBeTruthy();
     // 弹窗留在原地，名字也还在输入框里——改一个字就能重试。
     expect(screen.getByPlaceholderText(zhCN['collections.namePlaceholder'])).toBeTruthy();
   });
 
   it('反向判据：建号成功时不提示重名并关掉弹窗', async () => {
-    stubPage().on('POST', '/api/collections/', { id: 9, name: '奇幻' });
+    stubPage().on('POST', '/api/collections/', jsonResponse({ id: 9, name: '奇幻' }, { status: 201 }));
     await renderPage();
     await openCreateModal('奇幻');
 
     await waitFor(() => expect(screen.queryByPlaceholderText(zhCN['collections.namePlaceholder'])).toBeNull());
-    expect(screen.queryByText(zhCN['collections.nameConflict'])).toBeNull();
+    expect(screen.queryByText(NAME_TAKEN)).toBeNull();
   });
 });

@@ -2,11 +2,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchStub, jsonResponse, type FetchStub, type StubReply } from '../../test/fetchStub';
+import { refusal } from '../../test/libraryFixtures';
 import { RelocationModal } from './RelocationModal';
 
 vi.mock('../../i18n/LocaleProvider', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 const directory = { current: '/new', parent: '/', dirs: [], drives: [] };
-const notFound = () => jsonResponse({ error: 'not found' }, { status: 404 });
+const notFound = () => jsonResponse(refusal('relocation_not_found', '找不到这个资料库、迁移检查或迁移操作。'), { status: 404 });
 const offline = () => Promise.reject(new TypeError('Failed to fetch'));
 
 let stub: FetchStub;
@@ -261,14 +262,34 @@ it('shows a cancellable commit revalidation run and cancels by its run identifie
   expect(screen.getByText(/settings.maintenance.taskPhase.revalidate/)).toBeTruthy();
 });
 
-it('requires a new check after a stale confirmation instead of retrying an old plan', async () => {
+it('requires a new check after a stale confirmation, in the server\'s words, instead of retrying an old plan', async () => {
   answerGets((url) => url.includes('details') ? { items: [], total: 0 } : { ...plan, blocker_count: 0, anomaly_count: 0 });
-  answerPosts(jsonResponse({ error: 'The relocation plan is stale', code: 'relocation_stale_plan' }, { status: 409 }));
+  answerPosts(jsonResponse(refusal('relocation_stale_plan', '检查之后文件、记录、设置或迁移保护已经变化，请重新检查后再确认。'), { status: 409 }));
   render(<RelocationModal library={library} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByText('relocation.commit'));
-  await screen.findByText('relocation.commitError.relocation_stale_plan');
+  expect((await screen.findByRole('alert')).textContent).toBe('检查之后文件、记录、设置或迁移保护已经变化，请重新检查后再确认。');
   expect(screen.queryByText('relocation.commit')).toBeNull();
   expect(screen.getByText('relocation.check')).toBeTruthy();
+});
+
+it('says the confirmation failed in its own words when the server names no reason', async () => {
+  answerGets((url) => url.includes('details') ? { items: [], total: 0 } : { ...plan, blocker_count: 0, anomaly_count: 0 });
+  answerPosts(jsonResponse(refusal('internal'), { status: 500 }));
+  render(<RelocationModal library={library} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByText('relocation.commit'));
+  expect((await screen.findByRole('alert')).textContent).toBe('relocation.commitFailed');
+  expect(screen.queryByText('relocation.commit')).toBeNull();
+});
+
+it('explains a refused check in the server\'s words, and an unreachable server in its own', async () => {
+  answerPosts(jsonResponse(refusal('relocation_check_queued', '这个资料库已经排着一次检查，请等它结束后查看结果。'), { status: 409 }));
+  render(<RelocationModal library={library} initialTarget="/new" onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByText('relocation.check'));
+  expect((await screen.findByRole('alert')).textContent).toBe('这个资料库已经排着一次检查，请等它结束后查看结果。');
+
+  answerPosts(offline);
+  fireEvent.click(screen.getByText('relocation.check'));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('relocation.checkError'));
 });
 
 it('allows confirmed policy changes and keeps a prepared recovery locked', async () => {
@@ -279,7 +300,7 @@ it('allows confirmed policy changes and keeps a prepared recovery locked', async
   render(<RelocationModal library={library} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByText('relocation.commit'));
   await screen.findByText('relocation.operation.prepared');
-  expect(screen.getByText('relocation.commitError.relocation_policy_recovery_conflict')).toBeTruthy();
+  expect(screen.getByText('relocation.outcome.relocation_policy_recovery_conflict')).toBeTruthy();
   expect(screen.queryByText('relocation.check')).toBeNull();
   expect(screen.queryByText('relocation.commit')).toBeNull();
   expect((screen.getByRole('textbox') as HTMLInputElement).closest('fieldset')?.disabled).toBe(true);

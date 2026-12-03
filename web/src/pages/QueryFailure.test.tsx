@@ -10,7 +10,7 @@ import { fetchStub } from '../test/fetchStub';
 
 const mocks = vi.hoisted(() => ({ user: { id: 1 }, refresh: 0 }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: mocks.user, isAdmin: true }) }));
-vi.mock('../session/ApplicationSessionProvider', () => ({ useLibraryRefresh: () => mocks.refresh }));
+vi.mock('../session/ApplicationSessionProvider', async (importOriginal) => ({ ...(await importOriginal<object>()), useLibraryRefresh: () => mocks.refresh }));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 function page(Component: typeof Dashboard) {
   return <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Component /></MemoryRouter></LocaleProvider>;

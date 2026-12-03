@@ -9,52 +9,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { fetchStub, networkError, type FetchStub, type StubHandler } from '../../../test/fetchStub';
-import type { MetaTag, SearchResult, Series as DetailSeries } from '../../series-detail/types';
-import type { Series } from '../types';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub, type StubHandler, type StubRequest } from '../../../test/fetchStub';
+import { refusal } from '../../../test/libraryFixtures';
+import type { ScrapeCandidates, SeriesListItem, SeriesMetadata, SeriesView, TagView } from '../../../api/generated';
+import { scrapeCandidates, scrapeResult, seriesListItem, seriesMetadata, seriesView } from '../../../test/fixtures';
 import { useSeriesScraping } from './useSeriesScraping';
 
-function makeCard(id: number): Series {
-  return {
-    id,
-    name: `系列${id}`,
-    volume_count: 0,
-    actual_book_count: 0,
-    read_count: 0,
-    total_pages: { Float64: 0, Valid: false },
-    is_favorite: false,
-  };
+// 提示文案按键名原样交回，好断言拼出来的那句话。
+vi.mock('../../../i18n/LocaleProvider', () => {
+  const t = (key: string) => key;
+  return { useI18n: () => ({ t }) };
+});
+
+function makeCard(id: number): SeriesListItem {
+  return seriesListItem(id);
 }
 
-function makeDetail(id: number): DetailSeries {
-  return {
-    id,
-    name: `系列${id}`,
-    library_id: 1,
-    path: `/lib/${id}`,
-    book_count: 0,
-    locked_fields: { String: '', Valid: false },
-  };
+/** 系列详情锁着的字段按 id 取，没登记的系列什么都不锁。 */
+let lockedBySeries: Record<number, string> = {};
+
+function makeDetail(id: number): SeriesView {
+  return seriesView(id, { locked_fields: lockedBySeries[id] ?? null });
 }
 
-function makeCandidate(title: string): SearchResult {
-  return {
-    Title: title,
-    OriginalTitle: title,
-    Summary: '',
-    Publisher: '',
-    CoverURL: '',
-    Rating: 0,
-    Tags: [],
-    SourceID: 1,
-    ReleaseDate: '',
-    VolumeCount: 0,
-  };
+function makeCandidate(title: string): SeriesMetadata {
+  return seriesMetadata(title, 1, { OriginalTitle: title });
 }
 
-function bodyFor(url: string): DetailSeries | MetaTag[] | { results: SearchResult[]; total: number } {
-  const id = Number(/^\/api\/series\/(\d+)/.exec(url)?.[1]);
-  if (url.includes('/scrape-search')) return { results: [makeCandidate(`系列${id}候选`)], total: 1 };
+function bodyFor(url: string): SeriesView | TagView[] | ScrapeCandidates {
+  const id = Number(/^\/api\/series\/(?:info\/)?(\d+)/.exec(url)?.[1]);
+  if (url.includes('/scrape-search')) return scrapeCandidates([makeCandidate(`系列${id}候选`)]);
   if (url.includes('/tags')) return [{ id, name: `标签${id}` }];
   return makeDetail(id);
 }
@@ -62,13 +46,14 @@ function bodyFor(url: string): DetailSeries | MetaTag[] | { results: SearchResul
 // 每个 GET 都挂起，由用例决定哪个系列的响应先到——这就是本文件要复现的那个顺序。
 interface PendingRequest {
   url: string;
+  req: StubRequest;
   settle: () => void;
 }
 
 let pending: PendingRequest[] = [];
 let stub: FetchStub;
 
-const SERIES_READS = [/^\/api\/series\/\d+$/, /^\/api\/series\/\d+\/tags$/, /^\/api\/series\/\d+\/scrape-search$/];
+const SERIES_READS = [/^\/api\/series\/info\/\d+$/, /^\/api\/series\/\d+\/tags$/, /^\/api\/series\/\d+\/scrape-search$/];
 const SCRAPE_APPLY = /^\/api\/series\/\d+\/scrape-apply$/;
 const IDENTIFICATION = /^\/api\/identification\//;
 
@@ -78,26 +63,26 @@ function onSeriesReads(reply: StubHandler) {
 
 function mockGet() {
   onSeriesReads((req) => new Promise((resolve) => {
-    pending.push({ url: req.path, settle: () => resolve(bodyFor(req.path)) });
+    pending.push({ url: req.path, req, settle: () => resolve(bodyFor(req.path)) });
   }));
 }
 
 /** 放行某个系列此刻在飞的全部请求，模拟它的响应到达。 */
 async function deliver(seriesId: number) {
-  const matcher = new RegExp(`^/api/series/${seriesId}(?![0-9])`);
+  const matcher = new RegExp(`^/api/series/(info/)?${seriesId}(?![0-9])`);
   const hits = pending.filter((p) => matcher.test(p.url));
   pending = pending.filter((p) => !matcher.test(p.url));
   await act(async () => {
     hits.forEach((p) => p.settle());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all(hits.map((p) => responseHandled(p.req)));
   });
 }
 
 function renderScraping() {
   const onError = vi.fn();
-  const onSuccess = vi.fn();
-  const view = renderHook(() => useSeriesScraping({ onSuccess, onError, onIdentified: vi.fn() }));
-  return { ...view, onError, onSuccess };
+  const onApplied = vi.fn();
+  const view = renderHook(() => useSeriesScraping({ onApplied, onError, onIdentified: vi.fn() }));
+  return { ...view, onError, onApplied };
 }
 
 beforeEach(() => {
@@ -106,6 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   pending = [];
+  lockedBySeries = {};
 });
 
 /** 发出的刮削应用请求：路径带查询串，连同请求体。 */
@@ -116,7 +102,7 @@ function scrapeApplies() {
 describe('useSeriesScraping 并发刮削', () => {
   it('A 的响应晚于 B 到达时，弹窗里的候选与对比列仍属于 B', async () => {
     mockGet();
-    stub.on('POST', SCRAPE_APPLY, { queued: true });
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('queued'));
     const { result } = renderScraping();
 
     await act(async () => {
@@ -136,9 +122,9 @@ describe('useSeriesScraping 并发刮削', () => {
 
     // 用户在弹窗里挑一条应用：提案必须由 B 的候选生成，并且落在 B 上。
     await act(async () => {
-      await result.current.applyScrape({ title: result.current.scrapeSearchResults[0].Title });
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
     });
-    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=p2', { title: '系列2候选' }]]);
+    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=p2', makeCandidate('系列2候选')]]);
   });
 
   it('重搜的响应晚于新一次刮削到达时，不覆盖新目标的候选', async () => {
@@ -199,7 +185,7 @@ describe('useSeriesScraping 挑中即识别', () => {
     const answer = { identification: { series_id: 2, status: 'identified', conclusions: [], excluded_candidates: [] }, operation_id: 'op-1' };
     stub.on('PUT', IDENTIFICATION, answer);
     const onIdentified = vi.fn();
-    const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified }));
+    const { result } = renderHook(() => useSeriesScraping({ onApplied: vi.fn(), onError: vi.fn(), onIdentified }));
 
     await act(async () => {
       await result.current.startScrape(makeCard(2), 'bangumi');
@@ -207,7 +193,7 @@ describe('useSeriesScraping 挑中即识别', () => {
     expect(result.current.scrapeIdentification?.status).toBe('unprocessed');
     const picked = result.current.scrapeSearchResults[0];
     await act(async () => {
-      await result.current.applyScrape(picked as unknown as Record<string, unknown>);
+      await result.current.applyScrape(picked);
     });
 
     expect(identificationPuts()).toEqual([['/api/identification/series/2/conclusions/bangumi', { result: picked }]]);
@@ -221,13 +207,13 @@ describe('useSeriesScraping 挑中即识别', () => {
     stub.on('PUT', IDENTIFICATION, networkError());
     const onError = vi.fn();
     const onIdentified = vi.fn();
-    const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError, onIdentified }));
+    const { result } = renderHook(() => useSeriesScraping({ onApplied: vi.fn(), onError, onIdentified }));
 
     await act(async () => {
       await result.current.startScrape(makeCard(2), 'bangumi');
     });
     await act(async () => {
-      await result.current.applyScrape(result.current.scrapeSearchResults[0] as unknown as Record<string, unknown>);
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
     });
 
     expect(onError).toHaveBeenCalledWith('identification.pick.failed');
@@ -237,18 +223,97 @@ describe('useSeriesScraping 挑中即识别', () => {
 
   it('LLM 的结果不指向来源条目，仍按原样加入审核队列', async () => {
     mockResolvedGet(null);
-    stub.on('POST', SCRAPE_APPLY, { queued: true });
-    const { result } = renderHook(() => useSeriesScraping({ onSuccess: vi.fn(), onError: vi.fn(), onIdentified: vi.fn() }));
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('queued'));
+    const { result } = renderHook(() => useSeriesScraping({ onApplied: vi.fn(), onError: vi.fn(), onIdentified: vi.fn() }));
 
     await act(async () => {
       await result.current.startScrape(makeCard(2), 'llm');
     });
     await act(async () => {
-      await result.current.applyScrape({ Title: '模型推断' });
+      await result.current.applyScrape(makeCandidate('模型推断'));
     });
 
-    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=llm', { Title: '模型推断' }]]);
+    expect(scrapeApplies()).toEqual([['/api/series/2/scrape-apply?provider=llm', makeCandidate('模型推断')]]);
     expect(identificationPuts()).toEqual([]);
+  });
+});
+
+describe('useSeriesScraping 应用的结局', () => {
+  it('把服务端的结局交给书架：入队了带上字段数，没入队带上原因', async () => {
+    onSeriesReads((req) => bodyFor(req.path));
+    const { result, onApplied, onError } = renderScraping();
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('queued', { field_count: 4 }));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onApplied).toHaveBeenLastCalledWith(2, scrapeResult('queued', { field_count: 4 }));
+
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+    stub.on('POST', SCRAPE_APPLY, scrapeResult('rejected_before'));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onApplied).toHaveBeenLastCalledWith(2, scrapeResult('rejected_before'));
+    expect(onError).not.toHaveBeenCalled();
+    expect(result.current.showScrapeModal).toBe(false);
+  });
+});
+
+describe('useSeriesScraping 失败的原因', () => {
+  it('取候选失败时说出服务端给的原因，与系列页一样', async () => {
+    onSeriesReads((req) => req.path.endsWith('/scrape-search')
+      ? jsonResponse(refusal('metadata_source_auth_failed', '元数据来源拒绝了密钥。'), { status: 500 })
+      : bodyFor(req.path));
+    const { result, onError } = renderScraping();
+
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+
+    expect(onError).toHaveBeenCalledWith('series.toast.scrapeFailed: 元数据来源拒绝了密钥。');
+    expect(result.current.showScrapeModal).toBe(false);
+  });
+
+  it('应用失败时说出服务端给的原因；服务端没给原因时只说哪项操作失败', async () => {
+    onSeriesReads((req) => bodyFor(req.path));
+    const { result, onError } = renderScraping();
+    await act(async () => {
+      await result.current.startScrape(makeCard(2), 'legacy');
+    });
+
+    stub.on('POST', SCRAPE_APPLY, jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onError).toHaveBeenLastCalledWith('series.toast.applyMetadataFailed: 系列不存在。');
+
+    stub.on('POST', SCRAPE_APPLY, jsonResponse(refusal('internal'), { status: 500 }));
+    await act(async () => {
+      await result.current.applyScrape(result.current.scrapeSearchResults[0]);
+    });
+    expect(onError).toHaveBeenLastCalledWith('series.toast.applyMetadataFailed');
+  });
+});
+
+describe('useSeriesScraping 系列详情', () => {
+  it('从书架刮削时读这个系列的详情，弹窗按它锁着的字段', async () => {
+    lockedBySeries = { 4: 'title,summary' };
+    onSeriesReads((req) => bodyFor(req.path));
+    const { result } = renderScraping();
+
+    await act(async () => {
+      await result.current.startScrape(makeCard(4), 'legacy');
+    });
+
+    expect(stub.requests('GET', /^\/api\/series\/info\//).map((req) => req.path)).toEqual(['/api/series/info/4']);
+    expect([...result.current.scrapeLockedFields].sort()).toEqual(['summary', 'title']);
+    expect(result.current.scrapeSubject?.name).toBe('系列4');
   });
 });
 

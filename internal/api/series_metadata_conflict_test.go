@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -17,8 +18,7 @@ import (
 // seriesMetadataVersionOf 走 GET /context 读出这一刻的元数据版本，即用户打开编辑器时手里那份。
 func seriesMetadataVersionOf(t *testing.T, controller *apiFixture, seriesID int64) string {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.reader.getSeriesContext(rec, requestWithRouteParam(http.MethodGet, "/api/series/1/context", nil, "seriesId", strconv.FormatInt(seriesID, 10)))
+	rec := serveReaderSeriesViews(controller, httptest.NewRequest(http.MethodGet, "/api/series/"+strconv.FormatInt(seriesID, 10)+"/context", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected series context 200, got %d", rec.Code)
 	}
@@ -37,8 +37,7 @@ func seriesMetadataVersionOf(t *testing.T, controller *apiFixture, seriesID int6
 // putSeriesInfo 打一次手工保存，返回状态码与响应体。
 func putSeriesInfo(t *testing.T, controller *apiFixture, seriesID int64, payload string) (int, map[string]any) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.updateSeriesInfo(rec, requestWithRouteParam(http.MethodPut, "/api/series/info/1", []byte(payload), "seriesId", strconv.FormatInt(seriesID, 10)))
+	rec := controller.serveAsAdmin(t, httptest.NewRequest(http.MethodPut, "/api/series/info/"+strconv.FormatInt(seriesID, 10), strings.NewReader(payload)))
 	var body map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&body)
 	return rec.Code, body
@@ -80,7 +79,7 @@ func TestUpdateSeriesInfoConcurrentEditConflict(t *testing.T) {
 		if code != http.StatusConflict {
 			t.Fatalf("expected 409 on stale save, got %d", code)
 		}
-		if v, _ := body["current_version"].(string); v == "" {
+		if v, _ := body["current_version"].(string); v == "" || body["code"] != "series_metadata_changed" {
 			t.Fatalf("expected the conflict payload to carry current_version, got %+v", body)
 		}
 
@@ -119,9 +118,7 @@ func TestUpdateSeriesInfoConcurrentEditConflict(t *testing.T) {
 		if err != nil || queued.Status != proposal.QueueQueued {
 			t.Fatalf("queue proposal failed: status=%q err=%v", queued.Status, err)
 		}
-		applyRec := httptest.NewRecorder()
-		controller.organizationHTTP.applyMetadataReview(applyRec, requestWithRouteParam(http.MethodPost, "/api/reviews/1/apply", nil,
-			"reviewId", strconv.FormatInt(queued.Proposal.ID, 10)))
+		applyRec := adminRoutesOf(t, controller).serve(http.MethodPost, "/api/metadata/reviews/"+strconv.FormatInt(queued.Proposal.ID, 10)+"/apply")
 		if applyRec.Code != http.StatusOK {
 			t.Fatalf("expected apply proposal 200, got %d: %s", applyRec.Code, applyRec.Body.String())
 		}

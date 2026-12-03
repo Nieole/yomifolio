@@ -56,7 +56,7 @@ func TestWatcherDrainsBurstWhileRegistrationIsBlockedAndStops(t *testing.T) {
 	if err := fw.WatchLibrary(1, root, ""); err != nil {
 		t.Fatal(err)
 	}
-	fw.Start(nil)
+	fw.Start()
 	t.Cleanup(fw.Stop)
 	source.events <- fsnotify.Event{Name: child, Op: fsnotify.Remove}
 	select {
@@ -105,7 +105,7 @@ func TestRealWatcherStopsWhileDirectoriesAreRenamedAndRecreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	fw.timings = watcherTimings{tick: time.Millisecond, scanDebounce: time.Millisecond, cleanupDebounce: time.Millisecond, cleanupMaxDeferral: time.Second}
-	fw.Start(nil)
+	fw.Start()
 	t.Cleanup(fw.Stop)
 	first, produced := make(chan struct{}), make(chan error, 1)
 	go func() {

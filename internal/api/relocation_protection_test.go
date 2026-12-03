@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,20 +63,19 @@ func TestRelocationPreviewPollingCannotOverwriteCompletedFacts(t *testing.T) {
 	c.taskEngine.runStore = runs
 	c.assembleRelocationUseCases()
 	body, _ := json.Marshal(map[string]string{"target_root": target})
-	created := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(created, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	created := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	var plan RelocationPlan
 	if err := json.Unmarshal(created.Body.Bytes(), &plan); err != nil || created.Code != http.StatusAccepted {
 		t.Fatalf("create: %d %s %v", created.Code, created.Body.String(), err)
 	}
 	<-files.entered
-	response := httptest.NewRecorder()
+	var response *httptest.ResponseRecorder
 	done := make(chan struct{})
+	poller := signedInRouter(t, c)
 	go func() {
 		defer close(done)
-		req := requestWithRouteParam(http.MethodGet, "/api/relocation-plans/1", nil, "planId", strconv.FormatInt(plan.ID, 10))
-		req = req.WithContext(context.WithValue(req.Context(), previewReadBarrierKey{}, true))
-		c.families.relocation.getRelocationPlan(response, req)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/relocation-plans/%d", plan.ID), nil)
+		response = poller.serve(req.WithContext(context.WithValue(req.Context(), previewReadBarrierKey{}, true)))
 	}()
 	<-runs.entered
 	close(files.resume)
@@ -133,15 +133,17 @@ func TestProtectedRelocationRejectsPreviouslyCheckedSeriesResume(t *testing.T) {
 	c.store = delayed
 	c.assembleScanUseCases()
 	result := make(chan error, 1)
-	go func() { result <- c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed) }()
+	go func() {
+		_, err := c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed)
+		result <- err
+	}()
 	<-delayed.entered
 	op := acceptRelocationAnomalies(t, c, plan.ID)
 	close(delayed.resume)
 	if err := <-result; !errors.Is(err, database.ErrLibraryProtected) {
 		t.Fatalf("series resume crossed protected commit: operation=%+v error=%v", op, err)
 	}
-	runs := httptest.NewRecorder()
-	c.families.runs.listTasks(runs, httptest.NewRequest(http.MethodGet, "/api/system/tasks?type=scan_series", nil))
+	runs := adminRoutesOf(t, c).serve(http.MethodGet, "/api/system/tasks?type=scan_series")
 	var snapshots []RunSnapshot
 	if err := json.Unmarshal(runs.Body.Bytes(), &snapshots); err != nil || runs.Code != http.StatusOK || len(snapshots) != 0 {
 		t.Fatalf("protected series resume created a run: %d %s %v", runs.Code, runs.Body.String(), err)
@@ -160,8 +162,7 @@ func TestRelocationAcceptsMissingBookAndProtectsEveryRecord(t *testing.T) {
 		t.Fatalf("preview: %+v", plan)
 	}
 	submit := func(body string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(body), "planId", strconv.FormatInt(plan.ID, 10)))
+		rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(body))
 		return rec
 	}
 	if rec := submit(`{}`); rec.Code != http.StatusConflict {
@@ -180,14 +181,10 @@ func TestRelocationAcceptsMissingBookAndProtectsEveryRecord(t *testing.T) {
 		t.Fatalf("operation: %+v", op)
 	}
 	awaitRunTerminal(t, c, op.RunID)
-	libraries := httptest.NewRecorder()
-	c.families.library.getLibraries(libraries, httptest.NewRequest(http.MethodGet, "/api/libraries", nil))
-	var libraryStatus []struct {
-		ID        int64 `json:"id"`
-		Protected bool  `json:"relocation_protected"`
-	}
-	if err := json.Unmarshal(libraries.Body.Bytes(), &libraryStatus); err != nil || len(libraryStatus) != 1 || !libraryStatus[0].Protected {
-		t.Fatalf("library protection visibility: %s %v", libraries.Body.String(), err)
+	var libraryStatus []LibraryView
+	libraryAdmin(t, c).call(http.MethodGet, "/api/libraries", nil, http.StatusOK, &libraryStatus)
+	if len(libraryStatus) != 1 || !libraryStatus[0].RelocationProtected {
+		t.Fatalf("library protection visibility: %+v", libraryStatus)
 	}
 	gotLib, _ := store.GetLibrary(context.Background(), lib.ID)
 	gotBook, err := store.GetBook(context.Background(), book.ID)
@@ -210,12 +207,11 @@ func TestRelocationAcceptsMissingBookAndProtectsEveryRecord(t *testing.T) {
 	if _, err = c.families.library.startLibraryScanRun(gotLib, false, task.TriggerScheduled); err == nil {
 		t.Fatal("protected automatic scan admitted")
 	}
-	if err = c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed); err == nil {
+	if _, err = c.families.library.launchSeriesScanTask(series.ID, false, task.TriggerResumed); err == nil {
 		t.Fatal("protected series resume admitted")
 	}
-	edit := httptest.NewRecorder()
 	body, _ := json.Marshal(map[string]any{"name": "renamed", "path": target, "scan_mode": "watch", "scan_formats": "cbz"})
-	c.families.library.updateLibrary(edit, requestWithRouteParam(http.MethodPut, "/api/libraries/1", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	edit := signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 	if edit.Code != http.StatusConflict {
 		t.Fatalf("ordinary edit bypass: %d %s", edit.Code, edit.Body.String())
 	}
@@ -223,8 +219,7 @@ func TestRelocationAcceptsMissingBookAndProtectsEveryRecord(t *testing.T) {
 
 func acceptRelocationAnomalies(t *testing.T, c *apiFixture, planID int64) RelocationOperation {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{"accept_anomalies":true}`), "planId", strconv.FormatInt(planID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", planID), []byte(`{"accept_anomalies":true}`))
 	var op RelocationOperation
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
@@ -291,9 +286,8 @@ func TestRelocationProtectionSurvivesFreshStartupAndAllCleanupEntrypoints(t *tes
 	if p, e := store.LibraryRelocationProtection(ctx, lib.ID); e != nil || p == nil {
 		t.Fatalf("global scan cleared protection: %+v %v", p, e)
 	}
-	rename := httptest.NewRecorder()
 	body, _ := json.Marshal(map[string]any{"name": "Protected renamed", "path": target, "scan_mode": "none", "scan_formats": "cbz", "scan_interval": 17})
-	c.families.library.updateLibrary(rename, requestWithRouteParam(http.MethodPut, "/api/libraries/1", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rename := signedInRouter(t, c).send(http.MethodPut, fmt.Sprintf("/api/libraries/%d", lib.ID), body)
 	if rename.Code != http.StatusOK {
 		t.Fatalf("harmless edit rejected: %d %s", rename.Code, rename.Body.String())
 	}
@@ -356,8 +350,7 @@ func TestRelocationAnomalyConsentExpiresWhenOriginalSettingsChange(t *testing.T)
 	if _, err := store.DB().Exec(`UPDATE libraries SET scan_mode='watch',scan_interval=17 WHERE id=?`, lib.ID); err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	c.families.relocation.commitRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/relocation-plans/1/commit", []byte(`{"accept_anomalies":true}`), "planId", strconv.FormatInt(plan.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/relocation-plans/%d/commit", plan.ID), []byte(`{"accept_anomalies":true}`))
 	var op RelocationOperation
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("admission: %d %s", rec.Code, rec.Body.String())

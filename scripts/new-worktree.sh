@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 建一棵并行干活用的工作树：scripts/new-worktree.sh <名字> <分支> [基点，默认 main]
-# 树建在主工作区的 .claude/worktrees/<名字>；分支已存在就检出它，否则从基点新建。
+# 树建在主工作区的 .claude/worktrees/<名字>；分支已存在就检出它，否则从基点新建，并把基点记进
+# branch.<分支>.stressBase，check.sh --stress 据此只压这条分支自己改过的测试。
 # 拷入两样被忽略的东西：web/dist（web/web.go 的 go:embed 硬要它，缺了 go build 第一步就报
 # pattern all:dist）和 web/node_modules（前端检查要它）。真要改前端的树得自己 npm run build。
 
@@ -23,6 +24,7 @@ if git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
   git -C "$main" worktree add "$tree" "$branch"
 else
   git -C "$main" worktree add -b "$branch" "$tree" "$base"
+  git -C "$main" config "branch.$branch.stressBase" "$base"
 fi
 cp -a "$main/web/dist" "$tree/web/dist"
 if [[ -d "$main/web/node_modules" ]]; then

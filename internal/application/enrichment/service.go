@@ -14,6 +14,7 @@ import (
 	"sort"
 	"time"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/application/delegated"
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
@@ -73,7 +74,7 @@ type Page struct {
 // external calls, implicit retries, automatic expiry or process-local reversal state exists.
 type Service struct {
 	db               *sql.DB
-	publish          func()
+	publish          func(application.Refresh)
 	cleanup          *CleanupAccess
 	covers           *CoverAccess
 	relationsChanged func()
@@ -81,7 +82,8 @@ type Service struct {
 	ownerConfirmed   OwnerConfirmedEntries
 }
 
-func New(db *sql.DB, publish func()) *Service {
+// New assembles the service; publish announces the series a committed change touched.
+func New(db *sql.DB, publish func(application.Refresh)) *Service {
 	return &Service{db: db, publish: publish}
 }
 func validKey(key string) bool {

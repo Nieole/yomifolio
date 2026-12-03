@@ -119,7 +119,7 @@ func (m *MyAnimeListProvider) FetchSeriesMetadata(ctx context.Context, title str
 
 func (m *MyAnimeListProvider) SearchMetadata(ctx context.Context, title string, limit, offset int) ([]*SeriesMetadata, int, error) {
 	if m.clientID == "" {
-		return nil, 0, fmt.Errorf("myanimelist: client id not configured")
+		return nil, 0, fmt.Errorf("myanimelist: client id %w", ErrCredentialsMissing)
 	}
 	if limit <= 0 {
 		limit = malDefaultLimit
@@ -161,7 +161,7 @@ func (m *MyAnimeListProvider) SearchMetadata(ctx context.Context, title string, 
 			decErr := json.NewDecoder(resp.Body).Decode(&result)
 			resp.Body.Close()
 			if decErr != nil {
-				return nil, 0, fmt.Errorf("myanimelist: failed to decode response: %w", decErr)
+				return nil, 0, malformedAnswer(fmt.Errorf("myanimelist: failed to decode response: %w", decErr))
 			}
 			break
 		}
@@ -187,7 +187,7 @@ func (m *MyAnimeListProvider) SearchMetadata(ctx context.Context, title string, 
 		}
 
 		safeBody := logUpstreamFailure(ctx, "MyAnimeList API error", status, respBody, "")
-		return nil, 0, fmt.Errorf("myanimelist: API returned status %d: %s", status, safeBody)
+		return nil, 0, &StatusError{Provider: "myanimelist", Status: status, Body: safeBody}
 	}
 
 	if len(result.Data) == 0 {

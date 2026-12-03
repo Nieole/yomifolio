@@ -3,7 +3,8 @@ import { BookmarkPanel } from './BookmarkPanel';
 import { OfflineReadingPanel } from './OfflineReadingPanel';
 import type { OfflineBookStatus } from '../../features/offline/offlineReader';
 import { isResamplingFilter } from './readerImageSizing';
-import type { ImageFilter, ReaderImageFormat, ReaderTheme, ReadDirection, ReadingBookmark, ReadMode, ScaleMode } from './types';
+import type { ImageFilter, ReaderImageFormat, ReaderTheme, ReadDirection, ReadMode, ScaleMode } from './types';
+import type { ReadingBookmark } from '../../api/generated';
 
 type Translate = (key: string, params?: Record<string, string | number | boolean | null | undefined>) => string;
 type ReaderSettingsTab = 'reading' | 'image' | 'cache' | 'bookmarks';

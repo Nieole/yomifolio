@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { fetchStub, jsonResponse, type StubRequest } from '../../test/fetchStub';
+import { fetchStub, hang, jsonResponse, type StubRequest } from '../../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
+import { refusal } from '../../test/libraryFixtures';
 import { useExternalLibrary } from './useExternalLibrary';
 import type { PropsWithChildren } from 'react';
 class Source {
@@ -69,15 +70,31 @@ it('keeps the transfer active through pause and resume, then refreshes committed
 });
 
 it.each([
-  ['external_root_overlap', 'home.external.rootOverlap'],
-  ['external_root_unresolvable', 'home.external.rootUnresolvable'],
-])('explains %s without creating a session', async (code, message) => {
-  fetchStub().on('POST', SESSION_CREATE, jsonResponse({ error: code, code }, { status: 409 }));
+  ['external_root_overlap', '请选择与所有已登记资料库均不重叠的目录，也不能包含资料库。'],
+  ['external_root_unresolvable', '无法安全确认目录边界，请检查路径和访问权限。'],
+] as const)('explains %s in the server\'s words without creating a session', async (code, message) => {
+  fetchStub().on('POST', SESSION_CREATE, jsonResponse(refusal(code, message), { status: 409 }));
   const view = setup();
   act(() => view.result.current.external.setExternalPath('/device'));
   await act(async () => { await view.result.current.external.startExternalLibraryScan(); });
   expect(onError).toHaveBeenCalledWith(message);
   expect(view.result.current.external.externalSession).toBeNull();
+});
+it('explains a refused transfer in the server\'s words, and an unreachable server in its own', async () => {
+  const stub = stubReadySession(() => []);
+  const view = setup();
+  act(() => view.result.current.external.setExternalPath('/device'));
+  await act(async () => view.result.current.external.startExternalLibraryScan());
+  await waitFor(() => expect(view.result.current.external.externalSession?.status).toBe('ready'));
+
+  stub.on('POST', TRANSFER, jsonResponse(refusal('external_session_not_found', '外部库会话已失效，请重新扫描外部库。'), { status: 404 }));
+  await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
+  expect(onError).toHaveBeenLastCalledWith('外部库会话已失效，请重新扫描外部库。');
+
+  stub.on('POST', TRANSFER, () => Promise.reject(new TypeError('Failed to fetch')));
+  await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
+  expect(onError).toHaveBeenLastCalledWith('home.external.transferFailed');
+  expect(view.result.current.external.externalTransferTaskKey).toBeNull();
 });
 it('discards a scan start response after switching library and keeps device input', async () => {
   let finish: (() => void) | undefined;
@@ -107,6 +124,20 @@ it.each(['cancelled', 'failed'])('uses the session to refresh coverage and catal
   expect(view.result.current.refresh).toBe(1);
   expect(view.result.current.external.externalTransferTaskKey).toBeNull();
   expect(view.result.current.external.externalSeriesMap[7]?.external_sync_status).toBe('complete');
+});
+
+it('refetches ready-session coverage once when the catalog refreshes', async () => {
+  let matched = 1;
+  const stub = stubReadySession(() => [{ series_id: 7, external_match_count: matched, external_total_count: 2, external_sync_status: 'partial' }]);
+  const view = setup();
+  act(() => view.result.current.external.setExternalPath('/device'));
+  await act(async () => view.result.current.external.startExternalLibraryScan());
+  await waitFor(() => expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(1));
+  const before = stub.requests('GET', COVERAGE).length;
+  matched = 2;
+  await act(async () => Source.current.onmessage?.({ data: 'refresh:{}' }));
+  await waitFor(() => expect(view.result.current.external.externalSeriesMap[7]?.external_match_count).toBe(2));
+  expect(stub.requests('GET', COVERAGE).length - before).toBe(1);
 });
 
 it('does not apply old-library coverage over a newly opened session', async () => {
@@ -140,16 +171,31 @@ it('recovers a missed transfer terminal after reconnect without a snapshot DOM b
   const before = stub.calls.length;
   await act(async () => Source.current.onopen?.());
   expect(view.result.current.external.externalTransferTaskKey).toBeNull();
-  expect(view.result.current.refresh).toBe(1);
+  // 重连本身全量失效一次，补拉到的传输终态再失效这个库一次。
+  expect(view.result.current.refresh).toBe(2);
   expect(stub.calls.slice(before).filter(req => req.path.endsWith('/s1'))).toHaveLength(1);
   const [tasks] = stub.requests('GET', '/api/system/tasks');
   expect(Object.fromEntries(tasks.query)).toEqual({ type: 'transfer_external_library', scope: 'library', scope_id: '1', limit: '20' });
 });
 
-it('browses device directories by path and deletes the server session when cleared', async () => {
+it('aborts the transfer-run recovery still in flight when the library switches', async () => {
+  const stub = stubReadySession(() => []).on('GET', '/api/system/tasks', hang());
+  const view = setup();
+  act(() => Source.current.onopen?.());
+  act(() => view.result.current.external.setExternalPath('/device'));
+  await act(async () => view.result.current.external.startExternalLibraryScan());
+  await act(async () => view.result.current.external.startExternalTransfer([7], () => {}));
+  await act(async () => Source.current.onopen?.());
+  await waitFor(() => expect(stub.requests('GET', '/api/system/tasks')).toHaveLength(1));
+
+  view.rerender({ id: '2' });
+
+  expect(stub.requests('GET', '/api/system/tasks')[0].signal?.aborted).toBe(true);
+});
+
+it('browses device directories by path and forgets the session when cleared, without asking the server', async () => {
   const stub = stubReadySession(() => [])
-    .on('GET', '/api/browse-dirs', req => ({ current: req.query.get('path') ?? '/', parent: '/', dirs: [], drives: [] }))
-    .on('DELETE', SESSION_READ, { deleted: true });
+    .on('GET', '/api/browse-dirs', req => ({ current: req.query.get('path') ?? '/', parent: '/', dirs: [], drives: [] }));
   const view = setup();
   act(() => view.result.current.external.openExternalDirectoryBrowser());
   await waitFor(() => expect(view.result.current.external.externalBrowseCurrent).toBe('/'));
@@ -165,5 +211,6 @@ it('browses device directories by path and deletes the server session when clear
   expect(view.result.current.external.externalSession?.session_id).toBe('s1');
   await act(async () => view.result.current.external.clearExternalSession());
   expect(view.result.current.external.externalSession).toBeNull();
-  expect(stub.requests('DELETE', SESSION_READ).map(req => req.path)).toEqual(['/api/libraries/1/external-libraries/session/s1']);
+  // 服务端没有删除会话的路由，会话到期自己消失。
+  expect(stub.calls.filter(req => req.method === 'DELETE')).toEqual([]);
 });

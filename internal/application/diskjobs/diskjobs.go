@@ -27,7 +27,7 @@ type Store interface {
 
 // Effects supplies semantic publication at the application completion boundary.
 type Effects struct {
-	Publish           func(string)
+	Publish           func(application.Refresh)
 	PurgeReadingPaths func()
 }
 
@@ -117,7 +117,7 @@ func (c *Service) ScanExternal(ctx context.Context, libraryID int64, sessionID s
 		if err != nil {
 			return task.Result{}, err
 		}
-		c.publish()
+		c.publish(libraryID)
 		if snapshot.ScannedFiles == 0 {
 			return task.Result{Code: "task.msg.scan_external_library.complete_empty"}, nil
 		}
@@ -125,9 +125,10 @@ func (c *Service) ScanExternal(ctx context.Context, libraryID int64, sessionID s
 	})
 }
 
-func (c *Service) publish() {
+// publish announces that an external library run changed what the library's pages show.
+func (c *Service) publish(libraryID int64) {
 	if c.effects.Publish != nil {
-		c.effects.Publish("refresh")
+		c.effects.Publish(application.Refresh{LibraryID: libraryID})
 	}
 }
 

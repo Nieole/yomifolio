@@ -82,8 +82,7 @@ func queryLogsByTaskKey(t *testing.T, controller *apiFixture, taskKey string) Lo
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/system/logs?level=ALL&task_key="+taskKey, nil)
-	rec := httptest.NewRecorder()
-	controller.admin.getSystemLogs(rec, req)
+	rec := controller.serveAsAdmin(t, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("日志接口返回 %d: %s", rec.Code, rec.Body.String())
 	}

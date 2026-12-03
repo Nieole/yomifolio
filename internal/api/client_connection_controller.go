@@ -59,12 +59,11 @@ type ClientConnectionsResponse struct {
 	Status    ClientConnectionStatus     `json:"status"`
 }
 
-func (c *administrationHTTP) getClientConnections(w http.ResponseWriter, r *http.Request) {
+func (c *administrationHTTP) getClientConnections(r *http.Request) (ClientConnectionsResponse, error) {
 	cfg := c.currentConfig()
 	stats, err := c.store.GetKOReaderStats(r.Context())
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to fetch client connection status")
-		return
+		return ClientConnectionsResponse{}, err
 	}
 
 	protocolAuthNote := "No site accounts exist yet; anonymous bootstrap access is allowed. Once accounts exist, HTTP Basic authentication with a site account is required; complete any required password change in the web UI first."
@@ -230,7 +229,7 @@ func (c *administrationHTTP) getClientConnections(w http.ResponseWriter, r *http
 	endpoints = filterEnabledClientEndpoints(endpoints, cfg.Protocols.OPDS.Enabled, cfg.Protocols.Mihon.Enabled, cfg.KOReader.Enabled)
 	attachEndpointRequestDiagnostics(endpoints)
 
-	jsonResponse(w, http.StatusOK, ClientConnectionsResponse{
+	return ClientConnectionsResponse{
 		BaseURL:   baseURL,
 		Endpoints: endpoints,
 		Status: ClientConnectionStatus{
@@ -241,7 +240,7 @@ func (c *administrationHTTP) getClientConnections(w http.ResponseWriter, r *http
 			KOReaderEnabledAccounts: stats.EnabledAccountCount,
 			KOReaderMatchMode:       cfg.KOReader.MatchMode,
 		},
-	})
+	}, nil
 }
 
 func filterEnabledClientEndpoints(endpoints []ClientConnectionEndpoint, opdsEnabled, mihonEnabled, koreaderEnabled bool) []ClientConnectionEndpoint {

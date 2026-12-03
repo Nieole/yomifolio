@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SmartFilter } from '../../../api/generated';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
@@ -88,7 +89,7 @@ function writeCachedSmartFilters(libraryId: string, items: SavedSmartFilter[]) {
 }
 
 // createSmartFilter 按名字新建或覆盖一个视图，返回服务端存下的那一份。
-async function createSmartFilter(libraryId: string, filter: SavedSmartFilter): Promise<SavedSmartFilter> {
+async function createSmartFilter(libraryId: string, filter: SavedSmartFilter): Promise<SmartFilter> {
   const res = await fetch(`/api/libraries/${libraryId}/smart-filters/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
@@ -96,7 +97,7 @@ async function createSmartFilter(libraryId: string, filter: SavedSmartFilter): P
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   await throwIfNotOk(res);
-  return (await res.json()) as SavedSmartFilter;
+  return (await res.json()) as SmartFilter;
 }
 
 export function useSmartFilters({
@@ -125,13 +126,14 @@ export function useSmartFilters({
   }, [libId, listRequest]);
 
   // ensureLoaded：在用户真正展开"智能筛选视图"面板时再去拉服务端列表。
-  // 「只跑一次」按资料库各记一次（loadedLibIdRef 存的是库 id，切库即重置），响应还要再过一道世代号。
+  // 「只跑一次」按资料库各记一次（loadedLibIdRef 存的是库 id，切库即重置），响应还要是最新一次才落地。
+  // 迁移旧视图是写请求，不接原语的 signal：切库只丢弃结果，已经发出的迁移照常走完。
   const ensureLoaded = useCallback(() => {
     if (!libId) return;
     if (loadedLibIdRef.current === libId) return;
     loadedLibIdRef.current = libId;
     void listRequest.run(
-      async () => {
+      async (signal) => {
         const legacyItems = readSavedSmartFilters(libId);
         const migrated = localStorage.getItem(smartFilterMigrationKey(libId)) === 'true';
         if (!migrated && legacyItems.length > 0) {
@@ -141,11 +143,11 @@ export function useSmartFilters({
 
         const res = await fetch(`/api/libraries/${libId}/smart-filters/`, {
           headers: localeHeaders(),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal,
         });
         await throwIfNotOk(res);
-        const items = (await res.json()) as SavedSmartFilter[] | null;
-        return (items || []).map(normalizeRemoteSmartFilter);
+        const items = (await res.json()) as SmartFilter[];
+        return items.map(normalizeRemoteSmartFilter);
       },
       {
         onSuccess: (normalized) => {

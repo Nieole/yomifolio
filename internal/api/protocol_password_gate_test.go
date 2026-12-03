@@ -55,7 +55,7 @@ func newProtocolGateFixture(t *testing.T) *protocolGateFixture {
 
 	createUser := func(name, password string, mustChange bool) database.User {
 		t.Helper()
-		hash, err := hashPassword(password)
+		hash, err := testPasswordHash(password)
 		if err != nil {
 			t.Fatalf("hash password failed: %v", err)
 		}

@@ -5,8 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -44,7 +46,7 @@ func newScanService(t *testing.T) (*scanning.Service, database.Store, database.L
 	manager := config.NewManager(&cfg)
 	scan := scanner.NewScanner(store, manager)
 	engine := task.New(task.Config{Store: taskstore.New(store.(*database.SqlStore).DB()), RunBackground: func(fn func()) { fn() }, DecorateRunContext: application.DecorateRunContext})
-	effects := scanning.Effects{PurgeReadingPaths: func() {}, InvalidateStats: func(string) {}, WarmStats: func(string) {}, Backfill: func(context.Context, string) {}, Publish: func(string) {}}
+	effects := scanning.Effects{PurgeReadingPaths: func() {}, InvalidateStats: func(string) {}, WarmStats: func(string) {}, Backfill: func(context.Context, string) {}, Publish: func(application.Refresh) {}}
 	service := scanning.New(application.NewRuns(engine, nil), store, scan, manager.Snapshot, effects)
 	scan.SetBatchCallback(service.BatchEvent)
 	return service, store, lib, engine
@@ -131,16 +133,32 @@ func TestProtectedLibraryRejectsAutomaticScansAndEveryCleanup(t *testing.T) {
 	}
 }
 
-func TestBatchEventKeepsAllEffects(t *testing.T) {
-	var mu sync.Mutex
-	var events []string
-	add := func(value string) { mu.Lock(); defer mu.Unlock(); events = append(events, value) }
-	service := scanning.New(nil, nil, nil, nil, scanning.Effects{InvalidateStats: func(s string) { add("invalidate:" + s) }, WarmStats: func(s string) { add("warm:" + s) }, Publish: func(s string) { add("publish:" + s) }})
-	service.BatchEvent("scan_completed")
-	want := []string{"invalidate:scanner_scan_completed", "warm:scanner_scan_completed", "publish:scan_completed"}
-	for i, value := range want {
-		if len(events) != 3 || events[i] != value {
-			t.Fatalf("effects: %v", events)
-		}
+// TestBatchEventKeepsStatisticsAndRefreshesOnlyCompletedScans: every ingestion write still invalidates
+// statistics, but only a completed scan warms them and refreshes browsers, scoped to the written library.
+func TestBatchEventKeepsStatisticsAndRefreshesOnlyCompletedScans(t *testing.T) {
+	for _, tc := range []struct {
+		action string
+		want   []string
+	}{
+		{"scan_completed", []string{"invalidate:scanner_scan_completed", "warm:scanner_scan_completed", "publish:library=7 areas=[catalog stats]"}},
+		{"batch_inserted", []string{"invalidate:scanner_batch_inserted"}},
+		{"thumbnail_updated", []string{"invalidate:scanner_thumbnail_updated"}},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			var mu sync.Mutex
+			var events []string
+			add := func(value string) { mu.Lock(); defer mu.Unlock(); events = append(events, value) }
+			service := scanning.New(nil, nil, nil, nil, scanning.Effects{
+				InvalidateStats: func(s string) { add("invalidate:" + s) },
+				WarmStats:       func(s string) { add("warm:" + s) },
+				Publish: func(r application.Refresh) {
+					add(fmt.Sprintf("publish:library=%d areas=%v", r.LibraryID, r.Areas))
+				},
+			})
+			service.BatchEvent(7, tc.action)
+			if !slices.Equal(events, tc.want) {
+				t.Fatalf("effects = %v, want %v", events, tc.want)
+			}
+		})
 	}
 }

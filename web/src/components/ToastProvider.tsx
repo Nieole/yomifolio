@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -97,13 +98,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const target = layer.outlet ?? pageOutlet;
 
+  // 每条提示到点自己消失。卸载时清掉还没到点的定时器，不让它在页面（或测试环境）拆掉之后才触发；
+  // 清掉的记成 null：StrictMode 先拆再装，装回来时给这些提示补排上。
+  const [expiries] = useState(() => new Map<number, number | null>());
+  const mounted = useRef(true);
+  const expire = useCallback((id: number) => {
+    expiries.set(id, mounted.current ? window.setTimeout(() => {
+      expiries.delete(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3200) : null);
+  }, [expiries]);
+  useEffect(() => {
+    mounted.current = true;
+    expiries.forEach((timer, id) => { if (timer === null) expire(id); });
+    return () => {
+      mounted.current = false;
+      expiries.forEach((timer, id) => {
+        if (timer !== null) window.clearTimeout(timer);
+        expiries.set(id, null);
+      });
+    };
+  }, [expiries, expire]);
+
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
     const id = ++nextId;
     setToasts((prev) => [...prev, { id, text, type }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3200);
-  }, []);
+    expire(id);
+  }, [expire]);
 
   const dismiss = useCallback((id: number) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -184,15 +205,13 @@ export function ToastOutlet() {
   return registry ? <LiveRegion ref={ref} /> : null;
 }
 
+// 没包在 ToastProvider 里时的替身。它必须是同一个对象：showToast 常被放进 effect 依赖，每次渲染换一个就会让 effect 反复重跑。
+const FALLBACK_TOAST: ToastContextValue = {
+  showToast: (text, type) => {
+    console.warn('[Toast fallback]', type, text);
+  },
+};
+
 export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
-    // Fallback for components not wrapped in ToastProvider
-    return {
-      showToast: (text, type) => {
-        console.warn('[Toast fallback]', type, text);
-      },
-    };
-  }
-  return ctx;
+  return useContext(ToastContext) ?? FALLBACK_TOAST;
 }

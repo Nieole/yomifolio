@@ -15,6 +15,9 @@ import (
 // ErrPageNotFound identifies an out-of-range page, independently of a transport protocol.
 var ErrPageNotFound = errors.New("page not found")
 
+// ErrNoPages is a listing of an archive that opens but holds no readable page.
+var ErrNoPages = errors.New("archive has no pages")
+
 // ArchiveBorrower lends an archive until its idempotent release is called.
 type ArchiveBorrower func(string) (parser.Archive, func(), error)
 
@@ -57,7 +60,7 @@ func (r *ArchiveReader) List(ctx context.Context, path string) ([]parser.PageMet
 		return nil, err
 	}
 	if len(pages) == 0 {
-		return nil, fmt.Errorf("archive has no pages")
+		return nil, ErrNoPages
 	}
 	return pages, nil
 }

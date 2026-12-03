@@ -1,114 +1,134 @@
-// 本文件是业务回归测试，属于后端 HTTP API 层，负责把前端请求转换为数据库、扫描器、图片处理和元数据服务调用。
-// 它通过自动化断言保护对应业务场景在扫描、读取、展示或配置变更后仍保持兼容。
-// 维护时应让用例名称、测试数据和断言结果直接反映真实用户流程，而不是只覆盖实现细节。
-
 package api
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"testing"
-	"yomifolio/internal/testfixture"
 
 	"yomifolio/internal/database"
+	"yomifolio/internal/organize"
 )
 
-func TestCollectionViewsIncludeStaticAndSmartCollections(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, seriesA, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-	_, seriesB, _ := seedBookFixture(t, store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
+func smartViewPath(filterID int64, rest string) string {
+	return "/api/collection-views/smart/" + strconv.FormatInt(filterID, 10) + rest
+}
 
-	db := controller.store.(*database.SqlStore).DB()
-	res, err := db.ExecContext(context.Background(), `INSERT INTO collections (name, description) VALUES (?, ?)`, "Manual Picks", "static")
+// insertSmartFilter saves a smart filter of library libraryID tagged Action, sorted by name.
+func insertSmartFilter(t *testing.T, store database.Store, libraryID int64, name string) int64 {
+	t.Helper()
+	res, err := store.(*database.SqlStore).DB().ExecContext(context.Background(), `
+		INSERT INTO smart_filters (library_id, name, active_tag, sort_by_field, sort_dir, page_size)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, libraryID, name, "Action", "name", "asc", 30)
 	if err != nil {
-		t.Fatalf("insert collection failed: %v", err)
+		t.Fatalf("insert smart filter failed: %v", err)
 	}
-	collectionID, _ := res.LastInsertId()
-	if _, err := db.ExecContext(context.Background(), `INSERT INTO collection_series (collection_id, series_id) VALUES (?, ?)`, collectionID, seriesA.ID); err != nil {
-		t.Fatalf("insert collection_series failed: %v", err)
-	}
+	id, _ := res.LastInsertId()
+	return id
+}
 
-	tag, err := store.UpsertTag(context.Background(), "Action")
+// tagSeries tags every series with tag, creating it.
+func tagSeries(t *testing.T, store database.Store, tag string, series ...database.Series) {
+	t.Helper()
+	row, err := store.UpsertTag(context.Background(), tag)
 	if err != nil {
 		t.Fatalf("UpsertTag failed: %v", err)
 	}
-	if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: seriesA.ID, TagID: tag.ID}); err != nil {
-		t.Fatalf("LinkSeriesTag A failed: %v", err)
+	for _, s := range series {
+		if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: s.ID, TagID: row.ID}); err != nil {
+			t.Fatalf("LinkSeriesTag failed: %v", err)
+		}
 	}
-	if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: seriesB.ID, TagID: tag.ID}); err != nil {
-		t.Fatalf("LinkSeriesTag B failed: %v", err)
-	}
-	if _, err := db.ExecContext(context.Background(), `
-		INSERT INTO smart_filters (library_id, name, active_tag, sort_by_field, sort_dir, page_size)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, lib.ID, "Action in A", "Action", "name", "asc", 30); err != nil {
-		t.Fatalf("insert smart filter failed: %v", err)
-	}
+}
 
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.listCollectionViews(rec, httptest.NewRequest(http.MethodGet, "/api/collection-views", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected list collection views 200, got %d body=%s", rec.Code, rec.Body.String())
+func TestCollectionViewsIncludeStaticAndSmartCollections(t *testing.T) {
+	c, admin, rootDir := collectionRoutes(t)
+	lib, seriesA, _ := seedBookFixture(t, c.store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, seriesB, _ := seedBookFixture(t, c.store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
+
+	collectionID := seedManualCollection(t, c, "Manual Picks")
+	if _, err := c.store.(*database.SqlStore).DB().ExecContext(context.Background(), `INSERT INTO collection_series (collection_id, series_id) VALUES (?, ?)`, collectionID, seriesA.ID); err != nil {
+		t.Fatalf("insert collection_series failed: %v", err)
 	}
+	tagSeries(t, c.store, "Action", seriesA, seriesB)
+	insertSmartFilter(t, c.store, lib.ID, "Action in A")
 
 	var views []CollectionView
-	if err := json.NewDecoder(rec.Body).Decode(&views); err != nil {
-		t.Fatalf("decode collection views failed: %v", err)
-	}
+	admin.call(http.MethodGet, "/api/collection-views", nil, http.StatusOK, &views)
 	if len(views) != 2 {
 		t.Fatalf("expected 2 collection views, got %+v", views)
 	}
-	byKind := map[string]CollectionView{}
+	byKind := map[organize.CollectionViewKind]CollectionView{}
 	for _, view := range views {
 		byKind[view.Kind] = view
 	}
-	if byKind["collection"].Name != "Manual Picks" || byKind["collection"].SeriesCount != 1 || byKind["collection"].SourceType != "manual" {
-		t.Fatalf("unexpected static collection view: %+v", byKind["collection"])
+	if manual := byKind[organize.CollectionViewCollection]; manual.Name != "Manual Picks" || manual.SeriesCount != 1 || manual.SourceType != "manual" {
+		t.Fatalf("unexpected static collection view: %+v", manual)
 	}
-	if byKind["smart"].Name != "Action in A" || byKind["smart"].SeriesCount != 1 || byKind["smart"].SourceType != "smart_filter" || byKind["smart"].LibraryID == nil || *byKind["smart"].LibraryID != lib.ID {
-		t.Fatalf("unexpected smart collection view: %+v", byKind["smart"])
+	if smart := byKind[organize.CollectionViewSmart]; smart.Name != "Action in A" || smart.SeriesCount != 1 || smart.SourceType != "smart_filter" || smart.LibraryID == nil || *smart.LibraryID != lib.ID {
+		t.Fatalf("unexpected smart collection view: %+v", smart)
+	}
+}
+
+func TestSmartCollectionSeriesUsesSavedFilter(t *testing.T) {
+	c, admin, rootDir := collectionRoutes(t)
+	lib, seriesA, _ := seedBookFixture(t, c.store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, seriesB, _ := seedBookFixture(t, c.store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
+	tagSeries(t, c.store, "Action", seriesA, seriesB)
+	filterID := insertSmartFilter(t, c.store, lib.ID, "Action in A")
+
+	var payload SmartCollectionSeriesResponse
+	admin.call(http.MethodGet, smartViewPath(filterID, "/series"), nil, http.StatusOK, &payload)
+	if payload.Total != 1 || len(payload.Items) != 1 || payload.Items[0].ID != seriesA.ID || payload.Items[0].Name != "Series Alpha" {
+		t.Fatalf("expected only library A action series, got %+v", payload)
+	}
+	if payload.Filter.ID != filterID || payload.Kind != organize.CollectionViewSmart || payload.ViewID != "smart:"+strconv.FormatInt(filterID, 10) || payload.ViewName != "Action in A" {
+		t.Fatalf("unexpected smart collection payload metadata: %+v", payload)
+	}
+
+	// Members are shelf items, not query rows: nullable fields answer null, not {String, Valid}.
+	var raw struct {
+		Items []map[string]any `json:"items"`
+	}
+	admin.call(http.MethodGet, smartViewPath(filterID, "/series"), nil, http.StatusOK, &raw)
+	member := raw.Items[0]
+	for _, field := range []string{"title", "cover_path", "last_read_at"} {
+		if value, present := member[field]; !present || value != nil {
+			t.Errorf("member %s = %#v, want null", field, value)
+		}
+	}
+	for _, field := range []string{"actual_book_count", "tags_string", "read_count"} {
+		if _, present := member[field]; present {
+			t.Errorf("member carries the query column %s: %#v", field, member)
+		}
 	}
 }
 
 func TestSmartCollectionSeriesUsesAdvancedRules(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, unreadMatch, unreadBook := seedBookFixture(t, store, rootDir, "Library A", "Unread Match", "Unread 01.cbz", 10)
+	c, admin, rootDir := collectionRoutes(t)
+	store := c.store
+	lib, unreadMatch, _ := seedBookFixture(t, store, rootDir, "Library A", "Unread Match", "Unread 01.cbz", 10)
 	_, readingSeries, readingBook := seedBookFixture(t, store, rootDir, "Library A2", "Reading Match", "Reading 01.cbz", 100)
-	_ = readingSeries
 	_, completedSeries, completedBook := seedBookFixture(t, store, rootDir, "Library A3", "Completed Match", "Completed 01.cbz", 100)
-	_ = completedSeries
 
-	db := controller.store.(*database.SqlStore).DB()
-	if _, err := db.ExecContext(context.Background(), `UPDATE series SET library_id = ?, rating = 8.2, created_at = datetime('now', '-5 days') WHERE id = ?`, lib.ID, unreadMatch.ID); err != nil {
-		t.Fatalf("update unread series failed: %v", err)
+	db := store.(*database.SqlStore).DB()
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE series SET library_id = ?, rating = 8.2, created_at = datetime('now', '-5 days') WHERE id = ?`, []any{lib.ID, unreadMatch.ID}},
+		{`UPDATE series SET library_id = ?, rating = 8.5, created_at = datetime('now', '-5 days') WHERE id = ?`, []any{lib.ID, readingSeries.ID}},
+		{`UPDATE books SET library_id = ? WHERE series_id IN (?, ?)`, []any{lib.ID, readingSeries.ID, completedSeries.ID}},
+		{`UPDATE series SET library_id = ?, rating = 9.1, created_at = datetime('now', '-60 days') WHERE id = ?`, []any{lib.ID, completedSeries.ID}},
+	} {
+		if _, err := db.ExecContext(context.Background(), stmt.query, stmt.args...); err != nil {
+			t.Fatalf("%s: %v", stmt.query, err)
+		}
 	}
-	if _, err := db.ExecContext(context.Background(), `UPDATE series SET library_id = ?, rating = 8.5, created_at = datetime('now', '-5 days') WHERE id = ?`, lib.ID, readingSeries.ID); err != nil {
-		t.Fatalf("update reading series failed: %v", err)
-	}
-	if _, err := db.ExecContext(context.Background(), `UPDATE books SET library_id = ? WHERE series_id IN (?, ?)`, lib.ID, readingSeries.ID, completedSeries.ID); err != nil {
-		t.Fatalf("update book libraries failed: %v", err)
-	}
-	if _, err := db.ExecContext(context.Background(), `UPDATE series SET library_id = ?, rating = 9.1, created_at = datetime('now', '-60 days') WHERE id = ?`, lib.ID, completedSeries.ID); err != nil {
-		t.Fatalf("update completed series failed: %v", err)
-	}
-	if err := testfixture.BookProgress(context.Background(), store, database.UpdateBookProgressParams{
-		ID:           readingBook.ID,
-		LastReadPage: sql.NullInt64{Int64: 40, Valid: true},
-	}); err != nil {
-		t.Fatalf("UpdateBookProgress reading failed: %v", err)
-	}
-	if err := testfixture.BookProgress(context.Background(), store, database.UpdateBookProgressParams{
-		ID:           completedBook.ID,
-		LastReadPage: sql.NullInt64{Int64: 100, Valid: true},
-	}); err != nil {
-		t.Fatalf("UpdateBookProgress completed failed: %v", err)
-	}
-	_ = unreadBook
-
+	// The curator reads one series partway and finishes another; the shelf reads their progress.
+	admin.call(http.MethodPost, progressPath(readingBook.ID), map[string]any{"page": 40}, http.StatusOK, nil)
+	admin.call(http.MethodPost, progressPath(completedBook.ID), map[string]any{"page": 100}, http.StatusOK, nil)
 	res, err := db.ExecContext(context.Background(), `
 		INSERT INTO smart_filters (
 			library_id, name, read_state, min_rating, max_rating, min_progress, max_progress, added_within_days, sort_by_field, sort_dir, page_size
@@ -119,17 +139,8 @@ func TestSmartCollectionSeriesUsesAdvancedRules(t *testing.T) {
 	}
 	filterID, _ := res.LastInsertId()
 
-	rec := httptest.NewRecorder()
-	req := requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/1/series", nil, "filterId", strconv.FormatInt(filterID, 10))
-	controller.organizationHTTP.getSmartCollectionSeries(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected smart collection series 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
 	var payload SmartCollectionSeriesResponse
-	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-		t.Fatalf("decode advanced smart collection failed: %v", err)
-	}
+	admin.call(http.MethodGet, smartViewPath(filterID, "/series"), nil, http.StatusOK, &payload)
 	if payload.Total != 1 || len(payload.Items) != 1 || payload.Items[0].ID != unreadMatch.ID {
 		t.Fatalf("expected only unread fresh high-rating series, got %+v", payload)
 	}
@@ -138,186 +149,110 @@ func TestSmartCollectionSeriesUsesAdvancedRules(t *testing.T) {
 	}
 }
 
-func TestSmartCollectionSeriesUsesSavedFilter(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, seriesA, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-	_, seriesB, _ := seedBookFixture(t, store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
+func TestSnapshotSmartCollectionCreatesStaticCollection(t *testing.T) {
+	c, admin, rootDir := collectionRoutes(t)
+	lib, seriesA, _ := seedBookFixture(t, c.store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, seriesB, _ := seedBookFixture(t, c.store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
+	tagSeries(t, c.store, "Action", seriesA, seriesB)
+	filterID := insertSmartFilter(t, c.store, lib.ID, "Action in A")
 
-	tag, err := store.UpsertTag(context.Background(), "Action")
-	if err != nil {
-		t.Fatalf("UpsertTag failed: %v", err)
-	}
-	if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: seriesA.ID, TagID: tag.ID}); err != nil {
-		t.Fatalf("LinkSeriesTag A failed: %v", err)
-	}
-	if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: seriesB.ID, TagID: tag.ID}); err != nil {
-		t.Fatalf("LinkSeriesTag B failed: %v", err)
+	var created SmartCollectionSnapshot
+	admin.call(http.MethodPost, smartViewPath(filterID, "/snapshot"), map[string]any{"name": "Frozen Action", "description": "snapshot"}, http.StatusCreated, &created)
+	if created.ID <= 0 || created.Name != "Frozen Action" || created.SeriesCount != 1 || created.Total != 1 || created.Truncated {
+		t.Fatalf("created=%+v", created)
 	}
 
-	db := controller.store.(*database.SqlStore).DB()
-	res, err := db.ExecContext(context.Background(), `
-		INSERT INTO smart_filters (library_id, name, active_tag, sort_by_field, sort_dir, page_size)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, lib.ID, "Action in A", "Action", "name", "asc", 30)
-	if err != nil {
-		t.Fatalf("insert smart filter failed: %v", err)
-	}
-	filterID, _ := res.LastInsertId()
-
-	rec := httptest.NewRecorder()
-	req := requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/1/series", nil, "filterId", strconv.FormatInt(filterID, 10))
-	controller.organizationHTTP.getSmartCollectionSeries(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected smart collection series 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var payload SmartCollectionSeriesResponse
-	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-		t.Fatalf("decode smart collection series failed: %v", err)
-	}
-	if payload.Total != 1 || len(payload.Items) != 1 || payload.Items[0].ID != seriesA.ID {
-		t.Fatalf("expected only library A action series, got %+v", payload)
-	}
-	if payload.Filter.ID != filterID || payload.Kind != "smart" || payload.ViewID != "smart:"+strconv.FormatInt(filterID, 10) {
-		t.Fatalf("unexpected smart collection payload metadata: %+v", payload)
+	var collections []CollectionSummary
+	admin.call(http.MethodGet, "/api/collections/", nil, http.StatusOK, &collections)
+	if len(collections) != 1 || collections[0].ID != created.ID || collections[0].SourceType != "smart_snapshot" || collections[0].SeriesCount != 1 {
+		t.Fatalf("unexpected snapshot collection: %+v", collections)
 	}
 }
 
-func TestSnapshotSmartCollectionCreatesStaticCollection(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, seriesA, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-	_, seriesB, _ := seedBookFixture(t, store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
+func TestSnapshotWithoutBodyFallsBackToTheShelfName(t *testing.T) {
+	c, admin, rootDir := collectionRoutes(t)
+	lib, series, _ := seedBookFixture(t, c.store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	tagSeries(t, c.store, "Action", series)
+	filterID := insertSmartFilter(t, c.store, lib.ID, "Action in A")
 
-	tag, err := store.UpsertTag(context.Background(), "Action")
-	if err != nil {
-		t.Fatalf("UpsertTag failed: %v", err)
-	}
-	if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: seriesA.ID, TagID: tag.ID}); err != nil {
-		t.Fatalf("LinkSeriesTag A failed: %v", err)
-	}
-	if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: seriesB.ID, TagID: tag.ID}); err != nil {
-		t.Fatalf("LinkSeriesTag B failed: %v", err)
-	}
-
-	db := controller.store.(*database.SqlStore).DB()
-	res, err := db.ExecContext(context.Background(), `
-		INSERT INTO smart_filters (library_id, name, active_tag, sort_by_field, sort_dir, page_size)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, lib.ID, "Action in A", "Action", "name", "asc", 30)
-	if err != nil {
-		t.Fatalf("insert smart filter failed: %v", err)
-	}
-	filterID, _ := res.LastInsertId()
-
-	body := []byte(`{"name":"Frozen Action","description":"snapshot"}`)
-	rec := httptest.NewRecorder()
-	req := requestWithRouteParam(http.MethodPost, "/api/collection-views/smart/1/snapshot", body, "filterId", strconv.FormatInt(filterID, 10))
-	controller.organizationHTTP.snapshotSmartCollection(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("expected snapshot 201, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var created map[string]any
-	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
-		t.Fatalf("decode snapshot response failed: %v", err)
-	}
-	collectionID := int64(created["id"].(float64))
-
-	var name, sourceType string
-	var memberCount int
-	row := db.QueryRowContext(context.Background(), `
-		SELECT c.name, c.source_type, COUNT(cs.series_id)
-		FROM collections c
-		LEFT JOIN collection_series cs ON cs.collection_id = c.id
-		WHERE c.id = ?
-		GROUP BY c.id
-	`, collectionID)
-	if err := row.Scan(&name, &sourceType, &memberCount); err != nil {
-		t.Fatalf("query snapshot collection failed: %v", err)
-	}
-	if name != "Frozen Action" || sourceType != "smart_snapshot" || memberCount != 1 {
-		t.Fatalf("unexpected snapshot collection: name=%q source=%q members=%d", name, sourceType, memberCount)
+	var created SmartCollectionSnapshot
+	admin.call(http.MethodPost, smartViewPath(filterID, "/snapshot"), nil, http.StatusCreated, &created)
+	if created.Name != "Action in A" || created.SeriesCount != 1 {
+		t.Fatalf("created=%+v", created)
 	}
 }
 
 func TestSmartCollectionSnapshotPreviewReportsSafetySignals(t *testing.T) {
-	controller, store, _, rootDir := newTestController(t)
-	lib, seriesA, _ := seedBookFixture(t, store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
-	_, seriesB, _ := seedBookFixture(t, store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
-	_, seriesC, _ := seedBookFixture(t, store, rootDir, "Library C", "Series Gamma", "Gamma 01.cbz", 8)
-
-	tag, err := store.UpsertTag(context.Background(), "Action")
-	if err != nil {
-		t.Fatalf("UpsertTag failed: %v", err)
-	}
+	c, admin, rootDir := collectionRoutes(t)
+	lib, seriesA, _ := seedBookFixture(t, c.store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	_, seriesB, _ := seedBookFixture(t, c.store, rootDir, "Library B", "Series Beta", "Beta 01.cbz", 10)
+	_, seriesC, _ := seedBookFixture(t, c.store, rootDir, "Library C", "Series Gamma", "Gamma 01.cbz", 8)
 	for _, series := range []database.Series{seriesA, seriesB, seriesC} {
-		if _, err := controller.store.(*database.SqlStore).DB().ExecContext(context.Background(), `UPDATE series SET library_id = ? WHERE id = ?`, lib.ID, series.ID); err != nil {
+		if _, err := c.store.(*database.SqlStore).DB().ExecContext(context.Background(), `UPDATE series SET library_id = ? WHERE id = ?`, lib.ID, series.ID); err != nil {
 			t.Fatalf("update library failed: %v", err)
 		}
-		if err := store.LinkSeriesTag(context.Background(), database.LinkSeriesTagParams{SeriesID: series.ID, TagID: tag.ID}); err != nil {
-			t.Fatalf("LinkSeriesTag failed: %v", err)
-		}
 	}
+	tagSeries(t, c.store, "Action", seriesA, seriesB, seriesC)
+	seedManualCollection(t, c, "Frozen Action")
+	filterID := insertSmartFilter(t, c.store, lib.ID, "Action in A")
 
-	db := controller.store.(*database.SqlStore).DB()
-	if _, err := db.ExecContext(context.Background(), `INSERT INTO collections (name, description) VALUES (?, ?)`, "Frozen Action", "existing"); err != nil {
-		t.Fatalf("insert existing collection failed: %v", err)
-	}
-	res, err := db.ExecContext(context.Background(), `
-		INSERT INTO smart_filters (library_id, name, active_tag, sort_by_field, sort_dir, page_size)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, lib.ID, "Action in A", "Action", "name", "asc", 30)
-	if err != nil {
-		t.Fatalf("insert smart filter failed: %v", err)
-	}
-	filterID, _ := res.LastInsertId()
-
-	rec := httptest.NewRecorder()
-	req := requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/1/snapshot-preview?name=Frozen%20Action&preview_limit=2&limit=2", nil, "filterId", strconv.FormatInt(filterID, 10))
-	controller.organizationHTTP.previewSmartCollectionSnapshot(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected snapshot preview 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var payload SmartCollectionSnapshotPreviewResponse
-	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-		t.Fatalf("decode snapshot preview failed: %v", err)
-	}
+	var payload SmartCollectionSnapshotPreview
+	admin.call(http.MethodGet, smartViewPath(filterID, "/snapshot-preview?name=Frozen%20Action&preview_limit=2&limit=2"), nil, http.StatusOK, &payload)
 	if payload.FilterID != filterID || payload.Name != "Frozen Action" || !payload.NameConflict {
 		t.Fatalf("unexpected preview identity/conflict: %+v", payload)
 	}
 	if payload.Total != 3 || payload.PreviewLimit != 2 || payload.SnapshotLimit != 2 || payload.SnapshotCount != 2 || !payload.Truncated {
 		t.Fatalf("unexpected preview counts: %+v", payload)
 	}
-	if len(payload.Items) != 2 || payload.Filter.ID != filterID {
+	if len(payload.Items) != 2 || payload.Items[0].Name != "Series Alpha" || payload.Filter.ID != filterID {
 		t.Fatalf("unexpected preview items/filter: %+v", payload)
 	}
 }
 
-func TestSmartCollectionSeriesValidation(t *testing.T) {
-	controller, _, _, _ := newTestController(t)
-
-	rec := httptest.NewRecorder()
-	controller.organizationHTTP.getSmartCollectionSeries(rec, requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/bad/series", nil, "filterId", "bad"))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid smart collection id 400, got %d", rec.Code)
+func TestSmartCollectionRefusals(t *testing.T) {
+	c, admin, rootDir := collectionRoutes(t)
+	lib, series, _ := seedBookFixture(t, c.store, rootDir, "Library A", "Series Alpha", "Alpha 01.cbz", 12)
+	tagSeries(t, c.store, "Action", series)
+	filterID := insertSmartFilter(t, c.store, lib.ID, "Action in A")
+	nowhere := "Nowhere"
+	empty, err := organize.NewSmartCollections(c.store).Save(context.Background(), lib.ID, organize.SaveSmartFilter{Name: "Nothing", ActiveTag: &nowhere})
+	if err != nil {
+		t.Fatal(err)
 	}
+	seedManualCollection(t, c, "Taken")
+	unnamed := insertSmartFilter(t, c.store, lib.ID, "   ")
 
-	rec = httptest.NewRecorder()
-	controller.organizationHTTP.getSmartCollectionSeries(rec, requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/999/series", nil, "filterId", "999"))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing smart collection 404, got %d", rec.Code)
-	}
-
-	rec = httptest.NewRecorder()
-	controller.organizationHTTP.previewSmartCollectionSnapshot(rec, requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/bad/snapshot-preview", nil, "filterId", "bad"))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected invalid smart collection preview id 400, got %d", rec.Code)
-	}
-
-	rec = httptest.NewRecorder()
-	controller.organizationHTTP.previewSmartCollectionSnapshot(rec, requestWithRouteParam(http.MethodGet, "/api/collection-views/smart/999/snapshot-preview", nil, "filterId", "999"))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("expected missing smart collection preview 404, got %d", rec.Code)
+	const (
+		notFoundZH = "智能书架不存在，可能已被删除。"
+		notFoundEN = "The smart collection does not exist; it may have been deleted."
+		queryZH    = "参数无效：查询参数的取值不对。"
+		queryEN    = "Invalid parameter: a query parameter has an invalid value."
+	)
+	for _, tc := range []struct {
+		name, method, path string
+		body               any
+		status             int
+		code, zh, en       string
+	}{
+		{"members of a missing shelf", http.MethodGet, smartViewPath(999999, "/series"), nil, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
+		{"preview of a missing shelf", http.MethodGet, smartViewPath(999999, "/snapshot-preview"), nil, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
+		{"snapshot of a missing shelf", http.MethodPost, smartViewPath(999999, "/snapshot"), map[string]any{"name": "x"}, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
+		{"snapshot of an empty shelf", http.MethodPost, smartViewPath(empty.ID, "/snapshot"), map[string]any{"name": "Empty"}, http.StatusConflict, "smart_snapshot_empty", "这个智能书架现在一个系列都没有，没有可固化的成员。", "This smart collection holds no series right now, so there is nothing to snapshot."},
+		{"snapshot without a name of a shelf without one", http.MethodPost, smartViewPath(unnamed, "/snapshot"), map[string]any{}, http.StatusBadRequest, "collection_name_required", "合集的名称不能为空。", "The collection name cannot be empty."},
+		{"snapshot onto a taken name", http.MethodPost, smartViewPath(filterID, "/snapshot"), map[string]any{"name": " taken "}, http.StatusConflict, "collection_name_taken", "已有同名的合集，请换一个名字。", "A collection with this name already exists; choose another name."},
+		{"shelf ids are validated", http.MethodGet, "/api/collection-views/smart/bad/series", nil, http.StatusBadRequest, "invalid_id", "参数无效：ID 不是有效的编号。", "Invalid parameter: the ID is not a valid number."},
+		{"snapshot bodies are validated", http.MethodPost, smartViewPath(filterID, "/snapshot"), "{", http.StatusBadRequest, "invalid_body", "参数无效：请求内容的格式不对。", "Invalid parameter: the request body is malformed."},
+		{"a limit is a number", http.MethodGet, smartViewPath(filterID, "/series?limit=all"), nil, http.StatusBadRequest, "invalid_query", queryZH, queryEN},
+		{"a limit is positive", http.MethodGet, smartViewPath(filterID, "/series?limit=0"), nil, http.StatusBadRequest, "invalid_query", queryZH, queryEN},
+		{"an offset is not negative", http.MethodGet, smartViewPath(filterID, "/series?offset=-1"), nil, http.StatusBadRequest, "invalid_query", queryZH, queryEN},
+		{"a preview limit is positive", http.MethodGet, smartViewPath(filterID, "/snapshot-preview?preview_limit=0"), nil, http.StatusBadRequest, "invalid_query", queryZH, queryEN},
+		{"a snapshot limit is a number", http.MethodGet, smartViewPath(filterID, "/snapshot-preview?limit=x"), nil, http.StatusBadRequest, "invalid_query", queryZH, queryEN},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answer := admin.refused(tc.method, tc.path, tc.body, tc.status, tc.code)
+			if answer.ZH != tc.zh || answer.EN != tc.en {
+				t.Fatalf("%q / %q", answer.ZH, answer.EN)
+			}
+		})
 	}
 }

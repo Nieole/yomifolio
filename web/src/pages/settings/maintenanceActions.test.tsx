@@ -9,6 +9,7 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages } from '../../i18n/locales/en-US';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
+import { refusal } from '../../test/libraryFixtures';
 
 let stub: FetchStub;
 
@@ -57,7 +58,7 @@ it('reports failed diagnostics and a failed cache clear', async () => {
 
 it('shows the server message for a started maintenance action and the action-specific failure otherwise', async () => {
   stub.on('POST', '/api/system/rebuild-index', { message: 'Search index rebuilt' });
-  stub.on('POST', '/api/system/rebuild-franchises', jsonResponse({ error: 'already running' }, { status: 409 }));
+  stub.on('POST', '/api/system/rebuild-franchises', jsonResponse(refusal('internal'), { status: 500 }));
   vi.spyOn(console, 'error').mockImplementation(() => {});
   setup();
   await screen.findByText('/cache/pages');

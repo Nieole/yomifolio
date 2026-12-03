@@ -192,11 +192,11 @@ func TestConfigHTTPOverlappingSaveReturnsConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := &delayedConfigBody{reader: bytes.NewReader(firstData), entered: make(chan struct{}), release: make(chan struct{})}
-	firstRequest := httptest.NewRequest(http.MethodPut, "/api/system/config", body)
+	firstRequest := httptest.NewRequest(http.MethodPost, "/api/system/config", body)
 	firstRequest.Header.Set("If-Match", c.config.Version(old))
-	firstResponse := httptest.NewRecorder()
+	var firstResponse *httptest.ResponseRecorder
 	done := make(chan struct{})
-	go func() { defer close(done); c.admin.updateSystemConfig(firstResponse, firstRequest) }()
+	go func() { defer close(done); firstResponse = c.serveAsAdmin(t, firstRequest) }()
 	<-body.entered
 	second := config.CloneConfig(old)
 	second.Scanner.ArchivePoolSize = 9
@@ -204,8 +204,7 @@ func TestConfigHTTPOverlappingSaveReturnsConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondResponse := httptest.NewRecorder()
-	c.admin.updateSystemConfig(secondResponse, versionedConfigRequest(c, secondData, "/api/system/config"))
+	secondResponse := c.serveAsAdmin(t, versionedConfigRequest(c, secondData, "/api/system/config"))
 	close(body.release)
 	<-done
 	if secondResponse.Code != http.StatusOK {
@@ -229,8 +228,7 @@ func TestConfigHTTPRejectsCompletedUpdateFromStaleBrowser(t *testing.T) {
 	for _, endpoint := range []string{"/api/system/config", "/api/system/koreader"} {
 		t.Run(endpoint, func(t *testing.T) {
 			c, _, _, _ := newTestController(t)
-			get := httptest.NewRecorder()
-			c.admin.getSystemConfig(get, httptest.NewRequest(http.MethodGet, "/api/system/config", nil))
+			get := c.serveAsAdmin(t, httptest.NewRequest(http.MethodGet, "/api/system/config", nil))
 			oldVersion := get.Header().Get("ETag")
 			if oldVersion == "" {
 				t.Fatal("GET omitted expected-state token")
@@ -248,22 +246,12 @@ func TestConfigHTTPRejectsCompletedUpdateFromStaleBrowser(t *testing.T) {
 			}
 			req := httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 			req.Header.Set("If-Match", oldVersion)
-			rec := httptest.NewRecorder()
-			if endpoint == "/api/system/config" {
-				c.admin.updateSystemConfig(rec, req)
-			} else {
-				c.admin.updateKOReaderSettings(rec, req)
-			}
+			rec := c.serveAsAdmin(t, req)
 			if rec.Code != http.StatusConflict {
 				t.Fatalf("stale browser save = %d: %s", rec.Code, rec.Body.String())
 			}
 			req = httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
-			rec = httptest.NewRecorder()
-			if endpoint == "/api/system/config" {
-				c.admin.updateSystemConfig(rec, req)
-			} else {
-				c.admin.updateKOReaderSettings(rec, req)
-			}
+			rec = c.serveAsAdmin(t, req)
 			if rec.Code != http.StatusPreconditionRequired {
 				t.Fatalf("unversioned save = %d: %s", rec.Code, rec.Body.String())
 			}

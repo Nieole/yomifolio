@@ -159,12 +159,9 @@ type Querier interface {
 	ListRecentAddedSeries(ctx context.Context, arg ListRecentAddedSeriesParams) ([]ListRecentAddedSeriesRow, error)
 	ListRecentRejectedMetadataReviewsBySeries(ctx context.Context, arg ListRecentRejectedMetadataReviewsBySeriesParams) ([]MetadataReview, error)
 	ListReverseSeriesRelations(ctx context.Context, targetSeriesID int64) ([]ListReverseSeriesRelationsRow, error)
-	ListSeriesByLibrary(ctx context.Context, libraryID int64) ([]ListSeriesByLibraryRow, error)
-	// Same series columns as ListSeriesByLibrary but WITHOUT the per-row correlated cover subquery,
-	// and without the ORDER BY that these callers do not need. Used by scanner reconciliation and bulk
-	// scraping, which read the series' own columns (not the cover) and do not care about ordering. On
-	// 100k+ series libraries this avoids one correlated books probe per row plus a full-library sort;
-	// the cover-bearing ListSeriesByLibrary is kept for the UI series list.
+	// A library's series with their own columns only: no cover lookup and no ORDER BY, which these
+	// callers do not need. Used by scanner reconciliation and bulk scraping; on 100k+ series libraries
+	// this avoids one correlated books probe per row plus a full-library sort.
 	ListSeriesByLibraryLite(ctx context.Context, libraryID int64) ([]Series, error)
 	ListSeriesInitialBackfillCandidates(ctx context.Context) ([]ListSeriesInitialBackfillCandidatesRow, error)
 	ListSmartFilters(ctx context.Context) ([]SmartFilter, error)
@@ -204,7 +201,7 @@ type Querier interface {
 	UpdateSeriesFavorite(ctx context.Context, arg UpdateSeriesFavoriteParams) error
 	UpdateSeriesInitial(ctx context.Context, arg UpdateSeriesInitialParams) error
 	UpdateSeriesMetadata(ctx context.Context, arg UpdateSeriesMetadataParams) (Series, error)
-	UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) error
+	UpdateSeriesRelation(ctx context.Context, arg UpdateSeriesRelationParams) (int64, error)
 	UpdateSeriesStatistics(ctx context.Context, arg UpdateSeriesStatisticsParams) error
 	UpdateSmartFilter(ctx context.Context, arg UpdateSmartFilterParams) (SmartFilter, error)
 	UpsertAuthor(ctx context.Context, arg UpsertAuthorParams) (Author, error)

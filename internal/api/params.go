@@ -2,16 +2,105 @@ package api
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 )
+
+// parseID reads the path parameter param as an ID. Anything but a positive integer is
+// errInvalidID, which a typed route answers as the invalid_id refusal.
+func parseID(r *http.Request, param string) (int64, error) {
+	id, err := strconv.ParseInt(chi.URLParam(r, param), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("%w: %s %q", errInvalidID, param, chi.URLParam(r, param))
+	}
+	return id, nil
+}
+
+// rawPathID reads the path parameter param as any integer. Mihon, OPDS and the binary routes
+// answer IDs their own way and keep it.
+func rawPathID(r *http.Request, param string) (int64, error) {
+	return strconv.ParseInt(chi.URLParam(r, param), 10, 64)
+}
+
+// The query parameter helpers read one parameter each, the same way: a parameter left out or blank
+// takes its default, and one given but not a value the route takes (not a number, out of its range,
+// not one of its choices) is errInvalidQuery, which a typed route answers as the invalid_query
+// refusal. None of them falls back to the default or holds a value to the nearest bound.
+
+// queryInteger is what parseQueryInt reads into.
+type queryInteger interface{ ~int | ~int64 }
+
+// parseQueryInt reads the query parameter name as an integer from least to most, fallback when it is
+// absent or blank.
+func parseQueryInt[T queryInteger](r *http.Request, name string, fallback, least, most T) (T, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value < int64(least) || value > int64(most) {
+		return 0, fmt.Errorf("%w: %s %q is not an integer from %d to %d", errInvalidQuery, name, raw, least, most)
+	}
+	return T(value), nil
+}
+
+// requiredQueryInt reads the query parameter name as an integer from least to most that the request
+// must carry.
+func requiredQueryInt(r *http.Request, name string, least, most int64) (int64, error) {
+	if strings.TrimSpace(r.URL.Query().Get(name)) == "" {
+		return 0, fmt.Errorf("%w: %s is required", errInvalidQuery, name)
+	}
+	return parseQueryInt(r, name, 0, least, most)
+}
+
+// parseQueryBool reads the query parameter name as a yes or no: 1, true, yes or on, and 0, false, no
+// or off, in any case. An absent or blank value is no.
+func parseQueryBool(r *http.Request, name string) (bool, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	switch strings.ToLower(raw) {
+	case "", "0", "false", "no", "off":
+		return false, nil
+	case "1", "true", "yes", "on":
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: %s %q", errInvalidQuery, name, raw)
+}
+
+// parseQueryChoice reads the query parameter name as one of choices, exactly; "" when it is absent
+// or blank. The choices come from the package that owns the values (such as task.RunStatuses).
+func parseQueryChoice[T ~string](r *http.Request, name string, choices ...T) (T, error) {
+	raw := T(strings.TrimSpace(r.URL.Query().Get(name)))
+	if raw == "" || slices.Contains(choices, raw) {
+		return raw, nil
+	}
+	return "", fmt.Errorf("%w: %s %q is not one of %v", errInvalidQuery, name, raw, choices)
+}
+
+// parseQueryFloat reads the query parameter name as a number from least to most; nil when it is
+// absent or blank.
+func parseQueryFloat(r *http.Request, name string, least, most float64) (*float64, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return nil, nil
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(value) || value < least || value > most {
+		return nil, fmt.Errorf("%w: %s %q is not a number from %g to %g", errInvalidQuery, name, raw, least, most)
+	}
+	return &value, nil
+}
 
 // 分页与列表规模的统一上界。
 //
-// 所有分页/列表端点必须复用这套钳制，不得各自实现：limit 不设上限会让端点被要求
-// 返回整库；page 不设上限时 (page-1)*limit 会溢出 int，OPDS 侧算出负 start 后切片直接 panic。
+// 每个分页/列表端点的 limit 与 page 都要有上界：limit 不设上限会让端点被要求返回整库；page 不设上限时
+// (page-1)*limit 会溢出 int，OPDS 侧算出负 start 后切片直接 panic。浏览器路由给了越界的值答
+// invalid_query，OPDS 与 Mihon 照各自协议钳到上界。
 const (
 	// maxPageNumber 是任何分页端点允许的最大页码。
 	// 取值只需保证 maxPageNumber * maxListLimit 远小于 int64 上限即可安全计算 offset，
@@ -19,8 +108,6 @@ const (
 	maxPageNumber = 100_000
 	// maxListLimit 是单次列表请求允许返回的最大条数。
 	maxListLimit = 500
-	// maxListOffset 是 offset 型分页允许的最大偏移。
-	maxListOffset = maxPageNumber * maxListLimit
 
 	// 外部元数据源的搜索分页上限。这两个值会原样透传给第三方 API，
 	// 上限比站内列表更严：既是保护自己的配额，也是不去踩对方的限流。
@@ -33,66 +120,8 @@ const (
 	maxExternalTransferSeries = 2000
 )
 
-// clampLimit 解析 limit 型参数并钳到 [1, max]。
-// 空串或非法值回落到 def；超过 max 一律截到 max（而非报错，保持列表接口的宽松语义）。
-func clampLimit(raw string, def, max int) int {
-	if max <= 0 {
-		max = maxListLimit
-	}
-	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || value <= 0 {
-		value = def
-	}
-	if value > max {
-		value = max
-	}
-	if value < 1 {
-		value = 1
-	}
-	return value
-}
-
-// clampOffset 解析 offset 型参数并钳到 [0, maxListOffset]。
-// 上界的意义不只是防滥用：offset 最终会被转成 int32 传给 SQLite，
-// 未钳制时超大值会截断成 0，让「第 100 万页」静默返回第一页。
-func clampOffset(raw string) int {
-	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || value < 0 {
-		return 0
-	}
-	if value > maxListOffset {
-		return maxListOffset
-	}
-	return value
-}
-
-// clampPage 解析 page 型参数并钳到 [1, maxPageNumber]。
-func clampPage(raw string) int {
-	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || value < 1 {
-		return 1
-	}
-	if value > maxPageNumber {
-		return maxPageNumber
-	}
-	return value
-}
-
-// queryLimit / queryOffset / queryPage 是直接从请求取值的便捷包装。
-func queryLimit(r *http.Request, key string, def, max int) int {
-	return clampLimit(r.URL.Query().Get(key), def, max)
-}
-
-func queryOffset(r *http.Request, key string) int {
-	return clampOffset(r.URL.Query().Get(key))
-}
-
-func queryPage(r *http.Request, key string) int {
-	return clampPage(r.URL.Query().Get(key))
-}
-
-// pageOffset 由已钳制的 page/limit 算出偏移量。
-// 两个入参都过了上面的钳制时，乘积恒在 int64 安全范围内，不会像旧代码那样溢出成负数。
+// pageOffset 由守住上界的 page/limit 算出偏移量。
+// 两个入参都不超过上面的上界时，乘积恒在 int64 安全范围内，不会溢出成负数。
 func pageOffset(page, limit int) int64 {
 	if page < 1 {
 		page = 1

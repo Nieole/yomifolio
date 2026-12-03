@@ -23,47 +23,19 @@ import {
   useLibraryFilters,
   type UseLibraryFiltersResult,
 } from '../library/hooks/useLibraryFilters';
-import type { Series as CardSeries } from '../library/types';
-import type { SeriesContextResponse } from './types';
+import { bookView, seriesContext, seriesListItem, seriesPage } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
 const LIBRARY_ID = 1;
 const SERIES_ID = 1;
 const SERIES_NAME = '测试系列';
 
-const CARD_SERIES: CardSeries = {
-  id: SERIES_ID,
-  name: SERIES_NAME,
-  volume_count: 1,
-  actual_book_count: 1,
-  read_count: 0,
-  total_pages: { Valid: true, Float64: 10 },
-  is_favorite: false,
-};
+const CARD_SERIES = seriesListItem(SERIES_ID, { name: SERIES_NAME, library_id: LIBRARY_ID, volume_count: 1, book_count: 1, total_pages: 10 });
 
-const CONTEXT: SeriesContextResponse = {
-  series: {
-    id: SERIES_ID,
-    name: SERIES_NAME,
-    library_id: LIBRARY_ID,
-    path: '/lib/1',
-    book_count: 1,
-    locked_fields: { String: '', Valid: false },
-  },
-  books: [
-    {
-      id: 101,
-      name: '书101',
-      library_id: LIBRARY_ID,
-      volume: '',
-      page_count: 10,
-      last_read_page: { Valid: false, Int64: 0 },
-    },
-  ],
-  tags: [],
-  authors: [],
-  links: [],
-};
+const CONTEXT = seriesContext(SERIES_ID, {
+  series: { name: SERIES_NAME, library_id: LIBRARY_ID },
+  books: [bookView(101, { series_id: SERIES_ID })],
+});
 
 // 资料库列表的检索接口只用来让筛选状态活起来，卡片本身由用例直接给定。
 // 详情页与资料库卡片上的动作按 isAdmin 决定渲不渲染，本文件守的是导航，故一律以管理员登录。
@@ -74,7 +46,7 @@ function mockApi() {
     csrf_token: 'csrf',
     user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
   };
-  const search = { items: [CARD_SERIES], total: 1, next_cursor: '' };
+  const search = seriesPage([CARD_SERIES]);
   fetchStub()
     .on('GET', '/api/auth/status', admin)
     .on('GET', '/api/metadata/providers', [])
@@ -201,8 +173,8 @@ describe('系列详情的返回资料库', () => {
   it('返回资料库后筛选与页码仍在', async () => {
     renderApp(`/library/${LIBRARY_ID}?status=ongoing&page=3`);
     await waitFor(() => expect(latestFilters?.page).toBe(3));
-    // 筛选落盘有 400ms 节流，等它写完再离开，才是用户浏览一会儿再点进去的真实节奏。
-    await new Promise((resolve) => setTimeout(resolve, 450));
+    // 筛选落盘有节流，等它写进 localStorage 再离开，才是用户浏览一会儿再点进去的真实节奏。
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(`library:${LIBRARY_ID}:settings`) ?? '{}')).toMatchObject({ page: 3, activeStatus: 'ongoing' }), { timeout: 3000 });
 
     clickCard();
     await waitForDetailPage();

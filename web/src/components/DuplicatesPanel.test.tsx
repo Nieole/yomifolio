@@ -1,25 +1,24 @@
 /**
  * @vitest-environment jsdom
  *
- * 守重复文件面板：移除的是勾选的那几本，「移入回收站」照用户的选择发出，移除后重新列出分组。
+ * 守重复文件面板：移除的是勾选的那几本，「移入回收站」照用户的选择发出，移除后重新列出分组；
+ * 离开面板时中止还在途的分组读取，它迟到的失败不提示。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
-import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled } from '../test/fetchStub';
+import { duplicateBook, duplicateGroup } from '../test/fixtures';
 import { DuplicatesPanel } from './DuplicatesPanel';
 import { ToastProvider } from './ToastProvider';
 
-const GROUP = {
-  file_hash: 'abcdef0123456789',
-  books: [
-    { id: 11, name: '第1卷.cbz', path: '/a/第1卷.cbz', size: 2048, page_count: 20, series_name: '甲' },
-    { id: 12, name: '第1卷 (1).cbz', path: '/b/第1卷 (1).cbz', size: 2048, page_count: 20, series_name: '甲' },
-  ],
-};
+const GROUP = duplicateGroup('abcdef0123456789', [
+  duplicateBook(11, 'abcdef0123456789', { name: '第1卷.cbz', path: '/a/第1卷.cbz', size: 2048, page_count: 20, series_name: '甲' }),
+  duplicateBook(12, 'abcdef0123456789', { name: '第1卷 (1).cbz', path: '/b/第1卷 (1).cbz', size: 2048, page_count: 20, series_name: '甲' }),
+]);
 
 function renderPanel() {
   render(
@@ -36,7 +35,7 @@ afterEach(cleanup);
 it('只移除勾选的那本，按选择移入回收站，移除后重新列出', async () => {
   const stub = fetchStub()
     .on('GET', '/api/books/duplicates', { groups: [GROUP] })
-    .on('POST', '/api/books/remove', { removed: 1, failed: 0 });
+    .on('POST', '/api/books/remove', { removed: 1, trashed: 1, failed: 0 });
   renderPanel();
 
   const [, second] = await screen.findAllByRole('checkbox', { name: /第1卷/ });
@@ -55,4 +54,26 @@ it('读不到分组时提示服务端给的原因', async () => {
   renderPanel();
 
   expect(await screen.findByText('指纹尚未计算完')).toBeTruthy();
+});
+
+it('离开面板时中止还在途的分组读取，迟到的失败不提示', async () => {
+  const late = Promise.withResolvers<Response>();
+  const stub = fetchStub().on('GET', '/api/books/duplicates', () => late.promise);
+  const page = (show: boolean) => (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      <ToastProvider>{show ? <DuplicatesPanel /> : null}</ToastProvider>
+    </LocaleProvider>
+  );
+  const view = render(page(true));
+  await waitFor(() => expect(stub.requests('GET', '/api/books/duplicates')).toHaveLength(1));
+
+  const [request] = stub.requests('GET', '/api/books/duplicates');
+  view.rerender(page(false));
+  await act(async () => {
+    late.resolve(jsonResponse({ error: '迟到的失败' }, { status: 500 }));
+    await responseHandled(request);
+  });
+
+  expect(request.signal?.aborted).toBe(true);
+  expect(screen.queryByText('迟到的失败')).toBeNull();
 });

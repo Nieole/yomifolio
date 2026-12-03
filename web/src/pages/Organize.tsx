@@ -1,6 +1,6 @@
-import { useLibraryRefresh } from '../session/ApplicationSessionProvider';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { LibraryView } from '../api/generated';
 import { csrfHeaders, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, ShieldAlert, Tags } from 'lucide-react';
@@ -8,38 +8,8 @@ import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { DuplicatesPanel } from '../components/DuplicatesPanel';
+import type { HealthIssue, HealthIssueSummary, HealthReport } from '../api/generated';
 
-interface LibraryOption {
-  id: number;
-  name: string;
-}
-
-interface HealthSummary {
-  type: string;
-  severity: string;
-  count: number;
-}
-
-interface HealthIssue {
-  type: string;
-  severity: string;
-  library_id?: number;
-  library_name?: string;
-  series_id?: number;
-  series_name?: string;
-  book_id?: number;
-  book_name?: string;
-  path?: string;
-  detail?: string;
-  count?: number;
-  last_run_id?: number;
-}
-
-interface HealthReport {
-  summary: HealthSummary[];
-  issues: HealthIssue[];
-  limit: number;
-}
 
 const ISSUE_TYPES = [
   'empty_pages',
@@ -84,11 +54,10 @@ export default function Organize() {
   // 健康报告本身普通用户读得到，修复动作一律读不到：刮削与重扫是管理员写，重建文件身份与
   // KOReader 对账更在 /api/system/ 下（后端 isAdminOnlyPath）。按钮因此只对管理员渲染——
   // 留着它们，普通用户点一下换回一句泛化的失败提示，看着像系统坏了。
-  const catalogRefresh = useLibraryRefresh({ area: 'organize' });
   const { isAdmin } = useAuth();
   const { t, formatNumber } = useI18n();
   const navigate = useNavigate();
-  const [libraries, setLibraries] = useState<LibraryOption[]>([]);
+  const [libraries, setLibraries] = useState<LibraryView[]>([]);
   const [report, setReport] = useState<HealthReport | null>(null);
   const [libraryId, setLibraryId] = useState('ALL');
   const [issueType, setIssueType] = useState('ALL');
@@ -97,27 +66,28 @@ export default function Organize() {
   const [actionKey, setActionKey] = useState<string | null>(null);
   const [severityExpanded, setSeverityExpanded] = useState<Record<string, boolean>>({ error: true, warn: true, info: false });
   const { showToast } = useToast();
-  const reportRequest = useLatestRequest();
+  // 整理区域刷新时重取当前库的报告。
+  const reportRequest = useLatestRequest({ refresh: { area: 'organize' }, onRefresh: () => { void fetchReport(); } });
 
-  const fetchReport = async () => {
+  const fetchReport = useCallback(async () => {
     setLoading(true);
     const search = queryString({ limit: 80, library_id: libraryId === 'ALL' ? undefined : libraryId });
-    const loadLibraries = async (): Promise<unknown> => {
-      const res = await fetch('/api/libraries', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const loadLibraries = async (signal: AbortSignal): Promise<LibraryView[]> => {
+      const res = await fetch('/api/libraries', { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
-      return res.json();
+      return (await res.json()) as LibraryView[];
     };
-    const loadReport = async () => {
-      const res = await fetch(`/api/health/report${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const loadReport = async (signal: AbortSignal) => {
+      const res = await fetch(`/api/health/report${search}`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
       return (await res.json()) as HealthReport;
     };
     await reportRequest.run(
       // 资料库列表只喂下拉框，取不到按空列表处理，不连累健康报告。
-      () => Promise.all([loadLibraries().catch(() => []), loadReport()]),
+      (signal) => Promise.all([loadLibraries(signal).catch(() => []), loadReport(signal)]),
       {
         onSuccess: ([libraryList, healthReport]) => {
-          setLibraries(Array.isArray(libraryList) ? (libraryList as LibraryOption[]) : []);
+          setLibraries(libraryList);
           setReport(healthReport);
         },
         onError: (error) => {
@@ -127,26 +97,20 @@ export default function Organize() {
         onSettled: () => setLoading(false),
       },
     );
-  };
+  }, [libraryId, reportRequest, showToast, t]);
 
-  // 换库先把上一个库的报告丢掉，取回来的那一份还要认世代号：慢网下连切两个库，先发的响应后到
+  // 换库先把上一个库的报告丢掉，取回来的那一份只认最新一次：慢网下连切两个库，先发的响应后到
   // 会盖掉界面——下拉框写着甲库，列表列的是乙库的问题。失败不清空，可见性/聚焦触发的重取失败时
   // 当前库那份仍然是真的。
   useEffect(() => {
     setReport(null);
     void fetchReport();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [libraryId]);
-
-  useEffect(() => {
-    if (catalogRefresh > 0) void fetchReport();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalogRefresh]);
+  }, [fetchReport]);
 
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        fetchReport();
+        void fetchReport();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
@@ -155,11 +119,10 @@ export default function Organize() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [libraryId]);
+  }, [fetchReport]);
 
   const summaryByType = useMemo(() => {
-    const map = new Map<string, HealthSummary>();
+    const map = new Map<string, HealthIssueSummary>();
     report?.summary.forEach((item) => map.set(item.type, item));
     return map;
   }, [report]);

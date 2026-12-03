@@ -94,3 +94,74 @@ func TestCompareLabelsSupportsChineseOrdinalVolumes(t *testing.T) {
 		}
 	}
 }
+
+// TestExtractSortNumberReadsJapaneseVolumeOrdinal 守日文卷字「巻」：阿拉伯数字与中文数字两种写法都取卷号，
+// 卷号后面跟着的话号、前面的年份都不能顶替它。
+func TestExtractSortNumberReadsJapaneseVolumeOrdinal(t *testing.T) {
+	tests := []struct {
+		name string
+		want float64
+	}{
+		{"第1巻.cbz", 1},
+		{"第一巻.cbz", 1},
+		{"第十二巻.cbz", 12},
+		{"第3巻 第21話.cbz", 3},
+		{"2021年 第一巻.cbz", 1},
+	}
+	for _, tt := range tests {
+		got, ok := ExtractSortNumber(tt.name)
+		if !ok || got != tt.want {
+			t.Fatalf("ExtractSortNumber(%q) = %v, %v; want %v, true", tt.name, got, ok, tt.want)
+		}
+	}
+}
+
+// TestCompareLabelsOrdersMeasuredLabels 是阅读器书序的实测例子：输入故意打乱，排出来要是 want。
+func TestCompareLabelsOrdersMeasuredLabels(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels []string
+		want   []string
+	}{
+		{"japanese volumes", []string{"第十二巻", "第二巻", "第十巻"}, []string{"第二巻", "第十巻", "第十二巻"}},
+		{"volume number beats year", []string{"2020年 第二巻", "2021年 第一巻"}, []string{"2021年 第一巻", "2020年 第二巻"}},
+		{"bracketed year ignored", []string{"[2019] Title 10", "[2020] Title 3"}, []string{"[2020] Title 3", "[2019] Title 10"}},
+		{"decimal chapters", []string{"第3话", "第2.5话", "第2话"}, []string{"第2话", "第2.5话", "第3话"}},
+		{"chinese volumes", []string{"第十二卷", "第二卷", "第十卷"}, []string{"第二卷", "第十卷", "第十二卷"}},
+		{"number in title", []string{"20th Century Boys 10", "20th Century Boys 2", "20th Century Boys 05"}, []string{"20th Century Boys 2", "20th Century Boys 05", "20th Century Boys 10"}},
+	}
+	for _, tt := range tests {
+		got := append([]string(nil), tt.labels...)
+		sort.SliceStable(got, func(i, j int) bool { return CompareLabels(got[i], got[j]) < 0 })
+		for i := range tt.want {
+			if got[i] != tt.want[i] {
+				t.Fatalf("%s: got %q want %q", tt.name, got, tt.want)
+			}
+		}
+	}
+}
+
+// TestCompareLabelsIgnoresSurroundingSpace 守卷名先去首尾空格再比较：「 第1卷」与「第1卷」是同一卷。
+func TestCompareLabelsIgnoresSurroundingSpace(t *testing.T) {
+	if got := CompareLabels(" 第1卷", "第1卷"); got != 0 {
+		t.Fatalf("CompareLabels(%q, %q) = %d; want 0", " 第1卷", "第1卷", got)
+	}
+}
+
+// TestCompareBooksFallsBackToTitleWhenNameHasNoNumber 守 name 取不到序号时退到 title：
+// 番外 extra.cbz 的 title 是「第3话」，就排在第1话与第5话之间。
+func TestCompareBooksFallsBackToTitleWhenNameHasNoNumber(t *testing.T) {
+	books := []database.Book{
+		{Name: "第5话.cbz"},
+		{Name: "extra.cbz", Title: sql.NullString{String: "第3话", Valid: true}},
+		{Name: "第1话.cbz"},
+	}
+	sort.SliceStable(books, func(i, j int) bool { return CompareBooks(books[i], books[j]) < 0 })
+
+	want := []string{"第1话.cbz", "extra.cbz", "第5话.cbz"}
+	for i := range want {
+		if books[i].Name != want[i] {
+			t.Fatalf("unexpected order at %d: got %q want %q", i, books[i].Name, want[i])
+		}
+	}
+}

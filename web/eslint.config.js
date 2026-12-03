@@ -43,6 +43,17 @@ export default defineConfig([
     },
   },
   {
+    // 测试里的 `new Promise(r => setTimeout(r, n))` 是盲等，规则见 CODING_STANDARDS.md「不靠固定期限或盲等」。
+    // 确实只要让出一轮宏任务的，就地 eslint-disable 并在 `--` 后写明在等什么，让评审在 diff 里看得见。
+    files: ['src/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: "NewExpression[callee.name='Promise'] CallExpression[callee.name='setTimeout'], NewExpression[callee.name='Promise'] CallExpression[callee.property.name='setTimeout']",
+        message: '不靠盲等：否定断言先等那件事真被处理过（fetchStub 的 responseHandled），再断言。确实只要让出一轮宏任务的，eslint-disable-next-line 并写明在等什么。',
+      }],
+    },
+  },
+  {
     files: ['src/**/*Provider.tsx', 'src/**/*Context.tsx'],
     rules: {
       'react-refresh/only-export-components': 'off',

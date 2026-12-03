@@ -122,7 +122,7 @@ type prefetchLaunch struct {
 func (w *identificationWeb) prefetch(body string) (prefetchLaunch, task.Run) {
 	w.t.Helper()
 	rec := w.raw("POST", "/api/identification/prefetch", body)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		w.t.Fatalf("prefetch %s: %d %s", body, rec.Code, rec.Body)
 	}
 	var launch prefetchLaunch
@@ -490,13 +490,13 @@ func TestPrefetchPausesCancelsAndContinuesWhereItStopped(t *testing.T) {
 	}
 	<-entered
 	runPath := "/api/system/runs/" + strconv.FormatInt(launch.RunID, 10)
-	web.call("POST", runPath+"/pause", http.StatusAccepted, nil)
+	web.call("POST", runPath+"/pause", http.StatusOK, nil)
 	snapshot, err := web.process.Application.Engine.SnapshotOf(context.Background(), launch.RunID)
 	if err != nil || snapshot.Run.Status != task.StatusPaused || !snapshot.Capabilities.CanCancel {
 		t.Fatalf("paused run %+v %v", snapshot, err)
 	}
 	letGo()
-	web.call("POST", runPath+"/cancel", http.StatusAccepted, nil)
+	web.call("POST", runPath+"/cancel", http.StatusOK, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if run, err := web.process.Application.Engine.Await(ctx, launch.RunID); err != nil || run.Status != task.StatusCancelled {

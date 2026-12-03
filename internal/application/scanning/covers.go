@@ -157,7 +157,6 @@ func (c *Service) startCoverRun(ctx context.Context, libraryID int64, trigger ta
 					return task.Result{Params: map[string]string{"name": lib.Name}}, err
 				}
 			}
-			c.effects.Publish("refresh_thumbnails")
 			return task.Result{Params: map[string]string{
 				"name":      lib.Name,
 				"generated": strconv.FormatInt(observer.generated(), 10),

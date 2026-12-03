@@ -1,16 +1,12 @@
 import { useState, useEffect } from 'react';
-import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import type { CollectionSummary } from '../api/generated';
+import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { FolderHeart, Loader2 } from 'lucide-react';
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import { ModalShell } from './ui/ModalShell';
 import { modalPrimaryButtonClass, modalSectionClass } from './ui/modalStyles';
 import { useI18n } from '../i18n/LocaleProvider';
-
-interface Collection {
-    id: number;
-    name: string;
-    description: string;
-    series_count: number;
-}
+import { useToast } from './ToastProvider';
 
 interface Props {
     seriesIds: number[];
@@ -20,35 +16,44 @@ interface Props {
 
 export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: Props) {
     const { t } = useI18n();
-    const [collections, setCollections] = useState<Collection[]>([]);
+    const { showToast } = useToast();
+    const [collections, setCollections] = useState<CollectionSummary[]>([]);
     const [loading, setLoading] = useState(true);
     const [addingTo, setAddingTo] = useState<number | null>(null);
+    // 合集列表随弹窗挂载读取；加入只 follow，弹窗关掉之后迟到的结果不落地。写请求不接 follow 的 signal。
+    const list = useLatestRequest();
+    const writes = useLatestRequest();
 
     useEffect(() => {
-        fetch('/api/collections/', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-            .then(async res => {
-                await throwIfNotOk(res);
-                setCollections(((await res.json()) as Collection[] | null) || []);
-            })
-            .catch(err => console.error(err))
-            .finally(() => setLoading(false));
-    }, []);
+        void list.run(async signal => {
+            const res = await fetch('/api/collections/', { headers: localeHeaders(), signal });
+            await throwIfNotOk(res);
+            return (await res.json()) as CollectionSummary[];
+        }, {
+            onSuccess: setCollections,
+            onError: err => console.error(err),
+            onSettled: () => setLoading(false),
+        });
+    }, [list]);
 
     const handleAddToCollection = (collectionId: number) => {
         setAddingTo(collectionId);
-        fetch(`/api/collections/${collectionId}/series`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-            body: JSON.stringify({ series_ids: seriesIds }),
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        })
-            .then(throwIfNotOk)
-            .then(() => {
+        void writes.follow(async () => {
+            const res = await fetch(`/api/collections/${collectionId}/series`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
+                body: JSON.stringify({ series_ids: seriesIds }),
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            await throwIfNotOk(res);
+        }, {
+            onSuccess: () => {
                 onSuccess();
                 setTimeout(() => onClose(), 500); // 稍微延迟关闭以显示反馈
-            })
-            .catch(err => console.error(err))
-            .finally(() => setAddingTo(null));
+            },
+            onError: err => showToast(getApiErrorMessage(err, t('addToCollection.failed')), 'error'),
+            onSettled: () => setAddingTo(null),
+        });
     };
 
     return (

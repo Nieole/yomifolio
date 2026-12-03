@@ -11,6 +11,8 @@ import tempfile
 import textwrap
 import unittest
 
+from ci_changes import classify
+
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -144,6 +146,18 @@ class WorkflowBoundaryTests(unittest.TestCase):
             self.assertIn("full: true", job(source, "ci"))
             self.assertIn("needs.ci.outputs.frontend-artifact", job(source, "package"))
         self.assertNotIn("publish:", workflow("build.yml"))
+
+    def test_dependency_changes_run_the_notice_check(self):
+        source = workflow("ci.yml")
+        names = [name for name in re.findall(r"(?m)^  ([\w-]+):$", source.split("\njobs:\n", 1)[1])
+                 if "check-license-notices.py" in job(source, name)]
+        self.assertEqual(len(names), 1, names)
+        category = re.search(r"if: needs\.changes\.outputs\.(\w+) == 'true'", job(source, names[0])).group(1)
+        inputs = json.loads((ROOT / "LICENSES" / "manifest.json").read_text(encoding="utf-8"))["inputs"]
+        self.assertTrue(inputs)
+        for path in inputs:
+            with self.subTest(path=path):
+                self.assertTrue(classify([path])[category], f"{path} does not select {names[0]}")
 
     def test_mihon_signing_follows_same_commit_secrets_free_checks(self):
         source = workflow("mihon-publish.yml")

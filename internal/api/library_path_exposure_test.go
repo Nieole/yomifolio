@@ -29,7 +29,7 @@ func TestLibraryListHidesHostPathFromRegularUser(t *testing.T) {
 	srv := httptest.NewServer(r)
 	defer srv.Close()
 
-	listAs := func(username string) []database.Library {
+	listAs := func(username string) []LibraryView {
 		t.Helper()
 		cl := newAuthClient(t)
 		resp, _ := authDo(t, cl, http.MethodPost, srv.URL+"/api/auth/login", "",
@@ -41,7 +41,7 @@ func TestLibraryListHidesHostPathFromRegularUser(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s list libraries want 200 got %d", username, resp.StatusCode)
 		}
-		var libs []database.Library
+		var libs []LibraryView
 		if err := json.Unmarshal(data, &libs); err != nil {
 			t.Fatalf("%s decode libraries failed: %v (body=%s)", username, err, data)
 		}

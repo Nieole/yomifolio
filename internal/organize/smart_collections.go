@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,58 +13,66 @@ import (
 )
 
 type SmartFilter struct {
-	ID              int64     `json:"id"`
-	LibraryID       int64     `json:"library_id"`
-	Name            string    `json:"name"`
-	ActiveTag       *string   `json:"activeTag"`
-	ActiveAuthor    *string   `json:"activeAuthor"`
-	ActiveStatus    *string   `json:"activeStatus"`
-	ActiveLetter    *string   `json:"activeLetter"`
-	ReadState       *string   `json:"readState"`
-	MinRating       *float64  `json:"minRating"`
-	MaxRating       *float64  `json:"maxRating"`
-	MinProgress     *float64  `json:"minProgress"`
-	MaxProgress     *float64  `json:"maxProgress"`
-	AddedWithinDays *int      `json:"addedWithinDays"`
-	SortByField     string    `json:"sortByField"`
-	SortDir         string    `json:"sortDir"`
-	PageSize        int       `json:"pageSize"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	ID              int64                    `json:"id"`
+	LibraryID       int64                    `json:"library_id"`
+	Name            string                   `json:"name"`
+	ActiveTag       *string                  `json:"activeTag"`
+	ActiveAuthor    *string                  `json:"activeAuthor"`
+	ActiveStatus    *string                  `json:"activeStatus"`
+	ActiveLetter    *string                  `json:"activeLetter"`
+	ReadState       *string                  `json:"readState"`
+	MinRating       *float64                 `json:"minRating"`
+	MaxRating       *float64                 `json:"maxRating"`
+	MinProgress     *float64                 `json:"minProgress"`
+	MaxProgress     *float64                 `json:"maxProgress"`
+	AddedWithinDays *int                     `json:"addedWithinDays"`
+	SortByField     database.SeriesSortField `json:"sortByField"`
+	SortDir         string                   `json:"sortDir"`
+	PageSize        int                      `json:"pageSize"`
+	CreatedAt       time.Time                `json:"createdAt"`
+	UpdatedAt       time.Time                `json:"updatedAt"`
 }
 
 type SaveSmartFilter struct {
-	Name            string   `json:"name"`
-	ActiveTag       *string  `json:"activeTag"`
-	ActiveAuthor    *string  `json:"activeAuthor"`
-	ActiveStatus    *string  `json:"activeStatus"`
-	ActiveLetter    *string  `json:"activeLetter"`
-	ReadState       *string  `json:"readState"`
-	MinRating       *float64 `json:"minRating"`
-	MaxRating       *float64 `json:"maxRating"`
-	MinProgress     *float64 `json:"minProgress"`
-	MaxProgress     *float64 `json:"maxProgress"`
-	AddedWithinDays *int     `json:"addedWithinDays"`
-	SortByField     string   `json:"sortByField"`
-	SortDir         string   `json:"sortDir"`
-	PageSize        int      `json:"pageSize"`
+	Name            string                   `json:"name"`
+	ActiveTag       *string                  `json:"activeTag"`
+	ActiveAuthor    *string                  `json:"activeAuthor"`
+	ActiveStatus    *string                  `json:"activeStatus"`
+	ActiveLetter    *string                  `json:"activeLetter"`
+	ReadState       *string                  `json:"readState"`
+	MinRating       *float64                 `json:"minRating"`
+	MaxRating       *float64                 `json:"maxRating"`
+	MinProgress     *float64                 `json:"minProgress"`
+	MaxProgress     *float64                 `json:"maxProgress"`
+	AddedWithinDays *int                     `json:"addedWithinDays"`
+	SortByField     database.SeriesSortField `json:"sortByField"`
+	SortDir         string                   `json:"sortDir"`
+	PageSize        int                      `json:"pageSize"`
 }
 
+// CollectionViewKind tells a hand-made collection from a smart collection among the collection views.
+type CollectionViewKind string
+
+const (
+	CollectionViewCollection CollectionViewKind = "collection"
+	CollectionViewSmart      CollectionViewKind = "smart"
+)
+
 type CollectionView struct {
-	ViewID         string       `json:"view_id"`
-	NumericID      int64        `json:"numeric_id"`
-	Kind           string       `json:"kind"`
-	Name           string       `json:"name"`
-	Description    string       `json:"description"`
-	LibraryID      *int64       `json:"library_id,omitempty"`
-	LibraryName    string       `json:"library_name,omitempty"`
-	SeriesCount    int          `json:"series_count"`
-	SourceType     string       `json:"source_type"`
-	SourceReviewID *int64       `json:"source_review_id,omitempty"`
-	SortOrder      int          `json:"sort_order"`
-	CreatedAt      time.Time    `json:"created_at"`
-	UpdatedAt      time.Time    `json:"updated_at"`
-	SmartFilter    *SmartFilter `json:"smart_filter,omitempty"`
+	ViewID         string             `json:"view_id"`
+	NumericID      int64              `json:"numeric_id"`
+	Kind           CollectionViewKind `json:"kind"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	LibraryID      *int64             `json:"library_id,omitempty"`
+	LibraryName    string             `json:"library_name,omitempty"`
+	SeriesCount    int                `json:"series_count"`
+	SourceType     string             `json:"source_type"`
+	SourceReviewID *int64             `json:"source_review_id,omitempty"`
+	SortOrder      int                `json:"sort_order"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
+	SmartFilter    *SmartFilter       `json:"smart_filter,omitempty"`
 }
 
 type SmartCollectionStore interface {
@@ -81,7 +90,14 @@ type SmartCollectionStore interface {
 	CollectionNameExists(context.Context, string) (int64, error)
 }
 
-var ErrSmartFilterNameTaken = errors.New("A smart filter with this name already exists in this library")
+var (
+	ErrSmartFilterNameTaken = errors.New("A smart filter with this name already exists in this library")
+	ErrSmartFilterNotFound  = errors.New("smart filter not found")
+	// ErrSmartFilterInvalid is what every InvalidSmartFilter is.
+	ErrSmartFilterInvalid = errors.New("invalid smart filter")
+	// ErrLibraryNotFound means the library a smart filter is listed or saved in does not exist.
+	ErrLibraryNotFound = errors.New("library not found")
+)
 
 type SmartCollections struct{ store SmartCollectionStore }
 
@@ -92,10 +108,29 @@ func NewSmartCollections(store SmartCollectionStore) *SmartCollections {
 // InvalidSmartFilter distinguishes invalid saved conditions from persistence failures.
 type InvalidSmartFilter struct{ Err error }
 
-func (e *InvalidSmartFilter) Error() string { return e.Err.Error() }
-func (e *InvalidSmartFilter) Unwrap() error { return e.Err }
+func (e *InvalidSmartFilter) Error() string        { return e.Err.Error() }
+func (e *InvalidSmartFilter) Unwrap() error        { return e.Err }
+func (e *InvalidSmartFilter) Is(target error) bool { return target == ErrSmartFilterInvalid }
+
+// library checks the library a filter is listed or saved in exists.
+func (s *SmartCollections) library(ctx context.Context, id int64) error {
+	_, err := s.store.GetLibrary(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrLibraryNotFound
+	}
+	return err
+}
+
+// smartFilterFound names a filter the store did not find.
+func smartFilterFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrSmartFilterNotFound
+	}
+	return err
+}
+
 func (s *SmartCollections) List(ctx context.Context, libraryID int64) ([]SmartFilter, error) {
-	if _, err := s.store.GetLibrary(ctx, libraryID); err != nil {
+	if err := s.library(ctx, libraryID); err != nil {
 		return nil, err
 	}
 	rows, err := s.store.ListSmartFiltersByLibrary(ctx, libraryID)
@@ -110,10 +145,10 @@ func (s *SmartCollections) List(ctx context.Context, libraryID int64) ([]SmartFi
 }
 func (s *SmartCollections) Get(ctx context.Context, id int64) (SmartFilter, error) {
 	row, err := s.store.GetSmartFilterByID(ctx, id)
-	return smartFilterFromDB(row), err
+	return smartFilterFromDB(row), smartFilterFound(err)
 }
 func (s *SmartCollections) Save(ctx context.Context, libraryID int64, req SaveSmartFilter) (SmartFilter, error) {
-	if _, err := s.store.GetLibrary(ctx, libraryID); err != nil {
+	if err := s.library(ctx, libraryID); err != nil {
 		return SmartFilter{}, err
 	}
 	normalized, err := normalizeSmartFilter(req)
@@ -137,7 +172,7 @@ func saveParams(libraryID int64, req SaveSmartFilter) database.UpsertSmartFilter
 		MinProgress:     nullFloatFromPointer(req.MinProgress),
 		MaxProgress:     nullFloatFromPointer(req.MaxProgress),
 		AddedWithinDays: nullIntFromPointer(req.AddedWithinDays),
-		SortByField:     req.SortByField,
+		SortByField:     string(req.SortByField),
 		SortDir:         req.SortDir,
 		PageSize:        int64(req.PageSize),
 	}
@@ -174,7 +209,7 @@ func (s *SmartCollections) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	if n == 0 {
-		return sql.ErrNoRows
+		return ErrSmartFilterNotFound
 	}
 	return nil
 }
@@ -230,7 +265,7 @@ func (s *SmartCollections) Views(ctx context.Context, subject reading.Subject) (
 	// 只在确有智能书架时才去取筛选定义。
 	smartFilters := make(map[int64]database.SmartFilter)
 	for _, row := range rows {
-		if row.Kind == "smart" {
+		if CollectionViewKind(row.Kind) == CollectionViewSmart {
 			filters, ferr := s.store.ListSmartFilters(ctx)
 			if ferr != nil {
 				return nil, ferr
@@ -248,7 +283,7 @@ func (s *SmartCollections) Views(ctx context.Context, subject reading.Subject) (
 		item := CollectionView{
 			ViewID:      viewID,
 			NumericID:   row.ID,
-			Kind:        row.Kind,
+			Kind:        CollectionViewKind(row.Kind),
 			Name:        row.Name,
 			Description: row.Description,
 			LibraryName: row.LibraryName,
@@ -258,7 +293,7 @@ func (s *SmartCollections) Views(ctx context.Context, subject reading.Subject) (
 			CreatedAt:   row.CreatedAt.Time,
 			UpdatedAt:   row.UpdatedAt.Time,
 		}
-		if row.Kind == "smart" {
+		if item.Kind == CollectionViewSmart {
 			if raw, ok := smartFilters[row.ID]; ok {
 				filter := smartFilterFromDB(raw)
 				count, cerr := s.store.CountSmartCollectionSeries(ctx, smartCollectionFilterFrom(filter, userID))
@@ -317,7 +352,7 @@ func smartFilterFromDB(row database.SmartFilter) SmartFilter {
 		MinProgress:     nullFloatPointer(row.MinProgress),
 		MaxProgress:     nullFloatPointer(row.MaxProgress),
 		AddedWithinDays: nullIntPointer(row.AddedWithinDays),
-		SortByField:     row.SortByField,
+		SortByField:     database.SeriesSortField(row.SortByField),
 		SortDir:         row.SortDir,
 		PageSize:        int(row.PageSize),
 		CreatedAt:       row.CreatedAt,
@@ -339,12 +374,8 @@ func normalizeSmartFilter(req SaveSmartFilter) (SaveSmartFilter, error) {
 	req.ActiveStatus = cleanOptionalString(req.ActiveStatus)
 	req.ActiveLetter = cleanOptionalString(req.ActiveLetter)
 	req.ReadState = cleanOptionalString(req.ReadState)
-	if req.ReadState != nil {
-		switch *req.ReadState {
-		case "unread", "reading", "completed":
-		default:
-			return req, errors.New("Invalid read state")
-		}
+	if req.ReadState != nil && !slices.Contains(database.SeriesReadStates(), database.SeriesReadState(*req.ReadState)) {
+		return req, errors.New("Invalid read state")
 	}
 	if err := validateOptionalFloatRange(req.MinRating, req.MaxRating, 0, 10, "rating"); err != nil {
 		return req, err
@@ -359,11 +390,9 @@ func normalizeSmartFilter(req SaveSmartFilter) (SaveSmartFilter, error) {
 	}
 
 	if req.SortByField == "" {
-		req.SortByField = "name"
+		req.SortByField = database.SortByName
 	}
-	switch req.SortByField {
-	case "name", "created", "updated", "rating", "volumes", "books", "pages", "read", "favorite":
-	default:
+	if !slices.Contains(database.SeriesSortFields(), req.SortByField) {
 		return req, errors.New("Invalid sort field")
 	}
 

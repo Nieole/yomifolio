@@ -53,7 +53,7 @@ func testAdministrationConfigPublication(t *testing.T, combined bool) {
 		return w
 	}
 	setup := request("POST", "/api/auth/setup", `{"username":"admin","password":"password123"}`, "")
-	if setup.Code != http.StatusOK {
+	if setup.Code != http.StatusCreated {
 		t.Fatalf("setup: %d %s", setup.Code, setup.Body)
 	}
 	cookie = setup.Result().Cookies()[0]
@@ -141,7 +141,7 @@ func TestAdministrationResetRevokesBrowserAndCachedProtocolCredentials(t *testin
 	}
 	readSession := func(w *httptest.ResponseRecorder) session {
 		t.Helper()
-		if w.Code != 200 {
+		if w.Code != http.StatusOK && w.Code != http.StatusCreated {
 			t.Fatalf("session: %d %s", w.Code, w.Body)
 		}
 		var body struct {
@@ -154,7 +154,7 @@ func TestAdministrationResetRevokesBrowserAndCachedProtocolCredentials(t *testin
 	}
 	admin := readSession(request("POST", "/api/auth/setup", `{"username":"admin","password":"password123"}`, session{}))
 	created := request("POST", "/api/users", `{"username":"reader","password":"initial-pass"}`, admin)
-	if created.Code != http.StatusOK {
+	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body)
 	}
 	var user struct {

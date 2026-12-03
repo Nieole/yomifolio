@@ -2,48 +2,50 @@
  * 本文件是标签管理设置页，提供跨全库的标签重命名 / 合并 / 删除。
  * 它消费后端 /api/tags 系列端点（PATCH 改名、POST merge 合并、DELETE 删除），
  * 这些是影响多个系列的破坏性操作，UI 需给出计数与二次确认。
- * 维护时应关注：改名重名冲突（后端 409）提示改用合并、合并/删除后列表与计数刷新。
+ * 维护时应关注：改名重名冲突（tag_name_taken）由后端文案提示改用合并、合并/删除后列表与计数刷新。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { REQUEST_TIMEOUT_MS, csrfHeaders, getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
 import { Check, GitMerge, Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
+import type { TagMergeRequest, TagRenameRequest, TagUsageView } from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SettingsPageIntro, sectionClassName, inputClassName } from './shared';
 import { isImeComposing } from '../../utils/keyboard';
 
-interface TagRow {
-  id: number;
-  name: string;
-  series_count: number;
-}
-
 export function SettingsTagsPage() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const [tags, setTags] = useState<TagRow[]>([]);
+  const [tags, setTags] = useState<TagUsageView[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState('');
   const [mergingId, setMergingId] = useState<number | null>(null);
   const [mergeTarget, setMergeTarget] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState<TagRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TagUsageView | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  const load = () => {
+  // 列表只认最新一次读取；改名、合并、删除只 follow，离开页面之后迟到的结果不提示。写请求不接 follow 的 signal。
+  const list = useLatestRequest();
+  const writes = useLatestRequest();
+
+  const load = useCallback(() => {
     setLoading(true);
-    fetch('/api/tags/all', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        setTags(((await res.json()) as TagRow[] | null) || []);
-      })
-      .catch((err) => showToast(getApiErrorMessage(err, t('settingsTags.loadFailed')), 'error'))
-      .finally(() => setLoading(false));
-  };
-  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
+    void list.run(async (signal) => {
+      const res = await fetch('/api/tags/all', { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as TagUsageView[];
+    }, {
+      onSuccess: setTags,
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsTags.loadFailed')), 'error'),
+      onSettled: () => setLoading(false),
+    });
+  }, [list, showToast, t]);
+  useEffect(load, [load]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -51,81 +53,85 @@ export function SettingsTagsPage() {
     return [...list].sort((a, b) => b.series_count - a.series_count || a.name.localeCompare(b.name));
   }, [tags, query]);
 
-  const startRename = (tag: TagRow) => {
+  const startRename = (tag: TagUsageView) => {
     setMergingId(null);
     setEditingId(tag.id);
     setEditName(tag.name);
   };
 
-  const submitRename = async (tag: TagRow) => {
+  const submitRename = (tag: TagUsageView) => {
     const name = editName.trim();
     if (!name || name === tag.name) {
       setEditingId(null);
       return;
     }
     setBusyId(tag.id);
-    try {
+    void writes.follow(async () => {
       const res = await fetch(`/api/tags/${tag.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name } satisfies TagRenameRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      showToast(t('settingsTags.renamed'), 'success');
-      setEditingId(null);
-      load();
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('settingsTags.renameFailed')), 'error');
-    } finally {
-      setBusyId(null);
-    }
+    }, {
+      onSuccess: () => {
+        showToast(t('settingsTags.renamed'), 'success');
+        setEditingId(null);
+        load();
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsTags.renameFailed')), 'error'),
+      onSettled: () => setBusyId(null),
+    });
   };
 
-  const submitMerge = async (tag: TagRow) => {
+  const submitMerge = (tag: TagUsageView) => {
     const target = tags.find((x) => x.name === mergeTarget && x.id !== tag.id);
     if (!target) {
       showToast(t('settingsTags.mergePickTarget'), 'error');
       return;
     }
     setBusyId(tag.id);
-    try {
+    void writes.follow(async () => {
       const res = await fetch(`/api/tags/${tag.id}/merge`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ target_id: target.id }),
+        body: JSON.stringify({ target_id: target.id } satisfies TagMergeRequest),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      showToast(t('settingsTags.merged', { source: tag.name, target: target.name }), 'success');
-      setMergingId(null);
-      setMergeTarget('');
-      load();
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('settingsTags.mergeFailed')), 'error');
-    } finally {
-      setBusyId(null);
-    }
+    }, {
+      onSuccess: () => {
+        showToast(t('settingsTags.merged', { source: tag.name, target: target.name }), 'success');
+        setMergingId(null);
+        setMergeTarget('');
+        load();
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsTags.mergeFailed')), 'error'),
+      onSettled: () => setBusyId(null),
+    });
   };
 
-  const confirmDelete = async () => {
+  const confirmDelete = () => {
     if (!deleteTarget) return;
-    setBusyId(deleteTarget.id);
-    try {
-      const res = await fetch(`/api/tags/${deleteTarget.id}`, {
+    const target = deleteTarget;
+    setBusyId(target.id);
+    void writes.follow(async () => {
+      const res = await fetch(`/api/tags/${target.id}`, {
         method: 'DELETE',
         headers: { ...localeHeaders(), ...csrfHeaders() },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      showToast(t('settingsTags.deleted'), 'success');
-      setDeleteTarget(null);
-      load();
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('settingsTags.deleteFailed')), 'error');
-    } finally {
-      setBusyId(null);
-    }
+    }, {
+      onSuccess: () => {
+        showToast(t('settingsTags.deleted'), 'success');
+        setDeleteTarget(null);
+        load();
+      },
+      onError: (err) => showToast(getApiErrorMessage(err, t('settingsTags.deleteFailed')), 'error'),
+      onSettled: () => setBusyId(null),
+    });
   };
 
   return (

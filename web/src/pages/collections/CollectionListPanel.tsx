@@ -6,17 +6,18 @@
  */
 
 import { FolderHeart, SlidersHorizontal, Trash2, ChevronRight } from 'lucide-react';
+import type { CollectionView } from '../../api/generated';
 import { SmartFilterChips } from './SmartFilterChips';
-import { isReadOnlyCollection, type Collection, type TFunc } from './types';
+import { isReadOnlyCollection, type TFunc } from './types';
 
 interface CollectionListPanelProps {
-  collections: Collection[];
+  collections: CollectionView[];
   kindTab: 'all' | 'manual' | 'smart';
   onKindTabChange: (tab: 'all' | 'manual' | 'smart') => void;
-  selected: Collection | null;
-  onSelect: (c: Collection) => void;
-  onRequestDeleteCollection: (c: Collection) => void;
-  onRequestDeleteSmart: (c: Collection) => void;
+  selected: CollectionView | null;
+  onSelect: (c: CollectionView) => void;
+  onRequestDeleteCollection: (c: CollectionView) => void;
+  onRequestDeleteSmart: (c: CollectionView) => void;
   // canManage 为假时不给任何删除入口：合集与智能书架的删除在后端都是管理员专属。
   canManage: boolean;
   t: TFunc;

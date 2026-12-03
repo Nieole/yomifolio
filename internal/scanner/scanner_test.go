@@ -578,8 +578,8 @@ func TestScanLibraryQueuesMissingCoverGeneration(t *testing.T) {
 	s := NewScanner(store, config.NewManager(cfg))
 
 	updated := make(chan struct{}, 1)
-	s.SetBatchCallback(func(action string) {
-		if action == "thumbnail_updated" {
+	s.SetBatchCallback(func(libraryID int64, action string) {
+		if action == "thumbnail_updated" && libraryID == lib.ID {
 			select {
 			case updated <- struct{}{}:
 			default:
@@ -599,7 +599,7 @@ func TestScanLibraryQueuesMissingCoverGeneration(t *testing.T) {
 	select {
 	case <-updated:
 	default:
-		t.Fatal("expected thumbnail_updated callback after queued cover generation")
+		t.Fatal("expected thumbnail_updated callback for the scanned library after queued cover generation")
 	}
 }
 

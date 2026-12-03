@@ -53,7 +53,7 @@ func TestMihonProgressSyncRouter(t *testing.T) {
 	_, _, book := seedBookFixture(t, store, root, "Lib", "Series", "01.cbz", 20)
 	now := time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
 	c.reader.mihonClock = func() time.Time { return now }
-	hash, err := hashPassword("password1")
+	hash, err := testPasswordHash("password1")
 	if err != nil {
 		t.Fatal(err)
 	}

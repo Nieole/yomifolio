@@ -2,9 +2,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { fetchStub, type FetchStub } from '../test/fetchStub';
+import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from './ApplicationSessionProvider';
-import { useSeriesContext } from '../pages/series-detail/hooks/useSeriesContext';
+import { useSeriesContext } from '../features/series-context/useSeriesContext';
+import { metadataReviewApplication, seriesContext } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
+import type { MetadataReviewOutcome } from '../api/generated';
 import { useSeriesMetadataReview } from '../pages/series-detail/hooks/useSeriesMetadataReview';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -17,7 +20,7 @@ function deferred() {
   const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function setup(applied = true) {
+function setup(outcome: MetadataReviewOutcome = 'applied', refused?: Response) {
   vi.stubGlobal('EventSource', class { close() {} });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const write = deferred();
@@ -27,16 +30,18 @@ function setup(applied = true) {
   let refreshing = false;
   let writes = 0;
   const stub: FetchStub = fetchStub()
-    .on('POST', /^\/api\/metadata\/reviews\/\d+\/(apply|reject)$/, async () => {
+    .on('POST', /^\/api\/metadata\/reviews\/\d+\/(apply|reject)$/, async (req) => {
       writes++;
       await (writes === 1 ? write.promise : nextWrite.promise);
+      if (refused) return refused;
       committed = true;
-      return { applied };
+      const review = Number(/reviews\/(\d+)\//.exec(req.path)?.[1]);
+      return req.path.endsWith('/apply') ? metadataReviewApplication(review, outcome) : { review_id: review };
     })
     .on('GET', /^\/api\/series\/\d+\/context$/, async (req) => {
       const id = Number(/series\/(\d+)\/context/.exec(req.path)?.[1]);
       if (committed && id === 8) { refreshing = true; await refresh.promise; }
-      return { series: { id, library_id: 1, name: `Series ${id}` }, metadata_version: committed ? 'v2' : 'v1', books: [] };
+      return seriesContext(id, { series: { name: `Series ${id}` }, metadata_version: committed ? 'v2' : 'v1' });
     });
   const showToast = vi.fn();
   const view = renderHook(({ id }) => {
@@ -159,7 +164,7 @@ for (const actionName of ['apply', 'reject'] as const) {
 }
 
 it('does not declare a metadata commit when apply reports no changes and the query fails', async () => {
-  const view = setup(false);
+  const view = setup('no_changes');
   await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
   let action!: Promise<void>;
   act(() => { action = view.result.current.review.apply(34); });
@@ -183,4 +188,17 @@ it('a failed real context GET after apply must not be swallowed into an ordinary
   expect(view.writes()).toBe(1);
   expect(view.result.current.ctx.error).not.toBeNull();
   expect(view.showToast.mock.calls).toEqual([['series.toast.savedRefreshFailed', 'error']]);
+});
+
+it.each(['apply', 'reject'] as const)('%s decided elsewhere first says so in the server\'s words, and changes nothing here', async actionName => {
+  const view = setup('applied', jsonResponse(refusal('metadata_review_not_pending', '这条元数据提案已经处理过了（可能在另一个标签页），刷新后再看。'), { status: 409 }));
+  await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
+  let action!: Promise<void>;
+  act(() => { action = view.result.current.review[actionName](34); });
+  await act(async () => { view.write.resolve(); await action; });
+  const failed = actionName === 'apply' ? 'series.toast.metadataReviewApplyFailed' : 'series.toast.metadataReviewRejectFailed';
+  expect(view.showToast.mock.calls).toEqual([[`${failed}: 这条元数据提案已经处理过了（可能在另一个标签页），刷新后再看。`, 'error']]);
+  expect(view.result.current.catalog).toBe(0);
+  expect(view.result.current.reviews).toBe(0);
+  expect(view.refreshing()).toBe(false);
 });

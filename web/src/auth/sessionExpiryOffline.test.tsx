@@ -171,7 +171,7 @@ describe('显式登出交还这台设备', () => {
     seedOwnedOfflineData();
     stub.on('GET', '/api/auth/status', AUTHENTICATED_A);
     stub.on('POST', '/api/books/bulk-progress/sync', { results: [{ book_id: 42, status: 'updated' }] });
-    stub.on('POST', '/api/auth/logout', { status: 'ok' });
+    stub.on('POST', '/api/auth/logout', {});
 
     await renderProvider();
     fireEvent.click(screen.getByText('logout'));

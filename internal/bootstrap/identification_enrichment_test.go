@@ -125,7 +125,7 @@ func TestIdentificationFillsEmptyTextFieldsBySourcePriority(t *testing.T) {
 	got := web.series(id)
 	// Each text field comes from the first source in priority order that has a value: Bangumi has
 	// no summary and no known status, so AniList supplies them.
-	if got.Title.String != "中文名" || got.Summary.String != "AniList summary" || got.Publisher.String != "Bangumi Publisher" || got.Status.String != "completed" {
+	if textOf(got.Title) != "中文名" || textOf(got.Summary) != "AniList summary" || textOf(got.Publisher) != "Bangumi Publisher" || textOf(got.Status) != "completed" {
 		t.Fatalf("supplemented series %+v", got)
 	}
 	r := agent.receipt(verdict.OperationID)
@@ -143,7 +143,7 @@ func TestIdentificationFillsEmptyTextFieldsBySourcePriority(t *testing.T) {
 	if run := web.scan(library.lib.ID, false); run.Status != task.StatusCompleted {
 		t.Fatalf("scan %+v", run)
 	}
-	if after := web.series(id); after.Summary.String != "AniList summary" || after.Publisher.String != "Bangumi Publisher" || after.Status.String != "completed" {
+	if after := web.series(id); textOf(after.Summary) != "AniList summary" || textOf(after.Publisher) != "Bangumi Publisher" || textOf(after.Status) != "completed" {
 		t.Fatalf("a scan washed out supplemented values: %+v", after)
 	}
 }
@@ -206,7 +206,7 @@ func TestIdentificationReplacesOnlyThePlaceholderTitleAndKeepsLockedOrFilledFiel
 	verdicts := agent.identifyAll("identify", map[int64][]string{placeholder: {"bangumi:1"}, owned: {"bangumi:2"}})
 	// The scan's directory-name title is a placeholder: replaced, and still locked.
 	got := web.series(placeholder)
-	if got.Title.String != "来源标题 1" || got.LockedFields.String != "title" || got.Summary.String != "Source summary" || got.Rating.Float64 != 9 {
+	if textOf(got.Title) != "来源标题 1" || textOf(got.LockedFields) != "title" || textOf(got.Summary) != "Source summary" || numberOf(got.Rating) != 9 {
 		t.Fatalf("placeholder series %+v", got)
 	}
 	if r := agent.receipt(verdicts[placeholder].OperationID); r.Identification == nil || !r.Identification.PlaceholderTitle || !r.changed("title") {
@@ -215,7 +215,7 @@ func TestIdentificationReplacesOnlyThePlaceholderTitleAndKeepsLockedOrFilledFiel
 	// A title that differs from the directory name, filled values, a manual rating and a locked
 	// field stay as they were; only the empty, unlocked fields are filled.
 	kept := web.series(owned)
-	if kept.Title.String != "Owner title" || kept.Publisher.String != "Owner publisher" || kept.Summary.Valid || kept.Rating.Float64 != 7 || kept.LockedFields.String != "summary" {
+	if textOf(kept.Title) != "Owner title" || textOf(kept.Publisher) != "Owner publisher" || kept.Summary != nil || numberOf(kept.Rating) != 7 || textOf(kept.LockedFields) != "summary" {
 		t.Fatalf("owner's series %+v", kept)
 	}
 	if r := agent.receipt(verdicts[owned].OperationID); r.Outcome != "changed" || r.changed("title") || r.changed("summary") || r.changed("publisher") || r.changed("rating") || !r.changed("source_links") {
@@ -226,7 +226,7 @@ func TestIdentificationReplacesOnlyThePlaceholderTitleAndKeepsLockedOrFilledFiel
 	if run := web.scan(library.lib.ID, true); run.Status != task.StatusCompleted {
 		t.Fatalf("rescan %+v", run)
 	}
-	if again := web.series(placeholder); again.Title.String != "来源标题 1" || again.LockedFields.String != "title" {
+	if again := web.series(placeholder); textOf(again.Title) != "来源标题 1" || textOf(again.LockedFields) != "title" {
 		t.Fatalf("rescanned placeholder series %+v", again)
 	}
 }
@@ -254,7 +254,7 @@ func TestUndoingIdentificationEnrichmentRestoresThePlaceholderUnderItsLock(t *te
 		t.Fatalf("undo %+v %s", undone, resultText(result))
 	}
 	got := web.series(id)
-	if got.Title.String != "Title 1" || got.LockedFields.String != "title" || got.Summary.Valid || got.Rating.Valid {
+	if textOf(got.Title) != "Title 1" || textOf(got.LockedFields) != "title" || got.Summary != nil || got.Rating != nil {
 		t.Fatalf("undone series %+v", got)
 	}
 	if status := web.identification(id).Status; status != "identified" {
@@ -265,7 +265,7 @@ func TestUndoingIdentificationEnrichmentRestoresThePlaceholderUnderItsLock(t *te
 	if run := web.scan(library.lib.ID, false); run.Status != task.StatusCompleted {
 		t.Fatalf("scan %+v", run)
 	}
-	if after := web.series(id); after.Summary.String != "ComicInfo summary" {
+	if after := web.series(id); textOf(after.Summary) != "ComicInfo summary" {
 		t.Fatalf("scan after undo %+v", after)
 	}
 }
@@ -292,7 +292,7 @@ func TestIdentificationRatesFromEverySourceAndUnitesTheirLinks(t *testing.T) {
 	operation := agent.identifyAll("identify", map[int64][]string{id: {"bangumi:1", "anilist:2", "mangadex:0b0e4e1c-5a37-4c39-8a2e-1d3c8b3f6a10"}})[id].OperationID
 
 	// Every identified source with a valid rating counts once, on a ten-point scale.
-	if got := web.series(id); got.Rating.Float64 != 8.5 {
+	if got := web.series(id); numberOf(got.Rating) != 8.5 {
 		t.Fatalf("rating %+v", got.Rating)
 	}
 	r := agent.receipt(operation)
@@ -382,7 +382,7 @@ func TestIdentificationFollowsTheConfiguredSourcePriority(t *testing.T) {
 	agent := web.mainLoopAgent(cfg, 1, []int64{library.lib.ID}, []string{delegated.Read, delegated.MetadataWrite})
 	agent.identifyAll("identify", map[int64][]string{id: {"bangumi:1", "anilist:1"}})
 
-	if got := web.series(id); got.Title.String != "English Title" || got.Publisher.String != "AniList Publisher" || got.Summary.String != "Bangumi summary" {
+	if got := web.series(id); textOf(got.Title) != "English Title" || textOf(got.Publisher) != "AniList Publisher" || textOf(got.Summary) != "Bangumi summary" {
 		t.Fatalf("series under AniList-first priority %+v", got)
 	}
 }

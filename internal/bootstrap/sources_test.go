@@ -58,7 +58,7 @@ func sourceHTTP(t *testing.T, process *bootstrap.Process) func(string, string, s
 		}
 		return rec
 	}
-	setup := request("POST", "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 200)
+	setup := request("POST", "/auth/setup", `{"username":"admin","password":"correct horse battery staple"}`, 201)
 	cookie = setup.Result().Cookies()[0]
 	var session struct {
 		CSRF string `json:"csrf_token"`
@@ -181,7 +181,10 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	if !strings.Contains(response.Body.String(), "controlled connection response") {
 		t.Fatal(response.Body.String())
 	}
-	request("POST", fmt.Sprintf("/libraries/%d/ai-grouping", lib.ID), "{}", 202)
+	var start api.LibraryRunStart
+	if err := json.Unmarshal(request("POST", fmt.Sprintf("/libraries/%d/ai-grouping", lib.ID), "{}", 202).Body.Bytes(), &start); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-entered:
 	case <-time.After(3 * time.Second):
@@ -195,10 +198,10 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	if err := json.Unmarshal(listed.Body.Bytes(), &runs); err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 1 || runs[0].Status != "running" {
-		t.Fatal(listed.Body.String())
+	if len(runs) != 1 || runs[0].Status != "running" || runs[0].RunID != start.RunID || start.Outcome != api.LibraryRunStarted {
+		t.Fatalf("started %+v, listed %s", start, listed.Body.String())
 	}
-	request("POST", fmt.Sprintf("/system/runs/%d/cancel", runs[0].RunID), "{}", 202)
+	request("POST", fmt.Sprintf("/system/runs/%d/cancel", runs[0].RunID), "{}", 200)
 	select {
 	case <-cancelled:
 	case <-time.After(3 * time.Second):
@@ -221,10 +224,12 @@ func TestProductionLLMSourceCancellationAndConnectionTest(t *testing.T) {
 	}
 }
 
-func TestProductionSourceErrorsAreVisibleOverHTTP(t *testing.T) {
+// TestProductionSourceErrorsAreNamedOverHTTP: the production host classifies a source's failure and
+// answers it in the page's language; the source's own words stay in the server log.
+func TestProductionSourceErrorsAreNamedOverHTTP(t *testing.T) {
 	store, cfg := fixture(t)
 	source := &controlledSource{fetch: func(context.Context, string) (*metadata.SeriesMetadata, error) {
-		return nil, fmt.Errorf("controlled upstream unavailable")
+		return nil, &metadata.StatusError{Provider: "controlled", Status: http.StatusTooManyRequests, Body: "controlled upstream says slow down"}
 	}}
 	process, err := bootstrap.Open(context.Background(), store, cfg, bootstrap.Options{Sources: api.ExternalSources{Metadata: func(config.Config, string) metadata.Provider { return source }}})
 	if err != nil {
@@ -233,7 +238,14 @@ func TestProductionSourceErrorsAreVisibleOverHTTP(t *testing.T) {
 	defer process.Close()
 	request := sourceHTTP(t, process)
 	rec := request("GET", "/metadata/search?provider=llm&q=Example", "", 500)
-	if !strings.Contains(rec.Body.String(), "controlled upstream unavailable") {
+	var refusal struct {
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil {
+		t.Fatal(err)
+	}
+	if refusal.Code != "metadata_source_rate_limited" || refusal.Error != "元数据来源限制了请求频率：请过一会再试。" || strings.Contains(rec.Body.String(), "slow down") {
 		t.Fatal(rec.Body.String())
 	}
 }

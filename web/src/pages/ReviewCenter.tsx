@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { GitCompareArrows, Layers3, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
-import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
-import type { AwaitingPage } from '../api/generated';
+import { localeHeaders, query, throwIfNotOk } from '../api/http';
+import type { AwaitingPage, ReviewInboxSummary } from '../api/generated';
+import { useLatestRequest } from '../hooks/useLatestRequest';
 
 const MetadataReviews = lazy(() => import('./MetadataReviews'));
 const AIGroupingReviews = lazy(() => import('./AIGroupingReviews'));
@@ -24,28 +25,30 @@ export default function ReviewCenter() {
     setSearchParams({ tab }, { replace: true });
   };
 
+  // 两份计数各自只认最新一次：审核处理完连着刷新时，先发的计数晚到也不盖掉后发的。
+  // 取不到时不调任何 handler：请求失败不代表「没有待办」，清零会让角标消失，用户以为已处理完；
+  // 保留上一次的计数更接近真实状态。
+  const summaryRequest = useLatestRequest();
+  const pendingRequest = useLatestRequest();
   const refreshCounts = useCallback(() => {
-    fetch('/api/reviews/inbox/summary', { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        const data = (await res.json()) as { counts?: { metadata?: number; ai_grouping?: number } } | null;
+    void summaryRequest.run(async (signal) => {
+      const res = await fetch('/api/reviews/inbox/summary', { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as ReviewInboxSummary;
+    }, {
+      onSuccess: (data) => {
         setMetadataCount(data?.counts?.metadata ?? 0);
         setAiGroupingCount(data?.counts?.ai_grouping ?? 0);
-      })
-      .catch(() => {
-        // 请求失败不代表「没有待办」。清零会让角标消失，用户以为已处理完；
-        // 保留上一次的计数更接近真实状态。
-      });
-    fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then(async (res) => {
-        await throwIfNotOk(res);
-        const data = (await res.json()) as AwaitingPage;
-        setPendingCount(data.total);
-      })
-      .catch(() => {
-        // 同上：取不到计数时保留上一次的。
-      });
-  }, []);
+      },
+    });
+    void pendingRequest.run(async (signal) => {
+      const res = await fetch(`/api/identification/pending${query({ limit: 0 })}`, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as AwaitingPage;
+    }, {
+      onSuccess: (data) => setPendingCount(data.total),
+    });
+  }, [summaryRequest, pendingRequest]);
 
   // Fetch pending counts
   useEffect(() => {

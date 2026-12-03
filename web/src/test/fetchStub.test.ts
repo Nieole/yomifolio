@@ -174,6 +174,7 @@ describe('fetchStub response reads', () => {
     // 调用处拿到响应后隔一个定时器才读，读完再经几步微任务落地：只看「应答到了」的等法会早退。
     void fetch('/api/x', withLocale())
       .then(async (res) => {
+        // eslint-disable-next-line no-restricted-syntax -- 本用例要的就是隔一个定时器才读响应的调用处。
         await new Promise((resolve) => setTimeout(resolve, 5));
         steps.push('reading');
         return res.json();
@@ -183,6 +184,25 @@ describe('fetchStub response reads', () => {
     await responseHandled(stub.requests('GET', '/api/x')[0]);
 
     expect(steps).toEqual(['reading', 'handled']);
+  });
+
+  it('responseHandled also returns once an aborted request has delivered its failure to the caller', async () => {
+    const stub = fetchStub();
+    let answer!: (value: unknown) => void;
+    stub.on('GET', '/api/x', () => new Promise((resolve) => { answer = resolve; }));
+    const controller = new AbortController();
+    const steps: string[] = [];
+
+    // 被取代的请求被中止后，用例照常放行它的应答，再等「调用处处理完」：没有响应体可读，处理的是中止失败。
+    void fetch('/api/x', withLocale({ signal: controller.signal }))
+      .then((res) => res.json())
+      .catch(() => Promise.resolve())
+      .then(() => { steps.push('dropped'); });
+    controller.abort();
+    answer({ ok: true });
+    await responseHandled(stub.requests('GET', '/api/x')[0]);
+
+    expect(steps).toEqual(['dropped']);
   });
 });
 
@@ -360,6 +380,7 @@ describe('fetchStub failure modes', () => {
     let settled = false;
 
     const pending = fetch('/api/search?q=a', withLocale({ signal: controller.signal })).finally(() => { settled = true; });
+    // eslint-disable-next-line no-restricted-syntax -- 挂住的请求没有结局可等，让出一轮宏任务看它仍未兑现。
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(settled).toBe(false);
 

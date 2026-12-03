@@ -8,15 +8,16 @@ import { SettingsConnectionsPage } from './SettingsConnectionsPage';
 import { SettingsKOReaderPage } from './SettingsKOReaderPage';
 import { useConnectionTest } from '../../features/settings-actions/ConnectionTestingProvider';
 import { useKOReaderDiagnostics, useKOReaderEditing } from '../../features/koreader-settings/KOReaderProvider';
-import type { KOReaderDeviceDiagnostics, KOReaderStatus } from '../../features/koreader-settings/types';
+import { koreaderAccount, koreaderDiagnostics, koreaderSystem } from '../../test/fixtures';
 const mocks = vi.hoisted(() => ({ toast: vi.fn(), t: (key: string, values?: { url?: string }) => values?.url ? `${key}: ${values.url}` : key }));
 vi.mock('../../components/ToastProvider', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../i18n/LocaleProvider', () => ({ useI18n: () => ({ t: mocks.t }), getClientLocale: () => 'en-US', translateInLocale: (_locale: string, key: string) => key }));
 const config = { server: {}, database: {}, library: {}, cache: {}, logging: {}, scanner: { workers: 4 }, tasks: {}, llm: { provider: 'old' }, protocols: {}, koreader: { enabled: false, base_path: '/koreader', match_mode: 'binary_hash', allow_registration: false, path_ignore_extension: false } };
-const status: KOReaderStatus = { ...config.koreader, path_match_depth: 0, account_count: 0, enabled_account_count: 0, stats: { configured: false, has_password: false, has_valid_sync_key: false, username: '', total_books: 0, hashed_books: 0, unmatched_progress_count: 0, matched_progress_count: 0 } };
-const devices: KOReaderDeviceDiagnostics = { summary: { device_count: 0, healthy_devices: 0, attention_devices: 0, total_records: 0, matched_records: 0, unmatched_records: 0, conflict_count: 0, error_conflict_count: 0 }, devices: [], conflicts: [] };
+const status = koreaderSystem({ ...config.koreader, path_match_depth: 0 });
+const devices = koreaderDiagnostics();
 const valid = { valid: true, issues: [] };
-const conflict = () => jsonResponse({ error: 'configuration changed' }, { status: 409 });
+const versionChanged = '设置已在别处保存过（比如另一个标签页），请重新载入后再改。';
+const conflict = () => jsonResponse({ code: 'version_changed', error: versionChanged }, { status: 409 });
 function envelope(served: object = config, etag = '"one"') {
  return jsonResponse({ config: served, validation: valid, capabilities: {} }, { headers: { ETag: etag } });
 }
@@ -26,7 +27,7 @@ function Consumer() {
  const diagnostics = useKOReaderDiagnostics();
  const editor = useKOReaderEditing();
  if (loading || !config) return <span>Loading</span>;
- return <><output>Ready</output><output aria-label="Published KOReader path">{diagnostics.koreaderStatus?.base_path}</output><output aria-label="KOReader dirty">{String(hasSectionChanges('koreader'))}</output><output aria-label="KOReader conflict">{String(hasSectionConflict('koreader'))}</output><output aria-label="KOReader path errors">{editor.koreaderFieldErrors('koreader.base_path').join('|')}</output><button onClick={() => void discardSection('koreader')}>Reload KOReader</button><input aria-label="Provider" value={config.llm.provider} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, provider: event.target.value } })} /><button onClick={() => void connection.handleTestLLM()}>Test connection</button><output aria-label="Connection result">{connection.llmTestResult}</output><button onClick={() => void diagnostics.fetchKOReaderDevices()}>Load devices</button><output aria-label="Device count">{diagnostics.koreaderDevices?.summary.device_count}</output><input aria-label="KOReader path" value={editor.koreaderForm?.base_path || ''} onChange={(event) => editor.setKOReaderForm({ ...editor.koreaderForm!, base_path: event.target.value })} /><button onClick={() => void editor.saveKOReader()}>Save KOReader</button><button onClick={() => void diagnostics.handleToggleKOReaderAccount({ id: 1, username: 'reader', enabled: false, sync_key: 'key', created_at: '', updated_at: '' })}>Toggle account</button></>;
+ return <><output>Ready</output><output aria-label="Published KOReader path">{diagnostics.koreaderStatus?.base_path}</output><output aria-label="KOReader dirty">{String(hasSectionChanges('koreader'))}</output><output aria-label="KOReader conflict">{String(hasSectionConflict('koreader'))}</output><output aria-label="KOReader path errors">{editor.koreaderFieldErrors('koreader.base_path').join('|')}</output><button onClick={() => void discardSection('koreader')}>Reload KOReader</button><input aria-label="Provider" value={config.llm.provider} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, provider: event.target.value } })} /><button onClick={() => void connection.handleTestLLM()}>Test connection</button><output aria-label="Connection result">{connection.llmTestResult}</output><button onClick={() => void diagnostics.fetchKOReaderDevices()}>Load devices</button><output aria-label="Device count">{diagnostics.koreaderDevices?.summary.device_count}</output><input aria-label="KOReader path" value={editor.koreaderForm?.base_path || ''} onChange={(event) => editor.setKOReaderForm({ ...editor.koreaderForm!, base_path: event.target.value })} /><button onClick={() => void editor.saveKOReader()}>Save KOReader</button><button onClick={() => void diagnostics.handleToggleKOReaderAccount(koreaderAccount(1, { username: 'reader', enabled: false }))}>Toggle account</button></>;
 }
 let stub: FetchStub;
 const koreaderSaves = () => stub.requests('POST', '/api/system/koreader');
@@ -73,7 +74,7 @@ it('does not show a late connection result under a newly edited provider', async
 });
 
 it.each([
- ['the server explanation when the provider rejects the test', jsonResponse({ error: 'model not found' }, { status: 502 }), 'common.errorPrefix: model not found'],
+ ['why the LLM refused the test, in the interface language', jsonResponse({ code: 'llm_model_not_found', error: 'LLM 服务上找不到这个模型：请检查模型名；用 Ollama 时要先拉取模型。' }, { status: 500 }), 'common.errorPrefix: LLM 服务上找不到这个模型：请检查模型名；用 Ollama 时要先拉取模型。'],
  ['the localized fallback when the test times out', timeoutError(), 'common.errorPrefix: settings.toast.llmTestFallback'],
 ])('shows %s', async (_label, reply, shown) => {
  stub.on('POST', '/api/system/test-llm', reply);
@@ -137,24 +138,52 @@ it('does not let account diagnostics replace a dirty KOReader form or its versio
   fireEvent.click(screen.getByText('Save KOReader'));
   await waitFor(() => expect(koreaderSaves()).toHaveLength(1));
   expect(koreaderSaves()[0].headers.get('If-Match')).toBe('"one"');
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.configChanged', 'error'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(versionChanged, 'error'));
   expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/local-draft');
  } finally { log.mockRestore(); }
 });
 
 it('keeps the KOReader draft and shows the server field errors when validation rejects the save', async () => {
  const rejected = { valid: false, issues: [{ field: 'koreader.base_path', message: 'base path must start with /' }] };
- stub.on('POST', '/api/system/koreader', jsonResponse({ error: 'KOReader settings validation failed', validation: rejected }, { status: 422 }));
+ const configInvalid = '设置没有通过校验，请按字段提示修改。';
+ stub.on('POST', '/api/system/koreader', jsonResponse({ code: 'config_invalid', error: configInvalid, validation: rejected }, { status: 422 }));
  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
  try {
   render(<SettingsProvider><Consumer /></SettingsProvider>);
   fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: 'relative' } });
   fireEvent.click(screen.getByText('Save KOReader'));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.koreaderInvalid', 'error'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(configInvalid, 'error'));
   expect(screen.getByLabelText('KOReader path errors').textContent).toBe('base path must start with /');
   expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('relative');
   expect(screen.getByLabelText('KOReader dirty').textContent).toBe('true');
   expect(screen.getByLabelText('KOReader conflict').textContent).toBe('false');
+ } finally { log.mockRestore(); }
+});
+
+it('reports a KOReader save the server failed without claiming a conflict or invalid settings', async () => {
+ stub.on('POST', '/api/system/koreader', jsonResponse({ code: 'internal' }, { status: 500 }));
+ const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+ try {
+  render(<SettingsProvider><Consumer /></SettingsProvider>);
+  fireEvent.change(await screen.findByLabelText('KOReader path'), { target: { value: '/kept' } });
+  fireEvent.click(screen.getByText('Save KOReader'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('settings.toast.koreaderSaveFailed', 'error'));
+  expect(screen.getByLabelText('KOReader conflict').textContent).toBe('false');
+  expect((screen.getByLabelText('KOReader path') as HTMLInputElement).value).toBe('/kept');
+ } finally { log.mockRestore(); }
+});
+
+it('shows why the server refused a new KOReader account', async () => {
+ const taken = 'KOReader 用户名已存在';
+ stub.on('POST', '/api/system/koreader/accounts', jsonResponse({ code: 'koreader_username_taken', error: taken }, { status: 409 }));
+ const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+ try {
+  render(<SettingsProvider><SettingsKOReaderPage /></SettingsProvider>);
+  fireEvent.change(await screen.findByPlaceholderText('settings.koreader.newAccountPlaceholder'), { target: { value: 'reader' } });
+  fireEvent.click(screen.getByText('settings.koreader.createAccount'));
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(taken, 'error'));
+  expect(stub.requests('POST', '/api/system/koreader/accounts')[0].body).toEqual({ username: 'reader' });
+  expect((screen.getByPlaceholderText('settings.koreader.newAccountPlaceholder') as HTMLInputElement).value).toBe('reader');
  } finally { log.mockRestore(); }
 });
 
@@ -234,7 +263,7 @@ it('disables both protocol toggles until the connections save completes', async 
 });
 
 it.each([
- ['an invalid configuration when validation rejects it', jsonResponse({ error: 'Configuration validation failed', validation: { valid: false, issues: [] } }, { status: 422 }), 'settings.toast.configInvalid'],
+ ['an invalid configuration when validation rejects it', jsonResponse({ code: 'config_invalid', validation: { valid: false, issues: [] } }, { status: 422 }), 'settings.toast.configInvalid'],
  ['a failed save when the server errors', jsonResponse({ error: 'boom' }, { status: 500 }), 'settings.toast.configSaveFailed'],
 ])('reports a protocol toggle rejected as %s', async (_label, reply, toast) => {
  stub.on('GET', '/api/system/client-connections', { base_url: 'http://localhost', endpoints: [], status: { opds_enabled: false, mihon_enabled: false } });

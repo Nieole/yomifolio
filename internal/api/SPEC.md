@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: HTTP 与客户端协议适配
 parent: mm-architecture
-references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-catalogsearch, mm-identification]
+references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm-catalogsearch, mm-identification]
 ---
 
 ## 责任与入口
@@ -21,15 +21,52 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-catalogsearc
 
 ## 边界
 
-控制器可直接使用藏书查询、协议投影与缓存适配，不在此重建阅读、编排、提案或迁移事务。后台工作的声明与重启配方归应用能力；这里映射任务控制、历史和 SSE 快照，不持有另一套准入。
+控制器可直接使用藏书查询、协议投影与缓存适配，不在此重建阅读、编排、提案或迁移事务。后台工作的声明与重启配方归应用能力；这里映射任务控制、历史和 SSE 快照，不持有另一套准入。`/api/events` 的每帧是事件名（`ServerEventName`）、冒号与 JSON 载荷：`refresh` 带刷新作用域投给所有角色，`run_snapshot`、`run_live` 带推送帧只投给管理员。
 
 `NewTransport` 创建认证、事件 broker、运行投影及缓存/内容效果等技术 leaves；`Transport.Bind` 接受显式家庭能力与窄查询，在共享鉴权子树下组合 `Host`。`Host` 不构造应用、不持有 Runtime 或全量 Store，生产资源创建与恢复启动归 `bootstrap.Open`；底层服务不回调 HTTP 请求处理器。响应契约与前端生成类型须一致，协议差异在各适配器内消化。
 
 `NewTransportWithSources` 接收生产装配根传入的外部客户端工厂，HTTP 来源请求和应用来源端口共享这些工厂；接缝契约归 `mm-bootstrap`，不允许替换业务能力。`NewTransport` 等价于不覆盖来源的生产默认装配。
 
+## 类型化 JSON 路由与拒绝目录
+
+浏览器用的 `/api` JSON 路由全部经类型化路由 adapter 登记（`mm-adr-0019`），没有手写答复的 JSON 路由；Mihon、OPDS、KOReader 设备端点、MCP、`/api/events` 与二进制路由各守自己的协议，不经 adapter。
+
+登记：`jsonRoute(r, method, pattern, status, refusals, handle)` 用于不读 JSON 体的路由（multipart 上传也是，表单由 handle 自己解析），handle 形如 `func(*http.Request) (View, error)`；`jsonBodyRoute(..., handle, options...)` 的 handle 形如 `func(*http.Request, In) (View, error)`。
+
+- 成功状态码按路由固定：创建资源的回 201，启动运行（入队）的回 202，其余回 200。一条路由有两种成功结果时用视图里的枚举字段区分，不换状态码。答复不重复状态码：视图里没有恒为 `ok` 的 `status`，没有别的可答时是空对象 `{}`。
+- JSON 体解不出（含空体、超过路由上限）回 400 `invalid_body`，handle 不运行。`optionalBody` 让空体代表零值输入；`bodyLimit(n)` 把这条路由的体积上限压到全局上限之下；`knownFieldsOnly` 让写了输入没声明的字段的体也回 `invalid_body`，用在拼错一个字段就会悄悄少给一项授权的地方（MCP 凭据、撤销与清理）。
+- 视图经 `jsonResponse` 这一个出口写出：非管理员照常经 `redactHostPaths` 脱敏，视图里的 nil 切片一律编码成 `[]`（字节切片除外）。整个家庭不缓存时用 `noStore` 中间件包住它的路由组，拒绝也带 `no-store`。
+- 版本前提：视图实现 `versioned`（`version()`）时，adapter 把它的版本写成 `ETag`；保存这类资源的请求在 `If-Match` 里带回读到的版本，由保存它的用例在同一次保存里比对（系统配置与 KOReader 设置都经 `configuration.Service`）。缺 `If-Match` 答 428 `version_required`，不是当前版本答 409 `version_changed`，两行都在 `sharedRefusals`。
+- 视图或被拒的错误实现 `headerSetter` 时，adapter 让它写自己的响应头：开始、改名或结束浏览器会话的答复带的 Cookie（`sessionCookies`），登录被限流时的 `Retry-After`。
+- 路径 ID 用 `parseID`：不是正整数就返回 `errInvalidID`，答 400 `invalid_id`。Mihon、OPDS 与二进制路由用 `rawPathID`，对 ID 的答复保持原样。
+- 查询参数：没给或给了空串取默认值；给了却不是这条路由收的值（不是数、越出上下限、不在可选值里）一律返回 `errInvalidQuery`，答 400 `invalid_query`，不回落默认值，也不夹到上下限。辅助函数各读一个参数：`parseQueryInt`（`int` 或 `int64`，带默认值与上下限）、`requiredQueryInt`（必须带）、`parseQueryBool`（`1/true/yes/on` 与 `0/false/no/off`，不分大小写）、`parseQueryChoice`（可选值之一，区分大小写）、`parseQueryFloat`（带上下限，没给是 nil）。handle 逐个调用它们，不做通用绑定；上下限与可选值写在调用处，取自所属用例的常量（如 `organize.MaxSmartCollectionPageLimit`、`database.HealthIssueTypes`）。书架的游标是服务端发的，用不上时按 offset 取这一页（`database.ErrSeriesCursorUnusable`），不算参数不合法；全局搜索的参数另由 `mm-catalogsearch` 约定。
+
+读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度，`has_cover` 代替封面路径；书信息与上一本、下一本（`book-info`、`book-prev`、`book-next`）都答它，方向上没有书时分别是 404 `no_previous_book`、`no_next_book`。页清单 `GET /api/pages/{bookId}` 只列页号（`PageView`），归档打得开却一页都没有时答 `[]`，由阅读器说「没有页」（核对入口 `book_views_routes_test.go`）。系列上下文 `SeriesContextResponse` 的书按 `booksort` 的书序，每卷的 `book_ids` 按同一书序列出这一卷的书；系列页与阅读器都照它，前端不重排、不重新分卷（核对入口 `series_context_routes_test.go`）。书架分页（`GET /api/series/search`）的每一项是 `SeriesListItem`：系列视图加封面与这位读者的进度，不是查询行，SQL 列别名不进契约（核对入口 `catalogue_routes_test.go`）。智能书架的成员页与快照预览（`/api/collection-views/smart/{id}/…`）的每一项也是 `SeriesListItem`；往合集加系列、保存智能书架（同名即覆盖）与固化快照都算创建，回 201；合集、合集视图与智能书架的拒绝在 `collection_refusals.go`（核对入口 `collection_routes_test.go`、`collection_view_controller_test.go`、`smart_filter_controller_test.go`）。
+
+浏览器的阅读进度上报答 `ProgressReportResult`，`outcome` 是 `updated`（成为这位读者的位置）或 `unchanged`（重放、陈旧或同页），离线补传逐条答 `reading.SyncStatus`；Mihon 的同名进度路由不经 adapter，照旧答它协议里的 `status` 与 `outcome`。标记阅读状态按批原子提交，后面的批次失败时前面的已经写进去：答 500 `read_marks_incomplete`，详情 `committed_book_ids` 列出写进去的书，页面据此重读而不当作一本没标。核对入口 `progress_routes_test.go`、`read_marks_routes_test.go`。
+
+仪表盘与统计页的面板（`/api/stats/…`、`/api/recommendations`）、书签与阅读时长都经 adapter 登记，答的都是这位读者自己的数据，书库规模与续作建议除外。继续阅读 `ContinueReadingItem` 先列读者在读的书，再列读完的系列的续作：续作以 `is_sequel_suggestion` 标明，没有书，书名、页码与时间为 `null`。阅读时长由 `navigator.sendBeacon` 上报，带不了 CSRF 头：`isCsrfExempt` 只免 `POST /api/books/{id}/reading-time` 这一条的 CSRF，会话照要。书签按读者隔离，保存答 201，同一页再存是改笔记；不是这位读者在这本书里的书签一律答 404 `bookmark_not_found`。核对入口 `insight_routes_test.go`、`bookmark_routes_test.go`、`reading_time_routes_test.go`。
+
+审核（`mountReviews`、`mountSeriesReviews`）：元数据提案的单条裁决答 `MetadataReviewApplication`，`outcome` 为 `applied`、`partial`、`locked_skipped` 或 `no_changes`，后两种一个字段也没写、提案仍待裁决，不是故障；提案不存在答 404 `metadata_review_not_found`，已被别处裁决答 409 `metadata_review_not_pending`。批量裁决一次至多 100 条（超出答 400 `metadata_review_batch_too_large`），逐条归进 `applied`、`partial`、`rejected`、`skipped`、`conflict`、`failed` 各桶，被抢先落 `conflict` 而不是 `failed`。AI 分组审核的每个裁决都答同一事务里读回的整条审核（`mm-adr-0014`），页面照它显示，不自己推算裁决结果；拒绝按 `reviewRefusals`。核对入口 `metadata_review_routes_test.go`、`ai_grouping_routes_test.go`。
+
+拒绝：handle 返回领域错误，adapter 先查路由登记的拒绝表，再查 `sharedRefusals`。一行（`refusal`）写明：用 `errors.Is` 匹配的错误、状态码、`code`、文案键，可选 `retryAfter`（秒，写成 `Retry-After`）与 `detailOf` 声明的有类型详情；详情里带文案时用 `localizedDetailOf`，按界面语言取。没有 `err` 的行按详情的错误类型（`errors.As`）匹配。答复是 `{code, error}` 加详情结构体的各字段并列；详情先经同一出口脱敏。
+
+- `sharedRefusals` 是请求层的拒绝：`authGate` 在路由之前的 401 `login_required`（没有有效会话）、403 `csrf_invalid`（写请求的 `X-CSRF-Token` 不对）、403 `admin_required`（普通账号碰管理员路由）、403 `password_change_required`（初始密码还没改），`authGate` 经 `writeRefusal` 答出同样的 `{code, error}`；以及 `invalid_id`、`invalid_body`、`invalid_query`，版本前提的 428 `version_required` 与 409 `version_changed`，任何碰资料库的用例都可能遇到的 409 `relocation_protected` 与 503 `library_unavailable`（`Retry-After: 1`，详情 `conflicts` 列出占着资料库的阅读与运行，资料库因删除、迁移等别的操作关闭时为空数组），同样的任务已在运行时启动不了的 409 `task_already_running`，以及读不到书的字节时的四条存储故障：503 `storage_offline`（`Retry-After: 30`）、404 `file_missing`、422 `archive_unreadable`、500 `path_unreadable`，详情都是 `StorageFailure`（资料库与文件路径，对普通用户也不脱敏）。存储故障由 `contentHTTP.storageFailureOf` 分类、记日志并作为错误交回；类型化路由直接返回它，页图、整卷下载这些二进制路由（Mihon、OPDS 的同名路由也是）经 `writeStorageFailure` → `writeRefusal` 写出同一条拒绝。同一个领域错误在某个用例要答得不同（如删除资料库遇占用答 `library_busy`），在该用例自己的表里写那一行，自己的表先查。
+- 哪张表都没有命名的错误答 500 `{code: "internal"}`，不带 `error`，原错误经带 ctx 的 slog 记进服务端日志；前端落到调用处自带的本地化兜底。经 adapter 的路由不把 `err.Error()` 发给用户，视图里也不带：后台工作的失败按原因归类成枚举（外部库会话的 `failure`、作品群状态的 `status`），原文只记日志。
+- 拒绝表映射领域错误，不映射 `sql.ErrNoRows`：资料库不存在是 `database.ErrLibraryNotFound`（查库结果经 `database.LibraryFound` 得出），别的记录查不到不会被答成资料库不存在。例外是迁移的 `relocation_not_found`：迁移存储的查询原样返回 `sql.ErrNoRows`，这条拒绝的文案同时指资料库、检查与操作（核对入口 `TestNoRefusalAnswersAMissingRowOfAnyQuery`）。
+- `code` 在整个包里只对应一种状态码、一个文案键和一种详情类型（含「没有详情」）。详情是结构体，不用 `code`、`error` 作字段名。
+- 文案键在后端消息表里，按 `X-App-Locale`／`Accept-Language` 取中英文案（`apiText`）。家庭自己的拒绝文案放在自己的消息表里、紧挨它的拒绝表，并登记进 `messageTables`；一个键只在一张表里，中英两版都要有。
+
+契约清单：`Contract()` 从 `mountTypedFamilies` 挂出的路由树读出全部类型化路由（方法、模式、状态码、视图、输入）与各表的拒绝码（带详情类型），`cmd/tsgen` 据此生成视图与输入的接口、拒绝码联合 `RefusalCode` 与按码取详情的 `RefusalDetails`；前端 `errorCode` 返回这个联合，前端不手写后端答复的形状。视图字段用到的具名字符串类型在自己包里声明了常量的，生成这组常量的字面量联合；视图不得含 `database/sql` 类型或 `internal/database` 的结构体（那里的具名字符串类型照常生成联合），tsgen 遇到就失败。`cmd/tsgen` 手工列出的只有不经路由的契约：运行推送载荷、刷新帧的作用域与事件名，以及前端要遍历取值的字面量联合（`valueLists`，如排序字段 `database.SeriesSortField`），它们另生成只读数组 `<名字>Values`。没有字段的视图生成 `Record<string, never>`。`mountTypedFamilies` 用 nil 接收者挂各家庭，所以家庭的挂载方法只取接收者的方法值，不读字段。加一条路由时：
+
+- 经 `jsonRoute`／`jsonBodyRoute` 登记，它所在家庭的挂载方法在 `mountTypedFamilies` 里，路径前缀与 `Host.SetupRoutes` 一致；
+- 拒绝写进家庭的表，文案进家庭的消息表。
+
+核对入口：`route_contract_test.go` 的 `TestEveryBrowserJSONRouteIsTyped`、`TestContractDeclaresTheTypedRoutesTheServerMounts`、`TestEachRefusalCodeMeansOneThing`、`TestEveryMessageKeyHasBothLanguagesInOneTable`；`authGate` 的拒绝见 `TestSessionGateRefusalsCarryACode`，查询参数见 `query_params_routes_test.go`；adapter 自身的保证见 `typed_route_test.go`，协议路由的 ID 答复见 `TestProtocolAndBinaryRoutesAnswerMalformedIDsAsBefore`；`cmd/tsgen` 的 `main_test.go`。
+
 ## 藏书名称搜索
 
-名称匹配语义归 `mm-database`；全局排名、去重、分数与游标语义归 `mm-catalogsearch`，HTTP 不另定义排序或 score。`GET /api/search` 的 target 默认 all，支持 series、book 与 title（book 别名）；非法 target 返回 400。limit 默认 20，显式参数须为单个十进制正整数且不超过 100，非法值返回 400。cursor 省略或为空表示首批；游标规则归 mm-catalogsearch，无效、重复或上下文失配的游标，以及非法查询串编码，返回 400、稳定 code 为 invalid_search_cursor。每次请求仍由现有 authGate 重新校验会话和当前账号，游标不绕过授权。
+名称匹配语义归 `mm-database`；全局排名、去重、分数与游标语义归 `mm-catalogsearch`，HTTP 不另定义排序或 score。`GET /api/search` 的 target 默认 all，支持 series、book 与 title（book 别名）；非法 target 返回 400 `invalid_query`。limit 默认 20，显式参数须为单个十进制正整数且不超过 100，非法值返回 400 `invalid_query`。cursor 省略或为空表示首批；游标规则归 mm-catalogsearch，无效、重复或上下文失配的游标，以及非法查询串编码，返回 400、稳定 code 为 invalid_search_cursor。每次请求仍由现有 authGate 重新校验会话和当前账号，游标不绕过授权。
 
 具名 `SearchResult`、`SearchHit` 与 `SearchHitFields` 纳入 tsgen：保留 hits、total_hits、max_score 及原身份和 fields，新增 has_more 和 next_cursor；hits 始终为数组，末页游标为空字符串。total_hits 只表示当前批条数，不是全局总数或累计数。空关键词、归一化为空或无命中均返回同一空批形状，不进行目录全匹配；资料库与协议的无关键词目录浏览语义不变。
 
@@ -57,7 +94,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-catalogsearc
 
 生产 `Host.SetupRoutes` 在 Cookie 子树外挂载 `/mcp`，显式消费装配根注入的 `delegated.Service`；不把 POST 等同于管理员写入，不读取数据库或创建运行时。采用官方 Go SDK 的 stateless Streamable HTTP / JSON 响应，支持 initialize、tools/list 与 `listingCapability`（`mcp_tools.go`）登记的工具；GET/DELETE 不建立持久会话，无事件恢复或服务器主动请求。工具 schema 与控制提示由 SDK 提供；权限裁决、运行归属、受限等待与断线语义仍由应用用例执行（`mm-application`）。静态 Bearer 凭据不是 OAuth，未提供 OAuth 发现、授权服务或交互登录。
 
-每个 HTTP 请求都重新认证 Bearer，工具调用还按实际对象重查能力；不接受 Cookie、查询参数、重复 Authorization 或客户端指定的 Subject。当前工具不暴露凭据管理。`/api/mcp/credentials` 的 GET/POST 与 `/{credentialId}` 的 PATCH/DELETE 属管理员网页管理树，保留 Cookie、CSRF、当前角色及强制改密守卫。列表和命令结果均 no-store，不回显摘要或历史密钥；签发结果的密钥不可记录在日志中。错误为通用信息，不带凭据或底层 SQL。
+每个 HTTP 请求都重新认证 Bearer，工具调用还按实际对象重查能力；不接受 Cookie、查询参数、重复 Authorization 或客户端指定的 Subject。当前工具不暴露凭据管理。`/api/mcp/credentials` 的 GET/POST 与 `/{credentialId}` 的 PATCH/DELETE 属管理员网页管理树，保留 Cookie、CSRF、当前角色及强制改密守卫。这几条与操作历史的网页路由经类型化 adapter 登记（`mountMCPAdministration`），整组 no-store，不回显摘要或历史密钥；签发是创建，回 201，签发结果的密钥不可记录在日志中。拒绝按 `credentialRefusals`：凭据不存在与当前账号无权管理读来相同，都是 403 `credential_denied`；限制不合法或收窄时想扩大是 400 `credential_invalid`；文案不带凭据或底层 SQL。
 
 MCP 安全入口仅接受 `mcp.public_url` 配置的精确 authority；有 Origin 时须与该 origin 一致，重复 Origin 拒绝。SDK 的 localhost-only Host 检查由此更严格的单一 authority 检查替代，使显式 HTTPS 反向代理可用。HTTPS 的直连 TLS 或已配置可信代理的协议声明有效，Cookie Secure 的 always/never 不参与 MCP 判定；不信任 Forwarded Host。显式 LAN HTTP 还校验直连或可信代理报告的真实客户端为 private/loopback IP，可信代理缺失客户端地址时拒绝，公网明文不可用。请求体限制为 64 KiB，无记录协议 payload/Authorization 的 SDK logger；部署代理也不得记录这些秘密。
 
@@ -94,18 +131,18 @@ MCP 的识别工具只映射 `identification.Service` 与 `enrichment.Service` �
 管理员网页的 `/api/identification/` 整个前缀只对当前管理员开放，读取也一样，因为结论带着凭据与账户归属；写命令沿用管理树的 Cookie、CSRF、当前角色与强制改密守卫。每个决定返回操作后的权威识别（挑候选另带补充收据 `operation_ids`），响应 no-store，新结构纳入生成契约。
 
 - 读取与已审定：`GET series/{id}`；`PUT`、`DELETE series/{id}/owner-review`。
-- 预取：`POST prefetch` 接受 `{"library_id": n}`，空体表示全库，回 `{run_id, series}`，`series` 为 0 时不建运行。网页的全库与资料库批量入口调它；不提供按首条结果批量生成提案的路由，库里留着的 `scrape` 运行照常显示但不能重试。
-- 重搜：`POST series/{id}/research`，请求体 `{query, wait_ms?}`，与 MCP 共用用例。
+- 预取：`POST prefetch` 接受 `{"library_id": n}`，空体表示全库，回 202 与 `{run_id, series}`，`series` 为 0 时不建运行。网页的全库与资料库批量入口调它；不提供按首条结果批量生成提案的路由，库里留着的 `scrape` 运行照常显示但不能重试。
+- 重搜：`POST series/{id}/research`，请求体 `{query, wait_ms?}`，回 202 与结果，与 MCP 共用用例。
 - 待人工：`GET pending?category=&offset=&limit=`（默认 20、上限 50，`limit=0` 只回计数）；决定为 `POST series/{id}/identify {candidate_ids}`、`exclusions {candidate_id}`、`not-found`、`keep-identification`、`notes/{noteId}/close`。
 - 手动搜索与详情：`PUT series/{id}/conclusions/{source}` 的请求体是 `{"result": <搜索结果>}`，按来源快照规则校验，LLM 等非目录来源回 400，挑中排除候选时响应带 `lifted_exclusion`；`DELETE series/{id}/conclusions/{source}` 撤回识别。
-- 决定落到已经变了的系列时回 409 与 `code`：`not_pending`、`candidate_unavailable`、`not_a_note`，前端据此重读这个系列；重复否决同一候选、关闭已关闭的备注回 200 且不改动。识别用例的拒绝到状态码、`code` 与文案的映射只在 `identificationRefusals` 一张表里，各路由不另写 switch。
-- 资料库浏览 `GET /api/series/search?identification=<状态>` 读同一状态视图，可与其它条件组合；普通账号带这个参数回 403，取值不在六个状态里回 400。
+- 决定落到已经变了的系列时回 409 与 `code`：`not_pending`、`candidate_unavailable`、`not_a_note`，前端显示响应里的文案并据此重读这个系列；重复否决同一候选、关闭已关闭的备注回 200 且不改动。整个前缀经类型化 adapter 登记，识别用例的拒绝到状态码、`code` 与文案键的映射只在 `identificationRefusals` 一张表里。
+- 资料库浏览 `GET /api/series/search?identification=<状态>` 读同一状态视图，可与其它条件组合；普通账号带这个参数回 403 `admin_required`，取值不是 `identification.Statuses` 之一回 400 `invalid_query`。
 
-核对入口：`bootstrap` 的 `TestPendingListAndDecisionsNeedAnAdministrator`、`TestAgentDisputesAPersonsIdentificationForTheOwnerToRecheck`、`TestRunListingFollowsEachRunsCapability`、`TestLibraryBrowsingFiltersByIdentificationStatus`、`TestInspectionNeedsOnlyReadAndGrantsNoWrite`、`TestAgentSubmitsVerdictsSeriesBySeries`、`TestIdentificationImagesLeaveOutWholeImagesBeyondTheResultBudget`。
+核对入口：`bootstrap` 的 `TestPendingListAndDecisionsNeedAnAdministrator`、`TestAgentDisputesAPersonsIdentificationForTheOwnerToRecheck`、`TestRunListingFollowsEachRunsCapability`、`TestLibraryBrowsingFiltersByIdentificationStatus`、`TestInspectionNeedsOnlyReadAndGrantsNoWrite`、`TestAgentSubmitsVerdictsSeriesBySeries`、`TestIdentificationImagesLeaveOutWholeImagesBeyondTheResultBudget`、`TestIdentificationRefusalsReadInTheInterfaceLanguage`、`TestIdentificationRoutesRefuseMalformedRequestsAlike`。
 
 ## 受限补充和操作历史
 
-MCP 的作者校正、封面改善、作品群关系写入、操作查询/按系列分页与撤销工具直接委托 `enrichment.Service`（撤换与改正经识别模块在同一事务里调用它），身份来自认证凭据，不接受调用者自报。工具声明只读或幂等提示，但最终以事务授权和持久重放结果为准。管理员网页 `GET /api/mcp/operations`、`GET /api/mcp/operations/{operationId}`、`POST /api/mcp/operations/{operationId}/undo` 复用网页认证和 CSRF，命令携带 request_key；普通用户不可管理或撤销。审计、响应预算、预期值与回滚契约归 `mm-application`。
+MCP 的作者校正、封面改善、作品群关系写入、操作查询/按系列分页与撤销工具直接委托 `enrichment.Service`（撤换与改正经识别模块在同一事务里调用它），身份来自认证凭据，不接受调用者自报。工具声明只读或幂等提示，但最终以事务授权和持久重放结果为准。管理员网页 `GET /api/mcp/operations`、`GET /api/mcp/operations/{operationId}`、`POST /api/mcp/operations/{operationId}/undo` 复用网页认证和 CSRF，命令携带 request_key；普通用户不可管理或撤销。网页的拒绝按 `metadataOperationRefusals`：操作不存在与够不着读来相同，都是 403 `metadata_operation_denied`；请求键无效或已用于别的操作是 400 `metadata_operation_invalid`；`limit`（1 到 50）、`before`、`series_id` 给得不对按查询参数的规则答 `invalid_query`。审计、响应预算、预期值与回滚契约归 `mm-application`。
 
 
 封面改善的页选择与故障一致性归 mm-application，收据复用同一管理历史/Undo，不接受任意 URL 或路径。原 cover 路由支持已提交的虚拟材料键；原 thumbnail 路由须检查当前书或持久保留引用后读取材料私有根。普通缩略图文件使用 os.Root 约束在普通缓存根，保留内容与条件请求语义；未提交虚拟键、Windows 大小写/尾点等实体目录别名均不能公开准备材料。
@@ -118,6 +155,6 @@ MCP 的作者校正、封面改善、作品群关系写入、操作查询/按系
 
 `library_cleanup_metadata_operation` 映射有界单项 Cleanup，`library_start_metadata_cleanup` 映射显式同库列表的共享异步运行，`library_get_metadata_cleanup(request_key)` 读取本凭据持久结果。独立 cleanup 权限不隐含 metadata_write/read，运行 Get/Wait/Cancel 和列表仍按原归属及该运行 cleanup 能力检查。工具不管理或扩大凭据。同步单项合并真实入口取消；异步接纳后断连不取消。幂等、partial/pending 与恢复损失规则归 mm-application。
 
-管理员网页 `POST /api/mcp/operations/{operationId}/cleanup` 与 `GET /api/mcp/cleanups/{cleanupId}` 保留原 Cookie、CSRF（写命令）、当前角色和改密守卫，响应 no-store。不增加逐批确认参数。操作投影 undo_unavailable/cleaned_by 明示快照已裁剪，不能把 cleaned outcome 或失败/缺失文件翻译成安全 Undo 成功。
+管理员网页 `POST /api/mcp/operations/{operationId}/cleanup` 与 `GET /api/mcp/cleanups/{cleanupId}` 保留原 Cookie、CSRF（写命令）、当前角色和改密守卫，响应 no-store，拒绝与操作历史共用 `metadataOperationRefusals`。不增加逐批确认参数。操作投影 undo_unavailable/cleaned_by 明示快照已裁剪，不能把 cleaned outcome 或失败/缺失文件翻译成安全 Undo 成功。
 
 管理员 GET cleanup 响应可为本人原网页 pending 请求返回 `retry_request_key`，供同一 operation 的原 POST 同键续办；不返回其他执行者的 retry identity，不绕过当前库/凭据/capability 或管理员守卫。前端根据 cleaned_by 查询，不以 Undo unavailable 推断回收完成。

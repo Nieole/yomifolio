@@ -2,11 +2,12 @@ import { memo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart, ImageIcon, RefreshCw, Sparkles } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
-import type { ExternalSeriesStatus, Series, ViewMode } from './types';
+import type { SeriesListItem } from '../../api/generated';
+import type { ExternalSeriesCoverage, ViewMode } from './types';
 import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 
 interface LibraryCardProps {
-  series: Series;
+  series: SeriesListItem;
   isSelectionMode: boolean;
   isSelected: boolean;
   rescanning: boolean;
@@ -14,20 +15,20 @@ interface LibraryCardProps {
   scrapeMenuOpen: boolean;
   /** 视图密度：grid（大图，默认）/ compact（紧凑，隐藏简介）/ list（横向信息行） */
   viewMode?: ViewMode;
-  onCardClick: (series: Series) => void; // 多选模式下切换选中；普通导航由卡片自身的 <Link> 完成
-  onToggleFavorite: (event: React.MouseEvent, series: Series) => void;
-  onRescan: (event: React.MouseEvent, series: Series) => void;
-  onOpenScrapeMenu: (series: Series) => void;
+  onCardClick: (series: SeriesListItem) => void; // 多选模式下切换选中；普通导航由卡片自身的 <Link> 完成
+  onToggleFavorite: (event: React.MouseEvent, series: SeriesListItem) => void;
+  onRescan: (event: React.MouseEvent, series: SeriesListItem) => void;
+  onOpenScrapeMenu: (series: SeriesListItem) => void;
   onCloseScrapeMenu: () => void;
-  onChooseScrapeProvider: (series: Series, provider: string) => void;
+  onChooseScrapeProvider: (series: SeriesListItem, provider: string) => void;
   scrapeProviders?: ScrapeProvider[];
-  externalStatus?: ExternalSeriesStatus;
+  externalStatus?: ExternalSeriesCoverage;
   externalSessionActive: boolean;
   // canManage 为假时不渲染刮削/重扫/收藏：三者在后端都是管理员专属（收藏写的是 series 表的
   // is_favorite，是站点级标记而非每用户收藏）。已收藏仍以一个静态心形标出来，只是点不动。
   canManage: boolean;
   /** 长按 / 右键打开操作面板（暂未实现，预留） */
-  onLongPress?: (series: Series) => void;
+  onLongPress?: (series: SeriesListItem) => void;
 }
 
 const LONG_PRESS_MS = 450;
@@ -66,7 +67,7 @@ export const LibraryCard = memo(function LibraryCard({
   const [pressing, setPressing] = useState(false);
   const longPressTimer = useRef<number | null>(null);
 
-  const externalTotal = externalStatus?.external_total_count ?? s.actual_book_count ?? 0;
+  const externalTotal = externalStatus?.external_total_count ?? s.book_count;
   const externalMatched = externalStatus?.external_match_count ?? 0;
   const externalSyncStatus =
     externalStatus?.external_sync_status ??
@@ -89,20 +90,21 @@ export const LibraryCard = memo(function LibraryCard({
         ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
         : 'bg-gray-800/60 text-gray-400 border border-white/10';
 
-  const totalPagesRaw = s.total_pages?.Valid ? s.total_pages.Float64 : 0;
-  const readCount = s.read_count || 0;
-  const showProgress = readCount > 0 && totalPagesRaw > 0;
-  const progressPercent = showProgress ? Math.min(100, (readCount / totalPagesRaw) * 100) : 0;
-  const fullyRead = showProgress && readCount >= totalPagesRaw;
+  const totalPages = s.total_pages;
+  const readPages = s.read_pages;
+  const showProgress = readPages > 0 && totalPages > 0;
+  const progressPercent = showProgress ? Math.min(100, (readPages / totalPages) * 100) : 0;
+  const fullyRead = showProgress && readPages >= totalPages;
 
-  const lastReadPage = s.last_read_page?.Valid ? s.last_read_page.Int64 : 0;
-  const lastReadAtValid = s.last_read_at?.Valid ?? false;
-  const showLastReadBadge = lastReadAtValid && lastReadPage > 0 && !fullyRead;
+  const lastReadPage = s.last_read_page ?? 0;
+  const showLastReadBadge = s.last_read_at !== null && lastReadPage > 0 && !fullyRead;
   const lastReadBadgeLabel = showLastReadBadge
-    ? totalPagesRaw > 0
-      ? t('home.card.lastReadAtPageOfTotal', { page: lastReadPage, total: formatNumber(totalPagesRaw) })
+    ? totalPages > 0
+      ? t('home.card.lastReadAtPageOfTotal', { page: lastReadPage, total: formatNumber(totalPages) })
       : t('home.card.lastReadAtPage', { page: lastReadPage })
     : '';
+  const displayName = s.title ?? s.name;
+  const rating = s.rating !== null && s.rating > 0 ? s.rating : null;
 
   const cardClass = `group relative rounded-xl bg-komgaSurface border ${
     isSelected
@@ -166,9 +168,9 @@ export const LibraryCard = memo(function LibraryCard({
           </div>
         )}
         <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-gray-900">
-          {s.cover_path?.Valid && s.cover_path?.String ? (
+          {s.cover_path ? (
             <img
-              src={`/api/thumbnails/${s.cover_path.String}`}
+              src={`/api/thumbnails/${s.cover_path}`}
               alt={t('common.cover')}
               loading="lazy"
               className="absolute inset-0 h-full w-full object-cover"
@@ -180,19 +182,19 @@ export const LibraryCard = memo(function LibraryCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h4 className="truncate text-sm font-semibold text-gray-200 group-hover:text-komgaPrimary transition-colors">
-              {s.title?.Valid ? s.title.String : s.name}
+              {displayName}
             </h4>
-            {s.rating?.Valid && s.rating.Float64 > 0 && (
-              <span className="shrink-0 text-xs font-bold text-yellow-400">★ {s.rating.Float64.toFixed(1)}</span>
+            {rating !== null && (
+              <span className="shrink-0 text-xs font-bold text-yellow-400">★ {rating.toFixed(1)}</span>
             )}
           </div>
           <div className="mt-0.5 flex items-center gap-3 text-[11px] text-gray-500">
             <span>
               {s.volume_count > 0
-                ? t('home.seriesCountsWithVolumes', { volumes: s.volume_count, books: s.actual_book_count })
-                : t('home.seriesCountsBooksOnly', { books: s.actual_book_count })}
+                ? t('home.seriesCountsWithVolumes', { volumes: s.volume_count, books: s.book_count })
+                : t('home.seriesCountsBooksOnly', { books: s.book_count })}
             </span>
-            <span>{formatNumber(totalPagesRaw)} P</span>
+            <span>{formatNumber(totalPages)} P</span>
             {showLastReadBadge && <span className="truncate text-komgaPrimary">{lastReadBadgeLabel}</span>}
           </div>
           {showProgress && (
@@ -299,9 +301,9 @@ export const LibraryCard = memo(function LibraryCard({
       className={cardClass}
     >
       <div className="absolute inset-x-0 top-0 p-3 z-20 flex justify-between items-start pointer-events-none">
-        {s.rating?.Valid && s.rating.Float64 > 0 && (
+        {rating !== null && (
           <span className="flex items-center text-xs font-bold text-yellow-400 bg-black/70 px-1.5 py-0.5 rounded-sm backdrop-blur-sm border border-yellow-400/20 shadow-md pointer-events-none">
-            ★ {s.rating.Float64.toFixed(1)}
+            ★ {rating.toFixed(1)}
           </span>
         )}
         {!isSelectionMode && !canManage && s.is_favorite && (
@@ -369,11 +371,11 @@ export const LibraryCard = memo(function LibraryCard({
             </div>
           </div>
         )}
-        {s.cover_path?.Valid && s.cover_path?.String ? (
+        {s.cover_path ? (
           <img
             /* cover_path 内容寻址（基于 bookHash），封面内容变化时路径即变化，天然就是稳定的缓存键。
                此前追加 ?v=updated_at 会让任何元数据变更/扫描（updated_at 变但封面未变）都失效整库封面缓存并重新下载。 */
-            src={`/api/thumbnails/${s.cover_path.String}`}
+            src={`/api/thumbnails/${s.cover_path}`}
             alt={t('common.cover')}
             loading="lazy"
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -395,10 +397,10 @@ export const LibraryCard = memo(function LibraryCard({
           <div className="flex justify-between text-[11px] font-medium text-gray-300">
             <span>
               {s.volume_count > 0
-                ? t('home.seriesCountsWithVolumes', { volumes: s.volume_count, books: s.actual_book_count })
-                : t('home.seriesCountsBooksOnly', { books: s.actual_book_count })}
+                ? t('home.seriesCountsWithVolumes', { volumes: s.volume_count, books: s.book_count })
+                : t('home.seriesCountsBooksOnly', { books: s.book_count })}
             </span>
-            <span>{formatNumber(totalPagesRaw)} P</span>
+            <span>{formatNumber(totalPages)} P</span>
           </div>
           {showProgress && (
             <div className="w-full h-1 bg-gray-700/60 rounded-full mt-1.5 overflow-hidden">
@@ -413,10 +415,10 @@ export const LibraryCard = memo(function LibraryCard({
       <div className="p-3 rounded-b-xl">
         <div>
           <h4 className="text-sm font-bold text-gray-200 line-clamp-1 leading-tight group-hover:text-komgaPrimary transition-colors mb-1.5">
-            {s.title?.Valid ? s.title.String : s.name}
+            {displayName}
           </h4>
-          {viewMode !== 'compact' && s.summary?.Valid && (
-            <p className="text-[11px] text-gray-500 line-clamp-2 leading-tight opacity-70">{s.summary.String}</p>
+          {viewMode !== 'compact' && s.summary && (
+            <p className="text-[11px] text-gray-500 line-clamp-2 leading-tight opacity-70">{s.summary}</p>
           )}
         </div>
         {externalSessionActive && (

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,9 +39,7 @@ func TestRelocationPreviewPreservesRecordsAndCanBeReadAfterReopen(t *testing.T) 
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]string{"target_root": target})
-	req := requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10))
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, req)
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("start preview: %d %s", rec.Code, rec.Body.String())
 	}
@@ -62,9 +61,7 @@ func TestRelocationPreviewPreservesRecordsAndCanBeReadAfterReopen(t *testing.T) 
 		t.Fatalf("read-only preview changed paths: %s %s %s", gotLib.Path, gotSeries.Path, gotBook.Path)
 	}
 	reopened := restartController(t, c, store, root)
-	latestReq := requestWithRouteParam(http.MethodGet, "/api/libraries/1/relocation-plans/latest", nil, "libraryId", strconv.FormatInt(lib.ID, 10))
-	latestRec := httptest.NewRecorder()
-	reopened.families.relocation.latestRelocationPlan(latestRec, latestReq)
+	latestRec := asAdmin(t, reopened, http.MethodGet, fmt.Sprintf("/api/libraries/%d/relocation-plans/latest", lib.ID), nil)
 	var latest RelocationPlan
 	if err := json.Unmarshal(latestRec.Body.Bytes(), &latest); err != nil || latest.ID != started.ID || latest.Status != "checked" {
 		t.Fatalf("reopened preview: %d %s (%v)", latestRec.Code, latestRec.Body.String(), err)
@@ -74,9 +71,7 @@ func TestRelocationPreviewPreservesRecordsAndCanBeReadAfterReopen(t *testing.T) 
 func startRelocationPreview(t *testing.T, c *apiFixture, libraryID int64, target string) RelocationPlan {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"target_root": target})
-	req := requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(libraryID, 10))
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, req)
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", libraryID), body)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("start preview: %d %s", rec.Code, rec.Body.String())
 	}
@@ -89,9 +84,7 @@ func startRelocationPreview(t *testing.T, c *apiFixture, libraryID int64, target
 
 func previewDetails(t *testing.T, c *apiFixture, id int64, query string) RelocationDetails {
 	t.Helper()
-	req := requestWithRouteParam(http.MethodGet, "/api/relocation-plans/1/details?"+query, nil, "planId", strconv.FormatInt(id, 10))
-	rec := httptest.NewRecorder()
-	c.families.relocation.relocationDetails(rec, req)
+	rec := asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-plans/%d/details?%s", id, query), nil)
 	var page RelocationDetails
 	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK {
 		t.Fatalf("preview details: %d %s (%v)", rec.Code, rec.Body.String(), err)
@@ -303,15 +296,13 @@ func TestRelocationPreviewQueuedCancellationSurvivesRunHistoryPruning(t *testing
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]string{"target_root": t.TempDir()})
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	var plan RelocationPlan
 	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("queued preview: %d %s (%v)", rec.Code, rec.Body.String(), err)
 	}
-	cancel := httptest.NewRecorder()
-	c.families.runs.cancelRun(cancel, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(plan.RunID, 10)))
-	if cancel.Code != http.StatusAccepted {
+	cancel := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(plan.RunID, 10)+"/cancel")
+	if cancel.Code != http.StatusOK {
 		t.Fatalf("cancel queued preview: %d %s", cancel.Code, cancel.Body.String())
 	}
 	// Prune before any plan read: a GET must not be required to preserve the
@@ -330,24 +321,21 @@ func TestRelocationPreviewCancellationAndPruningBeforePlanBinding(t *testing.T) 
 	// This background boundary runs before start returns to the HTTP adapter.
 	// Cancel and prune there, before SetRun can bind the returned run identifier.
 	c.taskEngine.runBackground = func(body func()) {
-		liveRec := httptest.NewRecorder()
-		c.families.runs.getTaskCenterLive(liveRec, httptest.NewRequest(http.MethodGet, "/api/system/tasks/live", nil))
+		liveRec := adminRoutesOf(t, c).serve(http.MethodGet, "/api/system/tasks/live")
 		var live RunLive
 		if err := json.Unmarshal(liveRec.Body.Bytes(), &live); err != nil || len(live.Runs) != 1 {
 			t.Fatalf("live before binding: %s (%v)", liveRec.Body.String(), err)
 		}
 		runID := live.Runs[0].RunID
-		cancelRec := httptest.NewRecorder()
-		c.families.runs.cancelRun(cancelRec, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(runID, 10)))
-		if cancelRec.Code != http.StatusAccepted {
+		cancelRec := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(runID, 10)+"/cancel")
+		if cancelRec.Code != http.StatusOK {
 			t.Fatalf("cancel before binding: %d %s", cancelRec.Code, cancelRec.Body.String())
 		}
 		body()
 		clearCancelledPreviewRuns(t, c)
 	}
 	body, _ := json.Marshal(map[string]string{"target_root": t.TempDir()})
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	var plan RelocationPlan
 	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("binding after terminal pruning: %d %s (%v)", rec.Code, rec.Body.String(), err)
@@ -360,8 +348,7 @@ func TestRelocationPreviewCancellationAndPruningBeforePlanBinding(t *testing.T) 
 
 func clearCancelledPreviewRuns(t *testing.T, c *apiFixture) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	c.families.runs.clearTasks(rec, httptest.NewRequest(http.MethodDelete, "/api/system/tasks?status=cancelled", nil))
+	rec := adminRoutesOf(t, c).serve(http.MethodDelete, "/api/system/tasks?status=cancelled")
 	var result struct {
 		Removed int `json:"removed"`
 	}
@@ -419,8 +406,7 @@ func TestRelocationPreviewReportsCancellingAndQueuedWorkWithoutCountingItself(t 
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]string{"target_root": t.TempDir()})
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	var plan RelocationPlan
 	if err = json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
@@ -451,8 +437,7 @@ func TestRelocationPreviewRestartMarksUnfinishedPlansInterruptedWithoutRunHistor
 	lib, _, _ := seedBookFixture(t, store, root, "source", "series", "book.cbz", 1)
 	c.taskEngine.runBackground = func(func()) {}
 	body, _ := json.Marshal(map[string]string{"target_root": t.TempDir()})
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	var started RelocationPlan
 	if err := json.Unmarshal(rec.Body.Bytes(), &started); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("start unfinished: %d %s", rec.Code, rec.Body.String())
@@ -482,7 +467,7 @@ func TestRelocationPreviewBoundsLargeResultPagesAndSamples(t *testing.T) {
 	if plan.BookCount != 125 || plan.AnomalyCount != 125 || len(plan.Samples) != 6 {
 		t.Fatalf("bounded preview summary: %+v", plan)
 	}
-	page := previewDetails(t, c, plan.ID, "kind=anomaly&limit=99999")
+	page := previewDetails(t, c, plan.ID, "kind=anomaly&limit=100")
 	last := previewDetails(t, c, plan.ID, "kind=anomaly&limit=100&offset=100")
 	if page.Total != 125 || page.Limit != 100 || len(page.Items) != 100 || len(last.Items) != 25 {
 		t.Fatalf("page bounds: %+v %+v", page, last)
@@ -503,8 +488,7 @@ func TestRelocationPreviewUsesNativeCaseAndSeparatorSemantics(t *testing.T) {
 		}
 	}
 	body, _ := json.Marshal(map[string]string{"target_root": target + string(filepath.Separator)})
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	var started RelocationPlan
 	if err := json.Unmarshal(rec.Body.Bytes(), &started); err != nil {
 		t.Fatal(err)
@@ -581,8 +565,7 @@ func TestRelocationPreviewCancellationWaitsForFileCheckAndPreservesOriginalState
 	files := blockingRelocationFiles{path: file, started: make(chan struct{}), resume: make(chan struct{})}
 	c.relocation.Files = files
 	body, _ := json.Marshal(map[string]string{"target_root": target})
-	rec := httptest.NewRecorder()
-	c.families.relocation.createRelocationPlan(rec, requestWithRouteParam(http.MethodPost, "/api/libraries/1/relocation-plans", body, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec := asAdmin(t, c, http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-plans", lib.ID), body)
 	var plan RelocationPlan
 	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || rec.Code != http.StatusAccepted {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
@@ -592,9 +575,8 @@ func TestRelocationPreviewCancellationWaitsForFileCheckAndPreservesOriginalState
 	case <-time.After(10 * time.Second):
 		t.Fatal("file check did not start")
 	}
-	cancel := httptest.NewRecorder()
-	c.families.runs.cancelRun(cancel, requestWithRouteParam(http.MethodPost, "/api/system/runs/1/cancel", nil, "runID", strconv.FormatInt(plan.RunID, 10)))
-	if cancel.Code != http.StatusAccepted {
+	cancel := adminRoutesOf(t, c).serve(http.MethodPost, "/api/system/runs/"+strconv.FormatInt(plan.RunID, 10)+"/cancel")
+	if cancel.Code != http.StatusOK {
 		close(files.resume)
 		t.Fatalf("cancel: %d %s", cancel.Code, cancel.Body.String())
 	}
@@ -635,9 +617,7 @@ func awaitRelocationPlan(t *testing.T, c *apiFixture, id int64) RelocationPlan {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		req := requestWithRouteParam(http.MethodGet, "/api/relocation-plans/1", nil, "planId", strconv.FormatInt(id, 10))
-		rec := httptest.NewRecorder()
-		c.families.relocation.getRelocationPlan(rec, req)
+		rec := asAdmin(t, c, http.MethodGet, fmt.Sprintf("/api/relocation-plans/%d", id), nil)
 		var plan RelocationPlan
 		if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil {
 			t.Fatalf("get preview: %d %s (%v)", rec.Code, rec.Body.String(), err)

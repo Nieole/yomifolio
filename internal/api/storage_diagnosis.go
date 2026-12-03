@@ -1,34 +1,38 @@
 // 取页清单、取页图、整卷下载三条端点共用的失败分类：读不到书的字节时，
 // 把「整块存储离线」「这一本没了」「路径读不出来」「归档打不开」分开，
-// 各自给出状态码、可诊断日志与足够前端说人话的载荷。
+// 各自是一条共享拒绝（code、状态码、详情），另留一条可诊断日志。
 // 封面不在其列——它读的是缓存目录里的缩略图，不随藏书所在的卷一起掉线。
 
 package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 )
 
-// 「读不到书的字节」的四种分类。前端按 reason 选提示文案，运维按 reason 读日志。
+// 「读不到书的字节」的四种分类，各是一条共享拒绝（sharedRefusals）。前端按 code 选提示文案，
+// 运维按 code 读日志。
 //
 // 分类顺序即探测顺序，且不可颠倒：存储离线时库内**每一条**路径都会看起来不存在，
 // 先探测资料库根目录才能把「整块盘掉了」与「这一本被删了」分开——这与
 // scanner.CleanupLibrary 判定整库误判用的是同一条依据。
-const (
-	// storageReasonOffline 是资料库根目录整个不可达：拔盘、盘符漂移、UNC 断连。
-	storageReasonOffline = "storage_offline"
-	// storageReasonFileMissing 是库根可达、这一条路径确证不存在（os.IsNotExist）。
-	storageReasonFileMissing = "file_missing"
-	// storageReasonPathUnreadable 是路径 Stat 出了 IsNotExist 之外的错：权限、瞬时 IO。
+var (
+	// errStorageOffline 是资料库根目录整个不可达：拔盘、盘符漂移、UNC 断连。答 503 加 Retry-After：
+	// 服务本身没坏，插回盘即恢复，客户端与缓存应把它当可重试的临时故障。
+	errStorageOffline = errors.New("library storage unreachable")
+	// errBookFileMissing 是库根可达、这一条路径确证不存在（os.IsNotExist）。答 404：库里的记录是陈的。
+	errBookFileMissing = errors.New("book file missing on disk")
+	// errBookPathUnreadable 是路径 Stat 出了 IsNotExist 之外的错：权限、瞬时 IO。答 500，该进错误看板。
 	// 单列一类而不并入 file_missing，是因为 rehome.go 立下的原则——只有明确的
 	// IsNotExist 才算「消失」，把权限/IO 错误说成「文件没了」会误导用户去恢复文件。
-	storageReasonPathUnreadable = "path_unreadable"
-	// storageReasonArchiveUnreadable 是文件在、盘也在，但归档打不开或读不出页：损坏、加密、空归档。
-	storageReasonArchiveUnreadable = "archive_unreadable"
+	errBookPathUnreadable = errors.New("book path unreadable")
+	// errArchiveUnreadable 是文件在、盘也在，但归档打不开或读不出页：损坏、加密、空归档。答 422：
+	// 重试不会好转，也不该让运维去查服务器。
+	errArchiveUnreadable = errors.New("book archive unreadable")
 )
 
 // storageFailureLogMessage 是这类失败在服务端日志里的唯一 msg，便于运维直接过滤。
@@ -36,20 +40,19 @@ const storageFailureLogMessage = "Book storage read failed"
 
 // storageOfflineRetryAfter 是存储离线时给客户端的重试提示（秒）。插回盘属于人工操作，
 // 给一个不会把服务器打穿、又不至于让用户干等的量级。
-const storageOfflineRetryAfter = "30"
+const storageOfflineRetryAfter = 30
 
-// StorageFailureResponse 是取页清单、取页图、整卷下载在读不到字节时下发的响应体。
-//
-// Error 保持在第一位且永远非空：既有前端与 OPDS 客户端只认 error 字段，分类信息是加法而非替换。
-// Reason 是给前端选文案用的稳定枚举，资料库名与路径让提示能说出「哪个盘掉了」。
-type StorageFailureResponse struct {
-	Error       string `json:"error"`
-	Reason      string `json:"reason"`
+// StorageFailure 是四条存储故障拒绝共同的详情：读不到的是哪个资料库里的哪一本书。
+// 资料库名与路径让提示能说出「哪个盘掉了」，因此它对普通用户也不脱敏（hostPathExemptTypes）。
+type StorageFailure struct {
 	LibraryID   int64  `json:"library_id"`
 	LibraryName string `json:"library_name"`
 	LibraryPath string `json:"library_path"`
 	Path        string `json:"path"`
 }
+
+// storageFailureDetail 从被拒的错误里读出 StorageFailure。
+var storageFailureDetail = detailOf(func(f *storageFailure) StorageFailure { return f.detail })
 
 // storageTarget 是一次读取所指向的书，三条内容端点共用同一套诊断判定。
 type storageTarget struct {
@@ -62,89 +65,43 @@ func storageTargetFromSource(source bookPageSource) storageTarget {
 	return storageTarget{BookID: source.ID, LibraryID: source.LibraryID, Path: source.Path}
 }
 
-// storageFailure 是一次已经分好类的读取失败。
+// storageFailure 是一次已经分好类的读取失败：class 是四个分类哨兵之一，cause 只进日志。
 type storageFailure struct {
-	Reason      string
-	BookID      int64
-	LibraryID   int64
-	LibraryName string
-	LibraryPath string
-	Path        string
-	Err         error
+	class  error
+	bookID int64
+	detail StorageFailure
+	cause  error
 }
 
-// httpStatus 给出每一类的状态码。
-//
-//	storage_offline     503：依赖的存储暂时不可用，服务本身没坏，插回盘即恢复——
-//	                         这不是 500，且 503 会让客户端与缓存把它当可重试的临时故障。
-//	file_missing        404：这条路径上的资源确实没了，库里的记录是陈的。
-//	archive_unreadable  422：请求与路径都对，但归档内容处理不了（损坏/加密/空档）；
-//	                         重试不会好转，也不该让运维去查服务器。
-//	path_unreadable     500：权限或 IO 出错，是服务端环境问题，该进错误看板。
-func (f storageFailure) httpStatus() int {
-	switch f.Reason {
-	case storageReasonOffline:
-		return http.StatusServiceUnavailable
-	case storageReasonFileMissing:
-		return http.StatusNotFound
-	case storageReasonArchiveUnreadable:
-		return http.StatusUnprocessableEntity
-	default:
-		return http.StatusInternalServerError
-	}
+func (f *storageFailure) Error() string {
+	return fmt.Sprintf("%v: %s: %v", f.class, f.detail.Path, f.cause)
 }
 
-// message 是不认 reason 的老客户端所能看到的全部信息，因此每一类都要自带足够的定位线索。
-func (f storageFailure) message() string {
-	switch f.Reason {
-	case storageReasonOffline:
-		if f.LibraryName != "" {
-			return fmt.Sprintf("Library %q (%s) is unreachable; check that the storage is connected", f.LibraryName, f.LibraryPath)
-		}
-		return "The library storage is unreachable; check that the storage is connected"
-	case storageReasonFileMissing:
-		return fmt.Sprintf("Book file is missing on disk: %s", f.Path)
-	case storageReasonPathUnreadable:
-		return fmt.Sprintf("Book file cannot be accessed (permission or I/O error): %s", f.Path)
-	default:
-		return fmt.Sprintf("Book archive cannot be read (corrupt, encrypted or empty): %s", f.Path)
-	}
-}
-
-func (f storageFailure) response() StorageFailureResponse {
-	return StorageFailureResponse{
-		Error:       f.message(),
-		Reason:      f.Reason,
-		LibraryID:   f.LibraryID,
-		LibraryName: f.LibraryName,
-		LibraryPath: f.LibraryPath,
-		Path:        f.Path,
-	}
-}
+// Unwrap 只交出分类：拒绝表按它认出这一行，底层错误不参与匹配。
+func (f *storageFailure) Unwrap() error { return f.class }
 
 // diagnoseStorageFailure 把一个「读不到字节」的错误分到四类之一。
 //
 // cause 只作为日志证据保留，不参与判定：底层错误的措辞随归档库、平台而变，
-// 而磁盘现状是可以当场探测的。探测顺序见分类常量的说明。
-func (c *contentHTTP) diagnoseStorageFailure(ctx context.Context, target storageTarget, cause error) storageFailure {
-	failure := storageFailure{
-		Reason:    storageReasonArchiveUnreadable,
-		BookID:    target.BookID,
-		LibraryID: target.LibraryID,
-		Path:      target.Path,
-		Err:       cause,
+// 而磁盘现状是可以当场探测的。探测顺序见分类哨兵的说明。
+func (c *contentHTTP) diagnoseStorageFailure(ctx context.Context, target storageTarget, cause error) *storageFailure {
+	failure := &storageFailure{
+		class:  errArchiveUnreadable,
+		bookID: target.BookID,
+		detail: StorageFailure{LibraryID: target.LibraryID, Path: target.Path},
+		cause:  cause,
 	}
 
 	if target.LibraryID > 0 {
 		if library, err := c.store.GetLibrary(ctx, target.LibraryID); err == nil {
-			failure.LibraryName = library.Name
-			failure.LibraryPath = library.Path
+			failure.detail.LibraryName = library.Name
+			failure.detail.LibraryPath = library.Path
 			// 任何 Stat 错误或「不是目录」都算不可达：拔盘、盘符漂移与 UNC 断连
 			// 在各平台上给出的 errno 并不一致，只有「拿不到一个目录」是稳定信号。
 			if info, statErr := os.Stat(library.Path); statErr != nil || !info.IsDir() {
-				failure.Reason = storageReasonOffline
+				failure.class = errStorageOffline
 				if statErr != nil {
-					failure.Err = statErr
+					failure.cause = statErr
 				}
 				return failure
 			}
@@ -153,32 +110,36 @@ func (c *contentHTTP) diagnoseStorageFailure(ctx context.Context, target storage
 
 	if _, statErr := os.Stat(target.Path); statErr != nil {
 		if os.IsNotExist(statErr) {
-			failure.Reason = storageReasonFileMissing
+			failure.class = errBookFileMissing
 		} else {
-			failure.Reason = storageReasonPathUnreadable
+			failure.class = errBookPathUnreadable
 		}
-		failure.Err = statErr
+		failure.cause = statErr
 	}
 	return failure
 }
 
-// writeStorageFailure 记一条可诊断日志，再按分类下发响应。
+// storageFailureOf 给一次读不到字节的失败分类，记一条可诊断日志，并把它作为路由要答的错误交回：
+// 类型化路由直接返回它，二进制路由经 writeStorageFailure 写出，两边答的是同一条共享拒绝。
 // op 标识出错的端点（list_pages / page_image / download_book），日志里据此还原用户当时在做什么。
-func writeStorageFailure(w http.ResponseWriter, failure storageFailure, op string) {
-	status := failure.httpStatus()
-	slog.Error(storageFailureLogMessage,
+func (c *contentHTTP) storageFailureOf(ctx context.Context, target storageTarget, cause error, op string) error {
+	failure := c.diagnoseStorageFailure(ctx, target, cause)
+	row, _ := refusalFor(nil, failure)
+	slog.ErrorContext(ctx, storageFailureLogMessage,
 		"op", op,
-		"reason", failure.Reason,
-		"status", status,
-		"book_id", failure.BookID,
-		"library_id", failure.LibraryID,
-		"library_name", failure.LibraryName,
-		"library_path", failure.LibraryPath,
-		"path", failure.Path,
-		"error", failure.Err,
+		"code", row.code,
+		"status", row.status,
+		"book_id", failure.bookID,
+		"library_id", failure.detail.LibraryID,
+		"library_name", failure.detail.LibraryName,
+		"library_path", failure.detail.LibraryPath,
+		"path", failure.detail.Path,
+		"error", failure.cause,
 	)
-	if status == http.StatusServiceUnavailable {
-		w.Header().Set("Retry-After", storageOfflineRetryAfter)
-	}
-	jsonResponse(w, status, failure.response())
+	return failure
+}
+
+// writeStorageFailure 是二进制路由（以及尚未迁移的页清单）的写出处：分类、记日志，再按共享拒绝答复。
+func (c *contentHTTP) writeStorageFailure(w http.ResponseWriter, r *http.Request, target storageTarget, cause error, op string) {
+	writeRefusal(w, r, nil, c.storageFailureOf(r.Context(), target, cause, op))
 }

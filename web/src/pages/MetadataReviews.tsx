@@ -1,10 +1,10 @@
-import { useLibraryRefresh, useLibraryInvalidation } from '../session/ApplicationSessionProvider';
+import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Filter, GitCompareArrows, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
-import type { MetadataReviewInboxItem, MetadataReviewInboxResponse } from './series-detail/types';
+import type { LibraryView, MetadataReviewBatchResult, MetadataReviewInboxItem, MetadataReviewInboxPage, MetadataReviewMode } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import {
@@ -12,15 +12,10 @@ import {
   bulkToastSeverity,
   emptyBulkOutcome,
   mergeBulkOutcomes,
-  type MetadataBulkResponse,
 } from './metadataReviewBulk';
+import { REVIEWS_REFRESH, SERIES_LISTING_AREAS } from '../session/refreshScopes';
 
-interface LibraryOption {
-  id: number | string;
-  name: string;
-}
 
-type BulkMode = 'fill_empty' | 'all';
 type ReviewMark = 'apply' | 'reject';
 
 
@@ -43,13 +38,12 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   const { showToast } = useToast();
 
   // When embedded, we don't have an outlet context, so we use defaults
-  const refreshTrigger = useLibraryRefresh({ area: 'reviews' });
   const invalidateLibrary = useLibraryInvalidation();
-  let libraries: LibraryOption[] = [];
+  let libraries: LibraryView[] = [];
   try {
     if (!embedded) {
       // eslint-disable-next-line react-hooks/rules-of-hooks
-      const ctx = useOutletContext<{ libraries?: LibraryOption[] }>();
+      const ctx = useOutletContext<{ libraries?: LibraryView[] }>();
       libraries = ctx?.libraries ?? [];
     }
   } catch {
@@ -66,13 +60,14 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   const [provider, setProvider] = useState('');
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
-  const [mode, setMode] = useState<BulkMode>('fill_empty');
+  const [mode, setMode] = useState<MetadataReviewMode>('fill_empty');
   const listScrollRef = useRef<HTMLUListElement | null>(null);
   const loadMoreRef = useRef<HTMLLIElement | null>(null);
   const itemsLengthRef = useRef(0);
   const hasMoreRef = useRef(true);
   const requestBusyRef = useRef(false);
-  const reviewsRequest = useLatestRequest();
+  // 审核区的刷新重取第一页。
+  const reviewsRequest = useLatestRequest({ refresh: REVIEWS_REFRESH, onRefresh: () => { void loadReviews(true); } });
 
   const limit = 30;
   const providers = useMemo(() => Array.from(new Set(items.map((item) => item.provider).filter(Boolean))).sort(), [items]);
@@ -95,8 +90,8 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
     hasMoreRef.current = hasMore;
   }, [hasMore, items.length]);
 
-  // 三条路径都认世代号：失败那条尤其要认。旧条件的请求失败时无条件清空列表，会把新条件已经
-  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的元数据」。清空只对当前世代做。
+  // 三条路径都只认最近一次请求：失败那条尤其要认。旧条件的请求失败时无条件清空列表，会把新条件已经
+  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的元数据」。清空只对最近一次请求做。
   const loadReviews = useCallback(async (reset = false) => {
     if (!reset && requestBusyRef.current) return [];
     if (reset) {
@@ -108,11 +103,11 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
     requestBusyRef.current = true;
     const offset = reset ? 0 : itemsLengthRef.current;
     const payload = await reviewsRequest.run(
-      async () => {
+      async (signal) => {
         const search = queryString({ library_id: libraryId, provider, q: appliedQuery, limit, offset });
-        const res = await fetch(`/api/metadata/reviews${search}`, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        const res = await fetch(`/api/metadata/reviews${search}`, { headers: localeHeaders(), signal });
         await throwIfNotOk(res);
-        return (await res.json()) as MetadataReviewInboxResponse;
+        return (await res.json()) as MetadataReviewInboxPage;
       },
       {
         onSuccess: (data) => {
@@ -144,7 +139,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
 
   useEffect(() => {
     void loadReviews(true);
-  }, [libraryId, provider, appliedQuery, refreshTrigger, loadReviews]);
+  }, [loadReviews]);
   useEffect(() => setMarkedActions({}), [libraryId, provider, appliedQuery]);
 
   // 同理：哨兵一进 DOM 就得被观察上，不留「已渲染但还没人盯着」的空窗。
@@ -213,12 +208,12 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await throwIfNotOk(res);
-      const outcome = (await res.json()) as MetadataBulkResponse;
+      const outcome = (await res.json()) as MetadataReviewBatchResult;
       totals = accumulateBulkOutcome(totals, outcome);
-      const completed = [...(outcome.applied ?? []), ...(outcome.rejected ?? [])];
+      const completed = [...outcome.applied, ...outcome.rejected];
       completed.forEach(id => completedReviews.current.add(id));
-      if (completed.length > 0 || (outcome.partial?.length ?? 0) > 0) changedReviewBatch.current = true;
-      if ((outcome.applied?.length ?? 0) + (outcome.partial?.length ?? 0) > 0) invalidateLibrary({ areas: ['catalog', 'collections', 'organize', 'stats'] });
+      if (completed.length > 0 || outcome.partial.length > 0) changedReviewBatch.current = true;
+      if (outcome.applied.length + outcome.partial.length > 0) invalidateLibrary({ areas: SERIES_LISTING_AREAS });
     }
     return totals;
   };
@@ -498,7 +493,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <select value={mode} onChange={(event) => setMode(event.target.value as BulkMode)} className="rounded-xl border border-white/10 bg-black px-3 py-1.5 text-xs text-white focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary">
+            <select value={mode} onChange={(event) => setMode(event.target.value as MetadataReviewMode)} className="rounded-xl border border-white/10 bg-black px-3 py-1.5 text-xs text-white focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary">
               <option value="fill_empty">{t('metadataReviews.mode.fillEmpty')}</option>
               <option value="all">{t('metadataReviews.mode.all')}</option>
             </select>

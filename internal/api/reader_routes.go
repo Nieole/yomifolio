@@ -1,65 +1,83 @@
 package api
 
-import "github.com/go-chi/chi/v5"
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
 
 // SetupRoutes mounts the session-authenticated reader API inside /api.
 func (c *ReaderHTTP) SetupRoutes(r chi.Router) {
+	c.mountSearch(r)
 	c.setupRootRoutes(r)
 	r.Route("/series", c.setupSeriesRoutes)
 	r.Route("/books", c.setupBooksRoutes)
-	r.Route("/tags", c.setupTagsRoutes)
-	r.Route("/authors", c.setupAuthorsRoutes)
+	r.Route("/tags", c.mountTagViews)
+	r.Route("/authors", c.mountAuthorViews)
 }
 
 func (c *ReaderHTTP) setupRootRoutes(r chi.Router) {
-	r.Get("/search", c.searchBooks)
-	r.Get("/recommendations", c.getRecommendations)
-	r.Get("/stats/dashboard", c.getDashboardStats)
-	r.Get("/stats/activity-heatmap", c.getActivityHeatmap)
-	r.Get("/stats/recent-read", c.getRecentReadAll)
-	r.Get("/stats/recommendations", c.getRecommendations)
-	r.Get("/stats/streak", c.getReadingStreak)
-	r.Get("/stats/reading-time", c.getReadingTimeStats)
-	r.Get("/stats/period", c.getPeriodStats)
-	r.Get("/book-info/{bookId}", c.getBookInfo)
-	r.Get("/book-next/{bookId}", c.getNextBook)
-	r.Get("/book-prev/{bookId}", c.getPrevBook)
+	c.mountInsights(r)
+	c.mountBookInfoViews(r)
+}
+
+// mountBookInfoViews serves the reader family's typed routes for the book the reader opens and the
+// books beside it, under /api.
+func (c *ReaderHTTP) mountBookInfoViews(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/book-info/{bookId}", http.StatusOK, readerRefusals, c.getBookInfo)
+	jsonRoute(r, http.MethodGet, "/book-next/{bookId}", http.StatusOK, readerRefusals, c.getNextBook)
+	jsonRoute(r, http.MethodGet, "/book-prev/{bookId}", http.StatusOK, readerRefusals, c.getPrevBook)
 }
 
 func (c *ReaderHTTP) setupSeriesRoutes(r chi.Router) {
-	r.Get("/{libraryId}", c.getSeriesByLibrary)
-	r.Post("/bulk-progress", c.bulkUpdateSeriesProgress)
-	r.Get("/search", c.searchSeriesPaged)
-	r.Get("/recent-read", c.getRecentReadSeries)
-	r.Get("/info/{seriesId}", c.getSeriesInfo)
-	r.Get("/{seriesId}/tags", c.getSeriesTags)
-	r.Get("/{seriesId}/custom-fields", c.getSeriesCustomFields)
-	r.Get("/{seriesId}/review", c.getSeriesReview)
-	r.Put("/{seriesId}/review", c.putSeriesReview)
-	r.Delete("/{seriesId}/review", c.deleteSeriesReview)
-	r.Get("/{seriesId}/authors", c.getSeriesAuthors)
-	r.Get("/{seriesId}/links", c.getSeriesLinks)
-	r.Get("/{seriesId}/context", c.getSeriesContext)
-	r.Get("/{seriesId}/continue", c.getSeriesContinueEndpoint)
+	c.mountSeriesViews(r)
+}
+
+// mountSearch serves the reader family's typed routes at the /api root.
+func (c *ReaderHTTP) mountSearch(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/search", http.StatusOK, readerRefusals, c.searchBooks)
+}
+
+// mountSeriesViews serves the reader family's typed routes under /api/series.
+func (c *ReaderHTTP) mountSeriesViews(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/{seriesId}/context", http.StatusOK, readerRefusals, c.getSeriesContext)
+	jsonRoute(r, http.MethodGet, "/search", http.StatusOK, readerRefusals, c.searchSeriesPaged)
+	jsonRoute(r, http.MethodGet, "/recent-read", http.StatusOK, readerRefusals, c.getRecentReadSeries)
+	jsonRoute(r, http.MethodGet, "/info/{seriesId}", http.StatusOK, readerRefusals, c.getSeriesInfo)
+	jsonRoute(r, http.MethodGet, "/{seriesId}/tags", http.StatusOK, readerRefusals, c.getSeriesTags)
+	jsonRoute(r, http.MethodGet, "/{seriesId}/authors", http.StatusOK, readerRefusals, c.getSeriesAuthors)
+	jsonRoute(r, http.MethodGet, "/{seriesId}/links", http.StatusOK, readerRefusals, c.getSeriesLinks)
+	jsonRoute(r, http.MethodGet, "/{seriesId}/custom-fields", http.StatusOK, readerRefusals, c.getSeriesCustomFields)
+	jsonRoute(r, http.MethodGet, "/{seriesId}/continue", http.StatusOK, readerRefusals, c.getSeriesContinue)
+	jsonRoute(r, http.MethodGet, "/{seriesId}/review", http.StatusOK, readerRefusals, c.getSeriesReview)
+	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/review", http.StatusOK, readerRefusals, c.putSeriesReview)
+	jsonRoute(r, http.MethodDelete, "/{seriesId}/review", http.StatusOK, readerRefusals, c.deleteSeriesReview)
+	jsonBodyRoute(r, http.MethodPost, "/bulk-progress", http.StatusOK, readerRefusals, c.bulkUpdateSeriesProgress)
+}
+
+// mountBookViews serves the reader family's typed routes under /api/books.
+func (c *ReaderHTTP) mountBookViews(r chi.Router) {
+	jsonBodyRoute(r, http.MethodPost, "/{bookId}/progress", http.StatusOK, readerRefusals, c.updateBookProgress)
+	jsonBodyRoute(r, http.MethodPost, "/bulk-progress", http.StatusOK, readerRefusals, c.bulkUpdateBookProgress)
+	jsonBodyRoute(r, http.MethodPost, "/bulk-progress/sync", http.StatusOK, readerRefusals, c.bulkSyncBookProgress)
+	jsonBodyRoute(r, http.MethodPost, "/{bookId}/reading-time", http.StatusOK, readerRefusals, c.addBookReadingTime)
+	jsonRoute(r, http.MethodGet, "/{bookId}/bookmarks", http.StatusOK, readerRefusals, c.listReadingBookmarks)
+	jsonBodyRoute(r, http.MethodPost, "/{bookId}/bookmarks", http.StatusCreated, readerRefusals, c.upsertReadingBookmark)
+	jsonRoute(r, http.MethodDelete, "/{bookId}/bookmarks/{bookmarkId}", http.StatusOK, readerRefusals, c.deleteReadingBookmark)
 }
 
 func (c *ReaderHTTP) setupBooksRoutes(r chi.Router) {
-	r.Post("/bulk-progress", c.bulkUpdateBookProgress)
-	r.Post("/bulk-progress/sync", c.bulkSyncBookProgress)
-	r.Post("/{bookId}/progress", c.updateBookProgress)
-	r.Post("/{bookId}/reading-time", c.addBookReadingTime)
-	r.Get("/{bookId}/bookmarks", c.listReadingBookmarks)
-	r.Post("/{bookId}/bookmarks", c.upsertReadingBookmark)
-	r.Delete("/{bookId}/bookmarks/{bookmarkId}", c.deleteReadingBookmark)
-	r.Get("/{seriesId}", c.getBooksBySeries)
+	c.mountBookViews(r)
 }
 
-func (c *ReaderHTTP) setupTagsRoutes(r chi.Router) {
-	r.Get("/all", c.getAllTags)
-	r.Get("/search", c.searchTags)
+// mountTagViews serves the reader family's typed routes under /api/tags.
+func (c *ReaderHTTP) mountTagViews(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/all", http.StatusOK, readerRefusals, c.getAllTags)
+	jsonRoute(r, http.MethodGet, "/search", http.StatusOK, readerRefusals, c.searchTags)
 }
 
-func (c *ReaderHTTP) setupAuthorsRoutes(r chi.Router) {
-	r.Get("/all", c.getAllAuthors)
-	r.Get("/search", c.searchAuthors)
+// mountAuthorViews serves the reader family's typed routes under /api/authors.
+func (c *ReaderHTTP) mountAuthorViews(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/all", http.StatusOK, readerRefusals, c.getAllAuthors)
+	jsonRoute(r, http.MethodGet, "/search", http.StatusOK, readerRefusals, c.searchAuthors)
 }

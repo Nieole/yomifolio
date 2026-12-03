@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -397,7 +398,7 @@ type SeriesListFilters struct {
 	Status  string
 	Tags    []string
 	Authors []string
-	// ReadState: "" | "unread"（未读）| "reading"（在读）| "completed"（已读完）。
+	// ReadState 是 SeriesReadState 之一；空串不限。
 	ReadState string
 	// 评分区间（series.rating，NULL 评分不满足任一边界，天然被排除）。
 	MinRating *float64
@@ -518,12 +519,12 @@ func buildSeriesSearchQuery(libraryID int64, f SeriesListFilters) (baseQuery, pr
 	}
 
 	// 阅读状态：基于 series_stats 的已读/读完卷册数与 series.book_count。
-	switch f.ReadState {
-	case "unread":
+	switch SeriesReadState(f.ReadState) {
+	case ReadStateUnread:
 		filters = append(filters, `COALESCE(ss.read_book_count, 0) = 0`)
-	case "reading":
+	case ReadStateReading:
 		filters = append(filters, `COALESCE(ss.read_book_count, 0) > 0 AND COALESCE(ss.completed_book_count, 0) < s.book_count`)
-	case "completed":
+	case ReadStateCompleted:
 		filters = append(filters, `s.book_count > 0 AND COALESCE(ss.completed_book_count, 0) >= s.book_count`)
 	}
 
@@ -566,7 +567,7 @@ func buildSeriesSearchQuery(libraryID int64, f SeriesListFilters) (baseQuery, pr
 	// whereUsesProgress 标记 WHERE 是否引用进度来源 ss.*（阅读状态 / 进度区间筛选）。计数查询据此决定
 	// 是否 JOIN 进度来源：ss 经主键点查每系列至多一行、LEFT JOIN 不放大行数，故 WHERE 不引用 ss 时
 	// 可从 COUNT(*) 省掉该 JOIN（结果不变，少一次 join）。
-	whereUsesProgress = f.ReadState == "unread" || f.ReadState == "reading" || f.ReadState == "completed" || f.MinProgress != nil || f.MaxProgress != nil
+	whereUsesProgress = slices.Contains(SeriesReadStates(), SeriesReadState(f.ReadState)) || f.MinProgress != nil || f.MaxProgress != nil
 	return baseQuery, progressJoin, whereClause, leadingArgs, args, whereUsesProgress
 }
 
@@ -750,24 +751,24 @@ func parseSeriesSearchSort(sortBy string) seriesSearchSort {
 	}
 	spec.Field = field
 	spec.Dir = dir
-	switch field {
-	case "rating":
+	switch SeriesSortField(field) {
+	case SortByRating:
 		spec.Expr = "s.rating"
-	case "books":
+	case SortByBooks:
 		spec.Expr = "s.book_count"
-	case "volumes":
+	case SortByVolumes:
 		spec.Expr = "s.volume_count"
-	case "pages":
+	case SortByPages:
 		spec.Expr = "s.total_pages"
-	case "read":
+	case SortByRead:
 		spec.Expr = "COALESCE(ss.read_pages, 0)"
-	case "created":
+	case SortByCreated:
 		spec.Expr = "s.created_at"
-	case "updated":
+	case SortByUpdated:
 		spec.Expr = "s.updated_at"
-	case "favorite":
+	case SortByFavorite:
 		spec.Expr = "s.is_favorite"
-	case "name":
+	case SortByName:
 		spec.Expr = "s.name"
 	default:
 		spec.Field = "name"

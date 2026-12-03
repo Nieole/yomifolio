@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/database"
 	"yomifolio/internal/runhandle"
 	"yomifolio/internal/task"
@@ -47,20 +49,18 @@ func TestDeleteLibraryHTTPReportsSharedCoverageWithoutCancellingWork(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			rec := httptest.NewRecorder()
-			c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-			if rec.Code != http.StatusConflict {
-				t.Fatalf("busy delete HTTP%d %s", rec.Code, rec.Body.String())
+			answer := libraryAdmin(t, c).refused(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil, http.StatusConflict, "library_busy")
+			if answer.ZH != "资料库正在使用，未删除。请结束列出的工作后重试。" || answer.EN != "The library is in use and was not deleted. Finish the listed work and retry." {
+				t.Fatalf("busy texts zh=%q en=%q", answer.ZH, answer.EN)
 			}
 			var result struct {
-				Code      string                 `json:"code"`
 				Deleted   bool                   `json:"deleted"`
 				Conflicts []task.LibraryConflict `json:"conflicts"`
 			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
+			if raw, err := json.Marshal(answer.Body); err != nil || json.Unmarshal(raw, &result) != nil {
+				t.Fatalf("decode %+v: %v", answer.Body, err)
 			}
-			if result.Code != "library_busy" || result.Deleted || len(result.Conflicts) != 1 {
+			if result.Deleted || len(result.Conflicts) != 1 {
 				t.Fatalf("conflict contract=%+v", result)
 			}
 			conflict := result.Conflicts[0]
@@ -95,8 +95,8 @@ func TestDeleteLibraryHTTPPreservesCancellationFactsOnEveryOutcome(t *testing.T)
 					t.Fatal(err)
 				}
 			}
-			req := requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(lib.ID, 10))
-			ctx, cancel := context.WithCancel(req.Context())
+			admin := signedInRouter(t, c)
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			launched, err := c.runtime.Runs.Start(context.Background(), task.RunSpec{Identity: task.Identity{Type: "local_delete", Scope: task.ScopeSeries, ScopeID: 17}, LibraryIDs: []int64{lib.ID}, Trigger: task.TriggerManual, CanCancel: true}, func(bodyCtx context.Context, _ *runhandle.Handle) (task.Result, error) {
 				<-bodyCtx.Done()
@@ -108,15 +108,22 @@ func TestDeleteLibraryHTTPPreservesCancellationFactsOnEveryOutcome(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			rec := httptest.NewRecorder()
-			c.families.library.deleteLibrary(rec, req.WithContext(ctx))
+			rec := admin.serve(httptest.NewRequestWithContext(ctx, http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil))
 			want := map[string]int{"success": 200, "read-busy": 409, "database-failure": 500, "request-cancel": 408}[mode]
 			if rec.Code != want {
 				t.Fatalf("HTTP%d %s", rec.Code, rec.Body.String())
 			}
-			var result deleteLibraryResponse
+			var result struct {
+				libraries.DeleteResult
+				Code   string  `json:"code"`
+				Status *string `json:"status"`
+			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
+			}
+			wantCode := map[string]string{"read-busy": "library_busy", "database-failure": "library_delete_failed", "request-cancel": "library_delete_cancelled"}[mode]
+			if result.Code != wantCode || result.Status != nil {
+				t.Fatalf("outcome code=%q status=%v, want code %q and no status", result.Code, result.Status, wantCode)
 			}
 			if len(result.CancellationRequested) != 1 || result.CancellationRequested[0] != launched.Run.ID || result.Deleted != (mode == "success") {
 				t.Fatalf("lost cancellation/commit: %+v", result)
@@ -143,21 +150,67 @@ func TestDeleteLibraryHTTPPreservesReadConflictAndMissingIdentity(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("read conflict HTTP%d %s", rec.Code, rec.Body.String())
+	admin := libraryAdmin(t, c)
+	path := fmt.Sprintf("/api/libraries/%d", lib.ID)
+	busy := admin.refused(http.MethodDelete, path, nil, http.StatusConflict, "library_busy")
+	if busy.Body["drain_timed_out"] != true || busy.Body["deleted"] != false {
+		t.Fatalf("read conflict facts: %+v", busy.Body)
 	}
 	release()
-	rec = httptest.NewRecorder()
-	c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("idle delete HTTP%d %s", rec.Code, rec.Body.String())
+	var deleted map[string]any
+	admin.call(http.MethodDelete, path, nil, http.StatusOK, &deleted)
+	if deleted["deleted"] != true || deleted["library_id"] != float64(lib.ID) {
+		t.Fatalf("idle delete answered %+v", deleted)
 	}
-	rec = httptest.NewRecorder()
-	c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("removed identity HTTP%d %s", rec.Code, rec.Body.String())
+	if _, has := deleted["status"]; has {
+		t.Fatalf("deletion still answers a status: %+v", deleted)
+	}
+	gone := admin.refused(http.MethodDelete, path, nil, http.StatusNotFound, "library_not_found")
+	if gone.ZH != "资料库不存在。" || gone.EN != "Library not found." {
+		t.Fatalf("not found texts zh=%q en=%q", gone.ZH, gone.EN)
+	}
+}
+
+func TestDeleteLibraryExplainsCancelledAndFailedDeletionsInBothLanguages(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, _, _ := seedBookFixture(t, store, root, "Target", "Series", "book.cbz", 1)
+	if _, err := store.DB().Exec(`CREATE TRIGGER reject_delete_texts BEFORE DELETE ON libraries BEGIN SELECT RAISE(ABORT,'rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	failed := libraryAdmin(t, c).refused(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil, http.StatusInternalServerError, "library_delete_failed")
+	if failed.ZH != "删除资料库失败，资料库未删除。" || failed.EN != "The library could not be deleted and was kept." || failed.Body["deleted"] != false {
+		t.Fatalf("failed deletion: %+v zh=%q en=%q", failed.Body, failed.ZH, failed.EN)
+	}
+
+	if _, err := store.DB().Exec(`DROP TRIGGER reject_delete_texts`); err != nil {
+		t.Fatal(err)
+	}
+	admin := signedInRouter(t, c)
+	for _, locale := range []string{"zh-CN", "en-US"} {
+		// The deletion's own drain cancels the run, and the run's exit cancels the request.
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		if _, err := c.runtime.Runs.Start(context.Background(), task.RunSpec{Identity: task.Identity{Type: task.Type("local_delete_" + locale), Scope: task.ScopeLibrary, ScopeID: lib.ID}, LibraryIDs: []int64{lib.ID}, Trigger: task.TriggerManual, CanCancel: true}, func(bodyCtx context.Context, _ *runhandle.Handle) (task.Result, error) {
+			<-bodyCtx.Done()
+			cancel()
+			return task.Result{}, bodyCtx.Err()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequestWithContext(ctx, http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil)
+		req.Header.Set("X-App-Locale", locale)
+		rec := admin.serve(req)
+		var answer struct {
+			Code  string `json:"code"`
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"zh-CN": "删除请求已取消，资料库未删除。", "en-US": "The deletion request was cancelled. The library was not deleted."}[locale]
+		if rec.Code != http.StatusRequestTimeout || answer.Code != "library_delete_cancelled" || answer.Error != want {
+			t.Fatalf("%s cancelled deletion: %d %s", locale, rec.Code, rec.Body.String())
+		}
 	}
 }
 
@@ -191,8 +244,9 @@ func TestDeleteLibraryWaitsForActualBookDownloadClosure(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("download did not begin")
 	}
-	rec := httptest.NewRecorder()
-	c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	admin := signedInRouter(t, c)
+	path := fmt.Sprintf("/api/libraries/%d", lib.ID)
+	rec := admin.send(http.MethodDelete, path, nil)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("active download delete HTTP%d %s", rec.Code, rec.Body.String())
 	}
@@ -205,8 +259,7 @@ func TestDeleteLibraryWaitsForActualBookDownloadClosure(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("download did not close after response resumed")
 	}
-	rec = httptest.NewRecorder()
-	c.families.library.deleteLibrary(rec, requestWithRouteParam(http.MethodDelete, "/api/libraries/x", nil, "libraryId", strconv.FormatInt(lib.ID, 10)))
+	rec = admin.send(http.MethodDelete, path, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("closed download delete HTTP%d %s", rec.Code, rec.Body.String())
 	}

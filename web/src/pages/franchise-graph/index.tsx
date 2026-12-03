@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import {
   ReactFlow,
   MiniMap,
@@ -20,7 +21,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { CustomNode } from './CustomNode';
-import type { FranchiseRelation } from '../series-detail/types';
+import type { FranchiseRelation } from '../../api/generated';
 
 // 图谱节点承载的业务数据形状（与 CustomNode 的 data 契约一致）。
 type FranchiseNodeData = {
@@ -239,101 +240,102 @@ export const FranchiseGraphPage: React.FC = () => {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   // 图谱按节点级上限截断时，省略的系列数（>0 显示提示条）。
   const [truncatedCount, setTruncatedCount] = useState(0);
 
   // 后端返回的是关系边列表，前端先聚合出唯一系列节点，再根据关系类型生成有向边。
   // 单系列入口会突出当前系列；全库入口则展示库内所有关系，不强制指定中心节点。
-  const fetchGraphData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const endpoint = libraryId 
-        ? `/api/libraries/${libraryId}/franchise` 
-        : `/api/series/${seriesId}/franchise`;
-      const res = await fetch(endpoint, { headers: localeHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-      await throwIfNotOk(res);
-      const relations = ((await res.json()) as FranchiseRelation[] | null) || [];
+  const request = useLatestRequest();
+  const showGraph = useCallback((relations: FranchiseRelation[]) => {
+    // 节点级上限：>N 个节点的力导向图既不可读，其 O(N^2)×320 tick 布局又会冻结主线程。
+    // 超限时按度数（连接数）保留最相关的 top-N 系列（单系列入口的当前系列始终保留），并提示已省略数量。
+    const MAX_GRAPH_NODES = 200;
 
-      // 节点级上限：>N 个节点的力导向图既不可读，其 O(N^2)×320 tick 布局又会冻结主线程。
-      // 超限时按度数（连接数）保留最相关的 top-N 系列（单系列入口的当前系列始终保留），并提示已省略数量。
-      const MAX_GRAPH_NODES = 200;
-
-      const seriesMap = new Map<number, { id: number; name: string; cover_path: string; isCurrent: boolean }>();
-      const degreeCount = new Map<number, number>();
-      relations.forEach(rel => {
-        if (!seriesMap.has(rel.source_series_id)) {
-          seriesMap.set(rel.source_series_id, {
-            id: rel.source_series_id,
-            name: rel.source_series_name,
-            cover_path: rel.source_cover_path,
-            isCurrent: seriesId > 0 && rel.source_series_id === seriesId
-          });
-        }
-        if (!seriesMap.has(rel.target_series_id)) {
-          seriesMap.set(rel.target_series_id, {
-            id: rel.target_series_id,
-            name: rel.target_series_name,
-            cover_path: rel.target_cover_path,
-            isCurrent: seriesId > 0 && rel.target_series_id === seriesId
-          });
-        }
-        degreeCount.set(rel.source_series_id, (degreeCount.get(rel.source_series_id) ?? 0) + 1);
-        degreeCount.set(rel.target_series_id, (degreeCount.get(rel.target_series_id) ?? 0) + 1);
-      });
-
-      let keptIds: Set<number> | null = null;
-      if (seriesMap.size > MAX_GRAPH_NODES) {
-        const ranked = Array.from(seriesMap.keys()).sort((a, b) => {
-          const da = seriesId > 0 && a === seriesId ? Infinity : (degreeCount.get(a) ?? 0);
-          const db = seriesId > 0 && b === seriesId ? Infinity : (degreeCount.get(b) ?? 0);
-          return db - da;
+    const seriesMap = new Map<number, { id: number; name: string; cover_path: string; isCurrent: boolean }>();
+    const degreeCount = new Map<number, number>();
+    relations.forEach(rel => {
+      if (!seriesMap.has(rel.source_series_id)) {
+        seriesMap.set(rel.source_series_id, {
+          id: rel.source_series_id,
+          name: rel.source_series_name,
+          cover_path: rel.source_cover_path,
+          isCurrent: seriesId > 0 && rel.source_series_id === seriesId
         });
-        keptIds = new Set(ranked.slice(0, MAX_GRAPH_NODES));
       }
-      setTruncatedCount(keptIds ? seriesMap.size - keptIds.size : 0);
+      if (!seriesMap.has(rel.target_series_id)) {
+        seriesMap.set(rel.target_series_id, {
+          id: rel.target_series_id,
+          name: rel.target_series_name,
+          cover_path: rel.target_cover_path,
+          isCurrent: seriesId > 0 && rel.target_series_id === seriesId
+        });
+      }
+      degreeCount.set(rel.source_series_id, (degreeCount.get(rel.source_series_id) ?? 0) + 1);
+      degreeCount.set(rel.target_series_id, (degreeCount.get(rel.target_series_id) ?? 0) + 1);
+    });
 
-      const initialNodes: Node[] = Array.from(seriesMap.values())
-        .filter(s => !keptIds || keptIds.has(s.id))
-        .map(s => ({
-          id: s.id.toString(),
-          type: 'custom',
-          position: { x: 0, y: 0 },
-          data: { name: s.name, coverPath: s.cover_path, isCurrent: s.isCurrent },
-        }));
+    let keptIds: Set<number> | null = null;
+    if (seriesMap.size > MAX_GRAPH_NODES) {
+      const ranked = Array.from(seriesMap.keys()).sort((a, b) => {
+        const da = seriesId > 0 && a === seriesId ? Infinity : (degreeCount.get(a) ?? 0);
+        const db = seriesId > 0 && b === seriesId ? Infinity : (degreeCount.get(b) ?? 0);
+        return db - da;
+      });
+      keptIds = new Set(ranked.slice(0, MAX_GRAPH_NODES));
+    }
+    setTruncatedCount(keptIds ? seriesMap.size - keptIds.size : 0);
 
-      // 只保留两端节点都在图中的关系边，避免悬挂边。
-      const visibleRelations = keptIds
-        ? relations.filter(rel => keptIds.has(rel.source_series_id) && keptIds.has(rel.target_series_id))
-        : relations;
-
-      const showEdgeLabels = visibleRelations.length <= 40;
-      const initialEdges: Edge[] = visibleRelations.map(rel => ({
-        id: `e${rel.source_series_id}-${rel.target_series_id}`,
-        source: rel.source_series_id.toString(),
-        target: rel.target_series_id.toString(),
-        type: 'directed',
-        label: showEdgeLabels ? t(`series.relations.type.${rel.relation_type}`, undefined, rel.relation_type) : undefined,
-        style: { stroke: 'rgb(var(--rgb-gray-500) / 0.5)', strokeWidth: 1.4 },
-        labelStyle: { fill: 'rgb(var(--rgb-gray-700))', fontWeight: 600, fontSize: 11 },
-        labelBgStyle: { fill: 'rgb(var(--rgb-komga-surface))', color: 'rgb(var(--rgb-white))', fillOpacity: 0.82 },
-        labelBgPadding: [6, 3],
-        labelBgBorderRadius: 999,
+    const initialNodes: Node[] = Array.from(seriesMap.values())
+      .filter(s => !keptIds || keptIds.has(s.id))
+      .map(s => ({
+        id: s.id.toString(),
+        type: 'custom',
+        position: { x: 0, y: 0 },
+        data: { name: s.name, coverPath: s.cover_path, isCurrent: s.isCurrent },
       }));
 
-      const { nodes: layoutedNodes, edges: layoutedEdges } = getForceLayoutedElements(initialNodes, initialEdges);
+    // 只保留两端节点都在图中的关系边，避免悬挂边。
+    const visibleRelations = keptIds
+      ? relations.filter(rel => keptIds.has(rel.source_series_id) && keptIds.has(rel.target_series_id))
+      : relations;
 
-      setNodes([...layoutedNodes]);
-      setEdges([...layoutedEdges]);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [seriesId, libraryId, t, setNodes, setEdges, setTruncatedCount]);
+    const showEdgeLabels = visibleRelations.length <= 40;
+    const initialEdges: Edge[] = visibleRelations.map(rel => ({
+      id: `e${rel.source_series_id}-${rel.target_series_id}`,
+      source: rel.source_series_id.toString(),
+      target: rel.target_series_id.toString(),
+      type: 'directed',
+      label: showEdgeLabels ? t(`series.relations.type.${rel.relation_type}`, undefined, rel.relation_type) : undefined,
+      style: { stroke: 'rgb(var(--rgb-gray-500) / 0.5)', strokeWidth: 1.4 },
+      labelStyle: { fill: 'rgb(var(--rgb-gray-700))', fontWeight: 600, fontSize: 11 },
+      labelBgStyle: { fill: 'rgb(var(--rgb-komga-surface))', color: 'rgb(var(--rgb-white))', fillOpacity: 0.82 },
+      labelBgPadding: [6, 3],
+      labelBgBorderRadius: 999,
+    }));
+
+    const { nodes: layoutedNodes, edges: layoutedEdges } = getForceLayoutedElements(initialNodes, initialEdges);
+
+    setNodes([...layoutedNodes]);
+    setEdges([...layoutedEdges]);
+  }, [seriesId, t, setNodes, setEdges, setTruncatedCount]);
 
   useEffect(() => {
-    fetchGraphData();
-  }, [fetchGraphData]);
+    const endpoint = libraryId
+      ? `/api/libraries/${libraryId}/franchise`
+      : `/api/series/${seriesId}/franchise`;
+    setIsLoading(true);
+    setLoadError(null);
+    void request.run(async (signal) => {
+      const res = await fetch(endpoint, { headers: localeHeaders(), signal });
+      await throwIfNotOk(res);
+      return (await res.json()) as FranchiseRelation[];
+    }, {
+      onSuccess: showGraph,
+      onError: (error) => setLoadError(getApiErrorMessage(error, t('franchise.graph.loadFailed'))),
+      onSettled: () => setIsLoading(false),
+    });
+  }, [request, seriesId, libraryId, showGraph, t]);
 
   const onNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
     navigate(`/series/${node.id}`);
@@ -369,6 +371,10 @@ export const FranchiseGraphPage: React.FC = () => {
         {isLoading ? (
           <div className="absolute inset-0 flex items-center justify-center">
             <RefreshCw className="h-8 w-8 animate-spin text-komgaPrimary" />
+          </div>
+        ) : loadError ? (
+          <div role="alert" className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-gray-400">
+            {loadError}
           </div>
         ) : (
           <ReactFlow

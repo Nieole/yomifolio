@@ -3,12 +3,13 @@
  *
  * 守系列详情识别区的两件事：识别结论按来源如实列出（条目链接、确认者、确认时间），
  * 设为与撤回已审定之后画的是服务端返回的识别，失败时保留原状而不是按意图改写。
+ * 换系列时上一个系列还在途的读取被中止，迟到的识别与审定结果都不画到新系列上。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, responseHandled } from '../../test/fetchStub';
 import type { SeriesIdentification } from '../../api/generated';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -192,6 +193,40 @@ describe('SeriesIdentificationPanel', () => {
     expect(stub.requests('DELETE', '/api/identification/series/7/conclusions/bangumi')).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: '撤回识别' })).toHaveLength(1);
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('switching series aborts the previous read and drops its late decision', async () => {
+    const decision = Promise.withResolvers<unknown>();
+    const other: SeriesIdentification = { ...IDENTIFIED, series_id: 8, status: 'unprocessed', conclusions: [], excluded_candidates: [] };
+    const stub = fetchStub()
+      .on('GET', '/api/identification/series/7', IDENTIFIED)
+      .on('PUT', '/api/identification/series/7/owner-review', () => decision.promise)
+      .on('GET', '/api/identification/series/8', other);
+    const view = renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '设为已审定' }));
+    await waitFor(() => expect(stub.requests('PUT', '/api/identification/series/7/owner-review')).toHaveLength(1));
+
+    view.rerender({ seriesId: 8 });
+    expect(stub.requests('GET', '/api/identification/series/8')).toHaveLength(1);
+    await screen.findByText(zhCN['series.identification.status.unprocessed']);
+    await act(async () => {
+      decision.resolve(REVIEWED);
+      await responseHandled(stub.requests('PUT', '/api/identification/series/7/owner-review')[0]);
+    });
+
+    expect(screen.getByTestId('identification-status').textContent).toBe(zhCN['series.identification.status.unprocessed']);
+    expect(screen.queryByText(zhCN['series.identification.ownerReviewSet'])).toBeNull();
+  });
+
+  it('switching series aborts the read still in flight for the previous series', async () => {
+    const stub = fetchStub()
+      .on('GET', '/api/identification/series/7', () => new Promise(() => {}))
+      .on('GET', '/api/identification/series/8', { ...IDENTIFIED, series_id: 8 });
+    const view = renderPanel();
+    view.rerender({ seriesId: 8 });
+
+    expect(await screen.findByTestId('identification-status')).toHaveProperty('textContent', '已识别');
+    expect(stub.requests('GET', '/api/identification/series/7')[0].signal?.aborted).toBe(true);
   });
 
   it('keeps the identification when the withdrawal is refused', async () => {

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * 守智能视图列表不跨资料库串数据：路由是 library/:libId，切库时组件不卸载，展开面板后发出的
- * 请求若不认世代号，甲库的响应回来照样写进乙库的面板，套用一条就把甲库的条件打到乙库的网格上。
+ * 请求若不只认最新一次，甲库的响应回来照样写进乙库的面板，套用一条就把甲库的条件打到乙库的网格上。
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';

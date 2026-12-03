@@ -13,10 +13,12 @@ import (
 	"yomifolio/internal/database"
 )
 
-// Bounds of one page of the awaiting list.
+// Bounds of a query of the awaiting list.
 const (
 	DefaultAwaitingPage = 20
-	maxAwaitingPage     = 50
+	MaxAwaitingPage     = 50
+	// MaxAwaitingCategory is the longest category, in bytes, the awaiting list filters by.
+	MaxAwaitingCategory = 64
 )
 
 var (
@@ -97,7 +99,7 @@ func waiting(status string, e Escalation) bool {
 
 // Awaiting reads one page of the owner's awaiting list.
 func (s *Service) Awaiting(ctx context.Context, actor int64, in AwaitingQuery) (AwaitingPage, error) {
-	if in.Offset < 0 || in.Limit < 0 || in.Limit > maxAwaitingPage || len(in.Category) > 64 {
+	if in.Offset < 0 || in.Limit < 0 || in.Limit > MaxAwaitingPage || len(in.Category) > MaxAwaitingCategory {
 		return AwaitingPage{}, ErrInvalidAwaiting
 	}
 	if err := requireAdmin(ctx, s.db, actor); err != nil {
@@ -240,7 +242,7 @@ func (s *Service) PickCandidates(ctx context.Context, actor, seriesID int64, can
 		return OwnerIdentified{}, err
 	}
 	if len(out.OperationIDs) > 0 {
-		s.enricher.Publish()
+		s.enricher.Publish(decided(seriesID, identification.LibraryID))
 	}
 	out.Identification = identification
 	return out, nil

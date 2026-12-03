@@ -7,11 +7,8 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -32,23 +29,12 @@ func pinLocalZone(t *testing.T, name string, offsetSeconds int) {
 }
 
 // bulkSyncOfflineItem 按离线队列的真实报文发一条补传：updated_at 是 toISOString() 的 UTC 文本。
-func bulkSyncOfflineItem(t *testing.T, controller *apiFixture, user database.User, bookID, page int64, updatedAtUTC string) {
+func bulkSyncOfflineItem(t *testing.T, session *routeSession, bookID, page int64, updatedAtUTC string) {
 	t.Helper()
-	body := []byte(`{"items":[{"book_id":` + strconv.FormatInt(bookID, 10) +
-		`,"page":` + strconv.FormatInt(page, 10) + `,"updated_at":"` + updatedAtUTC + `"}]}`)
-	rec := httptest.NewRecorder()
-	req := withUserContext(httptest.NewRequest(http.MethodPost, "/api/books/bulk-progress/sync", bytes.NewReader(body)), user)
-	controller.reader.bulkSyncBookProgress(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("bulk sync: expected 200, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	var resp struct {
-		Updated int                          `json:"updated"`
-		Results []BulkSyncProgressResultItem `json:"results"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode bulk sync response: %v", err)
-	}
+	body := `{"items":[{"book_id":` + strconv.FormatInt(bookID, 10) +
+		`,"page":` + strconv.FormatInt(page, 10) + `,"updated_at":"` + updatedAtUTC + `"}]}`
+	var resp BulkSyncProgressResult
+	session.call(http.MethodPost, "/api/books/bulk-progress/sync", body, http.StatusOK, &resp)
 	if resp.Updated != 1 {
 		t.Fatalf("expected 1 updated, got %d (results=%+v)", resp.Updated, resp.Results)
 	}
@@ -64,7 +50,7 @@ func TestBulkSyncProgressUTCTimestampWinsContinueReading(t *testing.T) {
 
 	lib, series, onlineBook := seedBookFixture(t, store, rootDir, "Library A", "Series", "03.cbz", 10)
 	offlineBook := seedBookInSeries(t, store, series, lib.ID, "05.cbz", 10)
-	user := mkTestUser(t, store, "reader", "regular")
+	session, user := readerAt(t, newRouteServer(t, controller), store, "reader")
 
 	// 在线路径写的是 time.Now()，其 Location 恒为 time.Local；换成同时区的定点时刻以去掉不确定性。
 	onlineAt := time.Date(2030, 10, 1, 6, 0, 0, 0, time.Local)
@@ -72,7 +58,7 @@ func TestBulkSyncProgressUTCTimestampWinsContinueReading(t *testing.T) {
 		t.Fatalf("seed legacy user progress: %v", err)
 	}
 
-	bulkSyncOfflineItem(t, controller, user, offlineBook.ID, 10, "2030-09-30T23:00:00Z")
+	bulkSyncOfflineItem(t, session, offlineBook.ID, 10, "2030-09-30T23:00:00Z")
 
 	items, err := store.GetUserRecentReadAll(ctx, user.ID, 10)
 	if err != nil {
@@ -103,7 +89,7 @@ func TestBulkSyncProgressUTCTimestampKeepsMonthlyReviewWhole(t *testing.T) {
 	ctx := context.Background()
 
 	_, _, book := seedBookFixture(t, store, rootDir, "Library A", "Series", "05.cbz", 10)
-	user := mkTestUser(t, store, "reader", "regular")
+	session, user := readerAt(t, newRouteServer(t, controller), store, "reader")
 
 	readAt := time.Date(2030, 10, 1, 7, 0, 0, 0, time.Local)
 	// 活动日期按本地日历日落库（database.ActivityDayKey），这里直接补上那一天的活动行；
@@ -114,7 +100,7 @@ func TestBulkSyncProgressUTCTimestampKeepsMonthlyReviewWhole(t *testing.T) {
 		t.Fatalf("insert user_reading_activity: %v", err)
 	}
 
-	bulkSyncOfflineItem(t, controller, user, book.ID, 10, "2030-09-30T23:00:00Z")
+	bulkSyncOfflineItem(t, session, book.ID, 10, "2030-09-30T23:00:00Z")
 
 	october, err := store.GetUserPeriodStats(ctx, user.ID, 2030, 10)
 	if err != nil {

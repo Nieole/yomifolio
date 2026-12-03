@@ -14,11 +14,13 @@ var (
 	ErrAIGroupingNotPending = errors.New("AI grouping review collection is not pending")
 	ErrAIGroupingSeriesGone = errors.New("AI grouping review collection has no surviving series")
 	ErrAIGroupingNotFound   = errors.New("AI grouping review collection not found")
+	// ErrAIGroupingNameRequired refuses an edit that leaves a candidate collection without a name.
+	ErrAIGroupingNameRequired = errors.New("AI grouping collection name is required")
+	// ErrAIGroupingSeriesRequired refuses an edit that leaves a candidate collection without series.
+	ErrAIGroupingSeriesRequired = errors.New("AI grouping collection needs at least one series")
+	// ErrAIGroupingForeignSeries refuses an edit naming a series no candidate of the review proposed.
+	ErrAIGroupingForeignSeries = errors.New("AI grouping collection series must come from the same review")
 )
-
-type InvalidAIGroupingEdit struct{ Message string }
-
-func (e *InvalidAIGroupingEdit) Error() string { return e.Message }
 
 type AIGroupingStore interface {
 	GetSeriesWithoutCollection(context.Context, int64) ([]database.GetSeriesWithoutCollectionRow, error)
@@ -179,12 +181,12 @@ func (s *AIGrouping) EditCollection(ctx context.Context, reviewID, collectionID 
 		}
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
-			return &InvalidAIGroupingEdit{Message: "Name is required"}
+			return ErrAIGroupingNameRequired
 		}
 		raw, _ := json.Marshal(req.SeriesIDs)
 		ids := AIGroupingSeriesIDs(string(raw))
 		if len(ids) == 0 {
-			return &InvalidAIGroupingEdit{Message: "series_ids is required"}
+			return ErrAIGroupingSeriesRequired
 		}
 		candidates, err := q.ListAIGroupingReviewCollections(ctx, reviewID)
 		if err != nil {
@@ -201,7 +203,7 @@ func (s *AIGrouping) EditCollection(ctx context.Context, reviewID, collectionID 
 		}
 		for _, id := range ids {
 			if _, ok := allowed[id]; !ok {
-				return &InvalidAIGroupingEdit{Message: "series_ids must come from the same review"}
+				return ErrAIGroupingForeignSeries
 			}
 		}
 		raw, _ = json.Marshal(ids)

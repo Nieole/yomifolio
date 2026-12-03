@@ -8,8 +8,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-
-	"yomifolio/internal/database"
 )
 
 // hostPathJSONNames 是判定为「宿主机文件系统路径」的字段名，按 json 标签匹配（无标签则按字段名小写）。
@@ -25,8 +23,8 @@ var hostPathJSONNames = map[string]struct{}{
 // hostPathExemptTypes 是名字命中却不该裁的类型：这两处对普通用户回显路径是**现行可见行为**
 // （整理页的健康问题列表、读不到字节时的错误提示），改动需要产品裁决，不在净化范围内。
 var hostPathExemptTypes = map[reflect.Type]struct{}{
-	reflect.TypeOf(database.HealthIssue{}):   {},
-	reflect.TypeOf(StorageFailureResponse{}): {},
+	reflect.TypeOf(HealthIssue{}):    {},
+	reflect.TypeOf(StorageFailure{}): {},
 }
 
 // adminResponseWriter 是 authGate 给管理员请求套的标记层：jsonResponse 只认这一个类型，
