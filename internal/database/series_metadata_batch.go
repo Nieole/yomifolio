@@ -2,24 +2,30 @@ package database
 
 import "context"
 
-// ExistingSeriesIDs returns each selected existing ID once, using batched SQL.
-func (q *Queries) ExistingSeriesIDs(ctx context.Context, ids []int64) ([]int64, error) {
-	result := make([]int64, 0, len(ids))
+// SelectedSeries is an existing series of a selection and the library holding it.
+type SelectedSeries struct {
+	ID        int64
+	LibraryID int64
+}
+
+// ExistingSeries returns each selected existing series once with its library, using batched SQL.
+func (q *Queries) ExistingSeries(ctx context.Context, ids []int64) ([]SelectedSeries, error) {
+	result := make([]SelectedSeries, 0, len(ids))
 	seen := make(map[int64]bool, len(ids))
 	err := sqlInBatches(ids, func(placeholders string, args []interface{}) error {
-		rows, err := q.db.QueryContext(ctx, `SELECT id FROM series WHERE id IN (`+placeholders+`) ORDER BY id`, args...)
+		rows, err := q.db.QueryContext(ctx, `SELECT id, library_id FROM series WHERE id IN (`+placeholders+`) ORDER BY id`, args...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
+			var series SelectedSeries
+			if err := rows.Scan(&series.ID, &series.LibraryID); err != nil {
 				return err
 			}
-			if !seen[id] {
-				result = append(result, id)
-				seen[id] = true
+			if !seen[series.ID] {
+				result = append(result, series)
+				seen[series.ID] = true
 			}
 		}
 		return rows.Err()
