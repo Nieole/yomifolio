@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * 守重复文件面板：移除的是勾选的那几本，「移入回收站」照用户的选择发出，移除后重新列出分组；
- * 离开面板时中止还在途的分组读取，它迟到的失败不提示。
+ * 离开面板时中止还在途的分组读取，它迟到的失败不提示；离开之后才答复的移除照样走完，但不提示。
  */
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -76,4 +76,33 @@ it('离开面板时中止还在途的分组读取，迟到的失败不提示', a
 
   expect(request.signal?.aborted).toBe(true);
   expect(screen.queryByText('迟到的失败')).toBeNull();
+});
+
+it('离开面板之后才答复的移除照样走完，但不提示', async () => {
+  const removal = Promise.withResolvers<Response>();
+  const stub = fetchStub()
+    .on('GET', '/api/books/duplicates', { groups: [GROUP] })
+    .on('POST', '/api/books/remove', () => removal.promise);
+  const page = (show: boolean) => (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      <ToastProvider>{show ? <DuplicatesPanel /> : null}</ToastProvider>
+    </LocaleProvider>
+  );
+  const view = render(page(true));
+  const [first] = await screen.findAllByRole('checkbox', { name: /第1卷/ });
+  fireEvent.click(first);
+  fireEvent.click(screen.getByRole('button', { name: messages['dedup.removeSelected'].replace('{{count}}', '1') }));
+  fireEvent.click(await screen.findByRole('button', { name: messages['dedup.remove'] }));
+  await waitFor(() => expect(stub.requests('POST', '/api/books/remove')).toHaveLength(1));
+
+  const [request] = stub.requests('POST', '/api/books/remove');
+  view.rerender(page(false));
+  await act(async () => {
+    removal.resolve(jsonResponse({ removed: 1, trashed: 0, failed: 0 }));
+    await responseHandled(request);
+  });
+
+  expect(request.signal?.aborted).toBe(false);
+  expect(screen.queryByText(messages['dedup.removed'].replace('{{count}}', '1'))).toBeNull();
+  expect(stub.requests('GET', '/api/books/duplicates')).toHaveLength(1);
 });

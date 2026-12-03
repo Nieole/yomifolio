@@ -466,7 +466,6 @@ export default function LibraryPage() {
           seriesIds={selection.selectedSeries}
           onClose={() => setShowCollectionModal(false)}
           onSuccess={() => {
-            invalidateLibrary({ areas: ['collections'] });
             showToast(t('home.selection.addToCollectionSuccess', { count: selection.selectedSeries.length }), 'success');
             selection.clearSelection();
           }}

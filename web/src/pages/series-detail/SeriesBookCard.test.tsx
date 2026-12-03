@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { SeriesBookCard } from './SeriesBookCard';
@@ -126,8 +126,20 @@ describe('book card anchored actions', () => {
     const file = new File(['cover'], 'cover.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('series.book.coverUploaded', 'success'));
-    expect(uploadBookCover).toHaveBeenCalledExactlyOnceWith(book.id, file);
+    expect(uploadBookCover).toHaveBeenCalledExactlyOnceWith(book.id, file, expect.any(AbortSignal));
     expect(screen.getByRole('img').getAttribute('src')).toMatch(/^\/api\/covers\/11\?v=\d+$/);
+  });
+
+  it('says nothing about an upload that answers after the card is gone', async () => {
+    const upload = Promise.withResolvers<string>();
+    vi.mocked(uploadBookCover).mockReturnValueOnce(upload.promise);
+    const { container, unmount } = renderCard();
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [new File(['cover'], 'cover.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(uploadBookCover).toHaveBeenCalledOnce());
+    unmount();
+    await act(async () => { upload.resolve('/covers/11.jpg'); await upload.promise; });
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('dismisses on Escape and returns focus to an accessible expanded-state trigger', () => {
