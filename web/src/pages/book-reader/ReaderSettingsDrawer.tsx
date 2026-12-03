@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookmarkPanel } from './BookmarkPanel';
 import { OfflineReadingPanel } from './OfflineReadingPanel';
 import type { OfflineBookStatus } from '../../features/offline/offlineReader';
 import { isResamplingFilter } from './readerImageSizing';
-import type { ImageFilter, ReaderImageFormat, ReaderTheme, ReadDirection, ReadMode, ScaleMode } from './types';
+import type { ImageFilter, ReaderImageFormat, ScaleMode } from './types';
+import type { ReaderPreferences } from './useReaderPreferences';
 import type { ReadingBookmark } from '../../api/generated';
 
 type Translate = (key: string, params?: Record<string, string | number | boolean | null | undefined>) => string;
@@ -16,34 +17,7 @@ const BOOK_TABS: ReaderSettingsTab[] = ['cache', 'bookmarks'];
 
 interface ReaderSettingsDrawerProps {
   t: Translate;
-  readerTheme: string;
-  setReaderTheme: Dispatch<SetStateAction<ReaderTheme>>;
-  readMode: ReadMode;
-  setReadMode: Dispatch<SetStateAction<ReadMode>>;
-  readDirection: ReadDirection;
-  setReadDirection: Dispatch<SetStateAction<ReadDirection>>;
-  doublePage: boolean;
-  setDoublePage: Dispatch<SetStateAction<boolean>>;
-  scaleMode: ScaleMode;
-  setScaleMode: Dispatch<SetStateAction<ScaleMode>>;
-  imageFilter: ImageFilter;
-  setImageFilter: Dispatch<SetStateAction<ImageFilter>>;
-  autoCrop: boolean;
-  setAutoCrop: Dispatch<SetStateAction<boolean>>;
-  preloadCount: number;
-  setPreloadCount: Dispatch<SetStateAction<number>>;
-  readerImageFormat: ReaderImageFormat;
-  setReaderImageFormat: Dispatch<SetStateAction<ReaderImageFormat>>;
-  readerImageQuality: number;
-  setReaderImageQuality: Dispatch<SetStateAction<number>>;
-  eyeProtection: boolean;
-  setEyeProtection: Dispatch<SetStateAction<boolean>>;
-  w2xScale: number;
-  setW2xScale: Dispatch<SetStateAction<number>>;
-  w2xNoise: number;
-  setW2xNoise: Dispatch<SetStateAction<number>>;
-  w2xFormat: string;
-  setW2xFormat: Dispatch<SetStateAction<string>>;
+  preferences: ReaderPreferences;
   isOnline: boolean;
   offlineSupported: boolean;
   offlineStatus: OfflineBookStatus | null;
@@ -70,34 +44,7 @@ interface ReaderSettingsDrawerProps {
 
 export function ReaderSettingsDrawer({
   t,
-  readerTheme,
-  setReaderTheme,
-  readMode,
-  setReadMode,
-  readDirection,
-  setReadDirection,
-  doublePage,
-  setDoublePage,
-  scaleMode,
-  setScaleMode,
-  imageFilter,
-  setImageFilter,
-  autoCrop,
-  setAutoCrop,
-  preloadCount,
-  setPreloadCount,
-  readerImageFormat,
-  setReaderImageFormat,
-  readerImageQuality,
-  setReaderImageQuality,
-  eyeProtection,
-  setEyeProtection,
-  w2xScale,
-  setW2xScale,
-  w2xNoise,
-  setW2xNoise,
-  w2xFormat,
-  setW2xFormat,
+  preferences,
   isOnline,
   offlineSupported,
   offlineStatus,
@@ -121,6 +68,13 @@ export function ReaderSettingsDrawer({
   onDeleteBookmark,
   onJumpToPage,
 }: ReaderSettingsDrawerProps) {
+  const {
+    readMode, setReadMode, readDirection, setReadDirection, doublePage, setDoublePage,
+    scaleMode, setScaleMode, imageFilter, setImageFilter, autoCrop, setAutoCrop,
+    preloadCount, setPreloadCount, readerImageFormat, setReaderImageFormat,
+    readerImageQuality, setReaderImageQuality, eyeProtection, setEyeProtection,
+    w2xScale, setW2xScale, w2xNoise, setW2xNoise, w2xFormat, setW2xFormat,
+  } = preferences;
   const [mode, setMode] = useState<ReaderSettingsMode>(() => {
     if (typeof window === 'undefined') return 'global';
     const stored = window.localStorage.getItem(SETTINGS_MODE_STORAGE_KEY);
@@ -189,12 +143,6 @@ export function ReaderSettingsDrawer({
         {activeTab === 'reading' && (
           <div className="space-y-4">
             <div>
-              <span className="text-gray-500 font-semibold uppercase text-xs tracking-wider mb-2 block border-b border-gray-800 pb-1">Theme</span>
-              <div className="flex bg-gray-900 rounded-sm p-1 mb-3">
-                <button className={`flex-1 py-1.5 rounded-sm transition ${readerTheme === 'base' ? 'bg-komgaPrimary text-white shadow-sm' : 'hover:bg-gray-800'}`} onClick={() => setReaderTheme('base')}>Base Theme</button>
-                <button className={`flex-1 py-1.5 rounded-sm transition ${readerTheme === 'comimi' ? 'bg-komgaPrimary text-white shadow-sm' : 'hover:bg-gray-800'}`} onClick={() => setReaderTheme('comimi')}>Comimi Theme</button>
-              </div>
-
               <span className="text-gray-500 font-semibold uppercase text-xs tracking-wider mb-2 block border-b border-gray-800 pb-1">{t('reader.layoutSection')}</span>
               <div className="flex bg-gray-900 rounded-sm p-1 mb-3">
                 <button className={`flex-1 py-1.5 rounded-sm transition ${readMode === 'webtoon' ? 'bg-komgaPrimary text-white shadow-sm' : 'hover:bg-gray-800'}`} onClick={() => setReadMode('webtoon')}>{t('reader.modeWebtoon')}</button>

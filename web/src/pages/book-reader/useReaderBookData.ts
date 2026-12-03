@@ -48,7 +48,7 @@ export function useReaderBookData({
   const pagesBelongToCurrentBook = Boolean(bookId && bookId === pagesBookId);
   const activePages = pagesBelongToCurrentBook ? pages : [];
   // 有 loadError 就必须退出加载态：失败路径上 pagesBookId 永远补不上，
-  // 少了这个前置条件 readerLoading 会恒为 true，而两套主题都先判 readerLoading 再判
+  // 少了这个前置条件 readerLoading 会恒为 true，而阅读器先判 readerLoading 再判
   // loadError——用户看到的就是永远转不完的圈（全屏深色底，即「黑屏」），
   // 错误界面与 reader.error.* 那几条词条一次也渲染不到。
   const readerLoading = !loadError && (loading || Boolean(bookId && !pagesBelongToCurrentBook));

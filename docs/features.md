@@ -31,7 +31,7 @@ The web reader supports:
 - Virtualized vertical Webtoon scrolling and paged reading, including double-page spreads. LTR/RTL affects paged mode; vertical mode remains vertical.
 - Original, fit-width, fit-height, and fit-screen sizing; configurable page preload, next-book prefetch, and release of images outside the working window.
 - Paged zoom/pan: pinch, double-tap 2.5×, Ctrl+wheel, dragging, up to 4×.
-- Base/Comimi reader themes, warm eye-comfort overlay, automatic border cropping, and resampling filters.
+- Warm eye-comfort overlay, automatic border cropping, and resampling filters.
 - Session image-format/quality overrides, including WebP/JPEG delivery. AVIF is for cover thumbnails, not direct reading output.
 - Whole-book offline download, cache management/deletion, and queued progress synchronization on reconnect. Cache Storage/Service Worker support and browser storage limits apply; logout/user changes preserve isolation by clearing the prior owner's local data. See [deployment requirements](getting-started.md#deployment-and-security).
 

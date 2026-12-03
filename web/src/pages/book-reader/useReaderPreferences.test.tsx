@@ -8,11 +8,11 @@ beforeEach(() => localStorage.clear());
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it('reads legacy reader preferences and writes changes only to the new key', () => {
-  localStorage.setItem('manga_reader_theme', JSON.stringify('comimi'));
   localStorage.setItem('manga_read_mode', JSON.stringify('paged'));
+  localStorage.setItem('manga_double_page', JSON.stringify(true));
   const { result } = renderHook(useReaderPreferences);
-  expect(result.current.readerTheme).toBe('comimi');
   expect(result.current.readMode).toBe('paged');
+  expect(result.current.doublePage).toBe(true);
   act(() => result.current.setReadMode('webtoon'));
   expect(localStorage.getItem(PREFERENCE_KEYS.readMode)).toBe(JSON.stringify('webtoon'));
   expect(localStorage.getItem('manga_read_mode')).toBe(JSON.stringify('paged'));
@@ -25,8 +25,8 @@ it('keeps the new preference authoritative over the old one', () => {
 });
 
 it('falls back safely for malformed JSON', () => {
-  localStorage.setItem(PREFERENCE_KEYS.readerTheme, '{');
-  expect(renderHook(useReaderPreferences).result.current.readerTheme).toBe('base');
+  localStorage.setItem(PREFERENCE_KEYS.readMode, '{');
+  expect(renderHook(useReaderPreferences).result.current.readMode).toBe('webtoon');
 });
 
 it('uses legacy preferences despite quota failures and retains them for retry', () => {

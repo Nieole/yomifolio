@@ -1,15 +1,19 @@
 /**
  * 本文件是前端阅读器总装页面，把书籍数据、图片缓存、阅读偏好、离线缓存和进度同步串成完整阅读体验。
- * 它是分页阅读、条漫阅读、下一卷跳转、书签、快捷键和主题外观的编排层，本身尽量不直接承载底层请求细节。
+ * 它是分页阅读、条漫阅读、下一卷跳转、书签、快捷键和设置面板的编排层，本身尽量不直接承载底层请求细节。
  * 维护时应关注当前书籍 ID、页面索引、本地缓存 URL 和后端进度写回之间的一致性，避免切书或切模式时串页。
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import type { WebtoonReaderHandle } from './book-reader/WebtoonReader';
-import { BaseTheme } from './book-reader/themes/BaseTheme';
-import { ComimiTheme } from './book-reader/themes/ComimiTheme';
-import type { ReaderThemeProps } from './book-reader/ReaderThemeProps';
+import { WebtoonReader, type WebtoonReaderHandle } from './book-reader/WebtoonReader';
+import { PagedReader } from './book-reader/PagedReader';
+import { ReaderHelpPanel } from './book-reader/ReaderHelpPanel';
+import { ReaderImmersiveShell } from './book-reader/ReaderImmersiveShell';
+import { ReaderProgressTray } from './book-reader/ReaderProgressTray';
+import { ReaderSettingsDrawer } from './book-reader/ReaderSettingsDrawer';
+import { ReaderErrorState, ReaderEyeProtectionOverlay, ReaderLoadingState } from './book-reader/ReaderStateViews';
+import { ReaderTopBar } from './book-reader/ReaderTopBar';
 import { usePageImageCache } from './book-reader/usePageImageCache';
 import { useReaderBookData } from './book-reader/useReaderBookData';
 import { useReaderBookmarks } from './book-reader/useReaderBookmarks';
@@ -38,36 +42,11 @@ export default function BookReader() {
 
     // 阅读器偏好是跨书籍保留的用户配置，后续 hook 都会把这些配置转换为图片 URL 参数、布局模式或交互行为。
     // 新增偏好时需要同时检查设置面板、缓存 key、离线缓存和进度恢复，避免同一页在不同参数下复用旧图。
+    const preferences = useReaderPreferences();
     const {
-        readerTheme,
-        setReaderTheme,
-        readMode,
-        setReadMode,
-        readDirection,
-        setReadDirection,
-        doublePage,
-        setDoublePage,
-        scaleMode,
-        setScaleMode,
-        imageFilter,
-        setImageFilter,
-        autoCrop,
-        setAutoCrop,
-        preloadCount,
-        setPreloadCount,
-        readerImageFormat,
-        setReaderImageFormat,
-        readerImageQuality,
-        setReaderImageQuality,
-        eyeProtection,
-        setEyeProtection,
-        w2xScale,
-        setW2xScale,
-        w2xNoise,
-        setW2xNoise,
-        w2xFormat,
-        setW2xFormat,
-    } = useReaderPreferences();
+        readMode, readDirection, doublePage, scaleMode, imageFilter, autoCrop, preloadCount,
+        readerImageFormat, readerImageQuality, eyeProtection, w2xScale, w2xNoise, w2xFormat,
+    } = preferences;
     const readModeRef = useRef(readMode);
     const tRef = useRef(t);
     const webtoonReaderRef = useRef<WebtoonReaderHandle>(null);
@@ -329,28 +308,137 @@ export default function BookReader() {
         onSaveBookmark: handleSaveBookmark,
     });
 
-    const themeProps: ReaderThemeProps = {
-        t, bookId, pages: activePages, currentPageIndex, cachedPageImageUrls, isPagedImageReady, getImageUrl, ensurePageImageLoaded,
-        readerTheme, setReaderTheme, readMode, setReadMode, readDirection, setReadDirection, doublePage, setDoublePage,
-        scaleMode, setScaleMode, imageFilter, setImageFilter, autoCrop, setAutoCrop,
-        preloadCount, setPreloadCount, readerImageFormat, setReaderImageFormat,
-        readerImageQuality, setReaderImageQuality, eyeProtection, setEyeProtection,
-        w2xScale, setW2xScale, w2xNoise, setW2xNoise, w2xFormat, setW2xFormat,
-        showSettings, setShowSettings, showHelp, setShowHelp, sliderValue, setSliderValue,
-        hoverPage, setHoverPage, hoverX, setHoverX, loading, loadError, readerLoading,
-        bookTitle, bookVolume, nextBookId, handleBackToSeries, handleOpenBook, toggleHelp,
-        setCurrentPageIndex, handleNext, handlePrev, jumpToPage, containerRef, isDragging,
-        handleMouseDown, handleMouseLeave, handleMouseUp, handleMouseMove, immersive, siblings,
-        webtoonReaderRef, handleWebtoonRenderRangeChange, handleWebtoonRenderedImageCountChange,
-        progressIndicator, bookmarks, bookmarkNote, setBookmarkNote, savingBookmark, currentBookmark,
-        currentPageNumber, handleSaveBookmark, handleDeleteBookmark, isOnline, offlineSupported,
-        offlineStatus, offlineCaching, offlineDeleting, offlineCachedPages, offlineQueuedPage,
-        offlineCacheError, handleCacheBookOffline, handleDeleteOfflineBook
-    };
+    return (
+        <div className="absolute inset-0 bg-komgaDark flex flex-col z-50 overflow-hidden">
+            <div className="flex-1 w-full relative overflow-hidden ReaderScrollContainer">
+                {eyeProtection && <ReaderEyeProtectionOverlay />}
+                {readerLoading ? (
+                    <ReaderLoadingState />
+                ) : loadError ? (
+                    <ReaderErrorState
+                        t={t}
+                        message={loadError}
+                        onRetry={() => window.location.reload()}
+                        onBackToSeries={handleBackToSeries}
+                    />
+                ) : readMode === 'webtoon' ? (
+                    <WebtoonReader
+                        ref={webtoonReaderRef}
+                        t={t}
+                        bookId={bookId}
+                        pages={activePages}
+                        currentPageIndex={currentPageIndex}
+                        cachedPageImageUrls={cachedPageImageUrls}
+                        imageFilter={imageFilter}
+                        scaleMode={scaleMode}
+                        doublePage={doublePage}
+                        nextBookId={nextBookId}
+                        nextBookLabel={siblings.next?.title ?? null}
+                        getImageUrl={getImageUrl}
+                        onVisiblePageChange={setCurrentPageIndex}
+                        onRenderRangeChange={handleWebtoonRenderRangeChange}
+                        onRenderedImageCountChange={handleWebtoonRenderedImageCountChange}
+                        onOpenNextBook={handleOpenBook}
+                        onCenterTap={immersive.toggle}
+                    />
+                ) : (
+                    <PagedReader
+                        pages={activePages}
+                        currentPageIndex={currentPageIndex}
+                        doublePage={doublePage}
+                        readDirection={readDirection}
+                        scaleMode={scaleMode}
+                        imageFilter={imageFilter}
+                        isDragging={isDragging}
+                        containerRef={containerRef}
+                        cachedPageImageUrls={cachedPageImageUrls}
+                        isPagedImageReady={isPagedImageReady}
+                        onPrev={handlePrev}
+                        onNext={handleNext}
+                        onCenterTap={immersive.toggle}
+                        onMouseDown={handleMouseDown}
+                        onMouseLeave={handleMouseLeave}
+                        onMouseUp={handleMouseUp}
+                        onMouseMove={handleMouseMove}
+                    />
+                )}
+                <ReaderImmersiveShell
+                    visible={immersive.visible}
+                    onEdgeReveal={immersive.show}
+                    topBar={
+                        <>
+                            <ReaderTopBar
+                                t={t}
+                                bookTitle={bookTitle}
+                                bookVolume={bookVolume}
+                                isBookmarked={Boolean(currentBookmark)}
+                                savingBookmark={savingBookmark}
+                                loading={loading}
+                                showHelp={showHelp}
+                                showSettings={showSettings}
+                                progressStatus={progressIndicator.status}
+                                allInVolume={siblings.allInVolume}
+                                currentBookId={bookId ? Number(bookId) : null}
+                                currentPageNumber={currentPageNumber}
+                                onOpenBook={handleOpenBook}
+                                onBack={handleBackToSeries}
+                                onSaveBookmark={handleSaveBookmark}
+                                onToggleHelp={toggleHelp}
+                                onToggleSettings={() => setShowSettings((value) => !value)}
+                            />
 
-    if (readerTheme === 'comimi') {
-        return <ComimiTheme {...themeProps} />;
-    }
+                            {showHelp && <ReaderHelpPanel t={t} />}
 
-    return <BaseTheme {...themeProps} />;
+                            {showSettings && (
+                                <ReaderSettingsDrawer
+                                    t={t}
+                                    preferences={preferences}
+                                    isOnline={isOnline}
+                                    offlineSupported={offlineSupported}
+                                    offlineStatus={offlineStatus}
+                                    offlineCaching={offlineCaching}
+                                    offlineDeleting={offlineDeleting}
+                                    offlineCachedPages={offlineCachedPages}
+                                    activePageCount={activePages.length}
+                                    offlineQueuedPage={offlineQueuedPage}
+                                    offlineCacheError={offlineCacheError}
+                                    readerLoading={readerLoading}
+                                    onCacheBook={handleCacheBookOffline}
+                                    onDeleteOfflineBook={handleDeleteOfflineBook}
+                                    bookmarks={bookmarks}
+                                    bookmarkNote={bookmarkNote}
+                                    savingBookmark={savingBookmark}
+                                    loading={loading}
+                                    currentBookmark={currentBookmark}
+                                    currentPageNumber={currentPageNumber}
+                                    onBookmarkNoteChange={setBookmarkNote}
+                                    onSaveBookmark={handleSaveBookmark}
+                                    onDeleteBookmark={handleDeleteBookmark}
+                                    onJumpToPage={jumpToPage}
+                                />
+                            )}
+                        </>
+                    }
+                    tray={
+                        <ReaderProgressTray
+                            t={t}
+                            readDirection={readDirection}
+                            currentPageIndex={currentPageIndex}
+                            pageCount={activePages.length}
+                            sliderValue={sliderValue}
+                            hoverPage={hoverPage}
+                            hoverX={hoverX}
+                            prev={siblings.prev}
+                            next={siblings.next}
+                            onSliderChange={setSliderValue}
+                            onHoverPageChange={setHoverPage}
+                            onHoverXChange={setHoverX}
+                            onCommitPage={jumpToPage}
+                            onOpenBook={handleOpenBook}
+                        />
+                    }
+                />
+            </div>
+        </div>
+    );
 }

@@ -3,10 +3,10 @@
  *
  * 守「打开一本书」：阅读器按书视图显示书名、回到上次读到的页；升级前下载到离线的书，Service Worker
  * 交回的是旧形状的 book-info（title、last_read_page 是 {String|Int64, Valid}），照样要能打开；
- * 一页都没有的书说「没有页」，不崩。
+ * 一页都没有的书说「没有页」，不崩。偏好里还存着 Comimi 主题的读者，打开的也是这一套阅读器。
  */
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -83,9 +83,8 @@ function stubReader(pages: unknown, bookInfo: unknown): FetchStub {
 
 beforeEach(() => {
   localStorage.clear();
-  // 翻页模式 + 基础主题：当前页是唯一一张带 alt 的图，判据落得到「打开在第几页」。
+  // 翻页模式：当前页是唯一一张带 alt 的图，判据落得到「打开在第几页」。
   localStorage.setItem('manga_read_mode', JSON.stringify('paged'));
-  localStorage.setItem('manga_reader_theme', JSON.stringify('base'));
   localStorage.setItem('manga_preload_count', JSON.stringify(0));
   let urlSeq = 0;
   vi.stubGlobal('URL', class extends URL {
@@ -138,6 +137,22 @@ describe('打开一本书', () => {
 
     expect(await screen.findByAltText('Page 2')).toBeTruthy();
     expect(screen.getByText('第三卷')).toBeTruthy();
+  });
+
+  it('之前选过 Comimi 主题的读者照常打开这一套阅读器，设置里没有主题切换', async () => {
+    localStorage.setItem('manga_reader_theme', JSON.stringify('comimi'));
+    localStorage.setItem('yomifolio_reader_theme', JSON.stringify('comimi'));
+    stubReader([{ number: 1 }, { number: 2 }, { number: 3 }], bookView(42, {
+      series_id: 7, name: 'vol03.cbz', title: '第三卷', volume: '第3卷', page_count: 3, last_read_page: 2,
+    }));
+
+    renderReader();
+
+    expect(await screen.findByAltText('Page 2')).toBeTruthy();
+    expect(screen.getByText('第三卷')).toBeTruthy();
+    fireEvent.click(screen.getByTitle(zhCN['reader.settings']));
+    expect(screen.getByText(zhCN['reader.layoutSection'])).toBeTruthy();
+    expect(screen.queryByText(/theme/i)).toBeNull();
   });
 
   it('一页都没有的书说没有页，不崩', async () => {

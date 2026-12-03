@@ -94,9 +94,8 @@ function currentPageSrc() {
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
-  // 翻页模式 + 基础主题：条漫走虚拟滚动，判据落不到「当前页」这一个元素上。
+  // 翻页模式：条漫走虚拟滚动，判据落不到「当前页」这一个元素上。
   localStorage.setItem('manga_read_mode', JSON.stringify('paged'));
-  localStorage.setItem('manga_reader_theme', JSON.stringify('base'));
   // 预加载关掉：坏掉的是当前页，后面几页只是同一个根因的旁证。
   localStorage.setItem('manga_preload_count', JSON.stringify(0));
   pending = [];
