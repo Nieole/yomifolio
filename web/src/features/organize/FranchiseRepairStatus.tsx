@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { FranchiseState } from '../../api/generated';
 
-export function FranchiseRepairStatus({ isAdmin, onRepaired }: { isAdmin: boolean; onRepaired?: () => void }) {
+export function FranchiseRepairStatus({ isAdmin }: { isAdmin: boolean }) {
   const { t } = useI18n();
   // 作品群投影以合集的形式出现，跟合集区域一起刷新。
   const request = useLatestRequest({ refresh: { area: 'collections' }, onRefresh: () => { void load(); } });
@@ -12,18 +12,16 @@ export function FranchiseRepairStatus({ isAdmin, onRepaired }: { isAdmin: boolea
   const [loadFailed, setLoadFailed] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const apply = useCallback((data: FranchiseState) => {
+    if (typeof data.available !== 'boolean') { setLoadFailed(true); return; }
+    setState(data);
+    setLoadFailed(false);
+  }, []);
   const load = useCallback(() => request.run(async (signal) => {
     const res = await fetch('/api/franchise-state', { headers: localeHeaders(), signal });
     await throwIfNotOk(res);
     return (await res.json()) as FranchiseState;
-  }, {
-    onSuccess: data => {
-      if (typeof data.available !== 'boolean') { setLoadFailed(true); return; }
-      setState(data);
-      setLoadFailed(false);
-    },
-    onError: () => setLoadFailed(true),
-  }), [request]);
+  }, { onSuccess: apply, onError: () => setLoadFailed(true) }), [request, apply]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -33,20 +31,19 @@ export function FranchiseRepairStatus({ isAdmin, onRepaired }: { isAdmin: boolea
     return () => window.clearInterval(timer);
   }, [load, state?.stale]);
 
-  const retry = async () => {
+  // 重建答复的就是重建之后的状态；作品群以合集的形式出现，重建提交之后合集区域重取。失败不广播，重读一次状态。
+  const retry = () => {
     setRetrying(true);
     setRetryFailed(false);
-    try {
-      const res = await fetch('/api/system/rebuild-franchises', {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      onRepaired?.();
-    }
-    catch { setRetryFailed(true); }
-    finally { await load(); setRetrying(false); }
+    void request.write((signal) => sendJSON<FranchiseState>('POST', '/api/system/rebuild-franchises', { signal }), {
+      invalidates: { areas: ['collections'] },
+      onSuccess: apply,
+      onError: () => {
+        setRetryFailed(true);
+        void load();
+      },
+      onSettled: () => setRetrying(false),
+    });
   };
   if (!loadFailed && (!state || !state.stale)) return null;
   const text = loadFailed ? t('franchise.stateFailed')

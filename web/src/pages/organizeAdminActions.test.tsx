@@ -7,13 +7,14 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
-import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
+import { ApplicationSessionProvider } from '../session/ApplicationSessionProvider';
+import { fetchStub, jsonResponse, responseHandled, type FetchStub } from '../test/fetchStub';
 import { scrapeResult } from '../test/fixtures';
 import Organize from './Organize';
 
@@ -34,17 +35,25 @@ const ISSUE = {
 
 let stub: FetchStub;
 
+class FakeEventSource {
+  onmessage: ((event: { data: string }) => void) | null = null;
+  close() {}
+}
+
 function renderOrganize(isAdmin: boolean) {
   mocks.isAdmin.value = isAdmin;
+  vi.stubGlobal('EventSource', FakeEventSource);
   stub = fetchStub()
-    .on('GET', '/api/libraries', [{ id: 1, name: '主库' }])
+    .on('GET', '/api/libraries', [{ id: 1, name: '主库' }, { id: 2, name: '副库' }])
     .on('GET', '/api/health/report', { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 })
     .on('GET', '/api/books/duplicates', { groups: [] });
   return render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
         <MemoryRouter>
-          <Organize />
+          <ApplicationSessionProvider identity={isAdmin ? '1:admin' : '1:regular'} isAdmin={isAdmin}>
+            <Organize />
+          </ApplicationSessionProvider>
         </MemoryRouter>
       </ToastProvider>
     </LocaleProvider>,
@@ -53,6 +62,7 @@ function renderOrganize(isAdmin: boolean) {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
@@ -98,5 +108,34 @@ describe('整理工作台的管理员动作', () => {
 
     expect(await screen.findByText(zhCN['organize.toast.actionFailed'] as string)).toBeTruthy();
     expect(screen.queryByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeNull();
+  });
+
+  it('修复的答复在切库之后才到：重取的是切过去的那个库的报告', async () => {
+    const { container } = renderOrganize(true);
+    const scrape = Promise.withResolvers<Response>();
+    stub
+      .on('POST', '/api/series/7/scrape', () => scrape.promise)
+      .on('GET', '/api/health/report', (req) => req.query.get('library_id') === '2'
+        ? { summary: [{ type: 'empty_pages', severity: 'error', count: 1 }], issues: [{ type: 'empty_pages', severity: 'error', series_id: 9, series_name: '副库的问题系列' }], limit: 80 }
+        : { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 });
+    fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
+    await waitFor(() => expect(stub.requests('POST', '/api/series/7/scrape')).toHaveLength(1));
+
+    fireEvent.change(container.querySelector('select') as HTMLSelectElement, { target: { value: '2' } });
+    expect((await screen.findAllByText('副库的问题系列')).length).toBeGreaterThan(0);
+    const reads = stub.requests('GET', '/api/health/report').length;
+
+    const [late] = stub.requests('POST', '/api/series/7/scrape');
+    await act(async () => {
+      scrape.resolve(jsonResponse(scrapeResult('queued')));
+      await responseHandled(late);
+    });
+    // 刮削已经提交，报告重取一次；取的是下拉框里现在的副库。
+    await waitFor(() => expect(stub.requests('GET', '/api/health/report')).toHaveLength(reads + 1));
+    const refetch = stub.requests('GET', '/api/health/report').at(-1)!;
+    expect(refetch.query.get('library_id')).toBe('2');
+    await act(async () => { await responseHandled(refetch); });
+    expect(screen.getAllByText('副库的问题系列').length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('缺元数据的系列')).toHaveLength(0);
   });
 });

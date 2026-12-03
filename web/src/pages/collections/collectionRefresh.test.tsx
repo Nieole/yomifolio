@@ -52,3 +52,24 @@ it('refreshes at most the page the server takes when more than that is loaded', 
   expect(stub.requests('GET', '/api/collection-views/smart/1/series').at(-1)?.query.get('limit')).toBe('100');
   expect(view.result.current.items).toHaveLength(100);
 });
+
+it('a refresh before the first page lands asks for the first page as opening does', async () => {
+  const stub = fetchStub().on('GET', '/api/collection-views/smart/1/series', req => {
+    const limit = Number(req.query.get('limit') ?? 2); const offset = Number(req.query.get('offset') ?? 0);
+    const items = Array.from({ length: 5 }, (_, index) => seriesListItem(index + 1, { book_count: 1 })).slice(offset, offset + limit);
+    return smartCollectionPage(SHELF, items, { total: 5, limit, offset });
+  });
+  const requests = () => stub.requests('GET', '/api/collection-views/smart/1/series').map(req => Object.fromEntries(req.query));
+  const collection = smartCollectionView(SHELF, { series_count: 5 });
+  const view = renderHook(() => useCollectionSeries(() => {}));
+  act(() => {
+    view.result.current.open(collection);
+    view.result.current.refresh(collection);
+  });
+  await waitFor(() => expect(view.result.current.items).toHaveLength(2));
+  // 第一页还没落地时没有「已加载的范围」：照打开时那样不带 limit，由后端按书架的每页条数给。
+  expect(requests()).toEqual([{}, {}]);
+  act(() => view.result.current.loadMore());
+  await waitFor(() => expect(view.result.current.items).toHaveLength(4));
+  expect(requests().at(-1)).toEqual({ limit: '2', offset: '2' });
+});
