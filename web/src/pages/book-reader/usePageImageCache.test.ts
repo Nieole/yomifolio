@@ -112,24 +112,25 @@ async function settleFirst() {
   });
 }
 
+// 页按下标寻址，地址里的页号是下标 + 1：下标 6 是第 7 页。
 describe('页图地址带不带目标尺寸', () => {
   it('重采样滤镜下发档位与 fit=inside，服务端才有得可做', () => {
     const { result } = setup('42', { imageFilter: 'lanczos3', targetWidth: 1280, targetHeight: 1024 });
-    expect(result.current.getImageUrlForBook('42', 7))
+    expect(result.current.getImageUrlForBook('42', 6))
       .toBe('/api/pages/42/7?filter=lanczos3&w=1280&h=1024&fit=inside&format=webp&q=80');
   });
 
   it('原始尺寸模式（档位为 0）不发尺寸，滤镜因此退回空操作', () => {
     const { result } = setup('42', { imageFilter: 'lanczos3' });
-    expect(result.current.getImageUrlForBook('42', 7)).toBe('/api/pages/42/7?filter=lanczos3&format=webp&q=80');
+    expect(result.current.getImageUrlForBook('42', 6)).toBe('/api/pages/42/7?filter=lanczos3&format=webp&q=80');
   });
 
   it('纯 CSS 的滤镜与 AI 放大那条支路都不受影响', () => {
     const css = setup('42', { imageFilter: 'bilinear', targetWidth: 1280 });
-    expect(css.result.current.getImageUrlForBook('42', 7)).toBe('/api/pages/42/7?format=webp&q=80');
+    expect(css.result.current.getImageUrlForBook('42', 6)).toBe('/api/pages/42/7?format=webp&q=80');
 
     const ai = setup('42', { imageFilter: 'waifu2x', targetWidth: 1280 });
-    expect(ai.result.current.getImageUrlForBook('42', 7))
+    expect(ai.result.current.getImageUrlForBook('42', 6))
       .toBe('/api/pages/42/7?filter=waifu2x&w2x_scale=2&w2x_noise=1&w2x_format=png&format=webp&q=80');
   });
 });

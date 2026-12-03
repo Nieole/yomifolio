@@ -25,6 +25,9 @@ import { useReadingSession } from './useReadingSession';
 
 const PAGE_IMAGE = /^\/api\/pages\/\d+\/\d+/;
 
+// imageRequests 按到达顺序记下页图请求的地址。
+let imageRequests: string[] = [];
+
 // stubBook 应答打开第 id 本书要发的读：页清单、书信息、下一本与前后书、系列上下文；页图请求不经 fetchStub，
 // 直接给一张假图。没给的前后书按「没有」回 404，系列上下文是一个空系列。
 function stubBook(id: number, replies: { pages: StubReply; info: StubReply; next?: StubReply; prev?: StubReply }): FetchStub {
@@ -37,6 +40,7 @@ function stubBook(id: number, replies: { pages: StubReply; info: StubReply; next
   const apiFetch = stub.fetch;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     if (!PAGE_IMAGE.test(String(input))) return apiFetch(input, init);
+    imageRequests.push(String(input));
     return Promise.resolve({ ok: true, status: 200, blob: async () => ({}) } as unknown as Response);
   });
   return stub;
@@ -81,6 +85,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  imageRequests = [];
   identity = '1:regular';
   readerOpen = true;
   vi.stubGlobal('EventSource', class { close() {} });
@@ -151,6 +156,19 @@ describe('取页图', () => {
     await waitFor(() => expect(result.current.pageImage(1)).toMatch(/^blob:/));
     expect(result.current.pageImage(2)).toBeUndefined();
     expect(result.current.pageImageUrl(2)).toBe('/api/pages/42/3?format=webp&q=82');
+  });
+
+  // 页号由页清单里的位置定（后端契约 TestPageListNumbersArePositionsInReadingOrder），阅读器只认下标：清单里的
+  // number 写成什么、按什么排，都不改变第几页去取哪张图。
+  it('页清单的 number 不参与取图：下标 i 的页图按页号 i + 1 取，页清单照服务端给的顺序', async () => {
+    stubBook(42, { pages: [{ number: 30 }, { number: 10 }, { number: 20 }], info: bookView(42, { last_read_page: 2 }) });
+    const { result } = renderSession();
+
+    await waitFor(() => expect(result.current.pageImage(1)).toMatch(/^blob:/));
+    expect(result.current.pageCount).toBe(3);
+    expect(imageRequests.map((url) => url.split('?')[0])).toEqual(['/api/pages/42/2']);
+    expect(result.current.pageImageUrl(2).split('?')[0]).toBe('/api/pages/42/3');
+    expect(result.current.pageImage(0)).toBeUndefined();
   });
 
   it('条漫只留渲染着的页与前后余量的页图', async () => {

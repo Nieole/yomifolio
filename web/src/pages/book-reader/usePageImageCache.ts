@@ -1,6 +1,6 @@
 /**
- * 阅读器页图缓存。一条缓存的身份就是它的请求地址，因此参数换没换以 pageImageQuery 的结果为准，
- * 而不是以「哪几个参数变了」为准——档位、画质这些只在某些滤镜下才进地址。
+ * 阅读器页图缓存。页按下标寻址，页号只在拼请求地址时经 pageIndexToNumber 换算。一条缓存的身份就是它的请求地址，
+ * 因此参数换没换以 pageImageQuery 的结果为准，而不是以「哪几个参数变了」为准——档位、画质这些只在某些滤镜下才进地址。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -13,7 +13,8 @@ import {
   releasePageImagesOutside,
   retainReaderBooks,
 } from './readerBookCaches';
-import type { ImageFilter, Page, ReaderImageFormat } from './types';
+import { pageIndexToNumber } from './readerPageNavigation';
+import type { ImageFilter, ReaderImageFormat } from './types';
 
 function isServerSideImageFilter(imageFilter: ImageFilter) {
   return !['none', 'nearest', 'average', 'bilinear'].includes(imageFilter);
@@ -97,6 +98,7 @@ export function usePageImageCache({
   targetWidth,
   targetHeight,
 }: UsePageImageCacheOptions) {
+  // cachedPageImageUrls 按页下标存本书已取回的页图（Object URL）。
   const [cachedPageImageUrls, setCachedPageImageUrls] = useState<Record<number, string>>({});
 
   const imageQuery = useMemo(() => pageImageQuery({
@@ -125,31 +127,34 @@ export function usePageImageCache({
     return cache;
   }, [bookId, imageQuery]);
 
-  const getImageUrlForBook = useCallback((targetBookId: string, pageNum: number) => {
-    return `/api/pages/${targetBookId}/${pageNum}${imageQuery ? `?${imageQuery}` : ''}`;
+  // getImageUrlForBook 是一本书下标 index 那一页按当前取图参数的请求地址：页号在这里、也只在这里换算。
+  const getImageUrlForBook = useCallback((targetBookId: string, index: number) => {
+    return `/api/pages/${targetBookId}/${pageIndexToNumber(index)}${imageQuery ? `?${imageQuery}` : ''}`;
   }, [imageQuery]);
 
-  const cachedImageUrlsForBook = useCallback((targetBookId: string, bookPages: Page[]) => {
+  // cachedImageUrlsForBook 按下标列出一本书 pageCount 页里已在缓存中的页图。
+  const cachedImageUrlsForBook = useCallback((targetBookId: string, pageCount: number) => {
     const cache = peekReaderBook(targetBookId);
     if (!cache) return {};
     const cachedUrls: Record<number, string> = {};
-    bookPages.forEach((page) => {
-      const objectUrl = cache.imageUrls.get(getImageUrlForBook(targetBookId, page.number));
+    for (let index = 0; index < pageCount; index += 1) {
+      const objectUrl = cache.imageUrls.get(getImageUrlForBook(targetBookId, index));
       if (objectUrl) {
-        cachedUrls[page.number] = objectUrl;
+        cachedUrls[index] = objectUrl;
       }
-    });
+    }
     return cachedUrls;
   }, [getImageUrlForBook]);
 
-  const releasePageImagesOutsideWindow = useCallback((targetBookId: string, keepPageNumbers: number[]) => {
+  // releasePageImagesOutsideWindow 只留下一本书 keepIndices 这几页的页图，其余在途的中止、已取回的撤销。
+  const releasePageImagesOutsideWindow = useCallback((targetBookId: string, keepIndices: number[]) => {
     const cache = peekReaderBook(targetBookId);
     if (!cache) return;
 
-    const keepPages = new Set(keepPageNumbers);
+    const keep = new Set(keepIndices);
     const keepUrls = new Set<string>();
-    keepPages.forEach((pageNumber) => {
-      keepUrls.add(getImageUrlForBook(targetBookId, pageNumber));
+    keep.forEach((index) => {
+      keepUrls.add(getImageUrlForBook(targetBookId, index));
     });
     releasePageImagesOutside(cache, keepUrls);
 
@@ -157,10 +162,10 @@ export function usePageImageCache({
       setCachedPageImageUrls((prev) => {
         let changed = false;
         const next: Record<number, string> = {};
-        Object.entries(prev).forEach(([pageNumber, objectUrl]) => {
-          const page = Number(pageNumber);
-          if (keepPages.has(page)) {
-            next[page] = objectUrl;
+        Object.entries(prev).forEach(([key, objectUrl]) => {
+          const index = Number(key);
+          if (keep.has(index)) {
+            next[index] = objectUrl;
           } else {
             changed = true;
           }
@@ -172,12 +177,12 @@ export function usePageImageCache({
 
   // 页图可能由上一个阅读器实例预取：在途请求在缓存里共享，落地后由这里把它画到本实例上。
   // 画之前再核一次缓存仍持有这个地址，迟到的落地不会把已撤销的 Object URL 放上 <img>。
-  const ensurePageImageLoaded = useCallback((targetBookId: string, pageNum: number) => {
+  const ensurePageImageLoaded = useCallback((targetBookId: string, index: number) => {
     const cache = getBookCache(targetBookId);
-    const requestUrl = getImageUrlForBook(targetBookId, pageNum);
+    const requestUrl = getImageUrlForBook(targetBookId, index);
     const show = (objectUrl: string) => {
       if (targetBookId === bookId && cache.imageUrls.get(requestUrl) === objectUrl) {
-        setCachedPageImageUrls((prev) => prev[pageNum] === objectUrl ? prev : { ...prev, [pageNum]: objectUrl });
+        setCachedPageImageUrls((prev) => prev[index] === objectUrl ? prev : { ...prev, [index]: objectUrl });
       }
       return objectUrl;
     };

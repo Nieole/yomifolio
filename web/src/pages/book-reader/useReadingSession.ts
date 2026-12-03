@@ -64,7 +64,7 @@ export interface ReadingSession {
 }
 
 interface OpenedBook {
-  pages: Page[];
+  pageCount: number;
   info: ReaderBook;
 }
 
@@ -76,13 +76,14 @@ const PRELOAD_DELAY_MS = 300;
 // 进度等读者在一页上停下来再报：连续翻页只报停下来的那一页。
 const REPORT_DELAY_MS = 1000;
 
-// 页清单与书信息都先查阅读器级缓存：上一本预取过就不再发请求。
-async function loadPages(bookId: string, signal?: AbortSignal): Promise<Page[]> {
+// 页数与书信息都先查阅读器级缓存：上一本预取过就不再发请求。页清单按服务端给的阅读顺序，页号就是位置 + 1，
+// 阅读器只按下标寻址，所以只记页数。
+async function loadPageCount(bookId: string, signal?: AbortSignal): Promise<number> {
   const cache = readerBook(bookId);
-  if (cache.pages) return cache.pages;
-  const pages = [...await sendJSON<Page[]>('GET', `/api/pages/${bookId}`, { signal })].sort((a, b) => a.number - b.number);
-  cache.pages = pages;
-  return pages;
+  if (cache.pageCount !== undefined) return cache.pageCount;
+  const pageCount = (await sendJSON<Page[]>('GET', `/api/pages/${bookId}`, { signal })).length;
+  cache.pageCount = pageCount;
+  return pageCount;
 }
 
 async function loadBookInfo(bookId: string, signal?: AbortSignal): Promise<ReaderBook> {
@@ -141,8 +142,7 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
     cachedPageImageUrls, setCachedPageImageUrls, cachedImageUrlsForBook, getBookCache, getImageUrlForBook,
     ensurePageImageLoaded, releasePageImagesOutsideWindow,
   } = images;
-  const pages = book?.pages;
-  const pageCount = pages?.length ?? 0;
+  const pageCount = book?.pageCount ?? 0;
   const spread = readMode === 'paged' && doublePage;
   const title = book ? book.info.title ?? book.info.name : '';
   const seriesId = book?.info.series_id || null;
@@ -150,14 +150,14 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
   const siblings = useReaderSiblings({ bookId, seriesId, loading: !book });
 
   useEffect(() => {
-    void request.run((signal) => Promise.all([loadPages(bookId, signal), loadBookInfo(bookId, signal)]), {
-      onSuccess: ([loadedPages, info]) => {
-        if (loadedPages.length === 0) {
+    void request.run((signal) => Promise.all([loadPageCount(bookId, signal), loadBookInfo(bookId, signal)]), {
+      onSuccess: ([loadedCount, info]) => {
+        if (loadedCount === 0) {
           setFailure({ kind: 'noPages' });
           return;
         }
-        setBook({ pages: loadedPages, info });
-        setPageIndex(pageNumberToIndex(info.last_read_page ?? 1, loadedPages.length));
+        setBook({ pageCount: loadedCount, info });
+        setPageIndex(pageNumberToIndex(info.last_read_page ?? 1, loadedCount));
         void request.follow((signal) => loadNextBookId(bookId, signal), {
           onSuccess: (nextId) => {
             setNextBookId(nextId);
@@ -174,67 +174,67 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
 
   // 先画上缓存里已有的页图：上一个阅读器实例预取过的下一本，打开时不再转圈。
   useEffect(() => {
-    if (pages) setCachedPageImageUrls(cachedImageUrlsForBook(bookId, pages));
-  }, [bookId, cachedImageUrlsForBook, pages, setCachedPageImageUrls]);
+    if (book) setCachedPageImageUrls(cachedImageUrlsForBook(bookId, book.pageCount));
+  }, [book, bookId, cachedImageUrlsForBook, setCachedPageImageUrls]);
 
   // 当前页（双页时连同右页）立刻取。
   useEffect(() => {
-    if (!pages?.[pageIndex]) return;
-    ensurePageImageLoaded(bookId, pages[pageIndex].number).catch(logImageFailure('Failed to warm current reader page image'));
-    if (spread && pages[pageIndex + 1]) {
-      ensurePageImageLoaded(bookId, pages[pageIndex + 1].number).catch(logImageFailure('Failed to warm secondary reader page image'));
+    if (pageIndex >= pageCount) return;
+    ensurePageImageLoaded(bookId, pageIndex).catch(logImageFailure('Failed to warm current reader page image'));
+    if (spread && pageIndex + 1 < pageCount) {
+      ensurePageImageLoaded(bookId, pageIndex + 1).catch(logImageFailure('Failed to warm secondary reader page image'));
     }
-  }, [bookId, ensurePageImageLoaded, pageIndex, pages, spread]);
+  }, [bookId, ensurePageImageLoaded, pageCount, pageIndex, spread]);
 
   // 当前页之后的 preloadCount 页在翻页停下后预取；同一地址只预取一次，失败了下次停下再试。
   useEffect(() => {
-    if (!pages || preloadCount <= 0) return undefined;
+    if (pageCount === 0 || preloadCount <= 0) return undefined;
     const timer = setTimeout(() => {
       const cache = getBookCache(bookId);
       const start = pageIndex + (spread ? 2 : 1);
-      const end = Math.min(start + preloadCount, pages.length);
+      const end = Math.min(start + preloadCount, pageCount);
       for (let index = start; index < end; index += 1) {
-        const imageUrl = getImageUrlForBook(bookId, pages[index].number);
+        const imageUrl = getImageUrlForBook(bookId, index);
         if (cache.preloadedImageUrls.has(imageUrl)) continue;
         cache.preloadedImageUrls.add(imageUrl);
-        ensurePageImageLoaded(bookId, pages[index].number).catch((err) => {
+        ensurePageImageLoaded(bookId, index).catch((err) => {
           logImageFailure('Failed to preload reader page image')(err);
           cache.preloadedImageUrls.delete(imageUrl);
         });
       }
     }, PRELOAD_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [bookId, ensurePageImageLoaded, getBookCache, getImageUrlForBook, pageIndex, pages, preloadCount, spread]);
+  }, [bookId, ensurePageImageLoaded, getBookCache, getImageUrlForBook, pageCount, pageIndex, preloadCount, spread]);
 
   // 读到离末尾不足 preloadCount 页时，差的那几页从下一本的开头预取：切到下一本时它们已在阅读器级缓存里。
   useEffect(() => {
-    if (!pages || !nextBookId || preloadCount <= 0) return undefined;
-    const remaining = Math.max(0, pages.length - (pageIndex + (spread ? 2 : 1)));
+    if (pageCount === 0 || !nextBookId || preloadCount <= 0) return undefined;
+    const remaining = Math.max(0, pageCount - (pageIndex + (spread ? 2 : 1)));
     const count = preloadCount - remaining;
     if (count <= 0) return undefined;
 
     const nextId = String(nextBookId);
     let cancelled = false;
-    Promise.all([loadPages(nextId), loadBookInfo(nextId)]).then(([nextPages]) => {
+    Promise.all([loadPageCount(nextId), loadBookInfo(nextId)]).then(([nextPageCount]) => {
       if (cancelled) return;
       retainReaderBooks([bookId, nextId]);
       const nextCache = getBookCache(nextId);
-      nextPages.slice(0, count).forEach((page) => {
-        const imageUrl = getImageUrlForBook(nextId, page.number);
-        if (nextCache.preloadedImageUrls.has(imageUrl)) return;
+      for (let index = 0; index < Math.min(count, nextPageCount); index += 1) {
+        const imageUrl = getImageUrlForBook(nextId, index);
+        if (nextCache.preloadedImageUrls.has(imageUrl)) continue;
         nextCache.preloadedImageUrls.add(imageUrl);
-        ensurePageImageLoaded(nextId, page.number).catch((err) => {
+        ensurePageImageLoaded(nextId, index).catch((err) => {
           logImageFailure('Failed to preload next book reader page image')(err);
           nextCache.preloadedImageUrls.delete(imageUrl);
         });
-      });
+      }
     }).catch((err) => {
       if (!cancelled) console.error('Failed to warm next reader book', err);
     });
     return () => {
       cancelled = true;
     };
-  }, [bookId, ensurePageImageLoaded, getBookCache, getImageUrlForBook, nextBookId, pageIndex, pages, preloadCount, spread]);
+  }, [bookId, ensurePageImageLoaded, getBookCache, getImageUrlForBook, nextBookId, pageCount, pageIndex, preloadCount, spread]);
 
   // 双页翻页上报跨页里靠后那页，末页才能达到 page_count，书才算读完。
   useEffect(() => {
@@ -266,20 +266,16 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
   const reportVisiblePage = useCallback((index: number) => setPageIndex(index), []);
 
   const reportRenderedRange = useCallback((startIndex: number, endIndex: number) => {
-    if (!pages || readMode !== 'webtoon') return;
+    if (pageCount === 0 || readMode !== 'webtoon') return;
     const margin = Math.max(2, preloadCount);
-    const keep = pages.slice(Math.max(0, startIndex - margin), Math.min(pages.length - 1, endIndex + margin) + 1);
-    releasePageImagesOutsideWindow(bookId, keep.map((page) => page.number));
-  }, [bookId, pages, preloadCount, readMode, releasePageImagesOutsideWindow]);
+    const keep: number[] = [];
+    for (let index = Math.max(0, startIndex - margin); index <= Math.min(pageCount - 1, endIndex + margin); index += 1) keep.push(index);
+    releasePageImagesOutsideWindow(bookId, keep);
+  }, [bookId, pageCount, preloadCount, readMode, releasePageImagesOutsideWindow]);
 
-  const pageImage = useCallback((index: number) => {
-    const page = pages?.[index];
-    return page ? cachedPageImageUrls[page.number] : undefined;
-  }, [cachedPageImageUrls, pages]);
-  const pageImageUrl = useCallback((index: number) => {
-    const page = pages?.[index];
-    return page ? getImageUrlForBook(bookId, page.number) : '';
-  }, [bookId, getImageUrlForBook, pages]);
+  const hasPage = useCallback((index: number) => Number.isInteger(index) && index >= 0 && index < pageCount, [pageCount]);
+  const pageImage = useCallback((index: number) => (hasPage(index) ? cachedPageImageUrls[index] : undefined), [cachedPageImageUrls, hasPage]);
+  const pageImageUrl = useCallback((index: number) => (hasPage(index) ? getImageUrlForBook(bookId, index) : ''), [bookId, getImageUrlForBook, hasPage]);
 
   // 存储失败（盘掉了 / 文件没了 / 归档打不开）有分类，能说出该去做什么；其余错误才退回后端的 error 字段与通用文案。
   const error = useMemo(() => {
