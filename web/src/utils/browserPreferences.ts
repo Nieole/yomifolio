@@ -9,7 +9,6 @@ export const PREFERENCE_KEYS = {
   recentLibraryPaths: 'yomifolio_recent_library_paths',
   recentExternalPaths: 'yomifolio_recent_external_paths',
   externalIgnoreExtension: 'yomifolio_external_ignore_extension',
-  readerTheme: 'yomifolio_reader_theme',
   readMode: 'yomifolio_read_mode',
   readDirection: 'yomifolio_read_direction',
   doublePage: 'yomifolio_double_page',

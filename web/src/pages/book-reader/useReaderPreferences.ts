@@ -1,9 +1,11 @@
 import { useStickyState } from './useStickyState';
 import { PREFERENCE_KEYS } from '../../utils/browserPreferences';
-import type { ImageFilter, ReaderImageFormat, ReadDirection, ReadMode, ScaleMode, ReaderTheme } from './types';
+import type { ImageFilter, ReaderImageFormat, ReadDirection, ReadMode, ScaleMode } from './types';
+
+/** ReaderPreferences 是阅读器的设备偏好：每项的当前值与它的 setter，设置抽屉与阅读器整份传递。 */
+export type ReaderPreferences = ReturnType<typeof useReaderPreferences>;
 
 export function useReaderPreferences() {
-  const [readerTheme, setReaderTheme] = useStickyState<ReaderTheme>('base', PREFERENCE_KEYS.readerTheme);
   const [readMode, setReadMode] = useStickyState<ReadMode>('webtoon', PREFERENCE_KEYS.readMode);
   const [readDirection, setReadDirection] = useStickyState<ReadDirection>('ltr', PREFERENCE_KEYS.readDirection);
   const [doublePage, setDoublePage] = useStickyState<boolean>(false, PREFERENCE_KEYS.doublePage);
@@ -19,8 +21,6 @@ export function useReaderPreferences() {
   const [w2xFormat, setW2xFormat] = useStickyState<string>('webp', PREFERENCE_KEYS.w2xFormat);
 
   return {
-    readerTheme,
-    setReaderTheme,
     readMode,
     setReadMode,
     readDirection,

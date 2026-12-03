@@ -28,7 +28,6 @@ export default defineConfig({
             { name: 'react-core', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
             // 只被特定懒加载路由用到的重型库各自成组，随路由按需加载。
             { name: 'reactflow', test: /[\\/]node_modules[\\/]@xyflow[\\/]/, priority: 20 }, // 系列关系图谱页
-            { name: 'comimi', test: /[\\/]node_modules[\\/]@yui540[\\/]/, priority: 20 }, // 阅读器的 Comimi 主题
             { name: 'virtuoso', test: /[\\/]node_modules[\\/]react-virtuoso[\\/]/, priority: 20 }, // 阅读器的 Webtoon 虚拟滚动
             { name: 'vendor', test: /[\\/]node_modules[\\/]/, priority: 10 },
           ],

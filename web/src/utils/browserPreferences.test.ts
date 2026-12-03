@@ -18,9 +18,9 @@ describe('ordinary browser preference compatibility', () => {
   });
 
   it('prefers an existing new value, even an empty string', () => {
-    localStorage.setItem('manga_reader_theme', 'old');
-    localStorage.setItem(PREFERENCE_KEYS.readerTheme, '');
-    expect(readPreference(PREFERENCE_KEYS.readerTheme)).toBe('');
+    localStorage.setItem('manga_read_mode', 'old');
+    localStorage.setItem(PREFERENCE_KEYS.readMode, '');
+    expect(readPreference(PREFERENCE_KEYS.readMode)).toBe('');
   });
 
   it('returns the legacy value on copy failure and retries on the next read', () => {

@@ -1,8 +1,8 @@
 # Collected dependency manifest
 
-Generated 2026-11-16; inventory revised 2026-12-02 with upstream texts retrieved 2026-11-23, 2026-11-26 and 2026-12-02. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
+Generated 2026-11-16; inventory revised 2026-12-03 with upstream texts retrieved 2026-11-23, 2026-11-26 and 2026-12-02. Labels come from lock metadata, not legal conclusions. Missing entries are explicit; a link is not a replacement for required license text.
 
-Current inventory: 353 package entries (54 Go modules, 298 NPM dependency locations, one Go 1.27.4 runtime); 371 legal files including root LICENSE/NOTICE and four upstream codec texts. Superseded Go 1.26.10 runtime texts are not included. NPM `installed` records directory presence, not a complete installation; absent optional/platform locations carry no local verification.
+Current inventory: 351 package entries (54 Go modules, 296 NPM dependency locations, one Go 1.27.4 runtime); 369 legal files including root LICENSE/NOTICE and four upstream codec texts. Superseded Go 1.26.10 runtime texts are not included. NPM `installed` records directory presence, not a complete installation; absent optional/platform locations carry no local verification.
 
 | Ecosystem | Package/version | Scope | Source | Texts |
 |---|---|---|---|---|
@@ -175,8 +175,6 @@ Current inventory: 353 package entries (54 Go modules, 298 NPM dependency locati
 | NPM | @vitest/spy 5.1.2 | dev/build-only possible | https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz | [LICENSE](LICENSES/npm/node_modules/@vitest/spy/5.1.2/LICENSE) |
 | NPM | @xyflow/react 13.0.3 | production or optional transitive | https://registry.npmjs.org/@xyflow/react/-/react-13.0.3.tgz | [LICENSE](LICENSES/npm/node_modules/@xyflow/react/13.0.3/LICENSE) |
 | NPM | @xyflow/system 1.0.1 | production or optional transitive | https://registry.npmjs.org/@xyflow/system/-/system-1.0.1.tgz | [LICENSE](LICENSES/npm/node_modules/@xyflow/system/1.0.1/LICENSE) |
-| NPM | @yui540/comimi 0.26.0 | production or optional transitive | https://registry.npmjs.org/@yui540/comimi/-/comimi-0.26.0.tgz | [LICENSE](LICENSES/npm/node_modules/@yui540/comimi/0.26.0/LICENSE) |
-| NPM | @yui540/comimi-react 0.3.0 | production or optional transitive | https://registry.npmjs.org/@yui540/comimi-react/-/comimi-react-0.3.0.tgz | [LICENSE](LICENSES/npm/node_modules/@yui540/comimi-react/0.3.0/LICENSE) |
 | NPM | acorn 8.19.0 | dev/build-only possible | https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz | [LICENSE](LICENSES/npm/node_modules/acorn/8.19.0/LICENSE) |
 | NPM | acorn-jsx 5.3.2 | dev/build-only possible | https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz | [LICENSE](LICENSES/npm/node_modules/acorn-jsx/5.3.2/LICENSE) |
 | NPM | ajv 6.15.0 | dev/build-only possible | https://registry.npmjs.org/ajv/-/ajv-6.15.0.tgz | [LICENSE](LICENSES/npm/node_modules/ajv/6.15.0/LICENSE) |

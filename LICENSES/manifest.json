@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-02",
+  "date": "2026-12-03",
   "scope": "conservative legal-file inventory, not SBOM or full legal audit",
   "packages": [
     {
@@ -2042,34 +2042,6 @@
       "integrity": "sha512-0vMyv9EbnV9lNe15USaIbBxJVuLF2awbzZNT+foIOd59Mpc2rw04oaozoms1TaSetTa376aHl7mJ/YNKqIoqJA==",
       "files": [
         "LICENSES/npm/node_modules/@xyflow/system/1.0.1/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "@yui540/comimi",
-      "version": "0.26.0",
-      "location": "node_modules/@yui540/comimi",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/@yui540/comimi/-/comimi-0.26.0.tgz",
-      "integrity": "sha512-+eo2iojw4Qdz8ZDjNUPAMZDmZgu3Orun8MFyI8oGntRj/SLLuA+NFfSsoatnN6T2gYvdfaupAnTcn+OdgUeAwA==",
-      "files": [
-        "LICENSES/npm/node_modules/@yui540/comimi/0.26.0/LICENSE"
-      ]
-    },
-    {
-      "ecosystem": "NPM",
-      "name": "@yui540/comimi-react",
-      "version": "0.3.0",
-      "location": "node_modules/@yui540/comimi-react",
-      "license": "MIT",
-      "scope": "production or optional transitive",
-      "installed": true,
-      "source": "https://registry.npmjs.org/@yui540/comimi-react/-/comimi-react-0.3.0.tgz",
-      "integrity": "sha512-m67d0sic83YJcO8bvEmksaQQeZcgcuWvgtVhOu3OFQb+2FZCAcduHSoYSyHOfsSN5Fe5J1oNQYNjQfmMCACMDQ==",
-      "files": [
-        "LICENSES/npm/node_modules/@yui540/comimi-react/0.3.0/LICENSE"
       ]
     },
     {
@@ -5841,20 +5813,6 @@
       "collected": "2026-11-26"
     },
     {
-      "file": "LICENSES/npm/node_modules/@yui540/comimi/0.26.0/LICENSE",
-      "bytes": 1063,
-      "sha256": "3beb4c5c637f356030e71548d85b64f581c501777e0a571efecc64e1fc69679f",
-      "source": "https://registry.npmjs.org/@yui540/comimi/-/comimi-0.26.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
-      "file": "LICENSES/npm/node_modules/@yui540/comimi-react/0.3.0/LICENSE",
-      "bytes": 1063,
-      "sha256": "3beb4c5c637f356030e71548d85b64f581c501777e0a571efecc64e1fc69679f",
-      "source": "https://registry.npmjs.org/@yui540/comimi-react/-/comimi-react-0.3.0.tgz!//LICENSE",
-      "collected": "2026-11-16"
-    },
-    {
       "file": "LICENSES/npm/node_modules/acorn/8.19.0/LICENSE",
       "bytes": 1099,
       "sha256": "76a876cf886ff9be2a8b5e2e86514fed06223c8c9f0c1e9ee9606e93841e00b7",
@@ -7303,8 +7261,8 @@
   ],
   "inputs": {
     "go.mod": "cf63e942ee21a0ec1022f0fb68b82cfabc311544efa836ac936c7e4dbd821a3e",
-    "web/package-lock.json": "0fd7b8f51734623c04af6cd478901357f276e825c838f9a26bceac121783a287",
+    "web/package-lock.json": "68c4978d60670758aa1b3ab787ce1dcebafdc4f1da2010a5f241f9cadf09af1c",
     "go.sum": "03c3f5c594a9e3115c654a0937d27b0bbd38882b8ef6eec1c75187b474238dfa",
-    "web/package.json": "61550bed1fe713eaaee9af54be7f340cb3f4e2f17447472425fa8f2e033ba067"
+    "web/package.json": "29321ecfd1e0bc7b363ff8426c77d0790ba102e5abdfb6ec142313c8bef5e961"
   }
 }

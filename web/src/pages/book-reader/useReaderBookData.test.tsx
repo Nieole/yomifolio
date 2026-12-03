@@ -3,7 +3,7 @@
  *
  * 本文件守「取页失败时阅读器必须说话」：失败要终结加载态，提示要指名是哪个资料库读不到。
  * readerLoading 除 loading 外还叠了「页清单是否属于当前这本书」，失败路径上后者永远补不上，
- * 于是加载态恒真、两套主题都先判它再判 loadError，错误界面一次也渲染不到——用户看到的就是黑屏。
+ * 于是加载态恒真、阅读器先判它再判 loadError，错误界面一次也渲染不到——用户看到的就是黑屏。
  * 现场是一块外置盘被拔掉，落在那个资料库上的书取页全部 500。另守快速切书：上一本在途的请求被中止，迟到的结果不落地。
  */
 
@@ -89,7 +89,7 @@ describe('useReaderBookData 的失败路径', () => {
     const { result } = renderReaderData();
 
     await waitFor(() => expect(result.current.loadError).not.toBeNull());
-    // 这一条才是黑屏本身：loading 结束了不算数，readerLoading 还挂着主题就只画转圈。
+    // 这一条才是黑屏本身：loading 结束了不算数，readerLoading 还挂着阅读器就只画转圈。
     expect(result.current.readerLoading).toBe(false);
     expect(result.current.loading).toBe(false);
   });

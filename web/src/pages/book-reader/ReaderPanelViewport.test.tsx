@@ -7,21 +7,15 @@ import { ReaderImmersiveShell } from './ReaderImmersiveShell';
 import { ReaderProgressTray } from './ReaderProgressTray';
 import { ReaderSettingsDrawer } from './ReaderSettingsDrawer';
 import { ReaderTopBar } from './ReaderTopBar';
+import { useReaderPreferences } from './useReaderPreferences';
 
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
 vi.mock('../../components/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
 const t = (key: string) => key;
-function settingsProps(): ComponentProps<typeof ReaderSettingsDrawer> {
+function settingsProps(): Omit<ComponentProps<typeof ReaderSettingsDrawer>, 'preferences'> {
   return {
-    t, readerTheme: 'base', setReaderTheme: vi.fn(),
-    readMode: 'paged', setReadMode: vi.fn(), readDirection: 'ltr', setReadDirection: vi.fn(),
-    doublePage: false, setDoublePage: vi.fn(), scaleMode: 'fit-screen', setScaleMode: vi.fn(),
-    imageFilter: 'none', setImageFilter: vi.fn(), autoCrop: false, setAutoCrop: vi.fn(),
-    preloadCount: 3, setPreloadCount: vi.fn(), readerImageFormat: 'original', setReaderImageFormat: vi.fn(),
-    readerImageQuality: 80, setReaderImageQuality: vi.fn(), eyeProtection: false, setEyeProtection: vi.fn(),
-    w2xScale: 2, setW2xScale: vi.fn(), w2xNoise: 0, setW2xNoise: vi.fn(), w2xFormat: 'webp', setW2xFormat: vi.fn(),
-    isOnline: true, offlineSupported: false, offlineStatus: null, offlineCaching: false, offlineDeleting: false,
+    t, isOnline: true, offlineSupported: false, offlineStatus: null, offlineCaching: false, offlineDeleting: false,
     offlineCachedPages: 0, activePageCount: 10, offlineQueuedPage: null, offlineCacheError: null,
     readerLoading: false, onCacheBook: vi.fn(), onDeleteOfflineBook: vi.fn(),
     bookmarks: [], bookmarkNote: '', savingBookmark: false, loading: false, currentBookmark: null,
@@ -36,6 +30,7 @@ function setup(initialPanel: 'settings' | 'help' = 'settings', visible = true) {
   const onCommitPage = vi.fn();
   const onSliderChange = vi.fn();
   function Harness() {
+    const preferences = useReaderPreferences();
     const [panel, setPanel] = useState<'settings' | 'help' | null>(initialPanel);
     const [sliderValue, setSliderValue] = useState(1);
     return (
@@ -50,7 +45,7 @@ function setup(initialPanel: 'settings' | 'help' = 'settings', visible = true) {
               onToggleSettings={() => setPanel(panel === 'settings' ? null : 'settings')}
               onToggleHelp={() => setPanel(panel === 'help' ? null : 'help')}
             />
-            {panel === 'settings' && <ReaderSettingsDrawer {...settings} />}
+            {panel === 'settings' && <ReaderSettingsDrawer {...settings} preferences={preferences} />}
             {panel === 'help' && <ReaderHelpPanel t={t} />}
           </>}
           tray={<ReaderProgressTray
@@ -66,7 +61,7 @@ function setup(initialPanel: 'settings' | 'help' = 'settings', visible = true) {
   const view = render(<Harness />);
   const top = view.container.querySelector('div.absolute.top-0.px-6') as HTMLElement;
   const tray = view.container.querySelector('div.absolute.bottom-0.z-20') as HTMLElement;
-  return { ...view, settings, top, tray, onEdgeReveal, onCommitPage, onSliderChange };
+  return { ...view, top, tray, onEdgeReveal, onCommitPage, onSliderChange };
 }
 
 beforeEach(() => localStorage.clear());
@@ -76,7 +71,7 @@ afterEach(cleanup);
 // Chromium must separately verify viewport bounds and elementFromPoint hits.
 describe('reader panel viewport and occlusion constraints', () => {
   it('limits the whole settings panel and scrolls its body with fixed headers', () => {
-    const { top, settings } = setup();
+    const { top } = setup();
     const header = screen.getByRole('button', { name: 'reader.settingsMode.global' }).parentElement!;
     const drawer = header.parentElement!;
     const tabs = header.nextElementSibling!;
@@ -92,11 +87,12 @@ describe('reader panel viewport and occlusion constraints', () => {
     expect(body.classList.contains('min-h-0')).toBe(true);
     expect(body.classList.contains('flex-1')).toBe(true);
     expect(body.classList.contains('overflow-y-auto')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /reader.eyeProtectionWarm/ }));
-    expect(settings.setEyeProtection).toHaveBeenCalledWith(true);
+    const eyeProtection = screen.getByRole('button', { name: /reader.eyeProtectionWarm/ });
+    fireEvent.click(eyeProtection);
+    expect(eyeProtection.textContent).toContain('reader.on');
     fireEvent.click(screen.getByRole('button', { name: 'reader.settingsTab.image' }));
     fireEvent.click(screen.getByRole('button', { name: 'reader.autoCropOff' }));
-    expect(settings.setAutoCrop).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('button', { name: 'reader.autoCropOn' })).toBeTruthy();
   });
 
   it('stacks settings above the tray without transparent shells intercepting hits', () => {
