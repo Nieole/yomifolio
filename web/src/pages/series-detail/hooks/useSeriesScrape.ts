@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import type { ScrapeRequest, ScrapeResult, SeriesIdentification, SeriesMetadata, SeriesView } from '../../../api/generated';
 import { identifyAsOwner, loadIdentification, ownerPickMessage } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
@@ -31,6 +32,8 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
   const [searchIdentification, setSearchIdentification] = useState<SeriesIdentification | null>(null);
   // 每记下一次人工识别就加一，识别区据此重读服务端的识别。
   const [identificationRevision, setIdentificationRevision] = useState(0);
+  // 弹窗里的重搜与翻页只采用最后一次：先发后到的候选不盖掉新结果，也不弹旧提示。
+  const reSearchRequest = useLatestRequest();
 
   const closeSearchModal = useCallback(() => {
     setShowSearchModal(false);
@@ -142,28 +145,30 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
       if (!seriesId || !modalSearchQuery.trim()) return;
       setIsScraping(true);
       setCurrentOffset(offset);
-      try {
-        const data = await searchScrapeCandidates(seriesId, { provider: searchProvider, q: modalSearchQuery, offset });
-        if (data.results.length > 0) {
-          setSearchResults(data.results);
-          setSelectedSearchResult(data.results[0]);
-          setSearchTotal(data.total);
-          setNextOffset(data.next_offset);
-          showToast(t('series.toast.searchFound', { count: data.results.length }), 'success');
-        } else {
-          setSearchResults([]);
-          setSelectedSearchResult(null);
-          setSearchTotal(0);
-          setNextOffset(null);
-          showToast(t('series.toast.searchNoResult'), 'error');
-        }
-      } catch (err) {
-        showToast(getApiErrorMessage(err, t('series.toast.searchFailed')), 'error');
-      } finally {
-        setIsScraping(false);
-      }
+      await reSearchRequest.run(
+        (signal) => searchScrapeCandidates(seriesId, { provider: searchProvider, q: modalSearchQuery, offset }, signal),
+        {
+          onSuccess: (data) => {
+            if (data.results.length > 0) {
+              setSearchResults(data.results);
+              setSelectedSearchResult(data.results[0]);
+              setSearchTotal(data.total);
+              setNextOffset(data.next_offset);
+              showToast(t('series.toast.searchFound', { count: data.results.length }), 'success');
+            } else {
+              setSearchResults([]);
+              setSelectedSearchResult(null);
+              setSearchTotal(0);
+              setNextOffset(null);
+              showToast(t('series.toast.searchNoResult'), 'error');
+            }
+          },
+          onError: (err) => showToast(getApiErrorMessage(err, t('series.toast.searchFailed')), 'error'),
+          onSettled: () => setIsScraping(false),
+        },
+      );
     },
-    [seriesId, searchProvider, modalSearchQuery, showToast, t],
+    [seriesId, searchProvider, modalSearchQuery, reSearchRequest, showToast, t],
   );
 
   return {

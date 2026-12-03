@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
-import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub } from '../../../test/fetchStub';
 import type { OwnerIdentification, SeriesIdentification } from '../../../api/generated';
 import { scrapeCandidates, scrapeResult, seriesMetadata, seriesView } from '../../../test/fixtures';
 import { refusal } from '../../../test/libraryFixtures';
@@ -119,6 +119,40 @@ describe('useSeriesScrape 搜索与刮削', () => {
     expect(Object.fromEntries(again.query)).toEqual({ provider: PLAIN_PROVIDER, q: '怪物 & 续', offset: '20' });
     expect(result.current.searchTotal).toBe(1);
     expect(showToast).toHaveBeenLastCalledWith('series.toast.searchFound {"count":1}', 'success');
+  });
+
+  it('keeps the latest re-search when an earlier one answers after it', async () => {
+    const { result, showToast } = setup();
+    await act(async () => {
+      await result.current.handleScrape(PLAIN_PROVIDER);
+    });
+    const late = Promise.withResolvers<Response>();
+    const LATEST = seriesMetadata('怪物 续篇', 8);
+    stub.on('GET', '/api/series/5/scrape-search', (req) => (req.query.get('q') === '旧的关键词' ? late.promise : scrapeCandidates([LATEST])));
+
+    act(() => result.current.setModalSearchQuery('旧的关键词'));
+    let earlier!: Promise<void>;
+    act(() => {
+      earlier = result.current.handleModalReSearch(0);
+    });
+    act(() => result.current.setModalSearchQuery('新的关键词'));
+    await act(async () => {
+      await result.current.handleModalReSearch(0);
+    });
+    expect(result.current.selectedSearchResult).toEqual(LATEST);
+    showToast.mockClear();
+
+    const [stale] = stub.requests('GET', '/api/series/5/scrape-search').filter((req) => req.query.get('q') === '旧的关键词');
+    await act(async () => {
+      late.resolve(jsonResponse(scrapeCandidates([RESULT, RESULT])));
+      await responseHandled(stale);
+      await earlier;
+    });
+
+    expect(result.current.searchResults).toEqual([LATEST]);
+    expect(result.current.selectedSearchResult).toEqual(LATEST);
+    expect(result.current.isScraping).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('reports the server reason when the search is refused', async () => {
