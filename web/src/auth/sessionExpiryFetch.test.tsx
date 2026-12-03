@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守 fetch 请求的会话过期兜底：任意请求答 401 就回到未登录、清掉 CSRF 令牌；漏了它，会话过期后
+ * 守请求的会话过期兜底：任意请求答 401 就回到未登录、清掉 CSRF 令牌；漏了它，会话过期后
  * 各页只会弹「加载失败」，直到下一次状态探测。登录（密码错）与状态探测自己的 401 不能触发它。
  */
 
@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
 
-import { csrfHeaders, localeHeaders, throwIfNotOk } from '../api/http';
+import { sendJSON, type HttpMethod } from '../api/http';
 import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import { getCsrfToken } from '../utils/apiAuth';
 import { AuthProvider, useAuth } from './AuthProvider';
@@ -33,13 +33,11 @@ function answerStatusOnce(stub: FetchStub) {
   });
 }
 
-function Probe({ method, path }: { method: string; path: string }) {
+function Probe({ method, path }: { method: HttpMethod; path: string }) {
   const { user, loading } = useAuth();
   const [request, setRequest] = useState('idle');
   const send = () => {
-    void fetch(path, { method, headers: { ...localeHeaders(), ...csrfHeaders() } })
-      .then(throwIfNotOk)
-      .catch(() => setRequest('failed'));
+    sendJSON(method, path).catch(() => setRequest('failed'));
   };
   return (
     <div>
@@ -54,7 +52,7 @@ afterEach(() => {
   cleanup();
 });
 
-it.each([
+it.each<{ name: string; method: HttpMethod; path: string; user: string; token: string }>([
   { name: 'any request', method: 'GET', path: '/api/books/1/progress', user: 'anonymous', token: '' },
   { name: 'logout', method: 'POST', path: '/api/auth/logout', user: 'anonymous', token: '' },
   { name: 'the status probe itself', method: 'GET', path: '/api/auth/status', user: 'a', token: 'csrf-a' },
@@ -110,8 +108,7 @@ it('stops listening once the provider unmounts', async () => {
   await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('a'));
   unmount();
 
-  const res = await fetch('/api/x', { headers: localeHeaders() });
-  await throwIfNotOk(res).catch(() => undefined);
+  await sendJSON('GET', '/api/x').catch(() => undefined);
 
   expect(getCsrfToken()).toBe('csrf-a');
 });

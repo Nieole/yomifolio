@@ -56,7 +56,7 @@ const LEGACY_BOOK_INFO = {
 // LEGACY_PAGES 是同一次离线下载存下的页清单：每页还带着当年那条指向不存在路由的 url。
 const LEGACY_PAGES = [1, 2, 3].map((number) => ({ number, url: `/api/books/page/42/${number}` }));
 
-// stubReader 应答阅读器打开第 42 本时发的请求；页图请求不带语言头，不归 fetchStub 管，直接给一张图。
+// stubReader 应答阅读器打开第 42 本时发的请求；页图请求不经 fetchStub，直接给一张假图。
 function stubReader(pages: unknown, bookInfo: unknown): FetchStub {
   const stub = fetchStub()
     .on('GET', '/api/pages/42', pages)

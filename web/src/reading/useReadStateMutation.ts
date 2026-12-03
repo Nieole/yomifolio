@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { csrfHeaders, localeHeaders, refusalDetail, throwIfNotOk } from '../api/http';
+import { refusalDetail, sendJSON } from '../api/http';
 import type { BulkUpdateBookProgressRequest, BulkUpdateSeriesProgressRequest, ReadMarkResult } from '../api/generated';
 import type { LatestRequest, LatestRequestHandlers } from '../hooks/useLatestRequest';
 
@@ -35,14 +35,7 @@ export function useReadStateMutation(request: LatestRequest) {
       let warnings = 0;
       let incomplete = false;
       try {
-        const res = await fetch(`/api/${kind}/bulk-progress`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-          body: JSON.stringify(body),
-          signal,
-        });
-        await throwIfNotOk(res);
-        const data = (await res.json()) as ReadMarkResult;
+        const data = await sendJSON<ReadMarkResult>('POST', `/api/${kind}/bulk-progress`, { body, signal });
         committedIds = data.committed_book_ids;
         warnings = data.warnings;
       } catch (err) {

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守「fetch 请求带的是界面语言」：后端按 X-App-Locale（其次 Accept-Language）选 `{ error }` 文案的语言。没跟上界面语言时，
+ * 守「请求带的是界面语言」：后端按 X-App-Locale（其次 Accept-Language）选 `{ error }` 文案的语言。没跟上界面语言时，
  * 界面选了中文、浏览器是英文的用户会看到英文报错。
  */
 
@@ -9,7 +9,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, expect, it } from 'vitest';
 
-import { localeHeaders, setRequestLocale } from '../api/http';
+import { sendJSON, setRequestLocale } from '../api/http';
 import { fetchStub } from '../test/fetchStub';
 import { LocaleProvider, useI18n } from './LocaleProvider';
 import { messages as enUS } from './locales/en-US';
@@ -25,7 +25,7 @@ function Probe() {
   return (
     <div>
       <span data-testid="locale">{locale}</span>
-      <button type="button" onClick={() => { void fetch('/api/series', { headers: localeHeaders() }); }}>load</button>
+      <button type="button" onClick={() => { void sendJSON('GET', '/api/series'); }}>load</button>
       <button type="button" onClick={() => setLocale('zh-CN')}>to-zh</button>
     </div>
   );
@@ -54,7 +54,7 @@ it('sends the app locale, and follows a locale switch', async () => {
 function RefetchOnLocale() {
   const { locale, setLocale } = useI18n();
   useEffect(() => {
-    void fetch('/api/series', { headers: localeHeaders() });
+    void sendJSON('GET', '/api/series');
   }, [locale]);
   return (
     <div>

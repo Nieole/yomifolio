@@ -30,7 +30,7 @@ let urlSeq = 0;
 
 const PAGE_IMAGE = /^\/api\/pages\/42\/\d+/;
 
-// mockApi 让阅读器的数据请求走 fetchStub，页图请求（不带语言头，不归 fetchStub 管）挂进 pending 由测试放行。
+// mockApi 让阅读器的数据请求走 fetchStub，页图请求不经 fetchStub，挂进 pending 由测试放行。
 function mockApi() {
   const stub = fetchStub()
     .on('GET', '/api/pages/42', [{ number: 1 }, { number: 2 }, { number: 3 }])

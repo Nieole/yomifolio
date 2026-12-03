@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REQUEST_TIMEOUT_MS } from '../../api/http';
-import { fetchStub, hang, jsonResponse, STUB_CSRF_TOKEN, STUB_LOCALE, type FetchStub } from '../../test/fetchStub';
+import { fetchStub, hang, jsonResponse, type FetchStub } from '../../test/fetchStub';
 import {
   buildBulkSyncItems,
   buildFallbackProgressBody,
@@ -100,22 +100,6 @@ describe('syncQueuedOfflineProgress', () => {
     const gate = Promise.withResolvers<Response>();
     return { gate, reply: () => gate.promise };
   };
-
-  // 这两个端点是 POST，服务端 authGate 强制校验 X-CSRF-Token，缺了它离线进度会全部 403、永远同步不回去；
-  // 语言头让服务端按界面语言答复。
-  it('sends the CSRF and locale headers on both the bulk and the per-book sync requests', async () => {
-    queue({ '42': { bookId: '42', page: 5, updatedAt: '2020-01-01T00:00:00Z' } });
-    stub.on('POST', BULK, {}).on('POST', PER_BOOK, {}); // bulk：结果为空 → 逐本回退
-
-    await syncQueuedOfflineProgress();
-
-    expect(stub.calls.map((req) => req.path)).toEqual([BULK, '/api/books/42/progress']);
-    for (const req of stub.calls) {
-      expect(req.headers.get('X-CSRF-Token')).toBe(STUB_CSRF_TOKEN);
-      expect(req.headers.get('X-App-Locale')).toBe(STUB_LOCALE);
-      expect(req.headers.get('Content-Type')).toBe('application/json');
-    }
-  });
 
   it('gives up on a server that never answers after the request timeout, and keeps the queue', async () => {
     vi.useFakeTimers();

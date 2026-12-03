@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * 守 fetchStub 这个桩本身：各调用处的测试靠它断言「发出了什么请求」，并默认抓漏带 CSRF 头的改写请求。
- * 桩应答失真或漏报，调用处就会带着 403 或错误的请求体通过测试。
+ * 守 fetchStub 这个桩本身：各调用处的测试靠它断言「发出了什么请求」，并默认抓没注册应答的请求。
+ * 桩应答失真或漏报，调用处就会带着错误的请求体或打到别处的请求通过测试。
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,17 +10,12 @@ import { csrfHeaders, getApiErrorMessage, HttpError, isCancel, localeHeaders, se
 import { getCsrfToken, setCsrfToken } from '../utils/apiAuth';
 import { fetchStub, hang, jsonResponse, networkError, responseHandled, STUB_CSRF_TOKEN, STUB_LOCALE, timeoutError, type FetchStub } from './fetchStub';
 
-// 调用处每个请求都展开 localeHeaders()，这里的请求照此带上；只有测语言检查的用例故意不带。
-function withLocale(init: RequestInit = {}): RequestInit {
-  return { ...init, headers: { ...localeHeaders(), ...(init.headers as Record<string, string> | undefined) } };
-}
-
 describe('fetchStub routing', () => {
   it('answers a registered method + path with a real Response', async () => {
     const stub = fetchStub();
     stub.on('GET', '/api/series', jsonResponse({ items: [1, 2] }, { status: 201, headers: { ETag: '"v2"' } }));
 
-    const res = await fetch('/api/series?page=2', withLocale());
+    const res = await fetch('/api/series?page=2');
 
     expect(res).toBeInstanceOf(Response);
     expect(res.status).toBe(201);
@@ -33,8 +28,8 @@ describe('fetchStub routing', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/tags', ['a', 'b']);
 
-    const first = await fetch('/api/tags', withLocale());
-    const second = await fetch('/api/tags', withLocale());
+    const first = await fetch('/api/tags');
+    const second = await fetch('/api/tags');
 
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual(['a', 'b']);
@@ -45,15 +40,15 @@ describe('fetchStub routing', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/me', jsonResponse({ id: 1 }));
 
-    expect(await (await fetch('/api/me', withLocale())).json()).toEqual({ id: 1 });
-    expect(await (await fetch('/api/me', withLocale())).json()).toEqual({ id: 1 });
+    expect(await (await fetch('/api/me')).json()).toEqual({ id: 1 });
+    expect(await (await fetch('/api/me')).json()).toEqual({ id: 1 });
   });
 
   it('passes the request to a handler and answers with what it returns', async () => {
     const stub = fetchStub();
     stub.on('GET', /^\/api\/books\/\d+$/, (req) => ({ id: Number(req.path.split('/').pop()), page: req.query.get('page') }));
 
-    const res = await fetch('/api/books/42?page=3', withLocale());
+    const res = await fetch('/api/books/42?page=3');
 
     expect(await res.json()).toEqual({ id: 42, page: '3' });
   });
@@ -62,7 +57,7 @@ describe('fetchStub routing', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/auth/status', jsonResponse({ error: 'unauthorized' }, { status: 401 }));
 
-    const res = await fetch('/api/auth/status?probe=1', withLocale());
+    const res = await fetch('/api/auth/status?probe=1');
 
     expect(res.url).toBe(new URL('/api/auth/status?probe=1', location.href).href);
   });
@@ -72,15 +67,15 @@ describe('fetchStub routing', () => {
     stub.on('GET', /.*/, { from: 'catch-all' });
     stub.on('GET', '/api/x', { from: 'specific' });
 
-    expect(await (await fetch('/api/x', withLocale())).json()).toEqual({ from: 'specific' });
-    expect(await (await fetch('/api/y', withLocale())).json()).toEqual({ from: 'catch-all' });
+    expect(await (await fetch('/api/x')).json()).toEqual({ from: 'specific' });
+    expect(await (await fetch('/api/y')).json()).toEqual({ from: 'catch-all' });
   });
 
   it('matches the method case-insensitively and keeps the query out of the path', async () => {
     const stub = fetchStub();
     stub.on('get', '/api/x', { ok: true });
 
-    await fetch('/api/x?q=1', withLocale({ method: 'GET' }));
+    await fetch('/api/x?q=1', { method: 'GET' });
 
     expect(stub.requests('GET', '/api/x')).toHaveLength(1);
     expect(() => stub.on('GET', '/api/x?q=1', {})).toThrow(/query/);
@@ -92,11 +87,11 @@ describe('fetchStub recorded requests', () => {
     const stub = fetchStub();
     stub.on('POST', '/api/series/7/tags', { ok: true });
 
-    await fetch('/api/series/7/tags?force=true&q=%E6%B5%B7+%E8%B4%BC', withLocale({
+    await fetch('/api/series/7/tags?force=true&q=%E6%B5%B7+%E8%B4%BC', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tags: ['热血'] }),
-    }));
+    });
 
     const [req] = stub.requests('POST', '/api/series/7/tags');
     expect(req.method).toBe('POST');
@@ -113,7 +108,7 @@ describe('fetchStub recorded requests', () => {
     const stub = fetchStub();
     stub.on('PUT', '/api/x', { ok: true });
 
-    await fetch('/api/x', withLocale({ method: 'PUT', headers: csrfHeaders(), body: JSON.stringify({ a: 1 }) }));
+    await fetch('/api/x', { method: 'PUT', body: JSON.stringify({ a: 1 }) });
 
     expect(stub.requests('PUT', '/api/x')[0].body).toBe('{"a":1}');
   });
@@ -124,7 +119,7 @@ describe('fetchStub recorded requests', () => {
     const form = new FormData();
     form.append('file', new Blob(['png']), 'cover.png');
 
-    await fetch('/api/series/7/cover', withLocale({ method: 'POST', headers: csrfHeaders(), body: form }));
+    await fetch('/api/series/7/cover', { method: 'POST', body: form });
 
     const [req] = stub.requests('POST', '/api/series/7/cover');
     expect(req.body).toBe(form);
@@ -135,9 +130,9 @@ describe('fetchStub recorded requests', () => {
     const stub = fetchStub();
     stub.on('GET', /.*/, {});
 
-    await fetch('/api/a', withLocale());
-    await fetch('/api/b', withLocale());
-    await fetch('/api/a?page=2', withLocale());
+    await fetch('/api/a');
+    await fetch('/api/b');
+    await fetch('/api/a?page=2');
 
     expect(stub.requests('GET', '/api/a').map((req) => req.url.search)).toEqual(['', '?page=2']);
     expect(stub.requests('GET', /^\/api\//)).toHaveLength(3);
@@ -150,7 +145,7 @@ describe('fetchStub response reads', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/x', { ok: true });
 
-    const res = await fetch('/api/x', withLocale());
+    const res = await fetch('/api/x');
     await res[reader]();
 
     await expect(stub.requests('GET', '/api/x')[0].responseRead).resolves.toBeUndefined();
@@ -160,7 +155,7 @@ describe('fetchStub response reads', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/x', new Response('not json'));
 
-    const res = await fetch('/api/x', withLocale());
+    const res = await fetch('/api/x');
     await expect(res.json()).rejects.toThrow();
 
     await expect(stub.requests('GET', '/api/x')[0].responseRead).resolves.toBeUndefined();
@@ -172,7 +167,7 @@ describe('fetchStub response reads', () => {
     const steps: string[] = [];
 
     // 调用处拿到响应后隔一个定时器才读，读完再经几步微任务落地：只看「应答到了」的等法会早退。
-    void fetch('/api/x', withLocale())
+    void fetch('/api/x')
       .then(async (res) => {
         // eslint-disable-next-line no-restricted-syntax -- 本用例要的就是隔一个定时器才读响应的调用处。
         await new Promise((resolve) => setTimeout(resolve, 5));
@@ -194,7 +189,7 @@ describe('fetchStub response reads', () => {
     const steps: string[] = [];
 
     // 被取代的请求被中止后，用例照常放行它的应答，再等「调用处处理完」：没有响应体可读，处理的是中止失败。
-    void fetch('/api/x', withLocale({ signal: controller.signal }))
+    void fetch('/api/x', { signal: controller.signal })
       .then((res) => res.json())
       .catch(() => Promise.resolve())
       .then(() => { steps.push('dropped'); });
@@ -206,124 +201,23 @@ describe('fetchStub response reads', () => {
   });
 });
 
-describe('fetchStub CSRF check', () => {
-  const MUTATING = ['POST', 'PUT', 'PATCH', 'DELETE'];
-
-  it('installs a CSRF token, so csrfHeaders() has one to send', () => {
+describe('fetchStub request headers', () => {
+  it('installs a CSRF token and an app locale, so the send module has both to send', () => {
     fetchStub();
     expect(getCsrfToken()).toBe(STUB_CSRF_TOKEN);
     expect(csrfHeaders()).toEqual({ 'X-CSRF-Token': STUB_CSRF_TOKEN });
-  });
-
-  it.each(MUTATING)('rejects and reports a %s without X-CSRF-Token', async (method) => {
-    const stub = fetchStub();
-    stub.on(method, '/api/x', { ok: true });
-
-    await expect(fetch('/api/x', withLocale({ method, headers: { 'Content-Type': 'application/json' }, body: '{}' }))).rejects.toThrow(/X-CSRF-Token/);
-    expect(() => stub.verify()).toThrow(new RegExp(`${method} /api/x.*X-CSRF-Token`));
-  });
-
-  it.each(MUTATING)('answers a %s that spreads csrfHeaders()', async (method) => {
-    const stub = fetchStub();
-    stub.on(method, '/api/x', { ok: true });
-
-    const res = await fetch('/api/x', withLocale({ method, headers: { 'Content-Type': 'application/json', ...csrfHeaders() }, body: '{}' }));
-
-    expect(await res.json()).toEqual({ ok: true });
-    expect(() => stub.verify()).not.toThrow();
-  });
-
-  it.each(['GET', 'HEAD'])('does not require the header on %s', async (method) => {
-    const stub = fetchStub();
-    stub.on(method, '/api/x', {});
-
-    await fetch('/api/x', withLocale({ method }));
-
-    expect(() => stub.verify()).not.toThrow();
-  });
-
-  it('reports a header that carries a stale token', async () => {
-    const stub = fetchStub();
-    stub.on('DELETE', '/api/x', {});
-
-    await expect(fetch('/api/x', withLocale({ method: 'DELETE', headers: { 'X-CSRF-Token': 'stale' } }))).rejects.toThrow(/X-CSRF-Token/);
-    expect(() => stub.verify()).toThrow(/DELETE \/api\/x/);
-  });
-
-  it('does not require the header while no token is set (logged out)', async () => {
-    const stub = fetchStub();
-    stub.on('POST', '/api/auth/login', { ok: true });
-    setCsrfToken('');
-
-    await fetch('/api/auth/login', withLocale({ method: 'POST', headers: csrfHeaders() }));
-
-    expect(() => stub.verify()).not.toThrow();
-  });
-
-  it('expects the token the app sets after login', async () => {
-    const stub = fetchStub();
-    stub.on('POST', '/api/x', {});
-    setCsrfToken('session-token');
-
-    await fetch('/api/x', withLocale({ method: 'POST', headers: csrfHeaders() }));
-    await expect(fetch('/api/x', withLocale({ method: 'POST', headers: { 'X-CSRF-Token': STUB_CSRF_TOKEN } }))).rejects.toThrow();
-
-    expect(() => stub.verify()).toThrow(/POST \/api\/x/);
-  });
-});
-
-describe('fetchStub locale check', () => {
-  it('installs an app locale, so localeHeaders() has one to send', () => {
-    fetchStub();
     expect(localeHeaders()).toEqual({ 'X-App-Locale': STUB_LOCALE, 'Accept-Language': STUB_LOCALE });
   });
 
-  it.each(['GET', 'POST'])('rejects and reports a %s without X-App-Locale', async (method) => {
+  // 语言头与 CSRF 头由发请求 module 带上，桩不逐个检查；直接写 fetch 的二进制请求由它自己的测试断言要带的头。
+  it.each(['GET', 'POST', 'DELETE'])('answers a %s whatever headers it carries', async (method) => {
     const stub = fetchStub();
     stub.on(method, '/api/x', { ok: true });
 
-    await expect(fetch('/api/x', { method, headers: csrfHeaders() })).rejects.toThrow(/X-App-Locale/);
-    expect(() => stub.verify()).toThrow(new RegExp(`${method} /api/x.*X-App-Locale`));
-  });
-
-  it.each(['GET', 'POST'])('answers a %s that spreads localeHeaders()', async (method) => {
-    const stub = fetchStub();
-    stub.on(method, '/api/x', { ok: true });
-
-    const res = await fetch('/api/x', { method, headers: { ...localeHeaders(), ...csrfHeaders() } });
+    const res = await fetch('/api/x', { method });
 
     expect(await res.json()).toEqual({ ok: true });
     expect(() => stub.verify()).not.toThrow();
-  });
-
-  it('reports a header that carries a stale locale', async () => {
-    const stub = fetchStub();
-    stub.on('GET', '/api/x', {});
-    setRequestLocale('en-US');
-
-    await expect(fetch('/api/x', { headers: { 'X-App-Locale': STUB_LOCALE } })).rejects.toThrow(/X-App-Locale/);
-    await fetch('/api/x', { headers: localeHeaders() });
-
-    expect(() => stub.verify()).toThrow(/GET \/api\/x/);
-  });
-
-  it('does not require the header while no locale is set', async () => {
-    const stub = fetchStub();
-    stub.on('GET', '/api/x', {});
-    setRequestLocale('');
-
-    await fetch('/api/x');
-
-    expect(() => stub.verify()).not.toThrow();
-  });
-
-  it('reports a missing locale and a missing CSRF token on the same request', async () => {
-    const stub = fetchStub();
-    stub.on('DELETE', '/api/x', {});
-
-    await expect(fetch('/api/x', { method: 'DELETE' })).rejects.toThrow();
-
-    expect(() => stub.verify()).toThrow(/X-App-Locale[\s\S]*X-CSRF-Token|X-CSRF-Token[\s\S]*X-App-Locale/);
   });
 });
 
@@ -331,7 +225,7 @@ describe('fetchStub unmatched requests', () => {
   it('rejects and reports, once, a request with no registered route', async () => {
     const stub = fetchStub();
 
-    await expect(fetch('/api/missing?x=1', withLocale())).rejects.toThrow(/GET \/api\/missing/);
+    await expect(fetch('/api/missing?x=1')).rejects.toThrow(/GET \/api\/missing/);
 
     expect(stub.calls).toHaveLength(1);
     expect(() => stub.verify()).toThrow(/GET \/api\/missing/);
@@ -344,7 +238,7 @@ describe('fetchStub failure modes', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/x', networkError());
 
-    const err = await fetch('/api/x', withLocale()).catch((e: unknown) => e);
+    const err = await fetch('/api/x').catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(TypeError);
     expect(getApiErrorMessage(err, '网络异常')).toBe('网络异常');
@@ -354,7 +248,7 @@ describe('fetchStub failure modes', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/x', timeoutError());
 
-    const err = await fetch('/api/x', withLocale()).catch((e: unknown) => e);
+    const err = await fetch('/api/x').catch((e: unknown) => e);
 
     expect(err).toMatchObject({ name: 'TimeoutError' });
     expect(isCancel(err)).toBe(false);
@@ -365,7 +259,7 @@ describe('fetchStub failure modes', () => {
     const stub = fetchStub();
     stub.on('POST', '/api/libraries/7/delete', jsonResponse({ error: '资料库正忙', code: 'library_busy' }, { status: 409 }));
 
-    const res = await fetch('/api/libraries/7/delete', withLocale({ method: 'POST', headers: csrfHeaders() }));
+    const res = await fetch('/api/libraries/7/delete', { method: 'POST' });
     const err = await throwIfNotOk(res).catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(HttpError);
@@ -379,7 +273,7 @@ describe('fetchStub failure modes', () => {
     const controller = new AbortController();
     let settled = false;
 
-    const pending = fetch('/api/search?q=a', withLocale({ signal: controller.signal })).finally(() => { settled = true; });
+    const pending = fetch('/api/search?q=a', { signal: controller.signal }).finally(() => { settled = true; });
     // eslint-disable-next-line no-restricted-syntax -- 挂住的请求没有结局可等，让出一轮宏任务看它仍未兑现。
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(settled).toBe(false);
@@ -393,7 +287,7 @@ describe('fetchStub failure modes', () => {
     const stub = fetchStub();
     stub.on('GET', '/api/x', { ok: true });
 
-    const err = await fetch('/api/x', withLocale({ signal: AbortSignal.abort(new DOMException('timed out', 'TimeoutError')) })).catch((e: unknown) => e);
+    const err = await fetch('/api/x', { signal: AbortSignal.abort(new DOMException('timed out', 'TimeoutError')) }).catch((e: unknown) => e);
 
     expect(err).toMatchObject({ name: 'TimeoutError' });
     expect(stub.requests('GET', '/api/x')).toHaveLength(1);
@@ -405,7 +299,7 @@ describe('fetchStub failure modes', () => {
     stub.on('GET', '/api/x', () => gate.promise);
     const controller = new AbortController();
 
-    const pending = fetch('/api/x', withLocale({ signal: controller.signal }));
+    const pending = fetch('/api/x', { signal: controller.signal });
     controller.abort();
     gate.resolve(jsonResponse({ late: true }));
 
@@ -417,7 +311,7 @@ describe('fetchStub failure modes', () => {
     const gate = Promise.withResolvers<Response>();
     stub.on('GET', '/api/x', () => gate.promise);
 
-    const pending = fetch('/api/x', withLocale());
+    const pending = fetch('/api/x');
     gate.resolve(jsonResponse({ late: true }));
 
     expect(await (await pending).json()).toEqual({ late: true });
@@ -428,7 +322,7 @@ describe('fetchStub failure modes', () => {
     const boom = new Error('boom');
     stub.on('GET', '/api/x', () => { throw boom; });
 
-    await expect(fetch('/api/x', withLocale())).rejects.toBe(boom);
+    await expect(fetch('/api/x')).rejects.toBe(boom);
   });
 });
 
@@ -440,8 +334,8 @@ describe('fetchStub called more than once', () => {
     second.on('GET', '/api/b', { from: 'second' });
 
     expect(second).toBe(first);
-    expect(await (await fetch('/api/a', withLocale())).json()).toEqual({ from: 'first' });
-    expect(await (await fetch('/api/b', withLocale())).json()).toEqual({ from: 'second' });
+    expect(await (await fetch('/api/a')).json()).toEqual({ from: 'first' });
+    expect(await (await fetch('/api/b')).json()).toEqual({ from: 'second' });
     expect(first.requests('GET', /^\/api\//)).toHaveLength(2);
   });
 
@@ -457,8 +351,8 @@ describe('fetchStub called more than once', () => {
       stub.on('GET', '/api/body', { from: 'body' });
 
       expect(stub).toBe(fromHook);
-      expect(await (await fetch('/api/hook', withLocale())).json()).toEqual({ from: 'hook' });
-      expect(await (await fetch('/api/body', withLocale())).json()).toEqual({ from: 'body' });
+      expect(await (await fetch('/api/hook')).json()).toEqual({ from: 'hook' });
+      expect(await (await fetch('/api/body')).json()).toEqual({ from: 'body' });
     });
   });
 
@@ -473,27 +367,20 @@ describe('fetchStub called more than once', () => {
     const stub = fetchStub();
 
     expect(stub).not.toBe(earlier);
-    await expect(fetch('/api/carry', withLocale())).rejects.toThrow(/GET \/api\/carry/);
+    await expect(fetch('/api/carry')).rejects.toThrow(/GET \/api\/carry/);
     expect(() => stub.verify()).toThrow(/GET \/api\/carry/);
   });
 });
 
 describe('fetchStub lifecycle', () => {
-  // 默认检查就是这样让测试变红的：调用处吞掉了 fetch 的失败，测试本身也没断言请求头，
-  // 桩在测试结束时仍报出漏带的 CSRF 头。it.fails 只在这条用例确实失败时才通过。
-  it.fails('fails the test at the end when a mutating request lacked X-CSRF-Token', async () => {
-    const stub = fetchStub();
-    stub.on('POST', '/api/x', { ok: true });
-    await fetch('/api/x', withLocale({ method: 'POST' })).catch(() => undefined);
+  // 默认检查就是这样让测试变红的：调用处吞掉了 fetch 的失败，测试本身也没断言请求，
+  // 桩在测试结束时仍报出没注册应答的请求。it.fails 只在这条用例确实失败时才通过。
+  it.fails('fails the test at the end when a request had no registered route', async () => {
+    fetchStub();
+    await fetch('/api/x', { method: 'POST' }).catch(() => undefined);
   });
 
   const originalFetch = globalThis.fetch;
-
-  it.fails('fails the test at the end when a request lacked X-App-Locale', async () => {
-    const stub = fetchStub();
-    stub.on('GET', '/api/x', { ok: true });
-    await fetch('/api/x').catch(() => undefined);
-  });
 
   it('replaces the global fetch during the test', () => {
     setCsrfToken('app-token');
