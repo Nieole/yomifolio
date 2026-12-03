@@ -10,7 +10,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { fetchStub, jsonResponse } from '../../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError } from '../../../test/fetchStub';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
 import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryQuery';
 import { useSmartFilters } from './useSmartFilters';
@@ -118,8 +118,8 @@ describe('智能视图与高级筛选', () => {
     expect(view.maxProgress).toBeNull();
   });
 
-  it('保存失败时回滚乐观插入的条目，不在列表里留幽灵', async () => {
-    const stub = fetchStub().on('POST', SMART_FILTERS_URL, jsonResponse({ error: 'boom' }, { status: 500 }));
+  it('保存失败时回滚乐观插入的条目，不在列表里留幽灵；拿不到响应时提示保存失败', async () => {
+    const stub = fetchStub().on('POST', SMART_FILTERS_URL, networkError());
     const errors: string[] = [];
     const { result } = renderHook(() =>
       useSmartFilters({
@@ -181,7 +181,7 @@ describe('离开资料库页之后才答复的视图写', () => {
 });
 
 describe('删除智能视图', () => {
-  it('删除时立刻从列表里去掉；服务端拒绝时放回原处并提示', async () => {
+  it('删除时立刻从列表里去掉；服务端拒绝时放回原处，并提示服务端给的原因', async () => {
     stored = [{ ...EMPTY_ADVANCED_FILTERS, id: '41', name: '旧视图', sortByField: 'name', sortDir: 'asc', pageSize: DEFAULT_PAGE_SIZE } as SavedSmartFilter];
     const stub = mockServer().on('DELETE', '/api/smart-filters/41', jsonResponse({ error: 'boom' }, { status: 500 }));
     const errors: string[] = [];
@@ -199,6 +199,6 @@ describe('删除智能视图', () => {
 
     expect(stub.requests('DELETE', '/api/smart-filters/41')).toHaveLength(1);
     expect(result.current.savedSmartFilters.map((item) => item.id)).toEqual(['41']);
-    expect(errors).toEqual(['home.smartFilters.deleteFailed']);
+    expect(errors).toEqual(['boom']);
   });
 });

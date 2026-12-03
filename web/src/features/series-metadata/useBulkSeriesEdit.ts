@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { sendJSON } from '../../api/http';
 import type { SeriesSelectionEdit } from '../../api/generated';
 import type { LatestRequest, LatestRequestHandlers } from '../../hooks/useLatestRequest';
+import { CATALOG_CHANGED } from '../../session/refreshHits';
 
 export interface SelectionEdit {
   seriesIds: number[];
@@ -35,6 +36,6 @@ export function useBulkSeriesEdit(request: LatestRequest) {
         signal,
       });
       return { committed: data.committed, updated: data.committed_series_ids.length, refreshFailed: data.refresh_failed_series_ids.length > 0 };
-    }, { ...handlers, invalidates: (outcome) => (outcome.committed ? { areas: ['catalog'] } : null) }),
+    }, { ...handlers, invalidates: (outcome) => (outcome.committed ? CATALOG_CHANGED : null) }),
   [request]);
 }

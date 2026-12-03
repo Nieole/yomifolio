@@ -6,6 +6,7 @@ import type { MetadataReviewBatchResult, MetadataReviewInboxItem, MetadataReview
 import { useI18n } from '../i18n/LocaleProvider';
 import type { LayoutOutletContext } from '../components/layout/types';
 import { useReviewQueue, type ReviewQueueAdapter } from '../features/review-queue/useReviewQueue';
+import { CATALOG_CHANGED } from '../session/refreshHits';
 
 const PAGE_SIZE = 30;
 
@@ -40,7 +41,7 @@ function proposalAdapter(filters: ProposalFilters, mode: MetadataReviewMode): Re
         body: { review_ids: ids, mode },
         signal,
       }),
-      appliedChange: { areas: ['catalog'] },
+      appliedChange: CATALOG_CHANGED,
     },
     isPending: (item) => item.status === 'pending',
   };
@@ -59,7 +60,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
   const [appliedQuery, setAppliedQuery] = useState('');
   const [mode, setMode] = useState<MetadataReviewMode>('fill_empty');
   const queue = useReviewQueue(proposalAdapter({ libraryId, provider, query: appliedQuery }, mode), {
-    scope: JSON.stringify([libraryId, provider, appliedQuery]),
+    scope: [libraryId, provider, appliedQuery],
     text: { loadFailed: t('metadataReviews.toast.loadFailed'), actionFailed: t('metadataReviews.toast.actionFailed') },
   });
   const { items, total, loading, loadingMore, hasMore, marked } = queue;

@@ -112,7 +112,6 @@ export default function LibraryPage() {
   const { rescanningId, handleCardClick, handleToggleFavorite, handleRescanSeries } = useLibraryCardActions({
     toggleSelectSeries: selection.toggleSelectSeries,
     patchSeries,
-    showError,
     showToast,
     t,
   });

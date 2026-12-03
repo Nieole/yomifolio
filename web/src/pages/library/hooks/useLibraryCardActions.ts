@@ -3,11 +3,11 @@ import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 
 import type { BulkUpdateSeriesRequest, SeriesListItem } from '../../../api/generated';
+import { CATALOG_CHANGED } from '../../../session/refreshHits';
 
 interface UseLibraryCardActionsParams {
   toggleSelectSeries: (id: number) => void;
   patchSeries: (id: number, patch: Partial<SeriesListItem>) => void;
-  showError: (key: string) => void;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
 }
@@ -15,7 +15,6 @@ interface UseLibraryCardActionsParams {
 export function useLibraryCardActions({
   toggleSelectSeries,
   patchSeries,
-  showError,
   showToast,
   t,
 }: UseLibraryCardActionsParams) {
@@ -39,16 +38,16 @@ export function useLibraryCardActions({
       await actions.write(
         (signal) => sendJSON('POST', '/api/series/bulk-update', { body: { series_ids: [series.id], is_favorite: isFavorite } satisfies BulkUpdateSeriesRequest, signal }),
         {
-          invalidates: { areas: ['catalog'] },
+          invalidates: CATALOG_CHANGED,
           onSuccess: () => patchSeries(series.id, { is_favorite: isFavorite }),
           onError: (err) => {
             console.error('Toggle favorite failed', err);
-            showError('home.bulkFavoriteFailed');
+            showToast(getApiErrorMessage(err, t('home.bulkFavoriteFailed')), 'error');
           },
         },
       );
     },
-    [actions, patchSeries, showError],
+    [actions, patchSeries, showToast, t],
   );
 
   const handleRescanSeries = useCallback(

@@ -21,7 +21,7 @@ type UserRow = Account;
 export function SettingsUsersPage() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const { user: currentUser, refresh: refreshAuth } = useAuth();
+  const { user: currentUser, refreshAccount } = useAuth();
 
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,10 +50,10 @@ export function SettingsUsersPage() {
     [users],
   );
 
-  // 改的是自己的账户时，重新读一遍登录态；读不到单独提示，写入本身已经成功。
+  // 改的是自己的账户时，重新读一遍登录态；读不到单独提示，写入本身已经成功，登录态照旧。
   const refreshOwnAccount = (id: number) => {
     if (currentUser?.id !== id) return;
-    void list.follow(() => refreshAuth(), {
+    void list.follow(() => refreshAccount(), {
       onError: () => showToast(t('settingsUsers.refreshAfterSaveFailed'), 'error'),
     });
   };

@@ -6,6 +6,7 @@ import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { SeriesWorkspace } from '../series-workspace/useSeriesWorkspace';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
+import { CATALOG_CHANGED } from '../../session/refreshHits';
 export type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 
 /** SeriesEditTarget 是编辑器要的那部分系列工作区：表单从投影长出来，保存经命令发出。 */
@@ -132,7 +133,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
       expected_version: expectedVersion,
     };
     const saved = await command((signal) => sendJSON('PUT', `/api/series/info/${seriesId}`, { body, signal }), {
-      invalidates: { areas: ['catalog'] },
+      invalidates: CATALOG_CHANGED,
       onSuccess: () => {
         setHasConflict(false);
         setIsEditing(false);

@@ -25,6 +25,9 @@ import { useReadingSession } from './useReadingSession';
 
 const PAGE_IMAGE = /^\/api\/pages\/\d+\/\d+/;
 
+// imageRequests 按到达顺序记下页图请求的地址。
+let imageRequests: string[] = [];
+
 // stubBook 应答打开第 id 本书要发的读：页清单、书信息、下一本与前后书、系列上下文；页图请求不经 fetchStub，
 // 直接给一张假图。没给的前后书按「没有」回 404，系列上下文是一个空系列。
 function stubBook(id: number, replies: { pages: StubReply; info: StubReply; next?: StubReply; prev?: StubReply }): FetchStub {
@@ -37,6 +40,7 @@ function stubBook(id: number, replies: { pages: StubReply; info: StubReply; next
   const apiFetch = stub.fetch;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     if (!PAGE_IMAGE.test(String(input))) return apiFetch(input, init);
+    imageRequests.push(String(input));
     return Promise.resolve({ ok: true, status: 200, blob: async () => ({}) } as unknown as Response);
   });
   return stub;
@@ -81,6 +85,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  imageRequests = [];
   identity = '1:regular';
   readerOpen = true;
   vi.stubGlobal('EventSource', class { close() {} });
@@ -151,6 +156,19 @@ describe('取页图', () => {
     await waitFor(() => expect(result.current.pageImage(1)).toMatch(/^blob:/));
     expect(result.current.pageImage(2)).toBeUndefined();
     expect(result.current.pageImageUrl(2)).toBe('/api/pages/42/3?format=webp&q=82');
+  });
+
+  // 页号由页清单里的位置定（后端契约 TestPageListNumbersArePositionsInReadingOrder），阅读器只认下标：清单里的
+  // number 写成什么、按什么排，都不改变第几页去取哪张图。
+  it('页清单的 number 不参与取图：下标 i 的页图按页号 i + 1 取，页清单照服务端给的顺序', async () => {
+    stubBook(42, { pages: [{ number: 30 }, { number: 10 }, { number: 20 }], info: bookView(42, { last_read_page: 2 }) });
+    const { result } = renderSession();
+
+    await waitFor(() => expect(result.current.pageImage(1)).toMatch(/^blob:/));
+    expect(result.current.pageCount).toBe(3);
+    expect(imageRequests.map((url) => url.split('?')[0])).toEqual(['/api/pages/42/2']);
+    expect(result.current.pageImageUrl(2).split('?')[0]).toBe('/api/pages/42/3');
+    expect(result.current.pageImage(0)).toBeUndefined();
   });
 
   it('条漫只留渲染着的页与前后余量的页图', async () => {
@@ -231,7 +249,7 @@ describe('相邻书与下一本', () => {
     const spaced = book(41, { name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
     const plain = book(42, { name: 'a.cbz', title: '第2话', volume: '第二巻' });
     const other = book(43, { name: 'c.cbz', volume: '第十巻' });
-    stubBook(42, { pages: pages(2), info: plain, prev: spaced, next: other })
+    const stub = stubBook(42, { pages: pages(2), info: plain, prev: spaced, next: other })
       .on('GET', '/api/series/7/context', seriesContext(7, {
         books: [spaced, plain, other],
         volumes: [volumeSummary('第二巻', [spaced, plain]), volumeSummary('第十巻', [other])],
@@ -239,12 +257,13 @@ describe('相邻书与下一本', () => {
 
     const { result } = renderSession();
 
-    await waitFor(() => expect(result.current.siblings.allInVolume).toHaveLength(2));
-    expect(result.current.siblings.allInVolume.map((entry) => [entry.id, entry.title])).toEqual([[41, '第1话'], [42, '第2话']]);
-    await waitFor(() => expect(result.current.siblings.next?.id).toBe(43));
-    expect(result.current.siblings.prev).toEqual({ id: 41, name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
-    expect(result.current.seriesId).toBe(7);
-    expect(result.current.nextBookId).toBe(43);
+    await waitFor(() => expect(result.current.destinations.allInVolume).toHaveLength(2));
+    expect(result.current.destinations.allInVolume.map((entry) => [entry.id, entry.title])).toEqual([[41, '第1话'], [42, '第2话']]);
+    await waitFor(() => expect(result.current.destinations.next?.id).toBe(43));
+    expect(result.current.destinations.prev).toEqual({ id: 41, name: 'b.cbz', title: '第1话', volume: ' 第二巻' });
+    expect(result.current.destinations.seriesId).toBe(7);
+    // 下一本既给按钮显示，也是续读与预取的那一本：只问一次。
+    expect(stub.requests('GET', '/api/book-next/42')).toHaveLength(1);
   });
 
   it('404 就是没有上一本或下一本，不当成故障记日志', async () => {
@@ -252,12 +271,11 @@ describe('相邻书与下一本', () => {
     const stub = stubBook(42, { pages: pages(2), info: book(42) });
     const { result } = renderSession();
 
-    // 前后书与下一本的读在书落地后一起发出：等到上一本那条发出，三条就都在途了。
+    // 上一本与下一本的读在书落地后一起发出：等到上一本那条发出，两条就都在途了。
     await waitFor(() => expect(stub.requests('GET', '/api/book-prev/42')).toHaveLength(1));
     await Promise.all(stub.requests('GET', /^\/api\/book-(prev|next)\/42$/).map(responseHandled));
-    expect(result.current.siblings.prev).toBeNull();
-    expect(result.current.siblings.next).toBeNull();
-    expect(result.current.nextBookId).toBeNull();
+    expect(result.current.destinations.prev).toBeNull();
+    expect(result.current.destinations.next).toBeNull();
     expect(logged).not.toHaveBeenCalled();
   });
 
@@ -269,14 +287,14 @@ describe('相邻书与下一本', () => {
     await waitFor(() => expect(logged.mock.calls.map(([message]) => message)).toEqual(expect.arrayContaining([
       'Failed to load previous book', 'Failed to load next book',
     ])));
-    expect(result.current.siblings.prev).toBeNull();
-    expect(result.current.siblings.next).toBeNull();
+    expect(result.current.destinations.prev).toBeNull();
+    expect(result.current.destinations.next).toBeNull();
   });
 
   it('读到末尾再往后翻，打开下一本', async () => {
     stubBook(42, { pages: pages(2), info: book(42, { last_read_page: 2 }), next: book(43) });
     const { result } = renderSession();
-    await waitFor(() => expect(result.current.nextBookId).toBe(43));
+    await waitFor(() => expect(result.current.destinations.next?.id).toBe(43));
 
     act(() => result.current.next());
 
@@ -300,7 +318,7 @@ describe('相邻书与下一本', () => {
     const { result } = renderSession();
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    act(() => result.current.openBook(41));
+    act(() => result.current.destinations.open(41));
 
     expect(readerLocation.pathname).toBe('/reader/41');
   });

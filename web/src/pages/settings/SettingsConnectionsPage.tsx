@@ -26,7 +26,7 @@ export function SettingsConnectionsPage() {
       onSuccess: setData,
       onError: (error) => {
         console.error(error);
-        showToast(t('settings.connections.loadFailed'), 'error');
+        showToast(getApiErrorMessage(error, t('settings.connections.loadFailed')), 'error');
       },
       onSettled: () => setLoading(false),
     });
@@ -124,13 +124,10 @@ export function SettingsConnectionsPage() {
       },
       onError: (error) => {
         console.error(error);
-        // 校验拒绝单独归类：连接页没有任何字段级错误 UI，混进泛化的「保存失败」里
+        // 校验拒绝单独归类：连接页没有任何字段级错误 UI，没有原因时落到泛化的「保存失败」里，
         // 用户完全无从判断是配置不合法还是服务端出错。
-        if (errorCode(error) === 'config_invalid') {
-          showToast(getApiErrorMessage(error, t('settings.toast.configInvalid')), 'error');
-        } else {
-          showToast(t('settings.toast.configSaveFailed'), 'error');
-        }
+        const fallback = errorCode(error) === 'config_invalid' ? 'settings.toast.configInvalid' : 'settings.toast.configSaveFailed';
+        showToast(getApiErrorMessage(error, t(fallback)), 'error');
       },
     });
     // 开关提交了，或配置已经重读：连接概览跟着重取。

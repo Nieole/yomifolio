@@ -40,3 +40,16 @@ export function pageNumberToIndex(pageNumber: number, pageCount: number): number
 export function lastPageIndex(pageCount: number): number {
   return Math.max(0, pageCount - 1);
 }
+
+// reportedProgressPage 是停在下标 index 时上报的页号；下标处没有页时为 null。双页翻页时读者看着的是一组跨页，
+// 上报其中靠后的那页（没有右页时就是这一页），读到最后一组才能达到页数、书才算读完；单页与条漫上报当前页。
+export function reportedProgressPage(
+  index: number,
+  pageCount: number,
+  paged: boolean,
+  doublePage: boolean,
+): number | null {
+  if (index < 0 || index >= pageCount) return null;
+  const reported = paged && doublePage ? Math.min(index + 1, pageCount - 1) : index;
+  return pageIndexToNumber(reported);
+}

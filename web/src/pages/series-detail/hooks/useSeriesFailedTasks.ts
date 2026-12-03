@@ -3,7 +3,7 @@ import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import { useToast } from '../../../components/ToastProvider';
 import { useI18n } from '../../../i18n/LocaleProvider';
 import type { SeriesWorkspace } from '../../../features/series-workspace/useSeriesWorkspace';
-import { useCommandNotice } from './commandNotice';
+import { useCommandNotice } from './useCommandNotice';
 
 /**
  * useSeriesFailedTasks 重试侧栏里本系列失败的任务。重试是工作区上的命令：它只把任务重新排上，不改藏书，

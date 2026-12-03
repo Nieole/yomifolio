@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useSeriesProgress } from '../pages/series-detail/hooks/useSeriesProgress';
-import { fetchStub, jsonResponse, type FetchStub, type StubRequest } from '../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, type FetchStub, type StubReply, type StubRequest } from '../test/fetchStub';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
@@ -182,4 +182,23 @@ it.each([
   await waitFor(() => expect(view.revision()).toBeGreaterThan(0));
   expect(stub.requests('GET', '/api/series/8/context')).toHaveLength(contextReads);
   expect(toasts()).toEqual([]);
+});
+
+// 标记失败的提示照 web/SPEC.md：服务端给了原因就只显示原因，拿不到响应时显示这项操作自己的失败文案。
+it.each([
+  { name: 'the server reason', reply: jsonResponse(refusal('read_marks_over_limit', '一次最多标记 500 本'), { status: 400 }), shown: '一次最多标记 500 本' },
+  { name: 'the action fallback', reply: networkError(), shown: messages['series.toast.actionFailed'] },
+] satisfies Array<{ name: string; reply: StubReply; shown: string }>)('a failed read mark shows $name', async ({ reply, shown }) => {
+  vi.stubGlobal('EventSource', Source);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  serve(() => ({ data: seriesContext(8) })).on('POST', '/api/books/bulk-progress', reply);
+  const view = renderHook(() => {
+    const ctx = useSeriesWorkspace({ seriesId: '8' });
+    return { ctx, progress: useSeriesProgress(ctx) };
+  }, { wrapper });
+  await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
+
+  await act(async () => view.result.current.progress.quickToggleBook(7, true));
+
+  expect(toasts()).toEqual([shown]);
 });

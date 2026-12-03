@@ -5,7 +5,7 @@ import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useToast } from '../../../components/ToastProvider';
 import { useI18n } from '../../../i18n/LocaleProvider';
 import type { SeriesWorkspace } from '../../../features/series-workspace/useSeriesWorkspace';
-import { useCommandNotice } from './commandNotice';
+import { useCommandNotice } from './useCommandNotice';
 
 /**
  * useSeriesRelations 是侧栏「系列关系」：在本资料库里找候选，关系的增、改、删都是工作区上的命令，写完以重读的

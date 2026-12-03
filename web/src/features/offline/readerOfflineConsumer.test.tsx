@@ -84,6 +84,30 @@ it('离开这本书之后下载照样下完，再打开它时看得见已在本�
   expect(reopened.result.current.offlineCaching).toBe(false);
 });
 
+it('下载途中切到下一本再切回来，看得见正在缓存与已下到的页数，下完显示已缓存', async () => {
+  // 第 2 页先扣着：切回来时这本书只下到第 1 页。
+  const second = Promise.withResolvers<void>();
+  vi.stubGlobal('fetch', async (input: Request) => {
+    if (new URL(input.url).pathname === '/api/pages/42/2') await second.promise;
+    return new Response('page');
+  });
+  const first = reader('42');
+  await act(async () => { first.result.current.cacheBookOffline(); });
+  await waitFor(() => expect(first.result.current.offlineCachedPages).toBe(1));
+
+  first.unmount();
+  const next = reader('43');
+  expect(next.result.current.offlineCaching).toBe(false);
+  next.unmount();
+  const back = reader('42');
+
+  expect(back.result.current.offlineCaching).toBe(true);
+  expect(back.result.current.offlineCachedPages).toBe(1);
+  await act(async () => { second.resolve(); });
+  await waitFor(() => expect(back.result.current.offlineStatus).toMatchObject({ bookId: '42', cachedPages: 2, pageCount: 2 }));
+  expect(back.result.current.offlineCaching).toBe(false);
+});
+
 it('下载失败时说出原因，并结束下载态', async () => {
   stubDownloads(() => new Response('unavailable', { status: 503 }));
   const { result } = reader();

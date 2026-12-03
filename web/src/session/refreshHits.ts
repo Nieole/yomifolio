@@ -14,6 +14,15 @@ export interface LibraryChange {
   areas?: readonly RefreshArea[];
 }
 
+/** CATALOG_CHANGED 是目录改动：书、系列及其元数据、标签或阅读状态变了。它命中所有目录类区域，reviews 除外。 */
+export const CATALOG_CHANGED: LibraryChange = { areas: ['catalog'] };
+
+/** COLLECTIONS_CHANGED 是只改了合集的改动：合集的增删、改名与成员。 */
+export const COLLECTIONS_CHANGED: LibraryChange = { areas: ['collections'] };
+
+/** REVIEWS_CHANGED 是只改了审核队列的改动：条目入队、被裁决或被拒绝，藏书没变。 */
+export const REVIEWS_CHANGED: LibraryChange = { areas: ['reviews'] };
+
 /** LibraryRefreshScope 是一个消费者关心的刷新作用域：区域（缺省 catalog），catalog 区域还可以收窄到资料库或系列。 */
 export interface LibraryRefreshScope {
   libraryId?: string;

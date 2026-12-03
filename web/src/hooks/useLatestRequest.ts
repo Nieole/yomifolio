@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isAbortFailure, REQUEST_TIMEOUT_MS } from '../api/http';
+import { timedAbort, type TimedAbort } from '../api/http';
 import { useLibraryInvalidation, useLibraryRefresh, useSessionActive } from '../session/ApplicationSessionProvider';
 import { refreshScopeKey, type LibraryChange, type LibraryRefreshScopes } from '../session/refreshHits';
 
@@ -87,13 +87,26 @@ export interface LatestRequest {
 }
 
 /**
+ * RequestScope 是一个作用域的值：一个键，或几个键的元组（比如几项筛选）。元组逐项比较，每次渲染新建的元组只要
+ * 各项相同就是同一个作用域，不必先拼成字符串。
+ */
+export type RequestScope = string | number | readonly (string | number | boolean | null | undefined)[];
+
+/** sameScope 判断两个作用域值是不是同一个作用域：键全等，元组逐项全等。 */
+export function sameScope(a: RequestScope | undefined, b: RequestScope | undefined): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((item, index) => Object.is(item, b[index]));
+}
+
+/**
  * LatestRequestOptions：scope 是这批请求所属的作用域，比如页面内选中的对象。每个 scope 值拿到各自的
  * LatestRequest：scope 一换，旧作用域在飞的读作废并中止，在飞的写照常提交但不调 handler；旧闭包之后发起的
  * run、follow 与 write 一出生就作废，不取代新 scope 的请求。要手动结束一个作用域（比如清掉一次会话），把纪元编进
  * scope 值、结束时加一；几个实例传同一个 scope 值，就共享同一个作用域。别的字段声明刷新订阅（RefreshSubscription）。
  */
 export interface LatestRequestOptions extends Partial<RefreshSubscription> {
-  scope?: string | number;
+  scope?: RequestScope;
 }
 
 /**
@@ -118,7 +131,7 @@ export interface RefreshSubscription {
  *     useEffect(() => { void load(); }, [load]);
  *
  *     const saved = await request.write((signal) => saveSeries(seriesId, draft, signal), {
- *       invalidates: { areas: ['catalog'] },
+ *       invalidates: CATALOG_CHANGED,
  *       onSuccess: () => setIsEditing(false),
  *       onError: (err) => showToast(getApiErrorMessage(err, t('…')), 'error'),
  *     });
@@ -130,10 +143,10 @@ export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequ
   useRefreshSubscription(options);
   const [generations] = useState(() => ({ current: openGeneration() }));
   const mounted = useRef(true);
-  const inFlight = useRef(new Set<AbortController>());
+  const inFlight = useRef(new Set<TimedAbort>());
   // 这批请求属于哪个作用域。渲染时就换：换了 scope 之后、effect 跑到之前迟到的响应，也认得出是旧作用域的。
   const activeScope = useRef({ scope: options.scope });
-  if (activeScope.current.scope !== options.scope) activeScope.current = { scope: options.scope };
+  if (!sameScope(activeScope.current.scope, options.scope)) activeScope.current = { scope: options.scope };
   const owner = activeScope.current;
 
   // end 结束当前这一代并中止在飞的读：打开它的 run 的等待者接上 successor 的命运，没有后继就作废。
@@ -141,7 +154,7 @@ export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequ
     const ended = generations.current;
     generations.current = successor ?? openGeneration();
     ended.settle(successor ? successor.fate : VOID);
-    inFlight.current.forEach((controller) => controller.abort());
+    inFlight.current.forEach((pending) => pending.abort());
   }, [generations]);
   const invalidate = useCallback(() => end(), [end]);
   useEffect(() => {
@@ -164,16 +177,15 @@ export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequ
   // 只有它定下这一代的命运。
   const settle = useCallback(
     async <T>(generation: Generation, opener: boolean, load: Load<T>, handlers: LatestRequestHandlers<T>): Promise<FollowOutcome<T> | null> => {
-      // 取消原因不止一个，AbortSignal.any 又高于 mm-adr-0018 的兼容下限：一个 controller，谁都可以中止它。
-      const controller = new AbortController();
-      inFlight.current.add(controller);
-      const timer = setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+      // 取消原因不止一个：超时、取代、invalidate、卸载都中止这同一个 signal。
+      const timeout = timedAbort();
+      inFlight.current.add(timeout);
       // 会话结束会卸载整棵会话子树，这里另查会话，是为了堵住会话已结束、卸载清理还没跑到的那一段。
       const current = () => generation === generations.current && isCurrent();
       // 卸载或会话结束之后才发起的（比如写完接着读）一出生就作废：load 照样调用，拿到的 signal 已中止。
-      if (!current()) controller.abort();
+      if (!current()) timeout.abort();
       try {
-        const value = await load(controller.signal);
+        const value = await load(timeout.signal);
         if (!current()) return null;
         // 先定命运再调 handler：handler 里接着发的 run 不能把这一代改判成交接。
         if (opener) generation.settle(LANDED_HANDED_OVER);
@@ -182,13 +194,13 @@ export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequ
       } catch (error) {
         if (!current()) return null;
         // 取代、invalidate、卸载都会先作废这一次，仍有效却因中止失败只能是超时：按超时报，不管浏览器报成哪种中止。
-        const failure: unknown = controller.signal.aborted && isAbortFailure(error) ? controller.signal.reason : error;
+        const failure = timeout.failure(error);
         if (opener) generation.settle({ status: 'failed', error: failure });
         handlers.onError?.(failure);
         return { status: 'failed', error: failure };
       } finally {
-        clearTimeout(timer);
-        inFlight.current.delete(controller);
+        timeout.clear();
+        inFlight.current.delete(timeout);
         if (current()) handlers.onSettled?.();
       }
     },
@@ -214,10 +226,9 @@ export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequ
 
   const write = useCallback(
     async <T>(load: Load<T>, handlers: WriteHandlers<T> = {}): Promise<WriteOutcome<T>> => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+      const timeout = timedAbort();
       try {
-        const value = await load(controller.signal);
+        const value = await load(timeout.signal);
         const change = typeof handlers.invalidates === 'function' ? handlers.invalidates(value) : handlers.invalidates;
         if (change) invalidateLibrary(change);
         if (!isCurrent()) return VOID;
@@ -226,11 +237,11 @@ export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequ
       } catch (error) {
         if (!isCurrent()) return VOID;
         // 只有超时会中止写的 signal。
-        const failure: unknown = controller.signal.aborted && isAbortFailure(error) ? controller.signal.reason : error;
+        const failure = timeout.failure(error);
         handlers.onError?.(failure);
         return { status: 'failed', error: failure };
       } finally {
-        clearTimeout(timer);
+        timeout.clear();
         if (isCurrent()) handlers.onSettled?.();
       }
     },

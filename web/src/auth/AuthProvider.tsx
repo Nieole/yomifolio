@@ -27,7 +27,13 @@ interface AuthContextValue {
   // backendUnreachable 表示状态探测根本没走到后端（断网、后端进程不在）。
   // 它不是「已登录」的替代品，只供 AuthGate 判断要不要放行离线可读的那几条路由。
   backendUnreachable: boolean;
+  /** refresh 重读登录态；读不到按未登录处理（连不上后端时另报 backendUnreachable），从不抛出。 */
   refresh: () => Promise<void>;
+  /**
+   * refreshAccount 同样重读登录态，但读不到时抛出、当前登录态不动：给改了自己的账户、要单独提示「已保存但重读失败」
+   * 的调用方。后端答「未登录」不算读不到，照 refresh 收下。
+   */
+  refreshAccount: () => Promise<void>;
   setup: (username: string, password: string, displayName: string) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -53,23 +59,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setBackendUnreachable(false);
   }, []);
 
+  // readStatus 读一次登录态并收下它；读不到时抛出，什么都不动。
+  const readStatus = useCallback(async () => {
+    const data = await sendJSON<AuthStatus>('GET', '/api/auth/status');
+    setBackendUnreachable(false);
+    setSetupRequired(data.setup_required);
+    if (data.authenticated && data.user) {
+      reconcileOfflineOwner(data.user.id);
+      setCsrfToken(data.csrf_token ?? '');
+      setUser(data.user);
+    } else {
+      // 后端答「未登录」是会话过期或被踢：30 天到期、管理员重置密码、他在别的设备上改了
+      // 密码，都从这条路回来。用户还是同一个人，只是要重新登录，本机的离线书目、缓存字节
+      // 与还没回传的进度队列一概不动——清了就是删他自己的数据，且没有恢复路径。
+      // 换人隔离由 reconcileOfflineOwner 在「谁登进来了」那一刻兜住，不靠「此刻没人登录」。
+      setCsrfToken('');
+      setUser(null);
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
-      const data = await sendJSON<AuthStatus>('GET', '/api/auth/status');
-      setBackendUnreachable(false);
-      setSetupRequired(data.setup_required);
-      if (data.authenticated && data.user) {
-        reconcileOfflineOwner(data.user.id);
-        setCsrfToken(data.csrf_token ?? '');
-        setUser(data.user);
-      } else {
-        // 后端答「未登录」是会话过期或被踢：30 天到期、管理员重置密码、他在别的设备上改了
-        // 密码，都从这条路回来。用户还是同一个人，只是要重新登录，本机的离线书目、缓存字节
-        // 与还没回传的进度队列一概不动——清了就是删他自己的数据，且没有恢复路径。
-        // 换人隔离由 reconcileOfflineOwner 在「谁登进来了」那一刻兜住，不靠「此刻没人登录」。
-        setCsrfToken('');
-        setUser(null);
-      }
+      await readStatus();
     } catch (error) {
       // 状态探测失败：一律按未登录处理，但要分清是谁答的。连不上后端（断网、后端不在）时
       // 登录页同样打不开，AuthGate 据此放行离线可读的那几条路由；后端答了错误码则不放行。
@@ -79,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [readStatus]);
 
   useEffect(() => {
     void refresh();
@@ -168,11 +179,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAdmin: user?.role === 'admin',
     backendUnreachable,
     refresh,
+    refreshAccount: readStatus,
     setup,
     login,
     logout,
     changePassword,
-  }), [passwordLoginRequired, setupNotice, loading, setupRequired, user, backendUnreachable, refresh, setup, login, logout, changePassword]);
+  }), [passwordLoginRequired, setupNotice, loading, setupRequired, user, backendUnreachable, refresh, readStatus, setup, login, logout, changePassword]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

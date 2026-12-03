@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import { refusalDetail, sendJSON } from '../api/http';
 import type { BulkUpdateBookProgressRequest, BulkUpdateSeriesProgressRequest, ReadMarkResult } from '../api/generated';
 import type { LatestRequest, LatestRequestHandlers } from '../hooks/useLatestRequest';
+import { CATALOG_CHANGED } from '../session/refreshHits';
 
 /** MarkOutcome 是一次标记的答复：committed 有书写进去了，incomplete 只写进去一部分，warnings 有活动记录没写成。 */
 export interface MarkOutcome { committed: boolean; incomplete: boolean; warnings: boolean }
@@ -48,7 +49,7 @@ export function useReadStateMutation(request: LatestRequest) {
       // A partial/uncertain request must replay the same fact, including books already committed.
       if (!incomplete && pending.current.get(key) === replayed) pending.current.delete(key);
       return { committed: committedIds.length > 0, incomplete, warnings: warnings > 0 };
-    }, { ...handlers, invalidates: (outcome) => (outcome.committed ? { areas: ['catalog'] } : null) });
+    }, { ...handlers, invalidates: (outcome) => (outcome.committed ? CATALOG_CHANGED : null) });
   }, [request]);
   return {
     markBooks: useCallback((ids: number[], isRead: boolean, handlers?: LatestRequestHandlers<MarkOutcome>) => mark('books', ids, isRead, handlers), [mark]),

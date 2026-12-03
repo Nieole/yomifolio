@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import type { CollectionView, SmartCollectionSnapshotPreview, SmartFilter } from '../../api/generated';
 import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest, type Load } from '../../hooks/useLatestRequest';
-import type { LibraryChange } from '../../session/refreshHits';
+import { COLLECTIONS_CHANGED } from '../../session/refreshHits';
 import { FolderHeart, Plus } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -25,8 +25,6 @@ import { smartFilterConditions, smartFilterView } from '../library/hooks/smartFi
 import { SnapshotModal } from './SnapshotModal';
 import { FranchiseRepairStatus } from '../../features/organize/FranchiseRepairStatus';
 
-// 合集页的写都改动合集区域：左栏、选中合集的成员与作品群状态都订阅它，写提交之后由它们各自重取。
-const COLLECTIONS_CHANGED: LibraryChange = { areas: ['collections'] };
 
 export default function Collections() {
   const { t } = useI18n();
@@ -110,7 +108,8 @@ export default function Collections() {
     showToast(getApiErrorMessage(err, t(fallbackKey)), 'error');
   };
 
-  // write 发一次合集页的写：onSuccess 是界面收尾，失败按 fallbackKey 提示。
+  // write 发一次合集页的写：onSuccess 是界面收尾，失败按 fallbackKey 提示。合集页的写都改动合集区域：左栏、选中合集
+  // 的成员与作品群状态都订阅它，写提交之后由它们各自重取。
   const write = <T,>(load: Load<T>, onSuccess: (value: T) => void, fallbackKey: string) => {
     void selectionRequest.write(load, { invalidates: COLLECTIONS_CHANGED, onSuccess, onError: reportFailure(fallbackKey) });
   };

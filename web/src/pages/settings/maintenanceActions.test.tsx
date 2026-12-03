@@ -3,7 +3,7 @@
  * 守维护页自己的请求：页面缓存的统计与清空、存储 I/O 诊断，以及通用维护动作的提示取自服务端；
  * 离开页面之后才完成的清空不再提示。
  */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SettingsMaintenancePage } from './SettingsMaintenancePage';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
@@ -44,17 +44,34 @@ it('shows the page cache and storage diagnostics, then clears the cache and relo
   await waitFor(() => expect(stub.requests('GET', '/api/system/page-cache')).toHaveLength(2));
 });
 
-it('reports failed diagnostics and a failed cache clear', async () => {
-  stub.on('GET', '/api/system/storage-io', jsonResponse({ error: 'storage probe failed' }, { status: 500 }));
-  stub.on('DELETE', '/api/system/page-cache', networkError());
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  setup();
-  expect(await screen.findByText(messages['settings.maintenance.storageIOFailed'])).toBeTruthy();
-  await screen.findByText('/cache/pages');
+// 失败提示照 web/SPEC.md：服务端给了原因就只显示原因，拿不到响应时显示这项操作自己的失败文案。
+const reasons = [
+  { name: 'the server reason', reply: () => jsonResponse(refusal('storage_offline', 'cache volume is offline'), { status: 503 }), shown: () => 'cache volume is offline' },
+  { name: 'the fallback', reply: () => networkError(), shown: (fallback: string) => fallback },
+];
+const failingReads = [
+  { read: 'page cache stats', path: '/api/system/page-cache', fallback: messages['settings.maintenance.pageCacheStatsFailed'] },
+  { read: 'storage diagnostics', path: '/api/system/storage-io', fallback: messages['settings.maintenance.storageIOFailed'] },
+];
+describe.each(reasons)('a failure with $name', ({ reply, shown }) => {
+  it.each(failingReads)('failed $read', async ({ path, fallback }) => {
+    stub.on('GET', path, reply());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    setup();
 
-  fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+    expect(await screen.findByText(shown(fallback))).toBeTruthy();
+  });
 
-  expect(await screen.findByText(messages['settings.maintenance.pageCacheClearFailed'])).toBeTruthy();
+  it('failed cache clear', async () => {
+    stub.on('DELETE', '/api/system/page-cache', reply());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    setup();
+    await screen.findByText('/cache/pages');
+
+    fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+
+    expect(await screen.findByText(shown(messages['settings.maintenance.pageCacheClearFailed']))).toBeTruthy();
+  });
 });
 
 it('shows the server message for a started maintenance action and the action-specific failure otherwise', async () => {

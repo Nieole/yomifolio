@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getApiErrorMessage } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
-import { useLatestRequest, type Load, type WriteHandlers, type WriteOutcome } from '../../hooks/useLatestRequest';
+import { sameScope, useLatestRequest, type Load, type RequestScope, type WriteHandlers, type WriteOutcome } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { LibraryChange } from '../../session/refreshHits';
 import { REVIEWS_REFRESH } from '../../session/refreshScopes';
@@ -52,8 +52,8 @@ export interface ItemWriteHandlers<T, R> extends WriteHandlers<R> {
 }
 
 export interface ReviewQueueOptions {
-  /** scope 是当前筛选：换了就是另一份列表，旧列表在飞的请求作废，标记清空，重取第一页。 */
-  scope: string;
+  /** scope 是当前筛选：换了就是另一份列表，旧列表在飞的请求作废，标记清空，重取第一页。比较规则同取数原语的 scope。 */
+  scope: RequestScope;
   /** text 是这个收件箱的失败文案，服务端没给原因时用。 */
   text: { loadFailed: string; actionFailed: string };
 }
@@ -113,9 +113,10 @@ export function useReviewQueue<T extends { id: number }>(adapter: ReviewQueueAda
 
   // 标记属于筛选：换了筛选就清空，换回来也不复活。在渲染时清，这一次渲染就已经不带旧标记。
   const { scope } = options;
-  const [markState, setMarkState] = useState<{ scope: string; marks: Marks }>({ scope, marks: NO_MARKS });
-  if (markState.scope !== scope) setMarkState({ scope, marks: NO_MARKS });
-  const marks = markState.scope === scope ? markState.marks : NO_MARKS;
+  const [markState, setMarkState] = useState<{ scope: RequestScope; marks: Marks }>({ scope, marks: NO_MARKS });
+  const marksInScope = sameScope(markState.scope, scope);
+  if (!marksInScope) setMarkState({ scope, marks: NO_MARKS });
+  const marks = marksInScope ? markState.marks : NO_MARKS;
 
   // 游标影子：屏幕上那份列表的条数与还有没有下一页，也是下一次翻页的 offset。必须在布局阶段同步：提交与 passive
   // effect 之间隔着一个任务，浏览器可能在这个缝里派发哨兵的回调，读到上一页的游标就会重取已加载的那一页，取回的
@@ -232,7 +233,7 @@ export function useReviewQueue<T extends { id: number }>(adapter: ReviewQueueAda
       const failed = new Set(result.failed);
       setMarkState((current) => ({
         scope,
-        marks: Object.fromEntries(Object.entries(current.scope === scope ? current.marks : NO_MARKS)
+        marks: Object.fromEntries(Object.entries(sameScope(current.scope, scope) ? current.marks : NO_MARKS)
           .filter(([id]) => !submitted.has(Number(id)) || failed.has(Number(id)))),
       }));
       const counts = t('reviewInbox.toast.markedApplied', {

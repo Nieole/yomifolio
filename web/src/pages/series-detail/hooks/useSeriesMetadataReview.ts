@@ -4,6 +4,10 @@ import type { MetadataReviewApplication, MetadataReviewOutcome, MetadataReviewRe
 import { useToast } from '../../../components/ToastProvider';
 import { useI18n } from '../../../i18n/LocaleProvider';
 import type { SeriesWorkspace } from '../../../features/series-workspace/useSeriesWorkspace';
+import { REVIEWS_CHANGED, type LibraryChange } from '../../../session/refreshHits';
+
+// 应用提案写进了字段：系列变了，提案也离开了审核队列。
+const FIELDS_APPLIED: LibraryChange = { areas: ['catalog', 'reviews'] };
 
 /**
  * useSeriesMetadataReview 在系列页上裁决这个系列的提案。采纳与驳回都是工作区上的命令，写完重读上下文；一个系列
@@ -23,7 +27,7 @@ export function useSeriesMetadataReview({ seriesId, command }: Pick<SeriesWorksp
       const decided = await command(
         (signal) => sendJSON<MetadataReviewApplication>('POST', `/api/metadata/reviews/${reviewId}/apply`, { signal }),
         {
-          invalidates: ({ outcome }) => (wroteFields(outcome) ? { areas: ['catalog', 'reviews'] } : null),
+          invalidates: ({ outcome }) => (wroteFields(outcome) ? FIELDS_APPLIED : null),
           onError: (err) => showToast(getApiErrorMessage(err, t('series.toast.metadataReviewApplyFailed')), 'error'),
         },
       );
@@ -45,7 +49,7 @@ export function useSeriesMetadataReview({ seriesId, command }: Pick<SeriesWorksp
       const decided = await command(
         (signal) => sendJSON<MetadataReviewRejection>('POST', `/api/metadata/reviews/${reviewId}/reject`, { signal }),
         {
-          invalidates: { areas: ['reviews'] },
+          invalidates: REVIEWS_CHANGED,
           onError: (err) => showToast(getApiErrorMessage(err, t('series.toast.metadataReviewRejectFailed')), 'error'),
         },
       );

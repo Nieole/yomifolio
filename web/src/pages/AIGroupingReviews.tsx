@@ -8,15 +8,12 @@ import { useToast } from '../components/ToastProvider';
 import { emptyBatchResult, type BatchResult } from '../features/review-queue/batchResult';
 import { useReviewQueue, type ReviewMark, type ReviewQueueAdapter } from '../features/review-queue/useReviewQueue';
 import { useI18n } from '../i18n/LocaleProvider';
-import type { LibraryChange } from '../session/refreshHits';
+import { COLLECTIONS_CHANGED, type LibraryChange } from '../session/refreshHits';
 
 const PAGE_SIZE = 20;
 
 // 应用审核建出合集，合集页与审核区（待办计数、收件箱）都要刷新；后端推的刷新也是这两个区域。
 const REVIEW_APPLIED: LibraryChange = { areas: ['collections', 'reviews'] };
-
-// 单个候选合集应用后只声明合集：审核区的刷新会让收件箱回到第一页，单条裁决要留在原处。
-const COLLECTION_CREATED: LibraryChange = { areas: ['collections'] };
 
 interface CollectionDraft {
   name: string;
@@ -97,7 +94,7 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
   const [actingKey, setActingKey] = useState<string | null>(null);
   const [editingDrafts, setEditingDrafts] = useState<Record<number, CollectionDraft>>({});
   const queue = useReviewQueue(groupingAdapter({ libraryId, status }), {
-    scope: JSON.stringify([libraryId, status]),
+    scope: [libraryId, status],
     text: { loadFailed: t('aiGroupingReviews.toast.loadFailed'), actionFailed: t('aiGroupingReviews.toast.actionFailed') },
   });
   const { items, total, loading, loadingMore, hasMore, marked } = queue;
@@ -127,7 +124,8 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
       {
         // 两种裁决都答同一事务里读回的整条审核，照它显示，不自己推算。
         replace: (_current, outcome) => outcome.review,
-        invalidates: (outcome) => ('created_collection_id' in outcome ? COLLECTION_CREATED : null),
+        // 单个候选合集应用后只声明合集：审核区的刷新会让收件箱回到第一页，单条裁决要留在原处。
+        invalidates: (outcome) => ('created_collection_id' in outcome ? COLLECTIONS_CHANGED : null),
         onSuccess: (outcome) => {
           showToast('created_collection_id' in outcome
             ? t('aiGroupingReviews.toast.collectionApplied', { id: outcome.created_collection_id })

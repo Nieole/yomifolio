@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"time"
-	"yomifolio/internal/application"
 	"yomifolio/internal/application/runtime"
 	"yomifolio/internal/application/scanning"
 	"yomifolio/internal/application/seriesediting"
@@ -36,14 +35,8 @@ func newAPIFixture(store database.Store, scan *scanner.Scanner, cfg *config.Mana
 		Reading: ReadingDependencies{Capabilities: NewReaderCapabilities(store, app.Relations, app.Proposals, app.Engine, func() { stats.InvalidateVolatile("reading") }), Content: content, ImageCache: cache, Statistics: stats, StatisticsQueries: store, ContentQueries: store, Recommendations: recommendation.New(24 * time.Hour)},
 		Organization: OrganizationDependencies{Relations: app.Relations, Proposals: app.Proposals, ProposalQueue: app.Proposals,
 			Collections: organize.NewCollections(store), Shelves: organize.NewSmartCollections(store), ReadingLists: organize.NewReadingLists(store), Grouping: organize.NewAIGrouping(store, func(decided organize.AIGroupingDecided) {
-				// The refresh bootstrap's groupingRefresh announces.
-				switch {
-				case !decided.Applied && decided.Settled:
-					effects.Publish(application.Refresh{LibraryID: decided.LibraryID, Areas: []application.RefreshArea{application.RefreshReviews}})
-				case decided.Applied && (decided.Whole || decided.Settled):
-					effects.Publish(application.Refresh{Areas: []application.RefreshArea{application.RefreshCollections, application.RefreshReviews}})
-				case decided.Applied:
-					effects.Publish(application.Refresh{Areas: []application.RefreshArea{application.RefreshCollections}})
+				if refresh, ok := GroupingRefresh(decided); ok {
+					effects.Publish(refresh)
 				}
 			}), GroupingQueries: store, Series: store, StaticCollections: store,
 			Metadata: seriesediting.New(seriesediting.NewSQLStore(store)), Selection: seriesediting.NewSelection(seriesediting.NewSQLStore(store), func() { effects.InvalidateStats("bulk_edit") }), UnmatchedCount: store.CountUnmatchedKOReaderProgress, KOReaderEnabled: func() bool { return cfg.Snapshot().KOReader.Enabled }, Publish: effects.Publish},

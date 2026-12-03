@@ -7,6 +7,7 @@ import { ModalShell } from './ui/ModalShell';
 import { modalPrimaryButtonClass, modalSectionClass } from './ui/modalStyles';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from './ToastProvider';
+import { COLLECTIONS_CHANGED } from '../session/refreshHits';
 
 interface Props {
     seriesIds: number[];
@@ -38,7 +39,7 @@ export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: 
             body: { series_ids: seriesIds } satisfies AddSeriesToCollectionRequest,
             signal,
         }), {
-            invalidates: { areas: ['collections'] },
+            invalidates: COLLECTIONS_CHANGED,
             onSuccess: () => {
                 onSuccess();
                 setTimeout(() => onClose(), 500); // 稍微延迟关闭以显示反馈
