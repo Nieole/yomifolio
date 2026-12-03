@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守两个审阅收件箱的失败路径也认世代号：换筛选条件后旧条件那份请求失败时，只准清空它自己那一代，
+ * 守 AI 分组收件箱的失败路径也认世代号（提案收件箱的由审阅队列守）：换筛选条件后旧条件那份请求失败时，只准清空它自己那一代，
  * 不能把新条件已经取回并渲染出来的列表整份抹掉——界面会毫无征兆地退回「当前没有待审核的…」。
  */
 
@@ -13,10 +13,9 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import AIGroupingReviews from './AIGroupingReviews';
-import MetadataReviews from './MetadataReviews';
 import { fetchStub } from '../test/fetchStub';
 import { LayoutOutlet } from '../test/layoutOutlet';
-import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
+import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage } from '../test/fixtures';
 
 class FakeIntersectionObserver implements IntersectionObserver {
   root: Element | null = null;
@@ -33,10 +32,6 @@ function deferred<T>() {
   let fail!: (error: unknown) => void;
   const promise = new Promise<T>((_resolve, reject) => { fail = reject; });
   return { promise, fail };
-}
-
-function metadataItem(id: number, seriesName: string) {
-  return metadataReviewInboxItem(id, { provider: 'anilist', series_name: seriesName });
 }
 
 function aiReview(id: number) {
@@ -63,33 +58,6 @@ afterEach(() => {
 });
 
 describe('审阅收件箱换筛选条件后旧请求失败', () => {
-  it('元数据提案：旧关键词那份失败，不清空新关键词已经列出来的提案', async () => {
-    const stale = deferred<never>();
-    const stub = fetchStub().on('GET', '/api/metadata/reviews', (req) => {
-      if (!req.query.get('q')) return stale.promise;
-      return metadataReviewInboxPage([metadataItem(9, '新关键词的系列')]);
-    });
-
-    renderPage(<LayoutOutlet><MetadataReviews /></LayoutOutlet>);
-
-    // 首屏那份挂着不回；用户改关键词再查，新条件这份先落地。
-    fireEvent.change(screen.getByPlaceholderText(zhCN['metadataReviews.searchPlaceholder']), { target: { value: '新关键词' } });
-    fireEvent.click(screen.getByText('搜索'));
-    // 左栏与右栏各列一次，取全部。
-    await screen.findAllByText('新关键词的系列');
-
-    expect(stub.requests('GET', '/api/metadata/reviews').map((req) => Object.fromEntries(req.query))).toEqual([
-      { library_id: '0', provider: '', q: '', limit: '30', offset: '0' },
-      { library_id: '0', provider: '', q: '新关键词', limit: '30', offset: '0' },
-    ]);
-
-    await act(async () => { stale.fail(new TypeError('Failed to fetch')); });
-
-    expect(screen.getAllByText('新关键词的系列').length).toBeGreaterThan(0);
-    expect(screen.queryByText(zhCN['metadataReviews.empty'])).toBeNull();
-    expect(screen.getByText('已加载 1 / 1')).toBeTruthy();
-  });
-
   it('分组提案：旧筛选那份失败，不清空新筛选已经列出来的提案', async () => {
     const stale = deferred<never>();
     const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', (req) => {
