@@ -13,6 +13,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, networkError } from '../test/fetchStub';
+import { LayoutOutlet } from '../test/layoutOutlet';
 import ReviewCenter from './ReviewCenter';
 import { metadataReviewInboxPage, reviewInboxSummary } from '../test/fixtures';
 
@@ -36,7 +37,7 @@ function renderPage() {
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
         <MemoryRouter>
-          <ReviewCenter />
+          <LayoutOutlet><ReviewCenter /></LayoutOutlet>
         </MemoryRouter>
       </ToastProvider>
     </LocaleProvider>,
@@ -86,7 +87,7 @@ it('aborts the count reads still in flight when the review center is left', asyn
   const page = (show: boolean) => (
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
-        <MemoryRouter>{show ? <ReviewCenter /> : null}</MemoryRouter>
+        <MemoryRouter>{show ? <LayoutOutlet><ReviewCenter /></LayoutOutlet> : null}</MemoryRouter>
       </ToastProvider>
     </LocaleProvider>
   );

@@ -16,6 +16,7 @@ import { ApplicationSessionProvider, useLibraryInvalidation, type LibraryChange 
 import AIGroupingReviews from './AIGroupingReviews';
 import MetadataReviews from './MetadataReviews';
 import { fetchStub, hang } from '../test/fetchStub';
+import { LayoutOutlet } from '../test/layoutOutlet';
 import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
 
 class Source {
@@ -72,7 +73,7 @@ describe('审阅收件箱换筛选条件', () => {
   it('元数据提案：换了关键词就放下旧关键词那份请求', async () => {
     const stub = fetchStub().on('GET', '/api/metadata/reviews', (req) =>
       req.query.get('q') ? metadataReviewInboxPage([metadataItem(9, '新关键词的系列')]) : hang()());
-    renderPage(<MetadataReviews embedded />);
+    renderPage(<LayoutOutlet><MetadataReviews /></LayoutOutlet>);
     await waitFor(() => expect(stub.requests('GET', '/api/metadata/reviews')).toHaveLength(1));
 
     fireEvent.change(screen.getByPlaceholderText(zhCN['metadataReviews.searchPlaceholder']), { target: { value: '新关键词' } });
@@ -85,7 +86,7 @@ describe('审阅收件箱换筛选条件', () => {
   it('分组提案：换了状态就放下旧状态那份请求', async () => {
     const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', (req) =>
       req.query.get('status') === 'pending' ? hang()() : aiGroupingReviewPage([aiReview(9)]));
-    const { container } = renderPage(<AIGroupingReviews embedded />);
+    const { container } = renderPage(<LayoutOutlet><AIGroupingReviews /></LayoutOutlet>);
     await waitFor(() => expect(stub.requests('GET', '/api/ai-grouping/reviews')).toHaveLength(1));
 
     fireEvent.change(container.querySelectorAll('select')[1] as HTMLSelectElement, { target: { value: 'applied' } });
@@ -99,7 +100,7 @@ describe('审阅收件箱跟随审核区的刷新', () => {
   it('元数据提案：审核区刷新就重取，目录刷新不重取', async () => {
     let name = '刷新前的系列';
     const stub = fetchStub().on('GET', '/api/metadata/reviews', () => (metadataReviewInboxPage([metadataItem(9, name)])));
-    renderPage(<MetadataReviews embedded />);
+    renderPage(<LayoutOutlet><MetadataReviews /></LayoutOutlet>);
     await screen.findAllByText('刷新前的系列');
 
     act(() => invalidate({ areas: ['catalog'] }));
@@ -114,7 +115,7 @@ describe('审阅收件箱跟随审核区的刷新', () => {
   it('分组提案：审核区刷新就重取，目录刷新不重取', async () => {
     let id = 9;
     const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', () => (aiGroupingReviewPage([aiReview(id)])));
-    renderPage(<AIGroupingReviews embedded />);
+    renderPage(<LayoutOutlet><AIGroupingReviews /></LayoutOutlet>);
     await screen.findAllByText('审核单 #9');
 
     act(() => invalidate({ areas: ['catalog'] }));

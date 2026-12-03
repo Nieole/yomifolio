@@ -11,6 +11,7 @@ import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import AIGroupingReviews from '../pages/AIGroupingReviews';
 import MetadataReviews from '../pages/MetadataReviews';
 import { fetchStub } from '../test/fetchStub';
+import { LayoutOutlet } from '../test/layoutOutlet';
 
 class Source {
   static current: Source;
@@ -31,8 +32,8 @@ const IDENTIFIED = 'refresh:{"areas":["catalog","reviews"],"library_id":1,"serie
 const LIBRARY_DELETED = 'refresh:{"areas":["catalog","stats","reviews"],"library_id":1}';
 
 it.each<[string, string, () => ReactElement]>([
-  ['metadata review inbox', '/api/metadata/reviews', () => <MetadataReviews embedded />],
-  ['AI grouping inbox', '/api/ai-grouping/reviews', () => <AIGroupingReviews embedded />],
+  ['metadata review inbox', '/api/metadata/reviews', () => <LayoutOutlet><MetadataReviews /></LayoutOutlet>],
+  ['AI grouping inbox', '/api/ai-grouping/reviews', () => <LayoutOutlet><AIGroupingReviews /></LayoutOutlet>],
 ])('the %s refetches on refreshes that name the review queues and on no others', async (_inbox, path, Inbox) => {
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });

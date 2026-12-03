@@ -9,6 +9,7 @@ import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import MetadataReviews from '../pages/MetadataReviews';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
+import { LayoutOutlet } from '../test/layoutOutlet';
 import { metadataReviewBatch, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
@@ -36,7 +37,7 @@ it('refreshes known committed review work even when a later operation fails', as
     })
     .on('POST', '/api/metadata/reviews/bulk-reject', jsonResponse(refusal('internal'), { status: 500 }));
   function Projection() { return <output data-testid="catalog">{useLibraryRefresh()}</output>; }
-  render(<><Projection /><MetadataReviews embedded /></>, { wrapper });
+  render(<><Projection /><LayoutOutlet><MetadataReviews /></LayoutOutlet></>, { wrapper });
   await screen.findAllByText('Review series 1');
   fireEvent.click(screen.getAllByTitle(messages['reviewInbox.markApply'])[0]);
   fireEvent.click(screen.getAllByTitle(messages['reviewInbox.markReject'])[1]);

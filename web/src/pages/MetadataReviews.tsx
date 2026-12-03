@@ -3,8 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query as queryString, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Link, useOutletContext } from 'react-router-dom';
-import { CheckCircle2, ExternalLink, Filter, GitCompareArrows, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
-import type { LibraryView, MetadataReviewBatchResult, MetadataReviewInboxItem, MetadataReviewInboxPage, MetadataReviewMode } from '../api/generated';
+import { CheckCircle2, ExternalLink, Filter, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
+import type { MetadataReviewBatchResult, MetadataReviewInboxItem, MetadataReviewInboxPage, MetadataReviewMode } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import {
@@ -13,6 +13,7 @@ import {
   emptyBulkOutcome,
   mergeBulkOutcomes,
 } from './metadataReviewBulk';
+import type { LayoutOutletContext } from '../components/layout/types';
 import { REVIEWS_REFRESH, SERIES_LISTING_AREAS } from '../session/refreshScopes';
 
 
@@ -29,26 +30,15 @@ function displaySeriesTitle(item: MetadataReviewInboxItem) {
 }
 
 interface MetadataReviewsProps {
-  embedded?: boolean;
   onReviewChange?: () => void;
 }
 
-export default function MetadataReviews({ embedded, onReviewChange }: MetadataReviewsProps = {}) {
+export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps = {}) {
   const { t, formatDateTime } = useI18n();
   const { showToast } = useToast();
 
-  // When embedded, we don't have an outlet context, so we use defaults
   const invalidateLibrary = useLibraryInvalidation();
-  let libraries: LibraryView[] = [];
-  try {
-    if (!embedded) {
-      // eslint-disable-next-line react-hooks/rules-of-hooks
-      const ctx = useOutletContext<{ libraries?: LibraryView[] }>();
-      libraries = ctx?.libraries ?? [];
-    }
-  } catch {
-    // Fallback if not in outlet context
-  }
+  const { libraries } = useOutletContext<LayoutOutletContext>();
   const [items, setItems] = useState<MetadataReviewInboxItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -255,30 +245,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
   };
 
   return (
-    <div className={embedded ? '' : 'min-h-dvh bg-komgaDark p-6 lg:p-10'}>
-      {!embedded && (
-      <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-200">
-            <GitCompareArrows className="h-3.5 w-3.5" />
-            {t('metadataReviews.badge')}
-          </div>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight text-white">{t('metadataReviews.title')}</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-400">{t('metadataReviews.description')}</p>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center">
-          <div className="rounded-2xl border border-white/10 bg-gray-950/60 px-4 py-3">
-            <p className="text-xs uppercase tracking-wide text-gray-500">{t('metadataReviews.metric.pending')}</p>
-            <p className="mt-1 text-2xl font-semibold text-white">{total}</p>
-          </div>
-          <div className="rounded-2xl border border-white/10 bg-gray-950/60 px-4 py-3">
-            <p className="text-xs uppercase tracking-wide text-gray-500">{t('reviewInbox.metric.marked')}</p>
-            <p className="mt-1 text-2xl font-semibold text-white">{markedCount}</p>
-          </div>
-        </div>
-      </div>
-      )}
-
+    <div>
       <form onSubmit={submitSearch} className="mb-6 grid gap-3 rounded-2xl border border-white/10 bg-komgaSurface/70 p-4 backdrop-blur-sm md:grid-cols-[1fr_180px_180px_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
@@ -291,7 +258,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
         </div>
         <select value={libraryId} onChange={(event) => setLibraryId(event.target.value)} className="rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary">
           <option value="0">{t('metadataReviews.allLibraries')}</option>
-          {(libraries || []).map((library) => (
+          {libraries.map((library) => (
             <option key={library.id} value={library.id}>{library.name}</option>
           ))}
         </select>
