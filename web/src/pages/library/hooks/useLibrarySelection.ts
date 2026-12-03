@@ -3,6 +3,7 @@ import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import type { BulkUpdateSeriesRequest, SeriesListItem } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
+import { CATALOG_CHANGED } from '../../../session/refreshHits';
 
 interface UseLibrarySelectionParams {
   allSeries: SeriesListItem[];
@@ -95,7 +96,7 @@ export function useLibrarySelection({
       await writes.write(
         (signal) => sendJSON('POST', '/api/series/bulk-update', { body: { series_ids: selectedSeries, is_favorite: isFav } satisfies BulkUpdateSeriesRequest, signal }),
         {
-          invalidates: { areas: ['catalog'] },
+          invalidates: CATALOG_CHANGED,
           onSuccess: () => {
             clearSelection();
             onChanged();

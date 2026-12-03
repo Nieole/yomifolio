@@ -3,6 +3,7 @@ import { sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { FranchiseState } from '../../api/generated';
+import { COLLECTIONS_CHANGED } from '../../session/refreshHits';
 
 export function FranchiseRepairStatus({ isAdmin }: { isAdmin: boolean }) {
   const { t } = useI18n();
@@ -35,7 +36,7 @@ export function FranchiseRepairStatus({ isAdmin }: { isAdmin: boolean }) {
     setRetrying(true);
     setRetryFailed(false);
     void request.write((signal) => sendJSON<FranchiseState>('POST', '/api/system/rebuild-franchises', { signal }), {
-      invalidates: { areas: ['collections'] },
+      invalidates: COLLECTIONS_CHANGED,
       onSuccess: apply,
       onError: () => {
         setRetryFailed(true);

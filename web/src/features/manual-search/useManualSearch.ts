@@ -9,7 +9,7 @@ import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest, type Load } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
-import type { LibraryChange } from '../../session/refreshHits';
+import { REVIEWS_CHANGED } from '../../session/refreshHits';
 import { identifyAsOwner, loadIdentification, ownerPickMessage } from '../identification/ownerPick';
 import { isIdentificationSource } from '../identification/sources';
 import { applyScrapedEntry, scrapeNotice, scrapeSeries, searchScrapeCandidates } from '../series-metadata/scrape';
@@ -81,8 +81,6 @@ type CandidatePage = Pick<ScrapeCandidates, 'results' | 'offset' | 'total' | 'ne
 
 const NO_CANDIDATES: CandidatePage = { results: [], offset: 0, total: 0, next_offset: null };
 
-const REVIEWS: LibraryChange = { areas: ['reviews'] };
-
 // Target 是弹窗打开着的那次搜索：对象（标签已补齐）、来源与打开时的识别。弹窗开着就有，关上就清掉。
 interface Target {
   subject: Required<ManualSearchSubject>;
@@ -130,7 +128,7 @@ export function useManualSearch({ onOutcome }: UseManualSearchOptions): ManualSe
     async (load: Load<ManualSearchOutcome>, failedKey: string, closesDialog: boolean) => {
       setWriting(true);
       await request.write(load, {
-        invalidates: (outcome) => (outcome.kind === 'identified' || outcome.result.outcome === 'queued' ? REVIEWS : null),
+        invalidates: (outcome) => (outcome.kind === 'identified' || outcome.result.outcome === 'queued' ? REVIEWS_CHANGED : null),
         onSuccess: (outcome) => {
           if (closesDialog) close();
           if (outcome.kind === 'identified') {

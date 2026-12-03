@@ -118,7 +118,7 @@ export interface RefreshSubscription {
  *     useEffect(() => { void load(); }, [load]);
  *
  *     const saved = await request.write((signal) => saveSeries(seriesId, draft, signal), {
- *       invalidates: { areas: ['catalog'] },
+ *       invalidates: CATALOG_CHANGED,
  *       onSuccess: () => setIsEditing(false),
  *       onError: (err) => showToast(getApiErrorMessage(err, t('…')), 'error'),
  *     });

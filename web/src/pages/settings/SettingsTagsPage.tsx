@@ -10,7 +10,7 @@ import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { Check, GitMerge, Loader2, Pencil, Search, Trash2, X } from 'lucide-react';
 import type { TagMergeRequest, TagRenameRequest, TagUsageView } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type { LibraryChange } from '../../session/refreshHits';
+import { CATALOG_CHANGED } from '../../session/refreshHits';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -18,7 +18,7 @@ import { SettingsPageIntro, sectionClassName, inputClassName } from './shared';
 import { isImeComposing } from '../../utils/keyboard';
 
 // 标签改名、合并与删除改的是许多系列的标签，即整个目录。
-const TAGS_CHANGED = { areas: ['catalog'] } as const satisfies LibraryChange;
+const TAGS_CHANGED = CATALOG_CHANGED;
 
 export function SettingsTagsPage() {
   const { t } = useI18n();
