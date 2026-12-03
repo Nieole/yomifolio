@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { errorCode, getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
 import type { RelocationSourceRoots, RelocationOperation, RelocationDetail, RelocationDetails, RelocationPlan, RelocationPolicy, RunLive, RunSnapshot } from '../../api/generated';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
@@ -175,68 +175,48 @@ export function RelocationModal({ library, planID, initialTarget, onCompleted, o
     onCompleted,
     onError: () => setError('relocation.operationLoadError'),
   });
-  const commit = async () => {
+  // Writes share planRequest's lifetime: their handlers run only while this modal is open, so an answer after closing lands nowhere.
+  const commit = () => {
     if (!plan || target !== plan.target_root || source !== plan.source_root) return;
     setSubmitting(true); setError('');
-    try {
-      const res = await fetch(`/api/relocation-plans/${plan.id}/commit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify(plan.anomaly_count ? { accept_anomalies: acceptedPlan === plan.id } : {}),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as RelocationOperation;
-      setOperation(data);
-      if (data.status === 'completed') onCompleted?.();
-    } catch (err: unknown) {
-      // Any refusal, the server's own failures included, leaves this plan behind: only a new check can be confirmed.
-      setNeedsRecheck(Boolean(errorCode(err)));
-      setError(getApiErrorMessage(err, 'relocation.commitFailed'));
-    } finally { setSubmitting(false); }
+    void planRequest.write((signal) => sendJSON<RelocationOperation>('POST', `/api/relocation-plans/${plan.id}/commit`, {
+      body: plan.anomaly_count ? { accept_anomalies: acceptedPlan === plan.id } : {},
+      signal,
+    }), {
+      // A completed relocation moved this library's catalog; the list refreshes even if the modal has closed by then.
+      invalidates: (data) => (data.status === 'completed' ? { libraryId: String(library.id) } : null),
+      onSuccess: (data) => {
+        setOperation(data);
+        if (data.status === 'completed') onCompleted?.();
+      },
+      onError: (err) => {
+        // Any refusal, the server's own failures included, leaves this plan behind: only a new check can be confirmed.
+        setNeedsRecheck(Boolean(errorCode(err)));
+        setError(getApiErrorMessage(err, 'relocation.commitFailed'));
+      },
+      onSettled: () => setSubmitting(false),
+    });
   };
 
-  const check = async () => {
+  const check = () => {
     setSubmitting(true); setError(''); setCancelling(false); setAcceptedPlan(null);
-    try {
-      const res = await fetch(`/api/libraries/${library.id}/relocation-plans`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ target_root: target, ...(source !== library.path ? { source_root: source } : {}) }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const data = (await res.json()) as RelocationPlan;
-      setPlan(data); setOperation(null); setNeedsRecheck(false); setOffset(0); setPage(null); setRun(null);
-    } catch (err) { setError(getApiErrorMessage(err, 'relocation.checkError')); }
-    finally { setSubmitting(false); }
+    void planRequest.write((signal) => sendJSON<RelocationPlan>('POST', `/api/libraries/${library.id}/relocation-plans`, {
+      body: { target_root: target, ...(source !== library.path ? { source_root: source } : {}) },
+      signal,
+    }), {
+      onSuccess: (data) => { setPlan(data); setOperation(null); setNeedsRecheck(false); setOffset(0); setPage(null); setRun(null); },
+      onError: (err) => setError(getApiErrorMessage(err, 'relocation.checkError')),
+      onSettled: () => setSubmitting(false),
+    });
   };
-  const cancel = async () => {
-    if (!plan) return;
+  const cancelRun = (runID: number) => {
     setCancelling(true);
-    try {
-      const res = await fetch(`/api/system/runs/${plan.run_id}/cancel`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }
-    catch { setError('relocation.cancelError'); setCancelling(false); }
+    void planRequest.write((signal) => sendJSON('POST', `/api/system/runs/${runID}/cancel`, { signal }), {
+      onError: () => { setError('relocation.cancelError'); setCancelling(false); },
+    });
   };
-  const cancelCommit = async () => {
-    if (!commitRun?.can_cancel) return;
-    setCancelling(true);
-    try {
-      const res = await fetch(`/api/system/runs/${commitRun.run_id}/cancel`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-    }
-    catch { setError('relocation.cancelError'); setCancelling(false); }
-  };
+  const cancel = () => { if (plan) cancelRun(plan.run_id); };
+  const cancelCommit = () => { if (commitRun?.can_cancel) cancelRun(commitRun.run_id); };
   const detailRow = (item: RelocationDetail) => (
     <li key={item.ordinal} className="space-y-1 border-b border-gray-800 py-3 text-sm last:border-0">
       {item.reason && <p className={item.kind === 'blocker' ? 'text-red-300' : 'text-amber-200'}>{t(item.kind === 'policy' ? `settings.library.storageProfile.${item.reason}` : `relocation.reason.${item.reason}`, undefined, item.reason)}</p>}
