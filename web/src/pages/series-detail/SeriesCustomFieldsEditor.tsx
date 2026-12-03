@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../../api/http';
 import type { SeriesCustomFieldsRequest, SeriesCustomFieldView } from '../../api/generated';
 import { Loader2, Plus, Save, X } from 'lucide-react';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -22,17 +22,16 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
   const [rows, setRows] = useState<SeriesCustomFieldView[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  // 字段只认当前系列的最新一次读取；保存只 follow，卸载之后迟到的结果不提示。写请求不接 follow 的 signal。
-  const read = useLatestRequest();
-  const writes = useLatestRequest();
+  // 字段只认最新一次读取。保存不宣告失效：自定义字段只有这个编辑区在读，它直接换成答复里的那份。
+  const request = useLatestRequest();
 
   useEffect(() => {
     if (!seriesId) {
-      read.invalidate();
+      request.invalidate();
       return;
     }
     setLoading(true);
-    void read.run(async (signal) => {
+    void request.run(async (signal) => {
       const res = await fetch(`/api/series/${seriesId}/custom-fields`, { headers: localeHeaders(), signal });
       await throwIfNotOk(res);
       return (await res.json()) as SeriesCustomFieldView[];
@@ -41,7 +40,7 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
       onError: () => setRows([]),
       onSettled: () => setLoading(false),
     });
-  }, [seriesId, read]);
+  }, [seriesId, request]);
 
   const updateRow = (idx: number, patch: Partial<SeriesCustomFieldView>) => {
     setRows((prev) => prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
@@ -50,16 +49,8 @@ export function SeriesCustomFieldsEditor({ seriesId }: Props) {
   const save = () => {
     if (!seriesId) return;
     setSaving(true);
-    void writes.follow(async () => {
-      const res = await fetch(`/api/series/${seriesId}/custom-fields`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ fields: rows.filter((row) => row.key.trim() !== '') } satisfies SeriesCustomFieldsRequest),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      return (await res.json()) as SeriesCustomFieldView[];
-    }, {
+    const body: SeriesCustomFieldsRequest = { fields: rows.filter((row) => row.key.trim() !== '') };
+    void request.write((signal) => sendJSON<SeriesCustomFieldView[]>('PUT', `/api/series/${seriesId}/custom-fields`, { body, signal }), {
       // 服务端去掉键的首尾空白、丢掉重复键，编辑区换成它留下的那份。
       onSuccess: (kept) => {
         setRows(kept);

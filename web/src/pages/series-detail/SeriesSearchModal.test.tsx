@@ -13,7 +13,7 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { SeriesSearchModal } from './SeriesSearchModal';
 import { seriesMetadata, seriesView } from '../../test/fixtures';
-import type { SeriesSearchSubject } from './SeriesSearchModal';
+import type { ManualSearchSeries } from '../../features/manual-search/useManualSearch';
 
 const SERIES = seriesView(5, { name: 'Title 1', title: 'Title 1', summary: 'Owner summary', locked_fields: 'title' });
 
@@ -33,30 +33,32 @@ const IDENTIFICATION: SeriesIdentification = {
 
 interface Paging { currentOffset: number; searchTotal: number; nextOffset: number | null }
 
-function renderModal(provider: string, selected: SeriesMetadata, onApply = vi.fn(), series: SeriesSearchSubject = SERIES, onReSearch = vi.fn(),
+function renderModal(provider: string, selected: SeriesMetadata, onApply = vi.fn(), series: ManualSearchSeries = SERIES, onReSearch = vi.fn(),
   paging: Paging = { currentOffset: 0, searchTotal: 3, nextOffset: null }) {
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <SeriesSearchModal
-        open
-        provider={provider}
         providerLabel={provider === 'llm' ? 'AI/LLM' : 'Bangumi'}
-        identification={IDENTIFICATION}
-        modalSearchQuery="Monster"
-        isScraping={false}
-        searchResults={[result(7, '怪物'), result(1, '错的作品'), result(9, '否决过的作品')]}
-        currentOffset={paging.currentOffset}
-        searchTotal={paging.searchTotal}
-        nextOffset={paging.nextOffset}
-        currentSeries={series}
-        currentTags={[]}
-        lockedFields={new Set(['title'])}
-        selectedResult={selected}
-        onClose={vi.fn()}
-        onSearchQueryChange={vi.fn()}
-        onReSearch={onReSearch}
-        onSelectMetadata={vi.fn()}
-        onApplyMetadata={onApply}
+        session={{
+          open: true,
+          source: provider,
+          series,
+          tags: [],
+          lockedFields: new Set(['title']),
+          identification: IDENTIFICATION,
+          query: 'Monster',
+          setQuery: vi.fn(),
+          results: [result(7, '怪物'), result(1, '错的作品'), result(9, '否决过的作品')],
+          selected,
+          select: vi.fn(),
+          offset: paging.currentOffset,
+          total: paging.searchTotal,
+          nextOffset: paging.nextOffset,
+          busy: false,
+          search: onReSearch,
+          apply: onApply,
+          close: vi.fn(),
+        }}
       />
     </LocaleProvider>,
   );
