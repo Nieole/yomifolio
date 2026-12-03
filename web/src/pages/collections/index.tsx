@@ -7,7 +7,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CollectionView, SmartCollectionSnapshotPreview, SmartFilter } from '../../api/generated';
-import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest, type Load } from '../../hooks/useLatestRequest';
 import type { LibraryChange } from '../../session/refreshHits';
 import { FolderHeart, Plus } from 'lucide-react';
@@ -78,11 +78,7 @@ export default function Collections() {
   });
 
   const fetchCollections = useCallback(() => {
-    void collectionsRequest.run(async (signal) => {
-      const res = await fetch('/api/collection-views', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as CollectionView[];
-    }, {
+    void collectionsRequest.run((signal) => sendJSON<CollectionView[]>('GET', '/api/collection-views', { signal }), {
       onSuccess: next => {
         setCollections(next);
         setSelected(current => {
@@ -194,15 +190,10 @@ export default function Collections() {
     const timer = window.setTimeout(() => {
       setSnapshotPreviewLoading(true);
       void snapshotPreviewRequest.run(
-        async (signal) => {
-          const search = query({ name: snapshotName, description: snapshotDesc, preview_limit: 8 });
-          const res = await fetch(`/api/collection-views/smart/${selected.numeric_id}/snapshot-preview${search}`, {
-            headers: localeHeaders(),
-            signal,
-          });
-          await throwIfNotOk(res);
-          return (await res.json()) as SmartCollectionSnapshotPreview;
-        },
+        (signal) => sendJSON<SmartCollectionSnapshotPreview>('GET', `/api/collection-views/smart/${selected.numeric_id}/snapshot-preview`, {
+          query: { name: snapshotName, description: snapshotDesc, preview_limit: 8 },
+          signal,
+        }),
         {
           onSuccess: (preview) => setSnapshotPreview(preview),
           onSettled: () => setSnapshotPreviewLoading(false),

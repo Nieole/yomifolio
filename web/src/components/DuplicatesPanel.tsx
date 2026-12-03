@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, sendJSON } from '../api/http';
 import { Copy, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import type { BookRemoval, BookRemovalRequest, DuplicateGroup, DuplicateGroups } from '../api/generated';
 import { useLatestRequest } from '../hooks/useLatestRequest';
@@ -35,11 +35,7 @@ export function DuplicatesPanel() {
 
   const load = useCallback(() => {
     setLoading(true);
-    void list.run(async (signal) => {
-      const res = await fetch('/api/books/duplicates', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return ((await res.json()) as DuplicateGroups).groups;
-    }, {
+    void list.run(async (signal) => (await sendJSON<DuplicateGroups>('GET', '/api/books/duplicates', { signal })).groups, {
       onSuccess: setGroups,
       onError: (err) => showToast(getApiErrorMessage(err, t('dedup.loadFailed')), 'error'),
       onSettled: () => setLoading(false),

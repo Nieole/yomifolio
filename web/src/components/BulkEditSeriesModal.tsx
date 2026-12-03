@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { getApiErrorMessage, localeHeaders, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, sendJSON } from '../api/http';
 import type { TagUsageView } from '../api/generated';
 import { useBulkSeriesEdit } from '../features/series-metadata/useBulkSeriesEdit';
 import { useLatestRequest } from '../hooks/useLatestRequest';
@@ -40,11 +40,7 @@ export default function BulkEditSeriesModal({ seriesIds, onClose, onSuccess, onE
   const editSelection = useBulkSeriesEdit(tagOptions);
 
   useEffect(() => {
-    void tagOptions.run(async (signal) => {
-      const res = await fetch('/api/tags/all', { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as TagUsageView[];
-    }, {
+    void tagOptions.run((signal) => sendJSON<TagUsageView[]>('GET', '/api/tags/all', { signal }), {
       onSuccess: (tags) => setAllTags(tags.map((tag) => tag.name)),
       onError: () => setAllTags([]),
     });

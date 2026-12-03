@@ -6,7 +6,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import type { CollectionSeriesItem, CollectionView, SeriesListItem, SmartCollectionSeriesResponse, SmartFilter } from '../../api/generated';
-import { localeHeaders, query, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 // 智能书架没回显每页条数时的兜底，与后端 defaultSmartCollectionPageLimit 一致。
@@ -67,13 +67,9 @@ export function useCollectionSeries(
     const continuationSize = cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE;
     setLoading(true);
     // 第一页不指定 limit，交给后端用这个书架配置的每页大小；往后翻沿用它回显的值。
-    const search = offset > 0 || refreshLoaded ? query({ limit: pageSize, offset }) : '';
+    const paging = offset > 0 || refreshLoaded ? { limit: pageSize, offset } : {};
     void request.run(
-      async (signal) => {
-        const res = await fetch(`/api/collection-views/smart/${c.numeric_id}/series${search}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as SmartCollectionSeriesResponse;
-      },
+      (signal) => sendJSON<SmartCollectionSeriesResponse>('GET', `/api/collection-views/smart/${c.numeric_id}/series`, { query: paging, signal }),
       {
         onSuccess: (payload) => {
           const page = payload.items.map(memberOf);
@@ -96,11 +92,7 @@ export function useCollectionSeries(
   const requestManualSeries = useCallback((c: CollectionView) => {
     setLoading(true);
     void request.run(
-      async (signal) => {
-        const res = await fetch(`/api/collections/${c.numeric_id}/series`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as CollectionSeriesItem[];
-      },
+      (signal) => sendJSON<CollectionSeriesItem[]>('GET', `/api/collections/${c.numeric_id}/series`, { signal }),
       {
         onSuccess: (rows) => {
           applyItems(rows);

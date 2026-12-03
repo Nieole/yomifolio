@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
+import { sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { DirectoryListing } from '../../api/generated';
 import type { BrowseDirEntry, BrowseDrive } from './types';
@@ -11,13 +11,8 @@ type BrowseResponse = DirectoryListing;
  * 不给 path 时不带这个参数，由服务端从默认位置列起；空串照常写成 `path=`。
  * 经取数原语调用时传入它给的 signal，否则按 REQUEST_TIMEOUT_MS 超时。
  */
-export async function listDirectory(path?: string, signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<BrowseResponse> {
-  const res = await fetch(`/api/browse-dirs${query({ path })}`, {
-    headers: localeHeaders(),
-    signal,
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as BrowseResponse;
+export function listDirectory(path?: string, signal?: AbortSignal): Promise<BrowseResponse> {
+  return sendJSON<BrowseResponse>('GET', '/api/browse-dirs', { query: { path }, signal });
 }
 
 export function useDirectoryBrowser() {

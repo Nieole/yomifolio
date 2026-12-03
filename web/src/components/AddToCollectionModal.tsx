@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { AddSeriesToCollectionRequest, CollectionSummary } from '../api/generated';
-import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, sendJSON } from '../api/http';
 import { FolderHeart, Loader2 } from 'lucide-react';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { ModalShell } from './ui/ModalShell';
@@ -25,11 +25,7 @@ export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: 
     const list = useLatestRequest();
 
     useEffect(() => {
-        void list.run(async signal => {
-            const res = await fetch('/api/collections/', { headers: localeHeaders(), signal });
-            await throwIfNotOk(res);
-            return (await res.json()) as CollectionSummary[];
-        }, {
+        void list.run(signal => sendJSON<CollectionSummary[]>('GET', '/api/collections/', { signal }), {
             onSuccess: setCollections,
             onError: err => console.error(err),
             onSettled: () => setLoading(false),
