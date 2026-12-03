@@ -47,9 +47,6 @@
     "npm": ">=11.20.0 <12"
   },
   "overrides": {
-    "esbuild": "^0.28.2",
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.8"
-    }
+    "esbuild": "^0.28.2"
   }
 }
