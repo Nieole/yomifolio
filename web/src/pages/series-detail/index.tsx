@@ -1,6 +1,6 @@
 /**
  * 业务流程：系列详情把系列主体、卷册、单本、元数据审核、关系编辑和继续阅读入口组织成单系列工作区。
- * 数据边界：卷选择最终要展开为书籍 ID，元数据候选要经过审核，关系变更要刷新图谱和侧栏状态。
+ * 数据边界：元数据候选要经过审核，关系变更要刷新图谱和侧栏状态。
  * 维护风险：编辑态与展示态如果不同步，会导致用户保存后仍看到旧标签、旧封面或旧关系。
  */
 
@@ -55,10 +55,6 @@ export default function SeriesDetailPage() {
   // 页面组件只消费 ctx，避免各个子面板各自请求导致刷新顺序不一致或保存后局部状态过期。
   const ctx = useSeriesContext({ seriesId });
   const { volumes, standaloneBooks } = ctx;
-  const allBookIds = useMemo(
-    () => [...volumes.flatMap((v) => v.book_ids), ...standaloneBooks.map((b) => b.id)],
-    [volumes, standaloneBooks],
-  );
   const openVolumes = useSeriesOpenVolumes({ seriesId, knownVolumes: volumes.map((v) => v.name) });
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -73,19 +69,19 @@ export default function SeriesDetailPage() {
     localStorage.setItem('komga-volume-view-mode', mode);
   }, []);
 
-  // 全选的范围等于页面此刻渲染的那批书：卷视图只渲染当前卷，全选就不能越出这一卷——
-  // 否则用户以为只标了这一卷，实际把整个系列都写成了已读，且页面上看不出来。
-  const selectableBookIds = useMemo(() => {
-    if (!activeVolumeName) return allBookIds;
-    return volumes.find((v) => v.name === activeVolumeName)?.books.map((b) => b.id) ?? [];
-  }, [activeVolumeName, volumes, allBookIds]);
-
-  // 选择模型同时支持“选卷”和“选单本”，最终提交前统一展开成书籍 ID，保证批量已读、加入合集等操作只面向后端书籍契约。
-  const selection = useSeriesSelection({
-    // 可选总数取全选实际会选中的那批书，两者必须同源，否则全选后 allSelected 仍为 false、按钮文案不翻转。
-    totalCount: selectableBookIds.length,
-    collectAllIds: useCallback(() => selectableBookIds, [selectableBookIds]),
-  });
+  // 选择拿到的是此刻渲染的书与卷：卷视图只渲染当前卷的书、不渲染卷，总览渲染全部卷与独立书。
+  const activeVolumeBooks = useMemo(
+    () => (activeVolumeName ? (volumes.find((v) => v.name === activeVolumeName)?.books ?? []) : []),
+    [activeVolumeName, volumes],
+  );
+  const renderedSelectables = useMemo(
+    () =>
+      activeVolumeName
+        ? { books: activeVolumeBooks, volumes: [] }
+        : { books: [...volumes.flatMap((v) => v.books), ...standaloneBooks], volumes },
+    [activeVolumeName, activeVolumeBooks, volumes, standaloneBooks],
+  );
+  const selection = useSeriesSelection(renderedSelectables);
 
   const progress = useSeriesProgress({ reload: ctx.reload, showToast, t });
   const actions = useSeriesActions({ seriesId, showToast, t });
@@ -134,21 +130,10 @@ export default function SeriesDetailPage() {
     navigate(ctx.series?.library_id ? `/library/${ctx.series.library_id}` : '/');
   }, [navigate, ctx.series]);
 
-  // 批量操作前把卷选择和单本选择去重合并，避免同一本既被卷选中又被单独选中时重复写进度。
-  const collectSelectedBookIds = useCallback(() => {
-    const volumeBookIds = volumes.filter((v) => selection.selectedVolumes.includes(v.name)).flatMap((v) => v.books.map((b) => b.id));
-    return Array.from(new Set([...selection.selectedBooks, ...volumeBookIds]));
-  }, [volumes, selection.selectedVolumes, selection.selectedBooks]);
-
+  const { runBulk } = selection;
   const handleBulkMark = useCallback(
-    async (isRead: boolean) => {
-      const ids = collectSelectedBookIds();
-      if (ids.length === 0) return;
-      await progress.bulkUpdate(isRead, ids);
-      selection.setIsSelectionMode(false);
-      selection.clear();
-    },
-    [collectSelectedBookIds, progress, selection],
+    (isRead: boolean) => runBulk((ids) => progress.bulkUpdate(isRead, ids)),
+    [runBulk, progress],
   );
 
   const handleQuickToggleBookRead = useCallback(
@@ -352,7 +337,7 @@ export default function SeriesDetailPage() {
                   </h3>
                 </div>
                 <SeriesBookGrid
-                  books={volumes.find((v) => v.name === activeVolumeName)?.books || []}
+                  books={activeVolumeBooks}
                   isSelectionMode={selection.isSelectionMode}
                   selectedBooks={selection.selectedBooks}
                   onCardClick={(b) => selection.toggleBook(b.id)}
