@@ -84,7 +84,8 @@ func (c *organizationHTTP) updateSeriesInfo(r *http.Request, req UpdateSeriesReq
 	return seriesViewOf(result.Series), nil
 }
 
-// bulkEditSeries edits the selection in one transaction; a failure commits nothing.
+// bulkEditSeries edits the selection in one transaction; a failure commits nothing. A committed edit
+// refreshes the catalogue of every library holding a selected series.
 func (c *organizationHTTP) bulkEditSeries(r *http.Request, in BulkEditSeriesRequest) (SeriesSelectionEdit, error) {
 	result, err := c.selection.Edit(r.Context(), in.SeriesIDs, seriesmeta.SelectionInput{
 		AddTags: in.AddTags, RemoveTags: in.RemoveTags, Status: in.Status, Publisher: in.Publisher,
@@ -92,5 +93,6 @@ func (c *organizationHTTP) bulkEditSeries(r *http.Request, in BulkEditSeriesRequ
 	if err != nil {
 		return SeriesSelectionEdit{}, err
 	}
+	refreshLibraries(c.publish, result.LibraryIDs, catalogueChanged)
 	return seriesSelectionEdit(result), nil
 }

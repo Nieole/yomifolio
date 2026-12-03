@@ -9,13 +9,9 @@ interface LibraryPaginationProps {
   totalSeries: number;
   page: number;
   pageSize: number;
-  pageCursorMap: Record<number, string>;
-  supportsCursor: boolean;
-  lastLoadedPage: number;
   onChangePageSize: (size: number) => void;
   onChangePage: (page: number) => void;
   onTogglePaginationMode: () => void;
-  onResetCursor: () => void;
 }
 
 export function LibraryPagination({
@@ -23,13 +19,9 @@ export function LibraryPagination({
   totalSeries,
   page,
   pageSize,
-  pageCursorMap,
-  supportsCursor,
-  lastLoadedPage,
   onChangePageSize,
   onChangePage,
   onTogglePaginationMode,
-  onResetCursor,
 }: LibraryPaginationProps) {
   const { t } = useI18n();
   const totalPages = Math.max(1, Math.ceil(totalSeries / pageSize));
@@ -102,16 +94,13 @@ export function LibraryPagination({
           </div>
           <button
             onClick={() => onChangePage(Math.min(totalPages, page + 1))}
-            disabled={page >= totalPages || (supportsCursor && page + 1 > lastLoadedPage + 1 && !pageCursorMap[page + 1])}
+            disabled={page >= totalPages}
             className="px-3 py-1.5 bg-gray-900 border border-gray-800 rounded-lg text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-sm font-medium"
           >
             {t('home.pagination.next')}
           </button>
           <button
-            onClick={() => {
-              onResetCursor();
-              onChangePage(totalPages);
-            }}
+            onClick={() => onChangePage(totalPages)}
             disabled={page >= totalPages}
             className="px-3 py-1.5 bg-gray-900 border border-gray-800 rounded-lg text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-sm font-medium"
           >
@@ -130,10 +119,7 @@ export function LibraryPagination({
                 if (isImeComposing(e)) return;
                 if (e.key === 'Enter') {
                   const val = parseInt(e.currentTarget.value, 10);
-                  if (val > 0 && val <= totalPages) {
-                    onResetCursor();
-                    onChangePage(val);
-                  }
+                  if (val > 0 && val <= totalPages) onChangePage(val);
                   e.currentTarget.value = '';
                 }
               }}

@@ -20,7 +20,6 @@ afterEach(cleanup);
 
 function Harness({ modalOpen, onToggleSelection, onEscape = () => {} }: { modalOpen: boolean; onToggleSelection: () => void; onEscape?: () => void }) {
   useLibraryKeyboard({
-    enabled: true,
     onFocusSearch: () => {},
     onJumpFirst: () => {},
     onJumpLast: () => {},

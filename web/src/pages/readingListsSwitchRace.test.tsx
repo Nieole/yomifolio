@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -16,6 +16,7 @@ import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { REQUEST_TIMEOUT_MS } from '../api/http';
 import { fetchStub, hang, jsonResponse, networkError, responseHandled, type StubHandler } from '../test/fetchStub';
 import { readingList, readingListItem } from '../test/fixtures';
+import { refusal } from '../test/libraryFixtures';
 import ReadingLists from './ReadingLists';
 
 const mocks = vi.hoisted(() => ({ isAdmin: false }));
@@ -215,5 +216,69 @@ describe('阅读清单的系列搜索', () => {
     expect(interrupted.signal?.aborted).toBe(true);
     expect(timedOut.query.get('q')).toBe('孤独');
     expect(timedOut.signal?.aborted).toBe(true);
+  });
+});
+
+describe('切换清单之后迟到的写', () => {
+  // 条目上的上移、下移、移除是只有图标的按钮，按它们在条目里的顺序取：标题、阅读下一本、上移、下移、移除。
+  function itemButtons(seriesName: string) {
+    const [, , up, down, remove] = within(screen.getByRole('button', { name: seriesName }).parentElement!).getAllByRole('button');
+    return { up, down, remove };
+  }
+
+  // stubLists 桩好两个清单：甲有两个系列，乙有一个；改写甲的那一下由用例自己注册。
+  function stubLists() {
+    mocks.isAdmin = true;
+    return fetchStub()
+      .on('GET', '/api/reading-lists/', [LIST_A, LIST_B])
+      .on('GET', '/api/reading-lists/1/items', [item(11, '甲的第一部'), item(12, '甲的第二部')])
+      .on('GET', '/api/reading-lists/2/items', [item(21, '乙的系列')]);
+  }
+
+  async function switchToB() {
+    fireEvent.click(screen.getByText('清单乙'));
+    expect(await screen.findByText('乙的系列')).toBeTruthy();
+  }
+
+  it('甲的排序被拒的答复在切到乙之后才到：乙的成员不被甲的旧顺序盖掉，也不弹提示', async () => {
+    const reorder = Promise.withResolvers<Response>();
+    const stub = stubLists().on('POST', '/api/reading-lists/1/items/reorder', () => reorder.promise);
+    renderPage();
+    await screen.findByText('甲的第一部');
+
+    fireEvent.click(itemButtons('甲的第一部').down);
+    await waitFor(() => expect(stub.requests('POST', '/api/reading-lists/1/items/reorder')).toHaveLength(1));
+    await switchToB();
+
+    const [late] = stub.requests('POST', '/api/reading-lists/1/items/reorder');
+    await act(async () => {
+      reorder.resolve(jsonResponse(refusal('invalid_reading_list_order', '条目不全属于这个清单。'), { status: 400 }));
+      await responseHandled(late);
+    });
+
+    expect(screen.queryByText('甲的第一部')).toBeNull();
+    expect(screen.getByText('乙的系列')).toBeTruthy();
+    expect(screen.queryByText('条目不全属于这个清单。')).toBeNull();
+  });
+
+  it('从甲移除被拒的答复在切到乙之后才到：不弹提示', async () => {
+    const removal = Promise.withResolvers<Response>();
+    const stub = stubLists().on('DELETE', '/api/reading-lists/1/items/11', () => removal.promise);
+    renderPage();
+    await screen.findByText('甲的第一部');
+
+    fireEvent.click(itemButtons('甲的第一部').remove);
+    await waitFor(() => expect(stub.requests('DELETE', '/api/reading-lists/1/items/11')).toHaveLength(1));
+    await switchToB();
+
+    const [late] = stub.requests('DELETE', '/api/reading-lists/1/items/11');
+    await act(async () => {
+      removal.resolve(jsonResponse(refusal('reading_list_item_not_found', '条目不在这个清单里。'), { status: 404 }));
+      await responseHandled(late);
+    });
+
+    expect(screen.queryByText('条目不在这个清单里。')).toBeNull();
+    expect(screen.queryByText(zhCN['readingLists.toast.removeFailed'])).toBeNull();
+    expect(screen.getByText('乙的系列')).toBeTruthy();
   });
 });

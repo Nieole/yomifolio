@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { useLatestRequest, type FollowOutcome } from '../../hooks/useLatestRequest';
 import { listDirectory } from '../libraries/useDirectoryBrowser';
 import type { BrowseDirEntry, BrowseDrive } from '../../components/layout/types';
 
 import { useLibraryInvalidation, useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
 import { isTerminalRunStatus } from '../../utils/runStatus';
-import type { ExternalSeriesCoverage, ExternalSession, ExternalSessionStart, ExternalTransferStart, RunSnapshot } from '../../api/generated';
+import type { ExternalSeriesCoverage, ExternalSession, ExternalSessionInput, ExternalSessionStart, ExternalTransferInput, ExternalTransferStart, RunSnapshot } from '../../api/generated';
 
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 
@@ -34,28 +34,6 @@ async function fetchSeriesStatus(libId: string, sessionId: string, ids: number[]
   });
   await throwIfNotOk(res);
   return (await res.json()) as ExternalSeriesCoverage[];
-}
-
-async function createSession(libId: string, externalPath: string, ignoreExtension: boolean): Promise<ExternalSessionStart> {
-  const res = await fetch(`/api/libraries/${libId}/external-libraries/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-    body: JSON.stringify({ external_path: externalPath, ignore_extension: ignoreExtension }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as ExternalSessionStart;
-}
-
-async function startTransfer(libId: string, sessionId: string, seriesIds: number[]): Promise<ExternalTransferStart> {
-  const res = await fetch(`${sessionPath(libId, sessionId)}/transfer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-    body: JSON.stringify({ series_ids: seriesIds }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return (await res.json()) as ExternalTransferStart;
 }
 
 async function fetchTransferRuns(libId: string, signal: AbortSignal): Promise<RunSnapshot[] | null> {
@@ -98,7 +76,11 @@ interface UseExternalLibraryResult {
   closeExternalDirectoryBrowser: () => void;
   chooseCurrentExternalDirectory: () => void;
   fetchExternalSeriesStatus: (sessionId?: string, ids?: number[]) => Promise<void>;
-  queryExternalSeriesStatus: (ids: number[]) => Promise<ExternalSeriesCoverage[]>;
+  /**
+   * 按 id 补查当前会话的系列覆盖，结果交回调用方而不写进 externalSeriesMap。问不到时结局是失败，
+   * 调用方因此分得清「问不到」与「问到了、结果是没有」；问的期间会话被清掉或换掉就作废。
+   */
+  queryExternalSeriesStatus: (ids: number[]) => Promise<FollowOutcome<ExternalSeriesCoverage[]>>;
   startExternalTransfer: (
     seriesIds: number[],
     onSuccess: () => void,
@@ -111,14 +93,8 @@ export function useExternalLibrary({
   onError,
 }: UseExternalLibraryParams): UseExternalLibraryResult {
   const invalidateLibrary = useLibraryInvalidation();
-  const currentScope = useRef({ libId });
-  if (currentScope.current.libId !== libId) currentScope.current = { libId };
-  const scope = currentScope.current;
-  const isCurrent = useCallback(() => currentScope.current === scope, [scope]);
   const [coverageRevision, setCoverageRevision] = useState(0);
   const [externalSession, setExternalSession] = useState<ExternalSession | null>(null);
-  const activeSessionId = useRef(externalSession?.session_id);
-  activeSessionId.current = externalSession?.session_id;
   const [externalSeriesMap, setExternalSeriesMap] = useState<Record<number, ExternalSeriesCoverage>>({});
   const [externalPath, setExternalPath] = useState('');
   const [externalIgnoreExtension, setExternalIgnoreExtensionState] = useState(false);
@@ -133,30 +109,36 @@ export function useExternalLibrary({
   const [externalBrowseCurrent, setExternalBrowseCurrent] = useState('');
   const [externalBrowseParent, setExternalBrowseParent] = useState('');
   const [externalBrowseDrives, setExternalBrowseDrives] = useState<BrowseDrive[]>([]);
-  const sessionRequest = useLatestRequest();
+  // 外部库会话是页面内的选择：会话一换（清掉或开了新的）纪元加一。这里的实例共用这个作用域，换会话时还在飞的
+  // 读、写与补查，结果随旧纪元一律作废，不会落进新会话的抽屉。
+  const [epoch, setEpoch] = useState(0);
+  // replaceSession 换上一个会话，null 即清掉：开一个新纪元，会话附带的覆盖、任务与进行中的标记一并归零。
+  const replaceSession = useCallback((session: ExternalSession | null, scanTaskKey: string | null) => {
+    setEpoch((value) => value + 1);
+    setExternalSession(session);
+    setExternalSeriesMap({});
+    setExternalScanTaskKey(scanTaskKey);
+    setExternalTransferTaskKey(null);
+    setStartingExternalScan(false);
+    setStartingTransfer(false);
+  }, []);
+  const sessionRequest = useLatestRequest({ scope: epoch });
   // 本库的目录刷新时，会话就绪就重拉当前页的系列覆盖。
   const coverageRequest = useLatestRequest({
+    scope: epoch,
     refresh: { libraryId: libId },
     onRefresh: () => {
       if (externalSession?.session_id && externalSession.status === 'ready') void fetchExternalSeriesStatus(externalSession.session_id);
     },
   });
-  const browserRequest = useLatestRequest();
+  // 补查选中项的覆盖：只 follow，这个实例上没有 run，补查不会被当前页覆盖的重取取代。
+  const lookupRequest = useLatestRequest({ scope: epoch });
+  const browserRequest = useLatestRequest({ scope: epoch });
   // 补拉传输终态：轮询与重连都会发起，只认最新一次。
-  const transferRequest = useLatestRequest();
+  const transferRequest = useLatestRequest({ scope: epoch });
   // 当前页的系列只按内容认：列表换了对象而 id 没变（比如收藏了一本）不重拉覆盖。
   const seriesKey = allSeriesIds.join(',');
   const seriesIds = useMemo(() => (seriesKey ? seriesKey.split(',').map(Number) : []), [seriesKey]);
-  useEffect(() => {
-    currentScope.current = scope;
-    return () => {
-      if (currentScope.current === scope) currentScope.current = { libId: undefined };
-      sessionRequest.invalidate();
-      coverageRequest.invalidate();
-      browserRequest.invalidate();
-      transferRequest.invalidate();
-    };
-  }, [scope, sessionRequest, coverageRequest, browserRequest, transferRequest]);
 
   // 1. 初始化：localStorage 读取
   useEffect(() => {
@@ -180,18 +162,6 @@ export function useExternalLibrary({
     writePreference(IGNORE_EXT_KEY, externalIgnoreExtension ? 'true' : 'false');
   }, [externalIgnoreExtension]);
 
-  // 2. 切库时清掉外部会话，并作废在飞的会话请求——1.5 秒一次的轮询响应回来时库可能已经换了，
-  // 落回去就是把上一个库的外部会话装进新库的抽屉。
-  useEffect(() => {
-    sessionRequest.invalidate();
-    setExternalSession(null);
-    setExternalSeriesMap({});
-    setExternalScanTaskKey(null);
-    setExternalTransferTaskKey(null);
-    setStartingExternalScan(false);
-    setStartingTransfer(false);
-  }, [libId, sessionRequest]);
-
   const setExternalIgnoreExtension = useCallback((value: boolean) => {
     setExternalIgnoreExtensionState(value);
   }, []);
@@ -212,9 +182,8 @@ export function useExternalLibrary({
       const session = await sessionRequest.run(
         (signal) => fetchSession(libId, sessionId, signal),
         {
-          onSuccess: (data) => { if (isCurrent()) setExternalSession(data); },
+          onSuccess: setExternalSession,
           onError: (err) => {
-            if (!isCurrent()) return;
             console.error('Failed to fetch external session', err);
             setExternalSession(null);
             setExternalSeriesMap({});
@@ -223,13 +192,7 @@ export function useExternalLibrary({
       );
       return session.status === 'landed' && session.own ? session.value : null;
     },
-    [libId, sessionRequest, isCurrent],
-  );
-
-  const requestSeriesStatus = useCallback(
-    async (sessionId: string, ids: number[], signal: AbortSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<ExternalSeriesCoverage[]> =>
-      fetchSeriesStatus(libId ?? '', sessionId, ids, signal),
-    [libId],
+    [libId, sessionRequest],
   );
 
   const fetchExternalSeriesStatus = useCallback(
@@ -239,9 +202,8 @@ export function useExternalLibrary({
         setExternalSeriesMap({});
         return;
       }
-      await coverageRequest.run((signal) => requestSeriesStatus(sid, ids, signal), {
+      await coverageRequest.run((signal) => fetchSeriesStatus(libId, sid, ids, signal), {
         onSuccess: (items) => {
-          if (!isCurrent()) return;
           const next: Record<number, ExternalSeriesCoverage> = {};
           items.forEach((item) => {
             next[item.series_id] = item;
@@ -249,79 +211,66 @@ export function useExternalLibrary({
           setExternalSeriesMap(next);
         },
         onError: (err) => {
-          if (!isCurrent()) return;
           console.error('Failed to fetch external series coverage', err);
           setExternalSeriesMap({});
         },
       });
     },
-    [libId, externalSession?.session_id, seriesIds, requestSeriesStatus, coverageRequest, isCurrent],
+    [libId, externalSession?.session_id, seriesIds, coverageRequest],
   );
 
-  // 把覆盖结果交回调用方而不写进 externalSeriesMap：那张表是当前页卡片的数据源，
-  // 掺进别的页的系列会让「当前页外部命中情况」这条汇总算错。会话不可用时抛错，
-  // 调用方必须区分「问不到」与「问到了、结果是没有」。
+  // 不写进 externalSeriesMap：那张表是当前页卡片的数据源，掺进别的页的系列会让「当前页外部命中情况」这条汇总算错。
   const queryExternalSeriesStatus = useCallback(
-    async (ids: number[]): Promise<ExternalSeriesCoverage[]> => {
+    async (ids: number[]): Promise<FollowOutcome<ExternalSeriesCoverage[]>> => {
       const sid = externalSession?.session_id;
-      if (!libId || !sid) throw new Error('external library session unavailable');
-      if (ids.length === 0) return [];
-      const items = await requestSeriesStatus(sid, ids);
-      if (!isCurrent() || activeSessionId.current !== sid) throw new Error('External library scope changed');
-      return items;
+      if (!libId || !sid) return { status: 'failed', error: new Error('external library session unavailable') };
+      if (ids.length === 0) return { status: 'landed', own: true, value: [] };
+      return lookupRequest.follow((signal) => fetchSeriesStatus(libId, sid, ids, signal));
     },
-    [libId, externalSession?.session_id, requestSeriesStatus, isCurrent],
+    [libId, externalSession?.session_id, lookupRequest],
   );
 
   const startExternalLibraryScan = useCallback(async () => {
-    if (!libId || !externalPath.trim()) {
+    const path = externalPath.trim();
+    if (!libId || !path) {
       onError('home.external.pickPathFirst');
       return;
     }
     setStartingExternalScan(true);
-    try {
-      const created = await createSession(libId, externalPath.trim(), externalIgnoreExtension);
-      if (!isCurrent()) return;
-      sessionRequest.invalidate();
-      coverageRequest.invalidate();
-      setExternalSession(created.session);
-      setExternalScanTaskKey(created.task_key);
-      saveRecentExternalPath(externalPath.trim());
-    } catch (err) {
-      if (!isCurrent()) return;
-      console.error('Failed to start external scan', err);
-      onError(getApiErrorMessage(err, 'home.external.scanStartFailed'));
-    } finally {
-      if (isCurrent()) setStartingExternalScan(false);
-    }
-  }, [libId, externalPath, externalIgnoreExtension, saveRecentExternalPath, onError, isCurrent, coverageRequest, sessionRequest]);
+    await sessionRequest.write(
+      (signal) => sendJSON<ExternalSessionStart>('POST', `/api/libraries/${libId}/external-libraries/session`, {
+        body: { external_path: path, ignore_extension: externalIgnoreExtension } satisfies ExternalSessionInput,
+        signal,
+      }),
+      {
+        onSuccess: (created) => {
+          replaceSession(created.session, created.task_key);
+          saveRecentExternalPath(path);
+        },
+        onError: (err) => {
+          console.error('Failed to start external scan', err);
+          onError(getApiErrorMessage(err, 'home.external.scanStartFailed'));
+        },
+        onSettled: () => setStartingExternalScan(false),
+      },
+    );
+  }, [libId, externalPath, externalIgnoreExtension, replaceSession, saveRecentExternalPath, onError, sessionRequest]);
 
   // 只丢掉这边的会话：服务端的外部库会话到期自己消失，没有删除它的路由。
-  const clearExternalSession = useCallback(() => {
-    currentScope.current = { libId };
-    sessionRequest.invalidate();
-    coverageRequest.invalidate();
-    setExternalSession(null);
-    setExternalSeriesMap({});
-    setExternalScanTaskKey(null);
-    setExternalTransferTaskKey(null);
-    setStartingExternalScan(false);
-    setStartingTransfer(false);
-  }, [libId, sessionRequest, coverageRequest]);
+  const clearExternalSession = useCallback(() => replaceSession(null, null), [replaceSession]);
 
   const browse = useCallback((path?: string) => {
     // 空路径与不给路径一样，从服务端的默认位置列起。
     void browserRequest.run((signal) => listDirectory(path || undefined, signal), {
       onSuccess: data => {
-        if (!isCurrent()) return;
         setExternalBrowseDirs(data.dirs || []);
         setExternalBrowseCurrent(data.current);
         setExternalBrowseParent(data.parent);
         setExternalBrowseDrives(data.drives || []);
       },
-      onError: err => { if (isCurrent()) console.error('Failed to browse external directory', err); },
+      onError: err => console.error('Failed to browse external directory', err),
     });
-  }, [browserRequest, isCurrent]);
+  }, [browserRequest]);
   const openExternalDirectoryBrowser = useCallback(() => { setExternalBrowsing(true); browse(); }, [browse]);
   const navigateExternalDirectoryBrowser = browse;
 
@@ -342,20 +291,25 @@ export function useExternalLibrary({
         return;
       }
       setStartingTransfer(true);
-      try {
-        const started = await startTransfer(libId, externalSession.session_id, seriesIds);
-        if (!isCurrent() || activeSessionId.current !== externalSession.session_id) return;
-        setExternalTransferTaskKey(started.task_key ?? null);
-        onSuccess();
-      } catch (err) {
-        if (!isCurrent()) return;
-        console.error('Failed to start external transfer', err);
-        onError(getApiErrorMessage(err, 'home.external.transferFailed'));
-      } finally {
-        if (isCurrent()) setStartingTransfer(false);
-      }
+      await transferRequest.write(
+        (signal) => sendJSON<ExternalTransferStart>('POST', `${sessionPath(libId, externalSession.session_id)}/transfer`, {
+          body: { series_ids: seriesIds } satisfies ExternalTransferInput,
+          signal,
+        }),
+        {
+          onSuccess: (started) => {
+            setExternalTransferTaskKey(started.task_key ?? null);
+            onSuccess();
+          },
+          onError: (err) => {
+            console.error('Failed to start external transfer', err);
+            onError(getApiErrorMessage(err, 'home.external.transferFailed'));
+          },
+          onSettled: () => setStartingTransfer(false),
+        },
+      );
     },
-    [libId, externalSession, onError, isCurrent],
+    [libId, externalSession, onError, transferRequest],
   );
 
   const refreshSession = useCallback(async () => {
@@ -371,16 +325,17 @@ export function useExternalLibrary({
     if (scan) setExternalScanTaskKey(null);
     if (transfer) setExternalTransferTaskKey(null);
     if (!alreadyRefreshed) await refreshSession();
-    if (!isCurrent()) return;
+    if (!sessionRequest.isCurrent()) return;
     setCoverageRevision(value => value + 1);
+    // 传输结束不是这边的写引起的：书已经写进本库，直接失效。
     if (transfer) invalidateLibrary({ libraryId: libId });
-  }, [externalSession?.session_id, externalScanTaskKey, externalTransferTaskKey, refreshSession, invalidateLibrary, libId, isCurrent]);
+  }, [externalSession?.session_id, externalScanTaskKey, externalTransferTaskKey, refreshSession, invalidateLibrary, libId, sessionRequest]);
   useSessionRunPush(frame => { if (frame.run) void receiveRun(frame.run); });
 
   const recover = useCallback(async () => {
     if (!externalSession?.session_id) return;
     const session = await refreshSession();
-    if (!isCurrent()) return;
+    if (!sessionRequest.isCurrent()) return;
     if (!externalTransferTaskKey || !libId) {
       if (session?.status === 'ready') setCoverageRevision(value => value + 1);
       return;
@@ -388,14 +343,13 @@ export function useExternalLibrary({
     const sessionId = externalSession.session_id;
     await transferRequest.run((signal) => fetchTransferRuns(libId, signal), {
       onSuccess: (data) => {
-        if (!isCurrent()) return;
         const run = Array.isArray(data) ? data.find(item => (item.labels?.session_id ?? item.params?.session_id) === sessionId) : undefined;
         if (run && isTerminalRunStatus(run.status)) void receiveRun(run, true);
         else if (session?.status === 'ready') setCoverageRevision(value => value + 1);
       },
-      onError: (err) => { if (isCurrent()) console.warn('Failed to recover external transfer', err); },
+      onError: (err) => console.warn('Failed to recover external transfer', err),
     });
-  }, [externalSession?.session_id, externalTransferTaskKey, libId, refreshSession, receiveRun, isCurrent, transferRequest]);
+  }, [externalSession?.session_id, externalTransferTaskKey, libId, refreshSession, receiveRun, sessionRequest, transferRequest]);
   useSessionRecovery(() => { void recover(); });
 
   useEffect(() => {

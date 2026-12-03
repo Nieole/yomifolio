@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HttpError, sendJSON } from '../../api/http';
 import type { BookView } from '../../api/generated';
-import { useSeriesContext } from '../../features/series-context/useSeriesContext';
-import { volumeOfBook } from '../../features/series-context/volumes';
+import { useSeriesWorkspace } from '../../features/series-workspace/useSeriesWorkspace';
+import { volumeOfBook } from '../../features/series-workspace/volumes';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 export interface SiblingBook {
@@ -60,7 +60,7 @@ export function useReaderSiblings({ bookId, seriesId, loading }: UseReaderSiblin
     load('next', 'next', setNext);
   }, [bookId, loading, neighbours]);
 
-  const { volumes } = useSeriesContext({ seriesId: seriesId ? String(seriesId) : undefined });
+  const { volumes } = useSeriesWorkspace({ seriesId: seriesId ? String(seriesId) : undefined });
   const allInVolume = useMemo(() => volumeOfBook(volumes, Number(bookId))?.books.map(toSibling) ?? [], [volumes, bookId]);
 
   return { prev, next, allInVolume };

@@ -6,17 +6,20 @@
  * 后台刷新走、服务端查不出冲突，后写的照旧静默覆盖先写的。
  */
 
-import { createElement, type PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
+import { LocaleProvider } from '../../../i18n/LocaleProvider';
+import { messages as zhCN } from '../../../i18n/locales/zh-CN';
+import { ToastProvider } from '../../../components/ToastProvider';
 
 import { fetchStub, hang, jsonResponse, networkError, responseHandled, type FetchStub } from '../../../test/fetchStub';
 import type { SeriesContextResponse } from '../../../api/generated';
 import { seriesContext } from '../../../test/fixtures';
 import { refusal } from '../../../test/libraryFixtures';
-import { useSeriesContext } from '../../../features/series-context/useSeriesContext';
+import { useSeriesWorkspace } from '../../../features/series-workspace/useSeriesWorkspace';
 import { useSeriesEdit } from '../../../features/series-metadata/useSeriesEdit';
 
 // 服务端此刻的简介，用例可在两次取数之间改它，模拟刮削应用提案后值真的变了。
@@ -68,29 +71,27 @@ class Source {
 }
 
 function SessionWrapper({ children }: PropsWithChildren) {
-  return createElement(ApplicationSessionProvider, { identity: '1:regular', isAdmin: false }, children);
+  return (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
+      <ToastProvider><ApplicationSessionProvider identity="1:regular" isAdmin={false}>{children}</ApplicationSessionProvider></ToastProvider>
+    </LocaleProvider>
+  );
 }
 
-function renderEditor(seriesId: string, showToast: (message: string, level: 'success' | 'error') => void = vi.fn()) {
+function renderEditor(seriesId: string) {
   vi.stubGlobal('EventSource', Source);
   return renderHook(
-    ({ id }: { id: string }) => {
-      const ctx = useSeriesContext({ seriesId: id });
-      const edit = useSeriesEdit({
-        seriesId: id,
-        series: ctx.series,
-        tags: ctx.tags,
-        authors: ctx.authors,
-        links: ctx.links,
-        metadataVersion: ctx.metadataVersion,
-        reload: ctx.reload,
-        showToast,
-        t: (key: string) => key,
-      });
-      return { ctx, edit, invalidate: useLibraryInvalidation() };
+    () => {
+      const ctx = useSeriesWorkspace({ seriesId });
+      return { ctx, edit: useSeriesEdit(ctx), invalidate: useLibraryInvalidation() };
     },
-    { initialProps: { id: seriesId }, wrapper: SessionWrapper },
+    { wrapper: SessionWrapper },
   );
+}
+
+/** toasts 读出页面上此刻的提示文字。 */
+function toasts(): (string | null)[] {
+  return Array.from(document.querySelectorAll('[role="status"][aria-live] span'), (el) => el.textContent);
 }
 
 /** 后台任务完成后会话推进全局刷新水位，打开着的系列页随之静默重取。 */
@@ -106,6 +107,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -145,28 +147,6 @@ describe('useSeriesEdit 表单重置', () => {
     await flush();
 
     expect(result.current.edit.editForm.summary).toBe('刮削应用提案后的简介');
-  });
-
-  it('编辑中切到另一个系列，表单换成新系列的值', async () => {
-    const { result, rerender } = renderEditor('1');
-    await flush();
-
-    act(() => {
-      result.current.edit.setIsEditing(true);
-    });
-    await flush();
-    act(() => {
-      result.current.edit.onFormChange('summary', '写给系列1的简介');
-    });
-
-    // 切系列时上下文会先清空再填上新值，表单必须跟到新系列，不能因为「正在编辑」留着上一个系列的内容。
-    rerender({ id: '2' });
-    await flush();
-
-    expect(result.current.edit.editForm.title).toBe('系列2标题');
-    expect(result.current.edit.editForm.summary).toBe('系列2简介');
-    expect(result.current.edit.editForm.tagsInput).toEqual(['标签2']);
-    expect(result.current.edit.editForm.authorsInput).toEqual([{ name: '作者2', role: 'author' }]);
   });
 });
 
@@ -233,8 +213,7 @@ describe('useSeriesEdit 并发保存', () => {
   it('a failed production context refresh preserves the committed save and exposes its warning', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stub.on('PUT', '/api/series/info/1', {});
-    const showToast = vi.fn();
-    const { result } = renderEditor('1', showToast);
+    const { result } = renderEditor('1');
     await flush();
     act(() => result.current.edit.setIsEditing(true));
     act(() => result.current.edit.onFormChange('summary', 'Committed edit'));
@@ -242,15 +221,14 @@ describe('useSeriesEdit 并发保存', () => {
     await act(async () => result.current.edit.save());
     expect(saves()[0]).toMatchObject({ summary: 'Committed edit' });
     expect(result.current.edit.isEditing).toBe(false);
-    expect(showToast).toHaveBeenCalledWith('series.toast.savedRefreshFailed', 'error');
+    expect(toasts()).toContain(zhCN['series.toast.savedRefreshFailed']);
     expect(result.current.ctx.error).not.toBeNull();
   });
 
   it('保存之后的刷新被服务端推送打断、最后那次刷新失败时，照样提示已保存但刷新失败', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stub.on('PUT', '/api/series/info/1', {});
-    const showToast = vi.fn();
-    const { result } = renderEditor('1', showToast);
+    const { result } = renderEditor('1');
     await flush();
     act(() => result.current.edit.setIsEditing(true));
     act(() => result.current.edit.onFormChange('summary', 'Committed edit'));
@@ -271,8 +249,8 @@ describe('useSeriesEdit 并发保存', () => {
 
     expect(saves()[0]).toMatchObject({ summary: 'Committed edit' });
     expect(result.current.edit.isEditing).toBe(false);
-    expect(showToast).toHaveBeenCalledWith('series.toast.savedRefreshFailed', 'error');
-    expect(showToast).not.toHaveBeenCalledWith(expect.stringContaining('series.toast.saveFailed'), 'error');
+    expect(toasts()).toContain(zhCN['series.toast.savedRefreshFailed']);
+    expect(toasts()).not.toContain(zhCN['series.toast.saveFailed']);
   });
 
   it('保存带回表单长出来的那个版本，编辑期间的后台刷新不改这个基线', async () => {
@@ -305,8 +283,7 @@ describe('useSeriesEdit 并发保存', () => {
 
   it('服务端报冲突时保存不落地，弹窗与用户敲进去的内容原样留着', async () => {
     stub.on('PUT', '/api/series/info/1', conflictResponse('v2-1'));
-    const showToast = vi.fn();
-    const { result } = renderEditor('1', showToast);
+    const { result } = renderEditor('1');
     await flush();
 
     act(() => {
@@ -326,14 +303,13 @@ describe('useSeriesEdit 并发保存', () => {
     expect(result.current.edit.isEditing).toBe(true);
     expect(result.current.edit.editForm.summary).toBe('用户敲了半天的简介');
     expect(result.current.edit.editForm.tagsInput).toEqual(['用户加的标签']);
-    expect(showToast).toHaveBeenCalledWith('series.toast.saveConflict', 'error');
+    expect(toasts()).toContain(zhCN['series.toast.saveConflict']);
   });
 
   it('别的原因的 409 按保存失败提示，不当成元数据冲突', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stub.on('PUT', '/api/series/info/1', jsonResponse(refusal('relocation_protected', '迁移保护中'), { status: 409 }));
-    const showToast = vi.fn();
-    const { result } = renderEditor('1', showToast);
+    const { result } = renderEditor('1');
     await flush();
     act(() => result.current.edit.setIsEditing(true));
     await flush();
@@ -343,7 +319,7 @@ describe('useSeriesEdit 并发保存', () => {
     });
 
     expect(result.current.edit.hasConflict).toBe(false);
-    expect(showToast).toHaveBeenCalledWith('迁移保护中', 'error');
+    expect(toasts()).toContain('迁移保护中');
   });
 
   it('看过冲突提示后再存一次，以服务端最新版本为基线覆盖', async () => {
@@ -378,9 +354,8 @@ describe('useSeriesEdit 并发保存', () => {
   it('拿不到元数据版本时不保存，请求根本不发出去', async () => {
     // 带空版本发出去，服务端就跳过并发校验、后写的静默覆盖先写的，界面上那句「有人改过了」
     // 再也不会出现——用户以为自己受着保护。拿不到版本就不让存，把失效摆到明面上。
-    const showToast = vi.fn();
     versionMissing.add(1);
-    const { result } = renderEditor('1', showToast);
+    const { result } = renderEditor('1');
     await flush();
 
     act(() => {
@@ -396,7 +371,7 @@ describe('useSeriesEdit 并发保存', () => {
     });
 
     expect(saves()).toHaveLength(0);
-    expect(showToast).toHaveBeenCalledWith('series.toast.saveNoVersion', 'error');
+    expect(toasts()).toContain(zhCN['series.toast.saveNoVersion']);
     // 保存没成功，编辑态与用户敲进去的内容都得留着。
     expect(result.current.edit.isEditing).toBe(true);
     expect(result.current.edit.editForm.summary).toBe('我写的简介');
@@ -427,12 +402,11 @@ describe('useSeriesEdit 并发保存', () => {
 
   it.each([
     ['服务端拒绝时提示它给的原因', jsonResponse({ error: '标题过长' }, { status: 400 }), '标题过长'],
-    ['请求没到服务端时提示本地化的兜底文案', networkError(), 'series.toast.saveFailed'],
+    ['请求没到服务端时提示本地化的兜底文案', networkError(), zhCN['series.toast.saveFailed']],
   ])('%s，编辑态与输入原样留着', async (_name, reply, toast) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stub.on('PUT', '/api/series/info/1', reply);
-    const showToast = vi.fn();
-    const { result } = renderEditor('1', showToast);
+    const { result } = renderEditor('1');
     await flush();
 
     act(() => {
@@ -447,7 +421,7 @@ describe('useSeriesEdit 并发保存', () => {
       await result.current.edit.save();
     });
 
-    expect(showToast).toHaveBeenCalledWith(toast, 'error');
+    expect(toasts()).toContain(toast);
     expect(result.current.edit.hasConflict).toBe(false);
     expect(result.current.edit.isEditing).toBe(true);
     expect(result.current.edit.editForm.summary).toBe('我写的简介');

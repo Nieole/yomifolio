@@ -1,10 +1,13 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import type { PropsWithChildren } from 'react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { useEffect, type PropsWithChildren } from 'react';
 import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 import { ApplicationSessionProvider, useLibraryRefresh } from './ApplicationSessionProvider';
-import { useSeriesContext } from '../features/series-context/useSeriesContext';
+import { LocaleProvider } from '../i18n/LocaleProvider';
+import { messages } from '../i18n/locales/zh-CN';
+import { ToastProvider } from '../components/ToastProvider';
+import { useSeriesWorkspace } from '../features/series-workspace/useSeriesWorkspace';
 import { metadataReviewApplication, seriesContext } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
 import type { MetadataReviewOutcome } from '../api/generated';
@@ -12,15 +15,23 @@ import { useSeriesMetadataReview } from '../pages/series-detail/hooks/useSeriesM
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function wrapper({ children }: PropsWithChildren) {
-  return <ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider>;
+  return (
+    <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      <ToastProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></ToastProvider>
+    </LocaleProvider>
+  );
 }
+// toasts 读出提示出口里此刻的提示文字（读数用的 <output> 也是 status，按 aria-live 区分）。
+function toasts() { return Array.from(document.querySelectorAll('[role="status"][aria-live] span'), (el) => el.textContent); }
+const applied = (actionName: 'apply' | 'reject') => messages[actionName === 'apply' ? 'series.toast.metadataReviewApplied' : 'series.toast.metadataReviewRejected'];
 function deferred() {
   let resolve!: () => void;
   let reject!: (error: Error) => void;
   const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function setup(outcome: MetadataReviewOutcome = 'applied', refused?: Response) {
+// serve 挂上裁决与上下文：第一次裁决等 write，之后的等 nextWrite；写进去之后系列 8 的上下文重读等 refresh。
+function serve(outcome: MetadataReviewOutcome, refused?: Response) {
   vi.stubGlobal('EventSource', class { close() {} });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const write = deferred();
@@ -43,13 +54,15 @@ function setup(outcome: MetadataReviewOutcome = 'applied', refused?: Response) {
       if (committed && id === 8) { refreshing = true; await refresh.promise; }
       return seriesContext(id, { series: { name: `Series ${id}` }, metadata_version: committed ? 'v2' : 'v1' });
     });
-  const showToast = vi.fn();
-  const view = renderHook(({ id }) => {
-    const ctx = useSeriesContext({ seriesId: id });
-    const review = useSeriesMetadataReview({ seriesId: id, reload: ctx.reload, showToast, t: key => key });
-    return { ctx, review, catalog: useLibraryRefresh(), reviews: useLibraryRefresh({ area: 'reviews' }) };
-  }, { initialProps: { id: '8' }, wrapper });
-  return { ...view, stub, write, nextWrite, refresh, showToast, writes: () => writes, refreshing: () => refreshing };
+  return { stub, write, nextWrite, refresh, writes: () => writes, refreshing: () => refreshing };
+}
+function setup(outcome: MetadataReviewOutcome = 'applied', refused?: Response) {
+  const server = serve(outcome, refused);
+  const view = renderHook(() => {
+    const ctx = useSeriesWorkspace({ seriesId: '8' });
+    return { ctx, review: useSeriesMetadataReview(ctx), catalog: useLibraryRefresh(), reviews: useLibraryRefresh({ area: 'reviews' }) };
+  }, { wrapper });
+  return { ...view, ...server };
 }
 
 it.each(['apply', 'reject'] as const)('%s posts to the review it was given', async actionName => {
@@ -61,57 +74,75 @@ it.each(['apply', 'reject'] as const)('%s posts to the review it was given', asy
   expect(view.stub.requests('POST', /^\/api\/metadata\/reviews\//).map(req => req.path)).toEqual([`/api/metadata/reviews/34/${actionName}`]);
 });
 
-it.each(['apply', 'reject'] as const)('warns about committed %s with failed authoritative refresh, then retries only the query', async actionName => {
+it.each(['apply', 'reject'] as const)('announces committed %s at once, warns when the authoritative refresh fails, then retries only the query', async actionName => {
   const view = setup();
   await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
   let action!: Promise<void>;
   act(() => { action = view.result.current.review[actionName](34); });
   await act(async () => view.write.resolve());
   await waitFor(() => expect(view.refreshing()).toBe(true));
-  expect(view.result.current.catalog).toBe(0);
-  expect(view.result.current.reviews).toBe(0);
-  expect(view.showToast).not.toHaveBeenCalled();
-  await act(async () => { view.refresh.reject(new Error('context unavailable')); await action; });
-  expect(view.showToast.mock.calls).toEqual([[actionName === 'apply' ? 'series.toast.savedRefreshFailed' : 'series.toast.metadataReviewRejectedRefreshFailed', 'error']]);
+  // 写一提交就宣告改动，不等自家的重读。
   expect(view.result.current.catalog > 0).toBe(actionName === 'apply');
   expect(view.result.current.reviews).toBeGreaterThan(0);
+  expect(toasts()).toEqual([]);
+  await act(async () => { view.refresh.reject(new Error('context unavailable')); await action; });
+  expect(toasts()).toEqual([messages[actionName === 'apply' ? 'series.toast.savedRefreshFailed' : 'series.toast.metadataReviewRejectedRefreshFailed']]);
   expect(view.result.current.ctx.error).not.toBeNull();
   act(() => view.result.current.ctx.retry());
   await waitFor(() => expect(view.result.current.ctx.loading).toBe(false));
   expect(view.writes()).toBe(1);
 });
 
+// renderLeavablePage 把系列页的工作区与提案裁决挂进一个能单独卸下的页面，旁边另挂一直在的刷新水位读数：
+// 离开页面之后，已经提交的裁决照样要宣告，读数就是看它的地方。
+function renderLeavablePage() {
+  const server = serve('applied');
+  const shown: { current?: ReturnType<typeof useSeriesMetadataReview> & { loaded: boolean } } = {};
+  function SeriesPage() {
+    const ctx = useSeriesWorkspace({ seriesId: '8' });
+    const review = useSeriesMetadataReview(ctx);
+    useEffect(() => { shown.current = { ...review, loaded: ctx.series !== null }; });
+    return null;
+  }
+  function Revisions() {
+    return <><output data-testid="catalog">{useLibraryRefresh()}</output><output data-testid="reviews">{useLibraryRefresh({ area: 'reviews' })}</output></>;
+  }
+  function Harness({ open }: { open: boolean }) { return <><Revisions />{open && <SeriesPage />}</>; }
+  const view = render(<Harness open />, { wrapper });
+  return {
+    ...server,
+    page: () => shown.current!,
+    leave: () => view.rerender(<Harness open={false} />),
+    revision: (area: 'catalog' | 'reviews') => Number(screen.getByTestId(area).textContent),
+  };
+}
+
 for (const actionName of ['apply', 'reject'] as const) {
   for (const phase of ['write', 'refresh'] as const) {
     for (const outcome of ['success', 'write failure', 'refresh failure'] as const) {
       if ((phase === 'refresh' && outcome === 'write failure') || (phase === 'write' && outcome === 'refresh failure')) continue;
-      it(`isolates late ${actionName} ${outcome} after switching series during ${phase}`, async () => {
-        const view = setup();
-        await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
-        const staleAction = view.result.current.review[actionName];
+      it(`a ${actionName} ${outcome} that lands after leaving the series page during ${phase} still announces what it committed and says nothing`, async () => {
+        const view = renderLeavablePage();
+        await waitFor(() => expect(view.page().loaded).toBe(true));
         let action!: Promise<void>;
-        act(() => { action = staleAction(34); });
+        act(() => { action = view.page()[actionName](34); });
         if (phase === 'refresh') {
           await act(async () => view.write.resolve());
           await waitFor(() => expect(view.refreshing()).toBe(true));
         }
-        view.rerender({ id: '9' });
-        await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(9));
-        expect(view.result.current.review.busyMetadataReviewId).toBeNull();
+        view.leave();
+        const contextReads = view.stub.requests('GET', '/api/series/8/context').length;
         await act(async () => {
           if (outcome === 'write failure') view.write.reject(new Error('write unavailable'));
           else view.write.resolve();
-          if (outcome === 'refresh failure' && phase === 'refresh') view.refresh.reject(new Error('context unavailable'));
+          if (outcome === 'refresh failure') view.refresh.reject(new Error('context unavailable'));
           else view.refresh.resolve();
           await action;
         });
-        expect(view.result.current.ctx.series?.id).toBe(9);
-        expect(view.result.current.ctx.error).toBeNull();
-        expect(view.showToast).not.toHaveBeenCalled();
-        expect(view.result.current.catalog > 0).toBe(outcome !== 'write failure' && actionName === 'apply');
-        expect(view.result.current.reviews > 0).toBe(outcome !== 'write failure');
-        await act(async () => staleAction(34));
-        expect(view.writes()).toBe(1);
+        expect(toasts()).toEqual([]);
+        expect(view.stub.requests('GET', '/api/series/8/context')).toHaveLength(contextReads);
+        expect(view.revision('catalog') > 0).toBe(outcome !== 'write failure' && actionName === 'apply');
+        expect(view.revision('reviews') > 0).toBe(outcome !== 'write failure');
       });
     }
   }
@@ -127,39 +158,33 @@ for (const actionName of ['apply', 'reject'] as const) {
     expect(view.result.current.catalog).toBe(0);
     expect(view.result.current.reviews).toBe(0);
     expect(view.refreshing()).toBe(false);
-    expect(view.showToast.mock.calls).toEqual([[actionName === 'apply' ? 'series.toast.metadataReviewApplyFailed' : 'series.toast.metadataReviewRejectFailed', 'error']]);
+    expect(toasts()).toEqual([messages[actionName === 'apply' ? 'series.toast.metadataReviewApplyFailed' : 'series.toast.metadataReviewRejectFailed']]);
     expect(view.result.current.review.busyMetadataReviewId).toBeNull();
-    view.showToast.mockClear();
     act(() => { action = view.result.current.review[actionName](34); });
     await act(async () => view.nextWrite.resolve());
     await waitFor(() => expect(view.refreshing()).toBe(true));
     await act(async () => { view.refresh.resolve(); await action; });
     expect(view.result.current.ctx.metadataVersion).toBe('v2');
-    expect(view.showToast.mock.calls).toEqual([[actionName === 'apply' ? 'series.toast.metadataReviewApplied' : 'series.toast.metadataReviewRejected', 'success']]);
+    expect(toasts().at(-1)).toBe(applied(actionName));
     expect(view.result.current.catalog > 0).toBe(actionName === 'apply');
     expect(view.result.current.reviews).toBeGreaterThan(0);
     expect(view.writes()).toBe(2);
   });
 
-  it(`${actionName} cannot duplicate a pending write, and its late completion cannot clear the new target's busy state`, async () => {
+  it(`${actionName} cannot duplicate a pending decision, and stays busy on it until the reread lands`, async () => {
     const view = setup();
     await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(8));
-    let oldAction!: Promise<void>;
-    act(() => { oldAction = view.result.current.review[actionName](34); });
-    await act(async () => view.result.current.review[actionName](34));
+    let action!: Promise<void>;
+    act(() => { action = view.result.current.review[actionName](34); });
+    await act(async () => view.result.current.review[actionName](35));
     expect(view.writes()).toBe(1);
-    view.rerender({ id: '9' });
-    await waitFor(() => expect(view.result.current.ctx.series?.id).toBe(9));
-    let newAction!: Promise<void>;
-    act(() => { newAction = view.result.current.review[actionName](35); });
-    expect(view.result.current.review.busyMetadataReviewId).toBe(35);
-    await act(async () => { view.write.resolve(); await oldAction; });
-    expect(view.result.current.review.busyMetadataReviewId).toBe(35);
-    expect(view.showToast).not.toHaveBeenCalled();
-    await act(async () => { view.nextWrite.resolve(); await newAction; });
+    expect(view.result.current.review.busyMetadataReviewId).toBe(34);
+    await act(async () => view.write.resolve());
+    await waitFor(() => expect(view.refreshing()).toBe(true));
+    expect(view.result.current.review.busyMetadataReviewId).toBe(34);
+    await act(async () => { view.refresh.resolve(); await action; });
     expect(view.result.current.review.busyMetadataReviewId).toBeNull();
-    expect(view.writes()).toBe(2);
-    expect(view.showToast.mock.calls).toEqual([[actionName === 'apply' ? 'series.toast.metadataReviewApplied' : 'series.toast.metadataReviewRejected', 'success']]);
+    expect(toasts()).toEqual([applied(actionName)]);
   });
 }
 
@@ -171,7 +196,7 @@ it('does not declare a metadata commit when apply reports no changes and the que
   await act(async () => view.write.resolve());
   await waitFor(() => expect(view.refreshing()).toBe(true));
   await act(async () => { view.refresh.reject(new Error('context unavailable')); await action; });
-  expect(view.showToast.mock.calls).toEqual([['series.content.loadFailed', 'error']]);
+  expect(toasts()).toEqual([messages['series.content.loadFailed']]);
   expect(view.result.current.catalog).toBe(0);
   expect(view.result.current.reviews).toBe(0);
   expect(view.writes()).toBe(1);
@@ -187,7 +212,7 @@ it('a failed real context GET after apply must not be swallowed into an ordinary
   await act(async () => { view.refresh.reject(new Error('context unavailable')); await action; });
   expect(view.writes()).toBe(1);
   expect(view.result.current.ctx.error).not.toBeNull();
-  expect(view.showToast.mock.calls).toEqual([['series.toast.savedRefreshFailed', 'error']]);
+  expect(toasts()).toEqual([messages['series.toast.savedRefreshFailed']]);
 });
 
 it.each(['apply', 'reject'] as const)('%s decided elsewhere first says so in the server\'s words, and changes nothing here', async actionName => {
@@ -196,7 +221,7 @@ it.each(['apply', 'reject'] as const)('%s decided elsewhere first says so in the
   let action!: Promise<void>;
   act(() => { action = view.result.current.review[actionName](34); });
   await act(async () => { view.write.resolve(); await action; });
-  expect(view.showToast.mock.calls).toEqual([['这条元数据提案已经处理过了（可能在另一个标签页），刷新后再看。', 'error']]);
+  expect(toasts()).toEqual(['这条元数据提案已经处理过了（可能在另一个标签页），刷新后再看。']);
   expect(view.result.current.catalog).toBe(0);
   expect(view.result.current.reviews).toBe(0);
   expect(view.refreshing()).toBe(false);

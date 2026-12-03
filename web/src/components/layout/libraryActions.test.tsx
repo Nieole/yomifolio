@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * 守侧栏「资料库操作」里外壳自己发的三个请求：扫描（增量与强制）、清理、AI 分组。
+ * 守侧栏「资料库操作」里外壳自己发的三个请求：扫描（增量与强制）、清理、AI 分组；以及删掉资料库之后侧栏列表随之刷新。
  * 清理被迁移保护挡下时要说明原因，而不是一句笼统的「清理失败」。
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Layout from '../Layout';
@@ -14,7 +14,7 @@ import type { LibraryRunStart } from '../../api/generated';
 import { ToastProvider } from '../ToastProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../../test/fetchStub';
-import { libraryView, refusal } from '../../test/libraryFixtures';
+import { libraryDeletion, libraryView, refusal } from '../../test/libraryFixtures';
 
 const LIBRARIES = [libraryView({ id: 1, name: 'Comics', path: '/comics' })];
 const ADMIN = { authenticated: true, setup_required: false, csrf_token: 'csrf', user: { id: 1, username: 'admin', role: 'admin', display_name: 'Admin', must_change_password: false } };
@@ -122,4 +122,19 @@ it('explains an AI grouping refused because one is already running in the server
   await confirm('开始计算');
   expect(await screen.findByText(explanation)).toBeTruthy();
   expect(screen.queryByText(zhCN['layout.toast.aiGroupingFailed'])).toBeNull();
+});
+
+it('drops a deleted library from the sidebar after confirmation', async () => {
+  let libraries = LIBRARIES;
+  stub.on('GET', '/api/libraries', () => libraries);
+  stub.on('DELETE', '/api/libraries/1', () => {
+    libraries = [];
+    return libraryDeletion({ deleted: true, library_id: 1 });
+  });
+  mount();
+  await chooseAction('删除此资料库');
+  await confirm('确认删除');
+  expect(await screen.findByText('资料库「Comics」已删除')).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Comics: 详情' })).toBeNull());
+  expect(stub.requests('DELETE', '/api/libraries/1')).toHaveLength(1);
 });

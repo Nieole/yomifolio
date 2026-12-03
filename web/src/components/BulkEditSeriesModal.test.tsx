@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { ApplicationSessionProvider, useLibraryRefresh } from '../session/ApplicationSessionProvider';
@@ -129,4 +129,28 @@ it('aborts the tag suggestion read still in flight when the dialog closes', asyn
   view.rerender(dialog(false));
 
   expect(stub.requests('GET', '/api/tags/all')[0].signal?.aborted).toBe(true);
+});
+
+it('says nothing about an edit that answers after the dialog closed, yet still refreshes the catalog', async () => {
+  const answer = Promise.withResolvers<Response>();
+  stubEditor(() => answer.promise);
+  const onClose = vi.fn(); const onSuccess = vi.fn(); const onError = vi.fn();
+  const dialog = (open: boolean) => (
+    <ApplicationSessionProvider identity="reader" isAdmin={false}><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      <Projection />
+      {open ? <BulkEditSeriesModal seriesIds={[8, 9]} onClose={onClose} onSuccess={onSuccess} onError={onError} /> : null}
+    </LocaleProvider></ApplicationSessionProvider>
+  );
+  const view = render(dialog(true));
+  fireEvent.change(screen.getByPlaceholderText(messages['bulkEdit.publisherPlaceholder']), { target: { value: 'Publisher' } });
+  fireEvent.click(screen.getByText(messages['bulkEdit.apply']));
+
+  view.rerender(dialog(false));
+  act(() => answer.resolve(jsonResponse(seriesSelectionEdit([8, 9]))));
+
+  // 失效与「还该不该调 handler」在写兑现的同一步里定下，所以等到失效就够了。
+  await waitFor(() => expect(screen.getByTestId('catalog-version').textContent).not.toBe('0'));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onSuccess).not.toHaveBeenCalled();
+  expect(onError).not.toHaveBeenCalled();
 });

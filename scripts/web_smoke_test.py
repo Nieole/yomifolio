@@ -35,5 +35,41 @@ class ChromeStartupTests(unittest.TestCase):
         self.assertIn("Missing X server", result.stdout)
 
 
+REAL_CHROME = os.environ.get("CHROME_PATH") or next(
+    filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))), None
+)
+
+
+@unittest.skipUnless(shutil.which("node") and REAL_CHROME, "needs node and a real Chrome")
+class ContentSecurityPolicyTests(unittest.TestCase):
+    """The smoke serves the build under the server's own CSP, so whatever that policy blocks fails the check."""
+
+    def smoke(self, body):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp) / "dist"
+            (dist / "assets").mkdir(parents=True)
+            (dist / "index.html").write_text(
+                f"<!doctype html><div id=root><input type=password></div>{body}", encoding="utf-8"
+            )
+            return subprocess.run(
+                ["node", str(SCRIPT), str(dist)], env={**os.environ, "CHROME_PATH": REAL_CHROME},
+                capture_output=True, text=True, timeout=120,
+            )
+
+    def test_a_page_the_policy_allows_passes(self):
+        result = self.smoke("")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_an_inline_style_attribute_fails_the_check(self):
+        result = self.smoke('<p style="color:red">x</p>')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("style-src", result.stdout)
+
+    def test_a_data_uri_image_fails_the_check(self):
+        result = self.smoke('<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("img-src", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

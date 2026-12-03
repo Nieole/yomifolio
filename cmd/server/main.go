@@ -239,12 +239,13 @@ func main() {
 //
 //   - script-src 'self'：前提是 index.html 里没有内联 <script>。SW 注册脚本已抽到 /register-sw.js；
 //     若有人把它挪回内联，CSP 会静默拦掉它 —— SW 永不注册、离线阅读与 PWA 安装随之失效，
-//     而且浏览器控制台之外没有任何迹象。TestIndexHTMLHasNoInlineScript 是这条的兜底。
-//   - style-src 'unsafe-inline'：@yui540/comimi 在运行时 document.createElement("style") 注入整套
-//     阅读器样式，ComimiTheme.tsx 自己也渲染了一段 <style>。前者随库版本变化，用 hash 固定不可维护；
-//     去掉这一项，Comimi 阅读主题会彻底掉样式。
+//     而且浏览器控制台之外没有任何迹象。TestServiceWorkerRegistrationIsExternalScript 是这条的兜底。
+//   - style-src 'self'：样式全在构建出的 CSS 文件里，前端与所用的库都不渲染 <style> 元素、不在标记
+//     里写 style 属性。React 的 style prop 经 CSSOM 设置，不受 style-src 管；dangerouslySetInnerHTML
+//     插进来的标记里若带 style 属性或 <style>，会被静默拦掉。
 //   - img-src blob:：阅读器把取到的页图字节转成 URL.createObjectURL 再喂给 <img>（usePageImageCache.ts）。
-//   - img-src data:：ComimiTheme 用 1x1 透明 GIF 的 data URI 占位，真实页图随后异步换上。
+//     不放行 data:：前端没有 data URI 图片；vite.config.ts 的 assetsInlineLimit 让 import 的资源
+//     一律产出文件，不内联成 data URI。
 //   - img-src https:：刮削搜索结果直接渲染各元数据源（AniList / MangaDex / MyAnimeList / Comic Vine /
 //     Bangumi）返回的远端封面 URL，这些主机随 provider 配置变化、无法枚举。
 //     只放行 https：provider 若返回 http:// 封面会裂图，但这是刻意的 —— https 部署下混合内容本就被
@@ -257,6 +258,9 @@ func main() {
 // 刻意不加 upgrade-insecure-requests：本服务的典型部署是局域网 http:// 直连，
 // 升级后所有同源请求都会指向一个并不存在的 https 端口，整站瞬间不可用。
 //
+// scripts/web-smoke.mjs 按名字读这个常量，用同一条策略托管前端构建产物，被它拦下的都判冒烟失败；
+// 所以它要保持由字符串字面量拼成。
+//
 // 注意这条头也会随 /sw.js 的响应下发，从而成为 Service Worker 自身的 CSP。当前 sw.js 对跨域请求
 // 在 fetch 事件里直接放行不拦截，网络访问全是同源，所以 'self' 不影响现状；但今后若在 sw.js 里
 // 加跨域 fetch，会被这条 CSP 拦下，且报错只出现在 SW 的独立控制台里。
@@ -266,8 +270,8 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"frame-ancestors 'none'; " +
 	"form-action 'self'; " +
 	"script-src 'self'; " +
-	"style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: blob: https:; " +
+	"style-src 'self'; " +
+	"img-src 'self' blob: https:; " +
 	"connect-src 'self'; " +
 	"worker-src 'self'; " +
 	"manifest-src 'self'"

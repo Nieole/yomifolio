@@ -10,7 +10,6 @@ import { BookImage, List, Grid, FolderOpen, ArrowLeft } from 'lucide-react';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
 import { copyFailureKey } from '../../utils/clipboard';
 
@@ -23,10 +22,9 @@ import { SeriesSelectionBar } from './SeriesSelectionBar';
 import { SeriesSidePanel, SeriesSidePanelBadge, type SeriesSidePanelTab } from './SeriesSidePanel';
 import { SeriesMetadataEditorModal } from './SeriesMetadataEditorModal';
 import { SeriesSearchModal } from './SeriesSearchModal';
-import type { BookView, ComicInfoWriteStart } from '../../api/generated';
-import { useSeriesContext } from '../../features/series-context/useSeriesContext';
+import type { BookView } from '../../api/generated';
+import { useSeriesWorkspace } from '../../features/series-workspace/useSeriesWorkspace';
 import { useSeriesSelection } from './hooks/useSeriesSelection';
-import { useSeriesScrape } from './hooks/useSeriesScrape';
 import { useSeriesEdit } from '../../features/series-metadata/useSeriesEdit';
 import { useSeriesActions } from './hooks/useSeriesActions';
 import { useSeriesMetadataReview } from './hooks/useSeriesMetadataReview';
@@ -37,6 +35,7 @@ import { useSeriesOpenVolumes } from './hooks/useSeriesOpenVolumes';
 import { buildContinueCta } from './hooks/useSeriesContinue';
 import { SeriesFranchiseView } from './SeriesFranchiseView';
 import { isIdentificationSource } from '../../features/identification/sources';
+import { useManualSearch } from '../../features/manual-search/useManualSearch';
 
 /**
  * 业务注释：SeriesDetailPage 是前端系列详情链路，负责卷册聚合、元数据审核、关系维护和阅读入口的页面、组件或工具入口，负责把领域状态转换为用户可操作的界面行为。
@@ -51,9 +50,9 @@ export default function SeriesDetailPage() {
   // 识别区的撤换走该来源的手动搜索，只有当前启用的目录来源有这个入口。
   const replaceableSources = useMemo(() => scrapeProviders.map((p) => p.id).filter(isIdentificationSource), [scrapeProviders]);
 
-  // 系列详情页把多个后端端点折叠为一个上下文：系列主体、书籍、标签、作者、关系、待审核元数据和继续阅读信息。
-  // 页面组件只消费 ctx，避免各个子面板各自请求导致刷新顺序不一致或保存后局部状态过期。
-  const ctx = useSeriesContext({ seriesId });
+  // 系列工作区持有一个上下文投影（系列主体、书籍、标签、作者、关系、待审核元数据、失败任务和继续阅读信息）与
+  // 本系列上的命令。页面与各个兄弟 hook 只消费它、只经命令写，写完一律重读，不各自请求或修补局部状态。
+  const ctx = useSeriesWorkspace({ seriesId });
   const { volumes, standaloneBooks } = ctx;
   const openVolumes = useSeriesOpenVolumes({ seriesId, knownVolumes: volumes.map((v) => v.name) });
 
@@ -83,30 +82,30 @@ export default function SeriesDetailPage() {
   );
   const selection = useSeriesSelection(renderedSelectables);
 
-  const progress = useSeriesProgress({ reload: ctx.reload, showToast, t });
-  const actions = useSeriesActions({ seriesId, showToast, t });
-  const scrape = useSeriesScrape({ seriesId, series: ctx.series, reload: ctx.reload, showToast, t });
-  const edit = useSeriesEdit({
-    seriesId,
-    series: ctx.series,
-    tags: ctx.tags,
-    authors: ctx.authors,
-    links: ctx.links,
-    metadataVersion: ctx.metadataVersion,
-    reload: ctx.reload,
-    showToast,
-    t,
+  const progress = useSeriesProgress(ctx);
+  const actions = useSeriesActions(ctx);
+  const [scrapeMenuOpen, setScrapeMenuOpen] = useState(false);
+  // 每在手动搜索里记下一次人工识别就加一，识别区据此重读服务端的识别。
+  const [identificationRevision, setIdentificationRevision] = useState(0);
+  const manualSearch = useManualSearch({
+    onOutcome: (outcome) => {
+      if (outcome.kind === 'identified') setIdentificationRevision((n) => n + 1);
+      if (outcome.kind === 'identified' || outcome.result.outcome === 'queued') void ctx.reload();
+    },
   });
-  const metaReview = useSeriesMetadataReview({ seriesId, reload: ctx.reload, showToast, t });
-  const relations = useSeriesRelations({
-    seriesId,
-    libraryId: ctx.series?.library_id,
-    relations: ctx.relations,
-    setRelations: ctx.setRelations,
-    showToast,
-    t,
-  });
-  const failedTasks = useSeriesFailedTasks({ seriesId, setFailedTasks: ctx.setFailedTasks, showToast, t });
+  // 搜索对象取上下文里已保存的系列与标签：锁定字段以保存过的为准，编辑器里没保存的切换不算。
+  const { start: startSearch } = manualSearch;
+  const startManualSearch = useCallback(
+    (source: string) => {
+      setScrapeMenuOpen(false);
+      if (ctx.series) void startSearch({ series: ctx.series, tags: ctx.tags }, source);
+    },
+    [ctx.series, ctx.tags, startSearch],
+  );
+  const edit = useSeriesEdit(ctx);
+  const metaReview = useSeriesMetadataReview(ctx);
+  const relations = useSeriesRelations(ctx);
+  const failedTasks = useSeriesFailedTasks(ctx);
 
   const [showCollectionModal, setShowCollectionModal] = useState(false);
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
@@ -124,7 +123,7 @@ export default function SeriesDetailPage() {
 
   // 按钮写着「返回资料库」，落点就由 library_id 直接算出，不回退一步：上一页未必是资料库
   // （搜索结果、关系图、合集、继续阅读都能进到这里），历史栈深几条也不是本页能担保的事。
-  // 资料库的筛选、排序、页码由 useLibraryFilters 从 URL 与 library:{id}:settings 恢复，
+  // 资料库的筛选、排序、页码由 useLibraryBrowseQuery 从 URL 与 library:{id}:settings 恢复，
   // 因此直达 /library/{id} 不会丢掉用户之前的浏览状态。系列还没加载出来时才退回首页。
   const handleBack = useCallback(() => {
     navigate(ctx.series?.library_id ? `/library/${ctx.series.library_id}` : '/');
@@ -153,43 +152,6 @@ export default function SeriesDetailPage() {
   const handleExportBookComicInfo = useCallback((book: BookView) => {
     window.location.href = `/api/books/${book.id}/comicinfo.xml`;
   }, []);
-
-  // 写回 ComicInfo：修改用户原始归档（仅 cbz/zip，原子替换、不备份），二次确认后触发。
-  const handleWriteBookComicInfo = useCallback(
-    async (book: BookView) => {
-      if (!window.confirm(t('series.book.writeComicInfoConfirm'))) return;
-      try {
-        const res = await fetch(`/api/books/${book.id}/comicinfo`, {
-          method: 'POST',
-          headers: { ...localeHeaders(), ...csrfHeaders() },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        showToast(t('series.book.writeComicInfoDone'), 'success');
-      } catch (err) {
-        showToast(getApiErrorMessage(err, t('series.book.writeComicInfoFailed')), 'error');
-      }
-    },
-    [showToast, t],
-  );
-
-  // 整系列写回：后台对所有可写归档（cbz/zip）写入 ComicInfo，rar/cbr 跳过。二次确认后触发。
-  const handleWriteSeriesComicInfo = useCallback(async () => {
-    if (!seriesId) return;
-    if (!window.confirm(t('series.header.writeComicInfoConfirm'))) return;
-    try {
-      const res = await fetch(`/api/series/${seriesId}/comicinfo`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const started = (await res.json()) as ComicInfoWriteStart;
-      showToast(t('series.header.writeComicInfoStarted', { count: started.total }), 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('series.book.writeComicInfoFailed')), 'error');
-    }
-  }, [seriesId, showToast, t]);
 
   const handleCopyBookPath = useCallback(
     async (book: BookView) => {
@@ -288,17 +250,17 @@ export default function SeriesDetailPage() {
               onExportComicInfo={() => {
                 if (seriesId) window.location.href = `/api/series/${seriesId}/comicinfo.zip`;
               }}
-              onWriteComicInfo={handleWriteSeriesComicInfo}
+              onWriteComicInfo={actions.writeSeriesComicInfo}
               onOpenDirectory={actions.openDirectory}
               onRescan={actions.rescan}
-              onScrape={scrape.handleScrape}
+              onScrape={startManualSearch}
               providers={scrapeProviders}
-              scrapeMenuOpen={scrape.scrapeMenuOpen}
-              onToggleScrapeMenu={() => scrape.setScrapeMenuOpen((v) => !v)}
-              onCloseScrapeMenu={() => scrape.setScrapeMenuOpen(false)}
+              scrapeMenuOpen={scrapeMenuOpen}
+              onToggleScrapeMenu={() => setScrapeMenuOpen((v) => !v)}
+              onCloseScrapeMenu={() => setScrapeMenuOpen(false)}
               isOpeningDirectory={actions.isOpeningDirectory}
               isRescanning={actions.isRescanning}
-              isScraping={scrape.isScraping}
+              isScraping={manualSearch.busy}
             />
           }
           badgeSlot={
@@ -343,7 +305,7 @@ export default function SeriesDetailPage() {
                   onCardClick={(b) => selection.toggleBook(b.id)}
                   onQuickToggleRead={handleQuickToggleBookRead}
                   onExportComicInfo={handleExportBookComicInfo}
-                  onWriteComicInfo={handleWriteBookComicInfo}
+                  onWriteComicInfo={actions.writeBookComicInfo}
                   onCopyPath={handleCopyBookPath}
                 />
               </div>
@@ -389,7 +351,7 @@ export default function SeriesDetailPage() {
                         onQuickToggleVolumeRead={handleQuickToggleVolumeRead}
                         onQuickToggleBookRead={handleQuickToggleBookRead}
                         onExportComicInfo={handleExportBookComicInfo}
-                        onWriteComicInfo={handleWriteBookComicInfo}
+                        onWriteComicInfo={actions.writeBookComicInfo}
                         onCopyPath={handleCopyBookPath}
                         seriesUpdatedAt={ctx.series?.updated_at}
                       />
@@ -426,7 +388,7 @@ export default function SeriesDetailPage() {
                       onCardClick={(b) => selection.toggleBook(b.id)}
                       onQuickToggleRead={handleQuickToggleBookRead}
                       onExportComicInfo={handleExportBookComicInfo}
-                      onWriteComicInfo={handleWriteBookComicInfo}
+                      onWriteComicInfo={actions.writeBookComicInfo}
                       onCopyPath={handleCopyBookPath}
                     />
                   </div>
@@ -478,10 +440,9 @@ export default function SeriesDetailPage() {
         retryingTaskId={failedTasks.retryingTaskId}
         onRetryFailedTask={failedTasks.retry}
         taskTypeLabel={taskTypeLabel}
-        onReplaceIdentification={scrape.handleScrape}
+        onReplaceIdentification={startManualSearch}
         replaceableSources={replaceableSources}
-        identificationRevision={scrape.identificationRevision}
-        onIdentificationChanged={() => void ctx.reload()}
+        identificationRevision={identificationRevision}
       />
 
       <SeriesMetadataEditorModal
@@ -498,25 +459,8 @@ export default function SeriesDetailPage() {
       />
 
       <SeriesSearchModal
-        open={scrape.showSearchModal}
-        modalSearchQuery={scrape.modalSearchQuery}
-        isScraping={scrape.isScraping}
-        searchResults={scrape.searchResults}
-        currentOffset={scrape.currentOffset}
-        searchTotal={scrape.searchTotal}
-        nextOffset={scrape.nextOffset}
-        onClose={scrape.closeSearchModal}
-        providerLabel={scrapeProviders.find((p) => p.id === scrape.searchProvider)?.name ?? scrape.searchProvider}
-        provider={scrape.searchProvider}
-        identification={scrape.searchIdentification}
-        currentSeries={ctx.series}
-        currentTags={ctx.tags}
-        lockedFields={edit.lockedFields}
-        selectedResult={scrape.selectedSearchResult}
-        onSelectMetadata={scrape.setSelectedSearchResult}
-        onSearchQueryChange={scrape.setModalSearchQuery}
-        onReSearch={scrape.handleModalReSearch}
-        onApplyMetadata={scrape.handleApplyMetadata}
+        session={manualSearch}
+        providerLabel={scrapeProviders.find((p) => p.id === manualSearch.source)?.name ?? manualSearch.source}
       />
 
       {showCollectionModal && seriesId && (

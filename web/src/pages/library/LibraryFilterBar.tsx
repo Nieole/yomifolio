@@ -3,8 +3,7 @@ import { ChevronDown, ChevronUp, Filter, FilterX, Search, X } from 'lucide-react
 import { useI18n } from '../../i18n/LocaleProvider';
 import { normalizeSeriesStatus } from '../../i18n/status';
 import type { NamedOption } from './types';
-import type { AdvancedFilters } from './hooks/useLibraryFilters';
-import { IDENTIFICATION_STATUSES } from './hooks/libraryFilterParams';
+import { IDENTIFICATION_STATUSES, type AdvancedFilters } from './hooks/libraryQuery';
 
 const READ_STATES = ['unread', 'reading', 'completed'] as const;
 const ADDED_WITHIN_PRESETS = [7, 30, 90] as const;

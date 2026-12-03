@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { ReaderTopBar } from './ReaderTopBar';
@@ -26,8 +26,8 @@ function setup(overrides: Partial<ComponentProps<typeof ReaderTopBar>> = {}) {
     currentBookId: 1, currentPageNumber: 3, onOpenBook: vi.fn(),
     ...overrides,
   };
-  render(<ReaderTopBar {...props} />);
-  return props;
+  const view = render(<ReaderTopBar {...props} />);
+  return { ...props, unmount: view.unmount };
 }
 function openMore() {
   fireEvent.click(screen.getByRole('button', { name: 'reader.moreActions' }));
@@ -50,7 +50,17 @@ describe('ReaderTopBar compact actions', () => {
     fireEvent.click(openMore().getByRole('button', { name: 'reader.download' }));
     expect(mocks.download).toHaveBeenCalledWith(1);
     fireEvent.click(openMore().getByRole('button', { name: 'reader.setCover' }));
-    expect(mocks.setCover).toHaveBeenCalledWith(1, 3);
+    expect(mocks.setCover).toHaveBeenCalledWith(1, 3, expect.any(AbortSignal));
+  });
+
+  it('says nothing about a cover that is set after the reader is left', async () => {
+    const setting = Promise.withResolvers<string>();
+    mocks.setCover.mockReturnValueOnce(setting.promise);
+    const { unmount } = setup();
+    fireEvent.click(openMore().getByRole('button', { name: 'reader.setCover' }));
+    unmount();
+    await act(async () => { setting.resolve('/covers/1.jpg'); await setting.promise; });
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 
   it('keeps admin-only actions hidden for non-admins', () => {

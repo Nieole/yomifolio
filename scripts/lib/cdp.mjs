@@ -37,10 +37,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // Chrome 没起来时的兜底期限，起来了立即往下走；共享的 CI 机器上冷启动可达十几秒。
 export const STARTUP_MS = 60_000
 
+// 每个文档一开始就挂上的监听：把 securitypolicyviolation 经 CDP binding 报回本进程，导航后也不丢。
+const CSP_BINDING = '__cdpReportCspViolation'
+const REPORT_CSP_VIOLATIONS = `document.addEventListener('securitypolicyviolation', (event) => {
+  ${CSP_BINDING}(event.effectiveDirective + ' 拦下 ' + (event.blockedURI || '?') + '（' + (event.sourceFile || event.documentURI) + ':' + event.lineNumber + '）')
+})`
+
 /**
- * 启动无头 Chrome 并接管它的默认页面。返回的页面句柄会收集未捕获异常与 console.error，startupMs 是
- * Chrome 打开调试端口用的时间；用完必须 close()，它结束 Chrome 并删掉临时 profile。Chrome 没起来时
- * 抛错，错误里带着它 stderr 的末尾。
+ * 启动无头 Chrome 并接管它的默认页面。返回的页面句柄会收集未捕获异常、console.error 与 CSP 拦截：
+ * cspViolations 是各文档里触发的 securitypolicyviolation 事件，cspErrors 是浏览器为此写进控制台的报错，
+ * 两者跨导航累积。startupMs 是 Chrome 打开调试端口用的时间；用完必须 close()，它结束 Chrome 并删掉
+ * 临时 profile。Chrome 没起来时抛错，错误里带着它 stderr 的末尾。
  */
 export async function openHeadlessPage() {
   // Chrome 在 TMPDIR 下建 SingletonSocket，路径过长会直接 abort，所以 POSIX 上固定用 /tmp。
@@ -102,6 +109,8 @@ export async function openHeadlessPage() {
     const handlers = new Set()
     const exceptions = []
     const consoleErrors = []
+    const cspViolations = []
+    const cspErrors = []
     ws.addEventListener('message', (event) => {
       const message = JSON.parse(event.data)
       if (message.id !== undefined) {
@@ -115,6 +124,13 @@ export async function openHeadlessPage() {
       }
       if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
         consoleErrors.push(message.params.args.map((arg) => arg.value ?? arg.description).join(' '))
+      }
+      if (message.method === 'Runtime.bindingCalled' && message.params.name === CSP_BINDING) {
+        cspViolations.push(message.params.payload)
+      }
+      const entry = message.method === 'Log.entryAdded' ? message.params.entry : undefined
+      if (entry?.source === 'security' && entry.text.includes('Content Security Policy')) {
+        cspErrors.push(entry.text)
       }
       for (const handler of handlers) handler(message)
     })
@@ -166,7 +182,10 @@ export async function openHeadlessPage() {
 
     await send('Runtime.enable')
     await send('Page.enable')
-    return { send, evaluate, waitFor, navigate, exceptions, consoleErrors, startupMs, close }
+    await send('Log.enable')
+    await send('Runtime.addBinding', { name: CSP_BINDING })
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: REPORT_CSP_VIOLATIONS })
+    return { send, evaluate, waitFor, navigate, exceptions, consoleErrors, cspViolations, cspErrors, startupMs, close }
   } catch (error) {
     await close()
     throw error

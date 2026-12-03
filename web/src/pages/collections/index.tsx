@@ -7,8 +7,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CollectionView, SmartCollectionSnapshotPreview, SmartFilter } from '../../api/generated';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { getApiErrorMessage, localeHeaders, query, sendJSON, throwIfNotOk } from '../../api/http';
+import { useLatestRequest, type Load } from '../../hooks/useLatestRequest';
+import type { LibraryChange } from '../../session/refreshHits';
 import { FolderHeart, Plus } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -21,6 +22,9 @@ import { CreateCollectionModal, EditCollectionModal } from './CollectionFormModa
 import { SmartEditModal } from './SmartEditModal';
 import { SnapshotModal } from './SnapshotModal';
 import { FranchiseRepairStatus } from '../../features/organize/FranchiseRepairStatus';
+
+// 合集页的写都改动合集区域：左栏、选中合集的成员与作品群状态都订阅它，写提交之后由它们各自重取。
+const COLLECTIONS_CHANGED: LibraryChange = { areas: ['collections'] };
 
 export default function Collections() {
   const { t } = useI18n();
@@ -62,6 +66,8 @@ export default function Collections() {
   const [kindTab, setKindTab] = useState<'all' | 'manual' | 'smart'>('all');
   const navigate = useNavigate();
   const snapshotPreviewRequest = useLatestRequest();
+  // 页面上的写都挂在选中合集的作用域上：切换选中项之后，迟到的答复不再改界面、不再提示，声明的失效照发。
+  const selectionRequest = useLatestRequest({ scope: selected?.view_id });
   // 合集区域刷新时重取左栏，并静默重取选中合集的成员。
   const collectionsRequest = useLatestRequest({
     refresh: { area: 'collections' },
@@ -132,12 +138,15 @@ export default function Collections() {
     showToast(getApiErrorMessage(err, t(fallbackKey)), 'error');
   };
 
+  // write 发一次合集页的写：onSuccess 是界面收尾，失败按 fallbackKey 提示。
+  const write = <T,>(load: Load<T>, onSuccess: (value: T) => void, fallbackKey: string) => {
+    void selectionRequest.write(load, { invalidates: COLLECTIONS_CHANGED, onSuccess, onError: reportFailure(fallbackKey) });
+  };
+
   const submitSmartEdit = () => {
     if (!selected || selected.kind !== 'smart' || !smartName.trim()) return;
-    fetch(`/api/smart-filters/${selected.numeric_id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({
+    write((signal) => sendJSON<SmartFilter>('PUT', `/api/smart-filters/${selected.numeric_id}`, {
+      body: {
         name: smartName,
         activeTag: smartTag || null,
         activeAuthor: smartAuthor || null,
@@ -152,32 +161,22 @@ export default function Collections() {
         sortByField: smartSortBy,
         sortDir: smartSortDir,
         pageSize: smartPageSize,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(async (res) => {
-      await throwIfNotOk(res);
-      return (await res.json()) as SmartFilter;
-    }).then((filter) => {
+      },
+      signal,
+    }), (filter) => {
       setShowSmartEdit(false);
-      const updated: CollectionView = { ...selected, name: filter.name, numeric_id: filter.id, smart_filter: filter };
-      setSelected(updated);
-      fetchCollections();
-      selectCollection(updated);
-    }).catch(reportFailure('collections.smartSaveFailed'));
+      // 筛选条件可能连每页条数一起变了：按新定义从第一页重开右栏。
+      selectCollection({ ...selected, name: filter.name, numeric_id: filter.id, smart_filter: filter });
+    }, 'collections.smartSaveFailed');
   };
 
   const deleteSmart = (item: CollectionView) => {
-    fetch(`/api/smart-filters/${item.numeric_id}`, {
-      method: 'DELETE',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
+    write((signal) => sendJSON('DELETE', `/api/smart-filters/${item.numeric_id}`, { signal }), () => {
       if (selected?.view_id === item.view_id) {
         setSelected(null);
         series.clear();
       }
-      fetchCollections();
-    }).catch(reportFailure('collections.smartDeleteFailed'));
+    }, 'collections.smartDeleteFailed');
   };
 
   const openSnapshot = () => {
@@ -214,77 +213,49 @@ export default function Collections() {
   }, [selected, showSnapshot, snapshotName, snapshotDesc, snapshotPreviewRequest]);
 
   // 重名等拒绝由后端说明（重名不区分大小写、已裁掉首尾空白）。弹窗保持打开，用户改个名字就能重试。
-  const reportSaveError = reportFailure('collections.saveFailed');
-
   const submitSnapshot = () => {
     if (!selected || selected.kind !== 'smart' || !snapshotName.trim()) return;
     if (snapshotPreview && snapshotPreview.snapshot_count <= 0) return;
-    fetch(`/api/collection-views/smart/${selected.numeric_id}/snapshot`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ name: snapshotName, description: snapshotDesc }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
-      setShowSnapshot(false);
-      fetchCollections();
-    }).catch(reportSaveError);
+    write((signal) => sendJSON('POST', `/api/collection-views/smart/${selected.numeric_id}/snapshot`, {
+      body: { name: snapshotName, description: snapshotDesc },
+      signal,
+    }), () => setShowSnapshot(false), 'collections.saveFailed');
   };
 
   const handleCreate = () => {
     if (!newName.trim()) return;
-    fetch('/api/collections/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ name: newName, description: newDesc }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
+    write((signal) => sendJSON('POST', '/api/collections/', { body: { name: newName, description: newDesc }, signal }), () => {
       setNewName('');
       setNewDesc('');
       setShowCreate(false);
-      fetchCollections();
-    }).catch(reportSaveError);
+    }, 'collections.saveFailed');
   };
 
   const handleEditSubmit = () => {
     if (!selected || !editName.trim()) return;
     if (selected.kind !== 'collection') return;
-    fetch(`/api/collections/${selected.numeric_id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-      body: JSON.stringify({ name: editName, description: editDesc }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
+    write((signal) => sendJSON('PUT', `/api/collections/${selected.numeric_id}`, { body: { name: editName, description: editDesc }, signal }), () => {
       setShowEdit(false);
-      // Update selected locally
       setSelected({ ...selected, name: editName.trim(), description: editDesc.trim() });
-      fetchCollections();
-    }).catch(reportSaveError);
+    }, 'collections.saveFailed');
   };
 
   const handleDelete = (item: CollectionView) => {
-    fetch(`/api/collections/${item.numeric_id}`, {
-      method: 'DELETE',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
+    write((signal) => sendJSON('DELETE', `/api/collections/${item.numeric_id}`, { signal }), () => {
       if (selected?.view_id === item.view_id) {
         setSelected(null);
         series.clear();
       }
-      fetchCollections();
-    }).catch(reportFailure('collections.deleteFailed'));
+    }, 'collections.deleteFailed');
   };
 
   const handleRemoveSeries = (seriesId: number) => {
     if (!selected || selected.kind !== 'collection') return;
-    fetch(`/api/collections/${selected.numeric_id}/series/${seriesId}`, {
-      method: 'DELETE',
-      headers: { ...localeHeaders(), ...csrfHeaders() },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).then(throwIfNotOk).then(() => {
-      series.removeSeries(seriesId);
-      fetchCollections();
-    }).catch(reportFailure('collections.removeSeriesFailed'));
+    write(
+      (signal) => sendJSON('DELETE', `/api/collections/${selected.numeric_id}/series/${seriesId}`, { signal }),
+      () => series.removeSeries(seriesId),
+      'collections.removeSeriesFailed',
+    );
   };
 
   if (loading) {
@@ -314,10 +285,7 @@ export default function Collections() {
         )}
       </div>
 
-      <FranchiseRepairStatus isAdmin={isAdmin} onRepaired={() => {
-        fetchCollections();
-        if (selectedRef.current) refreshMembers(selectedRef.current);
-      }} />
+      <FranchiseRepairStatus isAdmin={isAdmin} />
 
       <CreateCollectionModal
         open={showCreate}

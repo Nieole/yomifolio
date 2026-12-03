@@ -4,13 +4,14 @@ import (
 	"context"
 	"log/slog"
 
+	"yomifolio/internal/database"
 	"yomifolio/internal/seriesmeta"
 )
 
 // SelectionTransaction owns one atomic incremental edit across the selected series.
 type SelectionTransaction interface {
 	seriesmeta.SelectionQueries
-	ExistingSeriesIDs(context.Context, []int64) ([]int64, error)
+	ExistingSeries(context.Context, []int64) ([]database.SelectedSeries, error)
 }
 
 // SelectionStore separates atomic metadata changes from best-effort statistics refreshes.
@@ -22,9 +23,12 @@ type SelectionStore interface {
 // SelectionResult records the committed selection and any later statistics failures.
 // Updated retains the public requested count, including duplicate and absent IDs.
 type SelectionResult struct {
-	Updated          int
-	Committed        bool
-	SeriesIDs        []int64
+	Updated   int
+	Committed bool
+	SeriesIDs []int64
+	// LibraryIDs are the libraries holding the committed series, each once, read in the edit's
+	// transaction: the caller announces whose catalogue changed.
+	LibraryIDs       []int64
 	RefreshFailedIDs []int64
 }
 
@@ -45,17 +49,25 @@ func (s *SelectionService) Edit(ctx context.Context, ids []int64, input seriesme
 	if len(ids) == 0 {
 		return result, nil
 	}
+	var edited []database.SelectedSeries
 	err := s.store.EditSelection(ctx, func(q SelectionTransaction) error {
 		if err := seriesmeta.EditSelection(ctx, q, ids, input); err != nil {
 			return err
 		}
 		var err error
-		result.SeriesIDs, err = q.ExistingSeriesIDs(ctx, ids)
+		edited, err = q.ExistingSeries(ctx, ids)
 		return err
 	})
 	if err != nil {
-		result.SeriesIDs = []int64{}
 		return result, err
+	}
+	seenLibrary := make(map[int64]bool)
+	for _, series := range edited {
+		result.SeriesIDs = append(result.SeriesIDs, series.ID)
+		if !seenLibrary[series.LibraryID] {
+			seenLibrary[series.LibraryID] = true
+			result.LibraryIDs = append(result.LibraryIDs, series.LibraryID)
+		}
 	}
 	result.Committed = true
 	result.Updated = len(ids)

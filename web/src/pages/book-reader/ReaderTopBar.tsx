@@ -5,6 +5,7 @@ import type { VolumeBookEntry } from './useReaderSiblings';
 import { downloadBookFile } from '../../utils/download';
 import { setBookCoverFromPage } from '../../utils/cover';
 import { getApiErrorMessage } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useAuth } from '../../auth/AuthProvider';
 import { useToast } from '../../components/ToastProvider';
 
@@ -71,6 +72,8 @@ export function ReaderTopBar({
 }: ReaderTopBarProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [settingCover, setSettingCover] = useState(false);
+  // 离开阅读器之后才设好的封面不提示。
+  const coverWrite = useLatestRequest();
   const [moreOpen, setMoreOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -107,14 +110,11 @@ export function ReaderTopBar({
   const handleSetCover = async () => {
     if (currentBookId === null) return;
     setSettingCover(true);
-    try {
-      await setBookCoverFromPage(currentBookId, currentPageNumber);
-      showToast(t('reader.coverSet'), 'success');
-    } catch (err) {
-      showToast(getApiErrorMessage(err, t('reader.coverSetFailed')), 'error');
-    } finally {
-      setSettingCover(false);
-    }
+    await coverWrite.write((signal) => setBookCoverFromPage(currentBookId, currentPageNumber, signal), {
+      onSuccess: () => showToast(t('reader.coverSet'), 'success'),
+      onError: (err) => showToast(getApiErrorMessage(err, t('reader.coverSetFailed')), 'error'),
+      onSettled: () => setSettingCover(false),
+    });
   };
 
   const secondaryActions = [

@@ -1,9 +1,8 @@
 import { useCallback, useState } from 'react';
-import { useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../../api/http';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 
-import type { SeriesListItem } from '../../../api/generated';
-
+import type { BulkUpdateSeriesRequest, SeriesListItem } from '../../../api/generated';
 
 interface UseLibraryCardActionsParams {
   toggleSelectSeries: (id: number) => void;
@@ -20,7 +19,8 @@ export function useLibraryCardActions({
   showToast,
   t,
 }: UseLibraryCardActionsParams) {
-  const invalidateLibrary = useLibraryInvalidation();
+  // 离开资料库页之后才答复的写不改卡片、不提示；已提交的收藏照样失效目录。
+  const actions = useLatestRequest();
   const [rescanningId, setRescanningId] = useState<number | null>(null);
 
   // 只管多选：进详情由卡片自身的 <Link> 导航，这里再 navigate 一次会把历史栈压成两条。
@@ -35,22 +35,20 @@ export function useLibraryCardActions({
     async (event: React.MouseEvent, series: SeriesListItem) => {
       event.preventDefault();
       event.stopPropagation();
-      try {
-        const res = await fetch('/api/series/bulk-update', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-          body: JSON.stringify({ series_ids: [series.id], is_favorite: !series.is_favorite }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        invalidateLibrary({ areas: ['catalog'] });
-        patchSeries(series.id, { is_favorite: !series.is_favorite });
-      } catch (err) {
-        console.error('Toggle favorite failed', err);
-        showError('home.bulkFavoriteFailed');
-      }
+      const isFavorite = !series.is_favorite;
+      await actions.write(
+        (signal) => sendJSON('POST', '/api/series/bulk-update', { body: { series_ids: [series.id], is_favorite: isFavorite } satisfies BulkUpdateSeriesRequest, signal }),
+        {
+          invalidates: { areas: ['catalog'] },
+          onSuccess: () => patchSeries(series.id, { is_favorite: isFavorite }),
+          onError: (err) => {
+            console.error('Toggle favorite failed', err);
+            showError('home.bulkFavoriteFailed');
+          },
+        },
+      );
     },
-    [patchSeries, showError, invalidateLibrary],
+    [actions, patchSeries, showError],
   );
 
   const handleRescanSeries = useCallback(
@@ -58,21 +56,13 @@ export function useLibraryCardActions({
       event.preventDefault();
       event.stopPropagation();
       setRescanningId(series.id);
-      try {
-        const res = await fetch(`/api/series/${series.id}/rescan${query({ force: true })}`, {
-          method: 'POST',
-          headers: { ...localeHeaders(), ...csrfHeaders() },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        await throwIfNotOk(res);
-        showToast(t('home.seriesRescanQueued'), 'success');
-      } catch (err) {
-        showToast(getApiErrorMessage(err, t('home.seriesRescanFailed')), 'error');
-      } finally {
-        setRescanningId(null);
-      }
+      await actions.write((signal) => sendJSON('POST', `/api/series/${series.id}/rescan`, { query: { force: true }, signal }), {
+        onSuccess: () => showToast(t('home.seriesRescanQueued'), 'success'),
+        onError: (err) => showToast(getApiErrorMessage(err, t('home.seriesRescanFailed')), 'error'),
+        onSettled: () => setRescanningId(null),
+      });
     },
-    [showToast, t],
+    [actions, showToast, t],
   );
 
   return {

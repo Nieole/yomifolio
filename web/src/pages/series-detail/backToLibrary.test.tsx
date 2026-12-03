@@ -19,10 +19,8 @@ import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
 import { LibraryCard } from '../library/LibraryCard';
 import { useLibraryCardActions } from '../library/hooks/useLibraryCardActions';
-import {
-  useLibraryFilters,
-  type UseLibraryFiltersResult,
-} from '../library/hooks/useLibraryFilters';
+import { useLibraryBrowseQuery } from '../library/hooks/useLibraryBrowseQuery';
+import type { LibraryQuery } from '../library/hooks/libraryQuery';
 import { bookView, seriesContext, seriesListItem, seriesPage } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
@@ -37,7 +35,7 @@ const CONTEXT = seriesContext(SERIES_ID, {
   books: [bookView(101, { series_id: SERIES_ID })],
 });
 
-// 资料库列表的检索接口只用来让筛选状态活起来，卡片本身由用例直接给定。
+// 资料库列表的检索接口只用来让浏览查询活起来，卡片本身由用例直接给定。
 // 详情页与资料库卡片上的动作按 isAdmin 决定渲不渲染，本文件守的是导航，故一律以管理员登录。
 function mockApi() {
   const admin = {
@@ -55,15 +53,14 @@ function mockApi() {
     .on('GET', `/api/series/${SERIES_ID}/franchise`, []);
 }
 
-// 用例读回筛选状态，验证返回资料库后筛选与页码还在。
-let latestFilters: UseLibraryFiltersResult | null = null;
+// 用例读回浏览查询，验证返回资料库后筛选与页码还在。
+let latestQuery: LibraryQuery | null = null;
 
-// 资料库路由的最小接线：真正的 useLibraryFilters + useLibraryCardActions + LibraryCard，
+// 资料库路由的最小接线：真正的 useLibraryBrowseQuery + useLibraryCardActions + LibraryCard，
 // 三者正是「点一张卡片会压几条历史」的实际调用点。
 function LibraryRoute() {
   const { libId } = useParams<{ libId: string }>();
-  const filters = useLibraryFilters({ libId });
-  latestFilters = filters;
+  latestQuery = useLibraryBrowseQuery({ libId, canFilterIdentification: true }).query;
   const { rescanningId, handleCardClick, handleToggleFavorite, handleRescanSeries } =
     useLibraryCardActions({
       isSelectionMode: false,
@@ -130,7 +127,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   window.localStorage.clear();
-  latestFilters = null;
+  latestQuery = null;
   __resetScrapeProvidersCacheForTest();
 });
 
@@ -172,7 +169,7 @@ describe('系列详情的返回资料库', () => {
 
   it('返回资料库后筛选与页码仍在', async () => {
     renderApp(`/library/${LIBRARY_ID}?status=ongoing&page=3`);
-    await waitFor(() => expect(latestFilters?.page).toBe(3));
+    await waitFor(() => expect(latestQuery?.page).toBe(3));
     // 筛选落盘有节流，等它写进 localStorage 再离开，才是用户浏览一会儿再点进去的真实节奏。
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(`library:${LIBRARY_ID}:settings`) ?? '{}')).toMatchObject({ page: 3, activeStatus: 'ongoing' }), { timeout: 3000 });
 
@@ -182,8 +179,8 @@ describe('系列详情的返回资料库', () => {
     await waitForLibraryPage();
 
     await waitFor(() => {
-      expect(latestFilters?.page).toBe(3);
-      expect(latestFilters?.activeStatus).toBe('ongoing');
+      expect(latestQuery?.page).toBe(3);
+      expect(latestQuery?.activeStatus).toBe('ongoing');
     });
     await waitFor(() => expect(window.location.search).toContain('status=ongoing'));
     expect(window.location.search).toContain('page=3');

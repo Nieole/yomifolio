@@ -14,14 +14,24 @@ import type {
   SeriesVolumeSummary,
   TagView,
 } from '../../api/generated';
-import { useLatestRequest, VOID, type ReadOutcome } from '../../hooks/useLatestRequest';
+import { useLatestRequest, VOID, type Load, type ReadOutcome, type WriteHandlers } from '../../hooks/useLatestRequest';
 import { seriesVolumes, type SeriesVolume } from './volumes';
 
-interface UseSeriesContextParams {
+interface UseSeriesWorkspaceParams {
   seriesId: string | undefined;
 }
 
-export interface SeriesContextState {
+/**
+ * SeriesCommandOutcome 是一次命令的结局。done 带写的答复与随后那次重读的命运：重读被推送或别处的刷新取代时，
+ * 是取代链最后那次的命运。failed 是写失败，void 是写或重读完成时页面已经失效。
+ */
+export type SeriesCommandOutcome<T> =
+  | { status: 'done'; value: T; refresh: 'landed' | 'failed' }
+  | { status: 'failed'; error: unknown }
+  | { status: 'void' };
+
+export interface SeriesWorkspace {
+  seriesId: string | undefined;
   loading: boolean;
   // error 为最近一次加载系列上下文失败的可读消息（成功后清空）；供详情页在主数据缺失时
   // 渲染错误 + 重试。
@@ -47,18 +57,21 @@ export interface SeriesContextState {
   continueInfo: SeriesContinue | null;
   /** reload 静默重取上下文，结局按取数原语的交接规则：被推送或别处的刷新取代时，拿到最后那次的命运。 */
   reload: () => Promise<ReadOutcome<SeriesContextResponse>>;
-  setRelations: React.Dispatch<React.SetStateAction<SeriesRelation[]>>;
-  setMetadataReviews: React.Dispatch<React.SetStateAction<MetadataReviewView[]>>;
-  setMetadataProvenance: React.Dispatch<React.SetStateAction<MetadataProvenanceView[]>>;
-  setFailedTasks: React.Dispatch<React.SetStateAction<RunSnapshot[]>>;
+  /**
+   * command 在本系列上执行一次写，写完成后静默重读上下文，不在本地修补投影。写走取数原语的 write：handler 与
+   * 声明的失效照 WriteHandlers，只在页面仍有效时调用 handler。返回 SeriesCommandOutcome，「已写入但刷新失败」
+   * 这类提示看它的 refresh。
+   */
+  command: <T>(send: Load<T>, handlers?: WriteHandlers<T>) => Promise<SeriesCommandOutcome<T>>;
 }
 
 /**
- * useSeriesContext 读一个系列的上下文，系列页与阅读器共用。书序与分卷照服务端，不在前端重排；
- * 只认最新一次请求，本系列或全局的目录刷新到来时静默重取。一次挂载只对应一个系列：seriesId 只会从
- * 没有变成有（阅读器要等书信息落地才知道系列），换系列就是换页面实例（mm-adr-0021）。
+ * useSeriesWorkspace 是一个系列的工作区：上下文投影、本系列与全局目录刷新的订阅，以及在本系列上执行命令的能力。
+ * 系列页与阅读器共用。投影只由 load 写入：书序与分卷照服务端，不在前端重排；只认最新一次请求，刷新到来时静默
+ * 重取，命令写完也重取。一次挂载只对应一个系列：seriesId 只会从没有变成有（阅读器要等书信息落地才知道系列），
+ * 换系列就是换页面实例（mm-adr-0021）。
  */
-export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesContextState {
+export function useSeriesWorkspace({ seriesId }: UseSeriesWorkspaceParams): SeriesWorkspace {
   const [loading, setLoading] = useState(true);
   const [series, setSeries] = useState<SeriesView | null>(null);
   const [books, setBooks] = useState<BookView[]>([]);
@@ -74,7 +87,7 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
   const [continueInfo, setContinueInfo] = useState<SeriesContinue | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // 首次加载、重试与刷新只认最新一次请求。本系列或全局的目录刷新静默重取，不闪加载态。
+  // 首次加载、重试、刷新与命令后的重读只认最新一次请求。本系列或全局的目录刷新静默重取，不闪加载态。
   const request = useLatestRequest({ refresh: { seriesId, area: 'catalog' }, onRefresh: () => { void load(true); } });
 
   const load = useCallback(
@@ -116,6 +129,17 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
 
   const reload = useCallback(() => load(true), [load]);
 
+  const command = useCallback(
+    async <T>(send: Load<T>, handlers?: WriteHandlers<T>): Promise<SeriesCommandOutcome<T>> => {
+      const written = await request.write(send, handlers);
+      if (written.status !== 'done') return written;
+      const refreshed = await load(true);
+      if (refreshed.status === 'void') return VOID;
+      return { status: 'done', value: written.value, refresh: refreshed.status };
+    },
+    [request, load],
+  );
+
   useEffect(() => {
     if (seriesId) void load(false);
   }, [seriesId, load]);
@@ -128,6 +152,7 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
   }, [load]);
 
   return {
+    seriesId,
     loading,
     error,
     retry,
@@ -145,9 +170,6 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
     failedTasks,
     continueInfo,
     reload,
-    setRelations,
-    setMetadataReviews,
-    setMetadataProvenance,
-    setFailedTasks,
+    command,
   };
 }

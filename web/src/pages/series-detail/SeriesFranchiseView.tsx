@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { Link } from 'react-router-dom';
 import type { FranchiseRelation } from '../../api/generated';
@@ -15,20 +15,23 @@ export const SeriesFranchiseView: React.FC<SeriesFranchiseViewProps> = ({ series
   const [franchiseRelations, setFranchiseRelations] = useState<FranchiseRelation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const request = useLatestRequest();
+  // 关系是本系列目录的一部分：侧栏增删改关系、后台重建作品群之后的刷新都命中它，静默重取。
+  const request = useLatestRequest({ refresh: { seriesId: String(seriesId) }, onRefresh: () => { void load(); } });
+
+  const load = useCallback(() => request.run(async (signal) => {
+    const res = await fetch(`/api/series/${seriesId}/franchise`, { headers: localeHeaders(), signal });
+    await throwIfNotOk(res);
+    return (await res.json()) as FranchiseRelation[];
+  }, {
+    onSuccess: setFranchiseRelations,
+    onError: console.error,
+    onSettled: () => setIsLoading(false),
+  }), [request, seriesId]);
 
   useEffect(() => {
     setIsLoading(true);
-    void request.run(async (signal) => {
-      const res = await fetch(`/api/series/${seriesId}/franchise`, { headers: localeHeaders(), signal });
-      await throwIfNotOk(res);
-      return (await res.json()) as FranchiseRelation[];
-    }, {
-      onSuccess: setFranchiseRelations,
-      onError: console.error,
-      onSettled: () => setIsLoading(false),
-    });
-  }, [request, seriesId]);
+    void load();
+  }, [load]);
 
   if (isLoading) {
     return <div className="animate-pulse h-32 bg-white/5 rounded-2xl w-full"></div>;

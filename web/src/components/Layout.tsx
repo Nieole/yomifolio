@@ -3,7 +3,8 @@ import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
 import type { LibraryRunStart } from '../api/generated';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, sendJSON } from '../api/http';
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
@@ -104,6 +105,8 @@ export default function Layout() {
     const location = useLocation();
     const { showToast } = useToast();
     const startPrefetch = useEvidencePrefetch();
+    // 侧栏的扫描、清理与 AI 分组各报各的结果；会话结束之后才答复的不提示。界面随后端推送的运行与刷新更新。
+    const libraryActions = useLatestRequest();
 
     const openConfirmDialog = (next: Omit<ConfirmDialogState, 'open'>) => {
         setConfirmDialog({ open: true, ...next });
@@ -144,52 +147,35 @@ export default function Layout() {
     });
 
     const handleScanLibrary = async (id: number, force: boolean = false) => {
-        try {
-            const res = await fetch(`/api/libraries/${id}/scan${query({ force })}`, {
-                method: 'POST',
-                headers: { ...localeHeaders(), ...csrfHeaders() },
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            });
-            await throwIfNotOk(res);
-            const data = (await res.json()) as LibraryRunStart;
-            // 不必手动刷新界面，后端的 SSE 会通过 onmessage 广播数据到达
+        await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/scan`, { query: { force }, signal }), {
             // 后端带回一句话时以它为准：这个库已经排着一次扫描的话，本次强制重扫会被并进那一次，
             // 而那一次不是强制的——此时说「已提交」就是骗人。其余情况后端不带话，用本地这两句。
-            showToast(libraries.find((item) => item.id === id)?.relocation_protected ? t('relocation.protection.manualScan') : data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success');
-        } catch (error) {
-            console.error("Trigger scan failed", error);
-            showToast(getApiErrorMessage(error, t('layout.toast.scanFailed')), 'error');
-        }
+            onSuccess: (data) => showToast(libraries.find((item) => item.id === id)?.relocation_protected ? t('relocation.protection.manualScan') : data.message || (force ? t('layout.toast.scanForcedQueued') : t('layout.toast.scanIncrementalQueued')), 'success'),
+            onError: (error) => {
+                console.error("Trigger scan failed", error);
+                showToast(getApiErrorMessage(error, t('layout.toast.scanFailed')), 'error');
+            },
+        });
     };
 
     const handleCleanupLibrary = async (id: number) => {
-        try {
-            const res = await fetch(`/api/libraries/${id}/cleanup`, {
-                method: 'POST',
-                headers: { ...localeHeaders(), ...csrfHeaders() },
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            });
-            await throwIfNotOk(res);
-            showToast(t('layout.toast.cleanupQueued'), 'success');
-        } catch (error) {
-            console.error("Trigger cleanup failed", error);
-            showToast(getApiErrorMessage(error, t('layout.toast.cleanupFailed')), 'error');
-        }
+        await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/cleanup`, { signal }), {
+            onSuccess: () => showToast(t('layout.toast.cleanupQueued'), 'success'),
+            onError: (error) => {
+                console.error("Trigger cleanup failed", error);
+                showToast(getApiErrorMessage(error, t('layout.toast.cleanupFailed')), 'error');
+            },
+        });
     };
 
     const handleAIGrouping = async (id: number) => {
-        try {
-            const res = await fetch(`/api/libraries/${id}/ai-grouping`, {
-                method: 'POST',
-                headers: { ...localeHeaders(), ...csrfHeaders() },
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            });
-            await throwIfNotOk(res);
-            showToast(t('layout.toast.aiGroupingQueued'), 'success');
-        } catch (error) {
-            console.error("Trigger AI grouping failed", error);
-            showToast(getApiErrorMessage(error, t('layout.toast.aiGroupingFailed')), 'error');
-        }
+        await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/ai-grouping`, { signal }), {
+            onSuccess: () => showToast(t('layout.toast.aiGroupingQueued'), 'success'),
+            onError: (error) => {
+                console.error("Trigger AI grouping failed", error);
+                showToast(getApiErrorMessage(error, t('layout.toast.aiGroupingFailed')), 'error');
+            },
+        });
     };
 
 
@@ -750,7 +736,6 @@ export default function Layout() {
             <DeleteLibraryDialog library={deleteLibraryTarget} onClose={() => setDeleteLibraryTarget(null)} onDeleted={(library, warnings) => {
                 setDeleteLibraryTarget(null);
                 showToast(t(warnings.length ? 'libraryDelete.deletedWarning' : 'layout.toast.libraryDeleted', { name: library.name }), warnings.length ? 'error' : 'success');
-                fetchLibraries();
                 navigate('/');
             }} />
 
