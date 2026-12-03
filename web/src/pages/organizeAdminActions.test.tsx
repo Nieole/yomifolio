@@ -110,7 +110,7 @@ describe('整理工作台的管理员动作', () => {
     expect(screen.queryByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeNull();
   });
 
-  it('修复的答复在切库之后才到：重取的是切过去的那个库的报告', async () => {
+  it('修复的答复在切库之后才到：不弹提示，失效照发，重取的是切过去的那个库的报告', async () => {
     const { container } = renderOrganize(true);
     const scrape = Promise.withResolvers<Response>();
     stub
@@ -130,7 +130,8 @@ describe('整理工作台的管理员动作', () => {
       scrape.resolve(jsonResponse(scrapeResult('queued')));
       await responseHandled(late);
     });
-    // 刮削已经提交，报告重取一次；取的是下拉框里现在的副库。
+    // 切过库了，迟到的答复不再提示；刮削已经提交，声明的失效照发，报告重取一次，取的是下拉框里现在的副库。
+    expect(screen.queryByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeNull();
     await waitFor(() => expect(stub.requests('GET', '/api/health/report')).toHaveLength(reads + 1));
     const refetch = stub.requests('GET', '/api/health/report').at(-1)!;
     expect(refetch.query.get('library_id')).toBe('2');

@@ -70,8 +70,9 @@ export default function Organize() {
   const [actionKey, setActionKey] = useState<string | null>(null);
   const [severityExpanded, setSeverityExpanded] = useState<Record<string, boolean>>({ error: true, warn: true, info: false });
   const { showToast } = useToast();
-  // 整理区域刷新时重取当前库的报告。
-  const reportRequest = useLatestRequest({ refresh: { area: 'organize' }, onRefresh: () => { void fetchReport(); } });
+  // 报告的读与修复动作的写都挂在所选资料库的作用域上：切库之后，旧库迟到的报告不落地，迟到的动作答复
+  // 不再提示，声明的失效照发。整理区域刷新时重取当前库的报告。
+  const reportRequest = useLatestRequest({ scope: libraryId, refresh: { area: 'organize' }, onRefresh: () => { void fetchReport(); } });
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -187,7 +188,6 @@ export default function Organize() {
     navigate('/ops?tab=logs');
   };
 
-  // 修复动作只挂在页面上：切资料库只是换个筛选，已提交的动作照样提示；离开页面之后不再提示。
   const reportActionFailure = (error: unknown) => {
     console.error(error);
     showToast(t('organize.toast.actionFailed'), 'error');
@@ -386,7 +386,11 @@ export default function Organize() {
             <div className="grid gap-3 border-b border-gray-800/80 p-4 md:grid-cols-[200px_1fr]">
               <select
                 value={libraryId}
-                onChange={(e) => setLibraryId(e.target.value)}
+                onChange={(e) => {
+                  setLibraryId(e.target.value);
+                  // 旧库上还没答复的动作不再调 handler，它们的转圈在这里一并收起。
+                  setActionKey(null);
+                }}
                 className="rounded-xl border border-gray-800 bg-gray-900 px-3 py-2 text-xs text-gray-300 focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary/40"
               >
                 <option value="ALL">{t('organize.filters.allLibraries')}</option>
