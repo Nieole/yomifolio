@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider, useNavigate } from 'react-router-dom';
 import App from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -23,7 +23,8 @@ class Source {
 // 用例走过的懒加载路由，渲染前先把模块载好：等待期限只该覆盖会话与请求，不该替测试环境等 Vite
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
-  await Promise.all([import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph')]);
+  await Promise.all([import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
+    import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
 function Go({ to }: { to: string }) {
@@ -39,6 +40,7 @@ function commonReply(url: string): unknown {
   return [];
 }
 // renderApp 从 path 起渲染整个应用，页面上方摆几个跳到 targets 的按钮；requests 按到达顺序记下每个接口地址。
+// 路由与 main.tsx 同形：数据路由的一条通配路由包住 App，路由契约在线上的接法下守。
 function renderApp(path: string, targets: string[], reply: (url: string) => unknown = commonReply) {
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
@@ -52,7 +54,8 @@ function renderApp(path: string, targets: string[], reply: (url: string) => unkn
     });
   }
   // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进随后的等待。
-  render(<MemoryRouter initialEntries={[path]}><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>{targets.map(to => <Go key={to} to={to} />)}<App /></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
+  const router = createMemoryRouter([{ path: '*', element: <AuthProvider>{targets.map(to => <Go key={to} to={to} />)}<App /></AuthProvider> }], { initialEntries: [path] });
+  render(<LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><RouterProvider router={router} /></ToastProvider></LocaleProvider>);
   return requests;
 }
 it('actual navigation routes share the session, refresh the library and release it in reader and graph', async () => {
@@ -131,4 +134,34 @@ describe('a route parameter change starts a new page instance', () => {
     expect(await screen.findByText('Book 2')).toBeTruthy();
     expect(screen.queryByText('快捷操作')).toBeNull();
   });
+});
+
+// 设置页的离页确认要数据路由：经真实的侧栏链接离开，在线上的接法下才知道拦得住。
+it('settings: a sidebar link out of settings asks first while a draft is unsaved', async () => {
+  const config = {
+    server: { host: '0.0.0.0', port: 8080, allowed_origins: [] }, database: { path: '/data/manga.db' },
+    library: { paths: [], storage_profile: 'balanced', io_policy: {}, storage_policies: [] }, cache: { dir: '/data/cache', page_disk_cache_enabled: false },
+    logging: { level: 'info' }, scanner: { workers: 4, scan_profile: 'fast_scan', thumbnail_format: 'webp', waifu2x_path: '', realcugan_path: '', archive_pool_size: 8, max_ai_concurrency: 1 },
+    tasks: {}, llm: { provider: 'ollama', api_mode: 'responses', base_url: '', request_path: '', endpoint: '', model: '', api_key: '', timeout: 120 },
+    protocols: { opds: { enabled: false }, mihon: { enabled: false } },
+    koreader: { enabled: false, base_path: '/koreader', allow_registration: false, match_mode: 'binary_hash', path_ignore_extension: false },
+    mcp: { public_url: 'https://library.example.com', allow_lan_http: false },
+  };
+  renderApp('/settings/library', [], url => {
+    if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'owner', role: 'admin', must_change_password: false } };
+    if (url === '/api/system/config') return { config, validation: { valid: true, issues: [] }, capabilities: {} };
+    return commonReply(url);
+  });
+  fireEvent.change(await screen.findByDisplayValue('0.0.0.0'), { target: { value: '127.0.0.1' } });
+
+  fireEvent.click(screen.getByRole('link', { name: '阅读清单' }));
+  const dialog = await screen.findByRole('dialog', { name: '离开设置' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '离开设置' })).toBeNull());
+  expect(screen.getByDisplayValue('127.0.0.1')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('link', { name: '阅读清单' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: '离开设置' })).getByRole('button', { name: '仍然离开' }));
+  expect(await screen.findByRole('heading', { name: '阅读清单' })).toBeTruthy();
+  expect(screen.queryByDisplayValue('127.0.0.1')).toBeNull();
 });
