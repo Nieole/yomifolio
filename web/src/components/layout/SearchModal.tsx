@@ -1,55 +1,22 @@
 import { Image as ImageIcon, Search, X } from 'lucide-react';
-import type { SearchHit } from './types';
-import type { AppendStatus, SearchStatus } from './useGlobalSearch';
+import { isSeriesHit, type GlobalSearchSession } from './useGlobalSearch';
 import { ModalShell } from '../ui/ModalShell';
 import { useI18n } from '../../i18n/LocaleProvider';
 
-interface SearchModalProps {
-  open: boolean;
-  searchQuery: string;
-  searchResults: SearchHit[];
-  searchStatus: SearchStatus;
-  onRetrySearch: () => void;
-  hasMore?: boolean;
-  appendStatus?: AppendStatus;
-  onLoadMore?: () => void;
-  selectedIndex: number;
-  searchTarget: string;
-  onClose: () => void;
-  onSearchQueryChange: (value: string) => void;
-  onSearchKeyDown: (e: React.KeyboardEvent) => void;
-  onResetSearch: () => void;
-  onSearchTargetChange: (value: string) => void;
-  onSelectResult: (hit: SearchHit) => void;
-  onHighlightIndex: (index: number) => void;
-}
-
-export function SearchModal({
-  open,
-  searchQuery,
-  searchResults,
-  searchStatus,
-  onRetrySearch,
-  hasMore = false,
-  appendStatus = 'idle',
-  onLoadMore,
-  selectedIndex,
-  searchTarget,
-  onClose,
-  onSearchQueryChange,
-  onSearchKeyDown,
-  onResetSearch,
-  onSearchTargetChange,
-  onSelectResult,
-  onHighlightIndex,
-}: SearchModalProps) {
+export function SearchModal({ session }: { session: GlobalSearchSession }) {
+  const {
+    isSearchModalOpen: open, setIsSearchModalOpen,
+    searchQuery, setSearchQuery, resetSearch, searchTarget, setSearchTarget,
+    searchStatus, retrySearch, searchResults, hasMore, appendStatus, loadMore,
+    selectedIndex, setSelectedIndex, selectResult, handleSearchKeyDown,
+  } = session;
   const { t } = useI18n();
   if (!open) return null;
 
   return (
     <ModalShell
       open={open}
-      onClose={onClose}
+      onClose={() => setIsSearchModalOpen(false)}
       title={t('searchModal.title')}
       description={t('searchModal.description')}
       icon={<Search className="h-5 w-5" />}
@@ -67,12 +34,12 @@ export function SearchModal({
             placeholder={t('searchModal.placeholder')}
             value={searchQuery}
             aria-busy={searchStatus === 'loading' || searchStatus === 'debouncing'}
-            onChange={(e) => onSearchQueryChange(e.target.value)}
-            onKeyDown={onSearchKeyDown}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
             className="min-w-0 flex-1 bg-transparent border-none py-4 px-4 text-white focus:outline-hidden focus:ring-0 text-lg placeholder-gray-500"
           />
           {searchQuery && (
-            <button onClick={onResetSearch} aria-label={t('searchModal.clear')} className="shrink-0 p-1 text-gray-500 hover:text-white rounded-md transition-colors">
+            <button onClick={resetSearch} aria-label={t('searchModal.clear')} className="shrink-0 p-1 text-gray-500 hover:text-white rounded-md transition-colors">
               <X className="w-5 h-5" />
             </button>
           )}
@@ -81,19 +48,19 @@ export function SearchModal({
         <div className="flex items-center space-x-2 border-b border-gray-800 bg-gray-950/40 px-4 py-3 shrink-0">
           <span className="text-xs text-gray-500 mr-2">{t('searchModal.scope')}</span>
           <button
-            onClick={() => onSearchTargetChange('all')}
+            onClick={() => setSearchTarget('all')}
             className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${searchTarget === 'all' ? 'bg-komgaPrimary text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
           >
             {t('searchModal.scope.all')}
           </button>
           <button
-            onClick={() => onSearchTargetChange('series')}
+            onClick={() => setSearchTarget('series')}
             className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${searchTarget === 'series' ? 'bg-komgaPrimary text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
           >
             {t('searchModal.scope.series')}
           </button>
           <button
-            onClick={() => onSearchTargetChange('book')}
+            onClick={() => setSearchTarget('book')}
             className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${searchTarget === 'book' ? 'bg-komgaPrimary text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
           >
             {t('searchModal.scope.book')}
@@ -109,12 +76,12 @@ export function SearchModal({
           {searchStatus === 'error' && (
             <div className="py-14 text-center text-sm">
               <p role="alert" className="text-gray-400">{t('searchModal.error')}</p>
-              <button onClick={onRetrySearch} className="mt-4 rounded-lg bg-komgaPrimary px-4 py-2 text-white hover:opacity-90">{t('searchModal.retry')}</button>
+              <button onClick={retrySearch} className="mt-4 rounded-lg bg-komgaPrimary px-4 py-2 text-white hover:opacity-90">{t('searchModal.retry')}</button>
             </div>
           )}
           {searchStatus === 'success' && searchResults.length > 0 ? (
             <div role="listbox" aria-label={t('searchModal.title')} aria-busy={appendStatus === 'loading'}>{searchResults.map((hit, index: number) => {
-              const isSeries = hit.fields?.type === 'series' || hit.id.startsWith('s_');
+              const isSeries = isSeriesHit(hit);
               const coverPath = hit.fields?.cover_path;
 
               return (
@@ -122,8 +89,8 @@ export function SearchModal({
                   key={hit.id}
                   role="option"
                   aria-selected={index === selectedIndex}
-                  onClick={() => onSelectResult(hit)}
-                  onMouseEnter={() => onHighlightIndex(index)}
+                  onClick={() => selectResult(hit)}
+                  onMouseEnter={() => setSelectedIndex(index)}
                   className={`flex items-center gap-4 px-4 py-3 cursor-pointer rounded-lg transition-all ${index === selectedIndex ? 'bg-komgaPrimary/10 border-l-4 border-komgaPrimary shadow-md' : 'hover:bg-gray-800/50 border-l-4 border-transparent'}`}
                 >
                   <div className="w-12 h-18 sm:w-14 sm:h-20 bg-gray-900 rounded-md overflow-hidden shrink-0 border border-gray-800 shadow-xs relative group-hover:border-komgaPrimary/30 transition-colors">
@@ -187,7 +154,7 @@ export function SearchModal({
         {searchStatus === 'success' && (hasMore || appendStatus === 'invalid') && (
           <div className="shrink-0 border-t border-gray-800 p-3 text-center">
             <button
-              onClick={appendStatus === 'invalid' ? onRetrySearch : onLoadMore}
+              onClick={appendStatus === 'invalid' ? retrySearch : loadMore}
               disabled={appendStatus === 'loading'}
               className="rounded-lg bg-komgaPrimary px-4 py-2 text-sm text-white hover:opacity-90 disabled:opacity-50"
             >
