@@ -117,6 +117,26 @@ func (b *sseBroker) publishRefresh(change application.Refresh) {
 	b.publish(string(EventRefresh) + ":" + string(payload))
 }
 
+// catalogueChanged and proposalsDecided are the areas a catalogue write refreshes: the catalogue, and
+// the review queues too when the write decided proposals.
+var (
+	catalogueChanged = []application.RefreshArea{application.RefreshCatalog}
+	proposalsDecided = []application.RefreshArea{application.RefreshCatalog, application.RefreshReviews}
+)
+
+// refreshLibraries publishes one refresh of areas for each library in libraryIDs, once each, in the
+// order they first appear.
+func refreshLibraries(publish func(application.Refresh), libraryIDs []int64, areas []application.RefreshArea) {
+	seen := make(map[int64]bool, len(libraryIDs))
+	for _, id := range libraryIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		publish(application.Refresh{LibraryID: id, Areas: areas})
+	}
+}
+
 // publishAdmin 非阻塞投递一帧只给管理员看的事件（任务快照走这条）。
 func (b *sseBroker) publishAdmin(event string) {
 	b.enqueue(sseEvent{data: event, adminOnly: true})

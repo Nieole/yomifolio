@@ -17,6 +17,8 @@ import (
 
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
+	"yomifolio/internal/metadata"
+	"yomifolio/internal/proposal"
 )
 
 const refreshFramePrefix = "refresh:"
@@ -329,4 +331,185 @@ func TestExternalLibraryScanRefreshesItsLibrary(t *testing.T) {
 
 	frames := reader.awaitFrame(t, func(frame string) bool { _, ok := refreshScope(t, frame); return ok })
 	expectOnlyRefresh(t, frames, map[string]any{"library_id": float64(lib.ID)})
+}
+
+// catalogueWriteRig is a reader watching /api/events while the administrator writes to two libraries:
+// Alpha holds series a1 and a2, Beta holds b1.
+type catalogueWriteRig struct {
+	*sseAudienceRig
+	reader      *eventStream
+	admin       *http.Client
+	csrf        string
+	alpha, beta database.Library
+	a1, a2, b1  database.Series
+}
+
+func newCatalogueWriteRig(t *testing.T) *catalogueWriteRig {
+	t.Helper()
+	rig := &catalogueWriteRig{sseAudienceRig: newSSEAudienceRig(t)}
+	rig.alpha, rig.beta = rig.library(t, "Alpha"), rig.library(t, "Beta")
+	rig.a1, rig.a2, rig.b1 = rig.series(t, rig.alpha, "a1"), rig.series(t, rig.alpha, "a2"), rig.series(t, rig.beta, "b1")
+	rig.reader = openEventStream(t, rig.loginClient(t, "member"), rig.server.URL)
+	rig.reader.waitReady(t, rig.controller)
+	rig.admin, rig.csrf = rig.loginAdmin(t)
+	return rig
+}
+
+func (r *catalogueWriteRig) library(t *testing.T, name string) database.Library {
+	t.Helper()
+	lib, err := r.controller.store.CreateLibrary(context.Background(), database.CreateLibraryParams{Name: name, Path: t.TempDir(), ScanMode: "none", ScanFormats: config.DefaultScanFormatsCSV})
+	if err != nil {
+		t.Fatalf("建资料库 %q 失败: %v", name, err)
+	}
+	return lib
+}
+
+func (r *catalogueWriteRig) series(t *testing.T, lib database.Library, name string) database.Series {
+	t.Helper()
+	series, err := r.controller.store.CreateSeries(context.Background(), database.CreateSeriesParams{LibraryID: lib.ID, Name: name, Path: filepath.Join(lib.Path, name), NameInitial: "A"})
+	if err != nil {
+		t.Fatalf("建系列 %q 失败: %v", name, err)
+	}
+	return series
+}
+
+// propose queues a pending proposal of a new title and summary for series and answers its ID.
+func (r *catalogueWriteRig) propose(t *testing.T, series database.Series) int64 {
+	t.Helper()
+	queued, err := r.controller.proposals.Queue(context.Background(), series, &metadata.SeriesMetadata{
+		Provider: "bangumi", Title: "Proposed " + series.Name, Summary: "Proposed summary", Confidence: 0.8,
+	}, "bangumi", series.Name, proposal.QueueOptions{})
+	if err != nil || queued.Status != proposal.QueueQueued {
+		t.Fatalf("入队 %q 的提案：status=%q err=%v", series.Name, queued.Status, err)
+	}
+	return queued.Proposal.ID
+}
+
+// write performs one administrator write and answers its status.
+func (r *catalogueWriteRig) write(t *testing.T, method, path string, body any) int {
+	t.Helper()
+	resp, _ := authDo(t, r.admin, method, r.server.URL+path, r.csrf, body)
+	return resp.StatusCode
+}
+
+// catalogueScope is the refresh scope a catalogue change announces for one library, and for one series
+// when seriesID is not 0.
+func catalogueScope(libraryID, seriesID int64, areas ...any) map[string]any {
+	scope := map[string]any{"library_id": float64(libraryID), "areas": areas}
+	if seriesID != 0 {
+		scope["series_id"] = float64(seriesID)
+	}
+	return scope
+}
+
+// TestCatalogueWritesRefreshWhatTheyChanged: a write that commits tells every reader's open pages which
+// libraries' catalogue it changed, and the review queues when it decided proposals; a write that commits
+// nothing announces nothing.
+func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// write performs the write and answers its status, the status it must have, and the scopes the
+		// reader must receive, in order.
+		write func(t *testing.T, r *catalogueWriteRig) (status, wantStatus int, want []map[string]any)
+	}{
+		{
+			name: "保存系列元数据，带该系列与所属资料库",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				status := r.write(t, http.MethodPut, fmt.Sprintf("/api/series/info/%d", r.a1.ID), map[string]any{"title": "Renamed"})
+				return status, http.StatusOK, []map[string]any{catalogueScope(r.alpha.ID, r.a1.ID, "catalog")}
+			},
+		},
+		{
+			name: "版本过期被拒的保存不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				status := r.write(t, http.MethodPut, fmt.Sprintf("/api/series/info/%d", r.a1.ID), map[string]any{"title": "Renamed", "expected_version": "stale"})
+				return status, http.StatusConflict, nil
+			},
+		},
+		{
+			name: "批量收藏，每个写到的资料库各一帧",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				status := r.write(t, http.MethodPost, "/api/series/bulk-update", map[string]any{"series_ids": []int64{r.a1.ID, r.b1.ID, r.a2.ID}, "is_favorite": true})
+				return status, http.StatusOK, []map[string]any{catalogueScope(r.alpha.ID, 0, "catalog"), catalogueScope(r.beta.ID, 0, "catalog")}
+			},
+		},
+		{
+			name: "批量收藏中途失败，已写到的资料库照样推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				if _, err := r.controller.store.DB().Exec(fmt.Sprintf("CREATE TRIGGER reject_favorite BEFORE UPDATE OF is_favorite ON series WHEN NEW.id = %d BEGIN SELECT RAISE(ABORT, 'rejected'); END", r.b1.ID)); err != nil {
+					t.Fatal(err)
+				}
+				status := r.write(t, http.MethodPost, "/api/series/bulk-update", map[string]any{"series_ids": []int64{r.a1.ID, r.b1.ID, r.a2.ID}, "is_favorite": true})
+				return status, http.StatusInternalServerError, []map[string]any{catalogueScope(r.alpha.ID, 0, "catalog")}
+			},
+		},
+		{
+			name: "不带收藏标记的批量更新什么也没写，不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				status := r.write(t, http.MethodPost, "/api/series/bulk-update", map[string]any{"series_ids": []int64{r.a1.ID}})
+				return status, http.StatusOK, nil
+			},
+		},
+		{
+			name: "批量应用提案，每个写到的资料库各一帧，带 reviews",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				ids := []int64{r.propose(t, r.a1), r.propose(t, r.b1), r.propose(t, r.a2)}
+				status := r.write(t, http.MethodPost, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: ids})
+				return status, http.StatusOK, []map[string]any{catalogueScope(r.alpha.ID, 0, "catalog", "reviews"), catalogueScope(r.beta.ID, 0, "catalog", "reviews")}
+			},
+		},
+		{
+			name: "只应用了一部分的提案也推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				id := r.propose(t, r.b1)
+				lockSeriesFields(t, r.controller.store, r.b1.ID, "title")
+				status := r.write(t, http.MethodPost, "/api/metadata/reviews/bulk-apply", MetadataReviewBatch{ReviewIDs: []int64{id}})
+				return status, http.StatusOK, []map[string]any{catalogueScope(r.beta.ID, 0, "catalog", "reviews")}
+			},
+		},
+		{
+			name: "一条也没写成的批量应用不推送",
+			write: func(t *testing.T, r *catalogueWriteRig) (int, int, []map[string]any) {
+				locked := r.propose(t, r.a1)
+				lockSeriesFields(t, r.controller.store, r.a1.ID, "title,summary")
+				preempted := r.propose(t, r.b1)
+				if status := r.write(t, http.MethodPost, fmt.Sprintf("/api/metadata/reviews/%d/reject", preempted), nil); status != http.StatusOK {
+					t.Fatalf("拒绝提案应 200，实得 %d", status)
+				}
+				r.reader.collectUntilSentinel(t, r.controller)
+				resp, body := authDo(t, r.admin, http.MethodPost, r.server.URL+"/api/metadata/reviews/bulk-apply", r.csrf, MetadataReviewBatch{ReviewIDs: []int64{locked, preempted, 999999}})
+				var batch MetadataReviewBatchResult
+				if err := json.Unmarshal(body, &batch); err != nil {
+					t.Fatalf("解析批量应用的答复 %s: %v", body, err)
+				}
+				if len(batch.Applied)+len(batch.Partial) != 0 || len(batch.Skipped) != 1 || len(batch.Conflict) != 1 || len(batch.Failed) != 1 {
+					t.Fatalf("批量应用的分桶 = %+v，用例需要跳过、被抢先、失败各一条", batch)
+				}
+				return resp.StatusCode, http.StatusOK, nil
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newCatalogueWriteRig(t)
+			status, wantStatus, want := tc.write(t, rig)
+			if status != wantStatus {
+				t.Fatalf("写入状态 = %d, want %d", status, wantStatus)
+			}
+			frames := rig.reader.collectUntilSentinel(t, rig.controller)
+			got := make([]map[string]any, 0, len(frames))
+			for _, frame := range frames {
+				scope, ok := refreshScope(t, frame)
+				if !ok {
+					t.Fatalf("读者收到了刷新帧以外的帧 %q", frame)
+				}
+				got = append(got, scope)
+			}
+			if want == nil {
+				want = []map[string]any{}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("读者收到的刷新作用域 = %v, want %v", got, want)
+			}
+		})
+	}
 }

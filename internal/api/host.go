@@ -212,7 +212,7 @@ func (t *Transport) Bind(d HostDependencies) *Host {
 		loadStaticCollectionSeries: organization.loadStaticCollectionSeries, loadSmartCollectionSeries: organization.loadSmartCollectionSeries, getSmartFilterByID: organization.getSmartFilterByID}
 	invalidate := d.Reading.Statistics.InvalidateAll
 	return &Host{mcp: newMCPHandler(d.Administration.Delegated, d.Administration.Enrichment, d.Administration.Identification, t.cfg), reader: reader, organizationHTTP: organization, administration: admin, content: media, events: t.events,
-		catalogue: &catalogMaintenanceHTTP{store: d.Catalogue, engine: e.engine, openPath: openPathInDefaultFileManager, invalidateDashboardStatsCache: invalidate},
+		catalogue: &catalogMaintenanceHTTP{store: d.Catalogue, engine: e.engine, openPath: openPathInDefaultFileManager, invalidateDashboardStatsCache: invalidate, publish: t.events.publishRefresh},
 		covers:    &coverHTTP{store: d.CoverQueries, scanner: d.Libraries.Scanner, invalidateDashboardStatsCache: invalidate}, providers: providers,
 		families: bindHTTPFamilies(d.Libraries, d.Reading.Content, snapshot, e, d.Administration.Configuration.DatabasePath, invalidate)}
 }
