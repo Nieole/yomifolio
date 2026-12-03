@@ -18,7 +18,7 @@ export function SettingsConnectionsPage() {
   const [savingProtocol, setSavingProtocol] = useState<'opds' | 'mihon' | null>(null);
   const [data, setData] = useState<ClientConnectionsResponse | null>(null);
 
-  // 连接只认最新一次读取，离开页面之后迟到的结果不落地、不提示。
+  // 连接只认最新一次读取；协议开关是同一实例上的写。离开页面之后迟到的结果都不落地、不提示。
   const connections = useLatestRequest();
   const loadConnections = useCallback(async () => {
     setLoading(true);
@@ -110,37 +110,36 @@ export function SettingsConnectionsPage() {
   const setProtocolEnabled = async (protocol: 'opds' | 'mihon', enabled: boolean) => {
     if (!config) return;
     setSavingProtocol(protocol);
-    try {
-      // 走 context 的 saveProtocols：它以服务端快照为底只叠加 protocols，不要自己拼
-      // `{...config, protocols}` 再整份 POST——基底是活的草稿，用户在别的分区改了
-      // 没保存的东西会被这一下开关顺手写进后端。
-      const result = await saveProtocols(protocol, enabled);
-      if (result.reloaded) {
-        // 开关落在别处改过的版本上：配置已经重读，连接概览也跟着重取，请用户照新状态再操作一次。
-        showToast(t('settings.connections.reloadedAfterConflict'), 'error');
-        await loadConnections();
-        return;
-      }
-      if (!result.committed) return;
-      showToast(
-        t(enabled ? 'settings.connections.protocolEnabledToast' : 'settings.connections.protocolDisabledToast', {
-          label: protocol === 'opds' ? 'OPDS' : 'Mihon',
-        }),
-        'success',
-      );
-      await loadConnections();
-    } catch (error) {
-      console.error(error);
-      // 校验拒绝单独归类：连接页没有任何字段级错误 UI，混进泛化的「保存失败」里
-      // 用户完全无从判断是配置不合法还是服务端出错。
-      if (errorCode(error) === 'config_invalid') {
-        showToast(getApiErrorMessage(error, t('settings.toast.configInvalid')), 'error');
-      } else {
-        showToast(t('settings.toast.configSaveFailed'), 'error');
-      }
-    } finally {
-      setSavingProtocol(null);
-    }
+    // 走 context 的 saveProtocols：它以服务端快照为底只叠加 protocols，不要自己拼
+    // `{...config, protocols}` 再整份 POST——基底是活的草稿，用户在别的分区改了
+    // 没保存的东西会被这一下开关顺手写进后端。包成这一页的写：离开页面之后才落定的开关不再提示。
+    const saved = await connections.write(() => saveProtocols(protocol, enabled), {
+      onSuccess: ({ committed, reloaded }) => {
+        // 开关落在别处改过的版本上：配置已经重读，请用户照新状态再操作一次。
+        if (reloaded) showToast(t('settings.connections.reloadedAfterConflict'), 'error');
+        else if (committed) {
+          showToast(
+            t(enabled ? 'settings.connections.protocolEnabledToast' : 'settings.connections.protocolDisabledToast', {
+              label: protocol === 'opds' ? 'OPDS' : 'Mihon',
+            }),
+            'success',
+          );
+        }
+      },
+      onError: (error) => {
+        console.error(error);
+        // 校验拒绝单独归类：连接页没有任何字段级错误 UI，混进泛化的「保存失败」里
+        // 用户完全无从判断是配置不合法还是服务端出错。
+        if (errorCode(error) === 'config_invalid') {
+          showToast(getApiErrorMessage(error, t('settings.toast.configInvalid')), 'error');
+        } else {
+          showToast(t('settings.toast.configSaveFailed'), 'error');
+        }
+      },
+    });
+    // 开关提交了，或配置已经重读：连接概览跟着重取。
+    if (saved.status === 'done' && (saved.value.committed || saved.value.reloaded)) await loadConnections();
+    setSavingProtocol(null);
   };
 
   const healthMeta = (health: string) => {

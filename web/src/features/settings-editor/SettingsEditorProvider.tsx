@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { errorBody, errorCode, getApiErrorMessage, REQUEST_TIMEOUT_MS, csrfHeaders, localeHeaders, throwIfNotOk } from '../../api/http';
+import { errorBody, errorCode, getApiErrorMessage, localeHeaders, sendJSONWithETag, throwIfNotOk } from '../../api/http';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -25,7 +25,8 @@ interface EditorValue {
   saveConfig: (section: ConfigSectionKey, successMessage?: string) => Promise<void>;
   /**
    * saveProtocols 即时保存一个协议开关。版本已在别处变了时不抛出：重读配置换上新版本，答复 reloaded，
-   * 由调用方请用户再操作一次；重读也失败时已按版本冲突提示过。其余失败原样抛出，交给调用方分类提示。
+   * 由调用方请用户再操作一次；重读也失败时已按版本冲突提示过。其余失败原样抛出，交给调用方分类提示。调用方把它
+   * 包成自己的写，在 handler 里提示，离开页面之后才落定的开关就不再提示。
    */
   saveProtocols: (protocol: 'opds' | 'mihon', enabled: boolean) => Promise<{ committed: boolean; reloaded: boolean }>;
   /** hasSectionChanges 报告这个设置分区有没有未保存的草稿；不在草稿名单里的分区总是 false。 */
@@ -45,15 +46,8 @@ const validResult: ValidationResult = { valid: true, issues: [] };
 
 // saveVersioned 带版本前提保存 payload，答复连同服务端给的新版本（ETag）：If-Match 不是服务端当前的版本时，
 // 后端拒绝为 version_changed。
-async function saveVersioned<T>(url: string, payload: unknown, version: string): Promise<{ data: T; etag: string | null }> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'If-Match': version, ...localeHeaders(), ...csrfHeaders() },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  await throwIfNotOk(res);
-  return { data: (await res.json()) as T, etag: res.headers.get('etag') };
+function saveVersioned<T>(url: string, payload: unknown, version: string, signal: AbortSignal): Promise<{ data: T; etag: string | null }> {
+  return sendJSONWithETag<T>('POST', url, { body: payload, headers: { 'If-Match': version }, signal });
 }
 
 // savedVersion 是保存之后的新版本：ETag 优先，其次发布记录里的版本，都没有时沿用发出时的版本。
@@ -69,9 +63,8 @@ function rejectedValidation(error: unknown): ValidationResult | undefined {
 export function SettingsEditorProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { showToast } = useToast();
-  // 配置读取最新者胜；保存只 follow，彼此不取代，卸载或会话结束后迟到的结果不再落地、不再提示。
+  // 配置读取最新者胜；保存是同一实例上的写，彼此不取代，卸载或会话结束后迟到的结果不再落地、不再提示。
   const configRequest = useLatestRequest();
-  const saves = useLatestRequest();
   const [session] = useState(() => new EditSession());
   const [config, publishConfig] = useState<Config | null>(null);
   const [validation, setValidation] = useState<ValidationResult>(validResult);
@@ -150,7 +143,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const request = session.prepare(section);
     if (!request) return;
     markSaving(section, true);
-    const saved = await saves.follow(() => saveVersioned<SystemConfigSaved>('/api/system/config', request.payload, request.version), {
+    const saved = await configRequest.write((signal) => saveVersioned<SystemConfigSaved>('/api/system/config', request.payload, request.version, signal), {
       onSuccess: (answer) => {
         acceptSavedConfig(section, request.sent, request.payload, request.version, answer);
         const { data } = answer;
@@ -160,9 +153,9 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
       },
       onError: (error) => reportSaveFailure(error, section, setValidation, { invalid: 'settings.toast.configInvalid', failed: 'settings.toast.configSaveFailed' }),
     });
-    if (saved.status === 'landed') await refreshAfterSave();
+    if (saved.status === 'done') await refreshAfterSave();
     markSaving(section, false);
-  }, [saves, markSaving, refreshAfterSave, session, showToast, t, acceptSavedConfig, reportSaveFailure]);
+  }, [configRequest, markSaving, refreshAfterSave, session, showToast, t, acceptSavedConfig, reportSaveFailure]);
 
   const saveProtocols = useCallback<EditorValue['saveProtocols']>(async (protocol, enabled) => {
     const request = session.prepare('connections');
@@ -171,12 +164,12 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     const draft = { ...server, protocols: { ...server.protocols, [protocol]: { ...server.protocols?.[protocol], enabled } } };
     const payload = applySectionSnapshot(server, draft, 'connections');
     markSaving('connections', true);
-    const saved = await saves.follow(() => saveVersioned<SystemConfigSaved>('/api/system/config', payload, request.version), {
+    const saved = await configRequest.write((signal) => saveVersioned<SystemConfigSaved>('/api/system/config', payload, request.version, signal), {
       onSuccess: (answer) => acceptSavedConfig('connections', request.sent, payload, request.version, answer),
     });
     let failure = saved.status === 'failed' ? saved.error : undefined;
     let reloaded = false;
-    if (saved.status === 'landed') await refreshAfterSave();
+    if (saved.status === 'done') await refreshAfterSave();
     else if (errorCode(failure) === 'version_changed') {
       // 连接分区没有草稿要保住，版本过时就换上服务端的新版本；别的分区的草稿照重读的规则留着。
       const conflict = failure;
@@ -186,8 +179,8 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     markSaving('connections', false);
     // 其余失败交给调用方分类提示。
     if (failure !== undefined) throw failure;
-    return { committed: saved.status === 'landed', reloaded };
-  }, [saves, markSaving, refreshAfterSave, fetchConfig, session, acceptSavedConfig, t]);
+    return { committed: saved.status === 'done', reloaded };
+  }, [configRequest, markSaving, refreshAfterSave, fetchConfig, session, acceptSavedConfig, t]);
 
   const setKOReaderForm = useCallback<EditorValue['setKOReaderForm']>((update) => {
     if (!session.draft) return;
@@ -200,7 +193,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     if (!request || pending.current.has('koreader')) return { committed: false, requiresMaintenance: false };
     const previous = session.server?.koreader;
     markSaving('koreader', true);
-    const status = await saves.follow(() => saveVersioned<KOReaderSystemResponse>('/api/system/koreader', request.sent.koreader, request.version), {
+    const status = await configRequest.write((signal) => saveVersioned<KOReaderSystemResponse>('/api/system/koreader', request.sent.koreader, request.version, signal), {
       onSuccess: ({ data: status, etag }) => {
         const saved: Config = { ...request.payload, koreader: {
           enabled: status.enabled, base_path: status.base_path, allow_registration: status.allow_registration,
@@ -212,12 +205,12 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
         showToast(t('settings.toast.koreaderSaved'), 'success');
       },
       onError: (error) => reportSaveFailure(error, 'koreader', setKOReaderValidation, { invalid: 'settings.toast.koreaderInvalid', failed: 'settings.toast.koreaderSaveFailed' }),
-    }).then((saved) => (saved.status === 'landed' ? saved.value.data : undefined));
+    }).then((saved) => (saved.status === 'done' ? saved.value.data : undefined));
     if (status) await refreshAfterSave();
     markSaving('koreader', false);
     if (!status) return { committed: false, requiresMaintenance: false };
     return { committed: true, requiresMaintenance: previous?.match_mode !== status.match_mode || previous?.path_ignore_extension !== status.path_ignore_extension, status };
-  }, [saves, markSaving, refreshAfterSave, session, showToast, t, reportSaveFailure]);
+  }, [configRequest, markSaving, refreshAfterSave, session, showToast, t, reportSaveFailure]);
 
   const discardSection = useCallback<EditorValue['discardSection']>(async (section) => {
     await fetchConfig(t('settings.toast.configRefreshFailed'), () => {

@@ -6,6 +6,7 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/en-US';
 import { messages as zhMessages } from '../../i18n/locales/zh-CN';
 import { fetchStub, jsonResponse, networkError, type FetchStub, type StubReply, type StubRequest } from '../../test/fetchStub';
+import { ApplicationSessionProvider, useLibraryRefresh } from '../../session/ApplicationSessionProvider';
 const mocks = vi.hoisted(() => ({ admin: true }));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: mocks.admin, user: { id: 1 } }) }));
 const state = { title: null, summary: null, publisher: null, status: null, rating: null, tags: [], links: [] };
@@ -271,4 +272,25 @@ it.each([
  render(<LocaleProvider initialLocale={locale} initialMessages={translations} fallbackMessages={messages}><SettingsMetadataOperationsPage /></LocaleProvider>);
  expect(await screen.findByText(described)).toBeTruthy();
  expect(screen.getByText('Second volume afterword names it the sequel')).toBeTruthy();
+});
+
+// SeriesReader 是同一会话里读系列 #7 的消费者，显示它读到的刷新水位。
+function SeriesReader() {
+ return <output aria-label="Series refresh">{useLibraryRefresh({ seriesId: '7' })}</output>;
+}
+it('refreshes readers of the series only when an undo actually restored it', async () => {
+ vi.stubGlobal('EventSource', class { close() {} });
+ operations({ operations: [row] });
+ undo(inTurn({ ...row, id: 'conflict', kind: 'undo', parent_id: 'op1', outcome: 'conflict', applied: false }, { ...row, id: 'undo1', kind: 'undo', parent_id: 'op1', applied: true }));
+ render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><ApplicationSessionProvider identity="1:admin" isAdmin><SettingsMetadataOperationsPage /><SeriesReader /></ApplicationSessionProvider></LocaleProvider>);
+ await screen.findByText('Space journey');
+ fireEvent.click(screen.getByRole('button', { name: 'Undo operation' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
+ await screen.findByRole('status');
+ expect(screen.getByLabelText('Series refresh').textContent).toBe('0');
+
+ fireEvent.click(screen.getAllByRole('button', { name: 'Undo operation' })[0]);
+ fireEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
+ await screen.findByText('Undone');
+ expect(screen.getByLabelText('Series refresh').textContent).toBe('1');
 });
