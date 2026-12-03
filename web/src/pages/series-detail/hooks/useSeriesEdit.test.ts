@@ -8,11 +8,11 @@
 
 import { createElement, type PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { ApplicationSessionProvider, useLibraryInvalidation } from '../../../session/ApplicationSessionProvider';
 
-import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub } from '../../../test/fetchStub';
+import { fetchStub, hang, jsonResponse, networkError, responseHandled, type FetchStub } from '../../../test/fetchStub';
 import type { SeriesContextResponse } from '../../../api/generated';
 import { seriesContext } from '../../../test/fixtures';
 import { refusal } from '../../../test/libraryFixtures';
@@ -59,9 +59,11 @@ async function flush() {
   });
 }
 
-// 会话连接用的 EventSource 桩：后台刷新这里直接调会话的失效入口，不经推送。
+// 会话连接用的 EventSource 桩：后台刷新多半直接调会话的失效入口，要模拟服务端推送时经 current 发一帧。
 class Source {
+  static current: Source | undefined;
   onmessage: ((event: { data: string }) => void) | null = null;
+  constructor() { Source.current = this; }
   close() {}
 }
 
@@ -228,25 +230,6 @@ describe('useSeriesEdit 并发保存', () => {
     expect(saves()[0]).toMatchObject({ summary: '', rating: 0, tags: [] });
   });
 
-  it('a committed save closes the editor and reports a separate refresh warning', async () => {
-    stub.on('PUT', '/api/series/info/1', {});
-    const reload = vi.fn().mockRejectedValue(new Error('refresh unavailable'));
-    const showToast = vi.fn();
-    const source = contextOf(1);
-    const tags: never[] = [];
-    const authors: never[] = [];
-    const links: never[] = [];
-    const { result } = renderHook(() => useSeriesEdit({
-      seriesId: '1', series: source.series, tags, authors, links,
-      metadataVersion: 'v1', reload, showToast, t: key => key,
-    }));
-    act(() => result.current.setIsEditing(true));
-    await act(async () => result.current.save());
-    expect(result.current.isEditing).toBe(false);
-    expect(showToast).toHaveBeenCalledWith('series.toast.savedRefreshFailed', 'error');
-    expect(showToast).not.toHaveBeenCalledWith(expect.stringContaining('series.toast.saveFailed'), 'error');
-  });
-
   it('a failed production context refresh preserves the committed save and exposes its warning', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stub.on('PUT', '/api/series/info/1', {});
@@ -261,6 +244,35 @@ describe('useSeriesEdit 并发保存', () => {
     expect(result.current.edit.isEditing).toBe(false);
     expect(showToast).toHaveBeenCalledWith('series.toast.savedRefreshFailed', 'error');
     expect(result.current.ctx.error).not.toBeNull();
+  });
+
+  it('保存之后的刷新被服务端推送打断、最后那次刷新失败时，照样提示已保存但刷新失败', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    stub.on('PUT', '/api/series/info/1', {});
+    const showToast = vi.fn();
+    const { result } = renderEditor('1', showToast);
+    await flush();
+    act(() => result.current.edit.setIsEditing(true));
+    act(() => result.current.edit.onFormChange('summary', 'Committed edit'));
+    // 推送到来之前发出的刷新都卡住，之后发出的都失败。
+    let pushed = false;
+    stub.on('GET', '/api/series/1/context', (req) => (pushed ? jsonResponse({ error: 'context unavailable' }, { status: 500 }) : hang()(req)));
+    const contextReads = () => stub.requests('GET', '/api/series/1/context').length;
+    const loaded = contextReads();
+
+    let saving!: Promise<void>;
+    act(() => { saving = result.current.edit.save(); });
+    await waitFor(() => expect(contextReads()).toBeGreaterThan(loaded));
+    act(() => {
+      pushed = true;
+      Source.current?.onmessage?.({ data: 'refresh:{"series_id":1}' });
+    });
+    await act(async () => { await saving; });
+
+    expect(saves()[0]).toMatchObject({ summary: 'Committed edit' });
+    expect(result.current.edit.isEditing).toBe(false);
+    expect(showToast).toHaveBeenCalledWith('series.toast.savedRefreshFailed', 'error');
+    expect(showToast).not.toHaveBeenCalledWith(expect.stringContaining('series.toast.saveFailed'), 'error');
   });
 
   it('保存带回表单长出来的那个版本，编辑期间的后台刷新不改这个基线', async () => {

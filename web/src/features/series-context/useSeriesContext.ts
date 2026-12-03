@@ -14,7 +14,7 @@ import type {
   SeriesVolumeSummary,
   TagView,
 } from '../../api/generated';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useLatestRequest, VOID, type ReadOutcome } from '../../hooks/useLatestRequest';
 import { seriesVolumes, type SeriesVolume } from './volumes';
 
 interface UseSeriesContextParams {
@@ -45,7 +45,8 @@ export interface SeriesContextState {
   metadataProvenance: MetadataProvenanceView[];
   failedTasks: RunSnapshot[];
   continueInfo: SeriesContinue | null;
-  reload: (requireFresh?: boolean) => Promise<void>;
+  /** reload 静默重取上下文，结局按取数原语的交接规则：被推送或别处的刷新取代时，拿到最后那次的命运。 */
+  reload: () => Promise<ReadOutcome<SeriesContextResponse>>;
   setRelations: React.Dispatch<React.SetStateAction<SeriesRelation[]>>;
   setMetadataReviews: React.Dispatch<React.SetStateAction<MetadataReviewView[]>>;
   setMetadataProvenance: React.Dispatch<React.SetStateAction<MetadataProvenanceView[]>>;
@@ -82,12 +83,11 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
   const shownSeriesIdRef = useRef<string | undefined>(undefined);
 
   const load = useCallback(
-    async (silent: boolean, requireFresh = false) => {
-      if (!seriesId || !request.isCurrent()) return;
+    async (silent: boolean): Promise<ReadOutcome<SeriesContextResponse>> => {
+      if (!seriesId || !request.isCurrent()) return VOID;
       if (!silent) setLoading(true);
       setError(null);
-      let failure: { error: unknown } | undefined;
-      await request.run(
+      return request.run(
         async (signal) => {
           const res = await fetch(`/api/series/${seriesId}/context`, { headers: localeHeaders(), signal });
           await throwIfNotOk(res);
@@ -111,20 +111,15 @@ export function useSeriesContext({ seriesId }: UseSeriesContextParams): SeriesCo
           onError: (err) => {
             console.error('Failed to load series context', err);
             setError(getApiErrorMessage(err, ''));
-            failure = { error: err };
           },
           onSettled: () => setLoading(false),
         },
       );
-      if (requireFresh && failure) throw failure.error;
     },
     [request, seriesId],
   );
 
-  // A reload only refreshes this projection; committed actions own shared effects.
-  const reload = useCallback(async (requireFresh = false) => {
-    await load(true, requireFresh);
-  }, [load]);
+  const reload = useCallback(() => load(true), [load]);
 
   useEffect(() => {
     if (!seriesId) {

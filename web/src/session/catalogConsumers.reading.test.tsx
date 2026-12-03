@@ -12,7 +12,9 @@ import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
 import { useLibraryRefresh } from './ApplicationSessionProvider';
 import { useSeriesContext } from '../features/series-context/useSeriesContext';
-import { readMarkResult, seriesContext } from '../test/fixtures';
+import { bookView, readMarkResult, seriesContext } from '../test/fixtures';
+import { useLatestRequest } from '../hooks/useLatestRequest';
+import { STATS_REFRESH } from './refreshScopes';
 import { refusal } from '../test/libraryFixtures';
 import type { PropsWithChildren } from 'react';
 class Source {
@@ -31,15 +33,42 @@ it('publishes known partial reading commits and retains the retry identity', asy
     ? jsonResponse(refusal('read_marks_incomplete', '标记阅读状态没有全部完成', { committed_book_ids: [7] }), { status: 500 })
     : readMarkResult([7])));
   const bodies = () => stub.requests('POST', '/api/books/bulk-progress').map(req => req.body);
-  const view = renderHook(() => ({ mutation: useReadStateMutation(), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
+  const view = renderHook(() => ({ mutation: useReadStateMutation(useLatestRequest()), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
   await act(async () => {
     const outcome = await view.result.current.mutation.markBooks([7, 8], true);
-    expect(outcome).toMatchObject({ committed: true, incomplete: true });
+    expect(outcome).toMatchObject({ status: 'done', value: { committed: true, incomplete: true } });
   });
   expect(view.result.current.revision).toBeGreaterThan(0);
   await act(async () => { await view.result.current.mutation.markBooks([7, 8], true); });
   expect(bodies()).toHaveLength(2);
   expect(bodies()[1]).toEqual(bodies()[0]);
+});
+
+it('marking a book read broadcasts once and lands the series projection without ordering the two', async () => {
+  vi.stubGlobal('EventSource', Source);
+  let read = false;
+  // 状态探测与系列上下文答法相同。
+  const getReply = () => seriesContext(8, { books: [bookView(7, { is_read: read })] });
+  fetchStub()
+    .on('GET', '/api/auth/status', getReply)
+    .on('GET', '/api/series/8/context', getReply)
+    .on('POST', '/api/books/bulk-progress', () => { read = true; return readMarkResult([7]); });
+  const showToast = vi.fn();
+  const statsRefreshed = vi.fn();
+  const view = renderHook(() => {
+    const ctx = useSeriesContext({ seriesId: '8' });
+    const progress = useSeriesProgress({ seriesId: '8', reload: ctx.reload, showToast, t: key => key });
+    useLatestRequest({ refresh: STATS_REFRESH, onRefresh: statsRefreshed });
+    return { ctx, progress };
+  }, { wrapper });
+  await waitFor(() => expect(view.result.current.ctx.books[0]?.is_read).toBe(false));
+
+  await act(async () => view.result.current.progress.quickToggleBook(7, true));
+
+  expect(view.result.current.ctx.books[0]?.is_read).toBe(true);
+  expect(statsRefreshed).toHaveBeenCalledTimes(1);
+  expect(showToast).toHaveBeenCalledWith('series.toast.statusUpdated', 'success');
+  expect(view.result.current.progress.busy).toBe(false);
 });
 
 it('reading commits survive a failed detail refresh without reporting a failed write', async () => {
@@ -90,7 +119,7 @@ it('failed reading requests without committed identities leave other projections
   fetchStub()
     .on('GET', '/api/auth/status', networkError())
     .on('POST', '/api/books/bulk-progress', () => { throw new TypeError('connection lost'); });
-  const view = renderHook(() => ({ mutation: useReadStateMutation(), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
-  await act(async () => { await expect(view.result.current.mutation.markBooks([7], true)).rejects.toThrow('connection lost'); });
+  const view = renderHook(() => ({ mutation: useReadStateMutation(useLatestRequest()), revision: useLibraryRefresh({ area: 'stats' }) }), { wrapper });
+  await act(async () => { await expect(view.result.current.mutation.markBooks([7], true)).resolves.toMatchObject({ status: 'failed', error: { message: 'connection lost' } }); });
   expect(view.result.current.revision).toBe(0);
 });

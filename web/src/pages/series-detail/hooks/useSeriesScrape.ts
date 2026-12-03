@@ -9,7 +9,7 @@ import { applyScrapedEntry, scrapeNotice, searchScrapeCandidates } from '../../.
 interface UseSeriesScrapeParams {
   seriesId: string | undefined;
   series: SeriesView | null;
-  reload: () => Promise<void>;
+  reload: () => Promise<unknown>;
   showToast: (message: string, level: 'success' | 'error') => void;
   t: (key: string, params?: Record<string, unknown>) => string;
 }
