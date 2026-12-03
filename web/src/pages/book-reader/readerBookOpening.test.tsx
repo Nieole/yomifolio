@@ -3,8 +3,8 @@
  *
  * 守「打开一本书」：阅读器按书视图显示书名、回到上次读到的页；升级前下载到离线的书，Service Worker
  * 交回的是旧形状的 book-info（title、last_read_page 是 {String|Int64, Valid}），照样要能打开；
- * 一页都没有的书说「没有页」，不崩。读者看到的页、上报的页与书签里的页是同一页。偏好里还存着 Comimi 主题的读者，
- * 打开的也是这一套阅读器。
+ * 一页都没有的书说「没有页」，不崩。读者看到的页、上报的页与书签里的页是同一页；断网时那一页进离线队列，本书状态里
+ * 看得见它待回传。偏好里还存着 Comimi 主题的读者，打开的也是这一套阅读器。离线代码整段真跑，只替掉浏览器存储。
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -15,22 +15,12 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { ToastProvider } from '../../components/ToastProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import BookReader from '../BookReader';
+import { stubCacheStorage } from '../../test/fakeCacheStorage';
 import { fetchStub, jsonResponse, type FetchStub } from '../../test/fetchStub';
 import { bookView, readingBookmark, seriesContext } from '../../test/fixtures';
 import { PREFERENCE_KEYS } from '../../utils/browserPreferences';
 
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) }));
-
-// 离线那一层整层替掉：本文件测的是阅读器怎么读书信息与页清单，不需要 Cache Storage。
-vi.mock('../../features/offline/offlineReader', () => ({
-  supportsOfflineReaderCache: () => false,
-  cacheBookForOffline: vi.fn(),
-  deleteOfflineBook: vi.fn(),
-  getOfflineBookStatus: async () => null,
-  getQueuedOfflineProgress: () => null,
-  queueOfflineProgress: () => {},
-  syncQueuedOfflineProgress: async () => ({ synced: 0, failed: 0, remaining: 0 }),
-}));
 
 const PAGE_IMAGE = /^\/api\/pages\/42\/\d+/;
 
@@ -85,6 +75,7 @@ function stubReader(pages: unknown, bookInfo: unknown): FetchStub {
 
 beforeEach(() => {
   localStorage.clear();
+  stubCacheStorage();
   // 翻页模式：当前页是唯一一张带 alt 的图，判据落得到「打开在第几页」。
   localStorage.setItem('manga_read_mode', JSON.stringify('paged'));
   localStorage.setItem('manga_preload_count', JSON.stringify(0));
@@ -206,5 +197,23 @@ describe('看到的页就是上报与书签的那一页', () => {
     expect(await screen.findByAltText('Page 3')).toBeTruthy();
     expect(await screen.findByAltText('Page 4')).toBeTruthy();
     await waitFor(() => expect(reportedPages(stub).at(-1)).toBe(4), REPORT_WAIT);
+  }, 20000);
+});
+
+describe('断网时读到的页', () => {
+  it('进离线队列，本书状态里看得见它待回传', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const stub = stubReader([1, 2, 3].map((number) => ({ number })), bookView(42, {
+      series_id: 7, name: 'vol03.cbz', page_count: 3, last_read_page: 2,
+    }));
+
+    renderReader();
+
+    expect(await screen.findByAltText('Page 2')).toBeTruthy();
+    fireEvent.click(screen.getByTitle(zhCN['reader.settings']));
+    fireEvent.click(screen.getByRole('button', { name: zhCN['reader.settingsMode.book'] }));
+    fireEvent.click(screen.getByRole('button', { name: zhCN['reader.settingsTab.cache'] }));
+    expect(await screen.findByText(zhCN['reader.offline.progressQueued'].replace('{{page}}', '2'), {}, REPORT_WAIT)).toBeTruthy();
+    expect(stub.requests('POST', '/api/books/42/progress')).toEqual([]);
   }, 20000);
 });

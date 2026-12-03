@@ -1,22 +1,23 @@
 import { forwardRef, useImperativeHandle, useRef } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import type { ImageFilter, Page, ScaleMode } from './types';
+import type { ImageFilter, ScaleMode } from './types';
 import { getFilterStyle, getScaleClasses } from './helpers';
+import { pageIndexToNumber } from './readerPageNavigation';
 
 type Translate = (key: string, params?: Record<string, string | number | boolean | null | undefined>) => string;
 
 interface WebtoonReaderProps {
   t: Translate;
-  bookId?: string;
-  pages: Page[];
+  pageCount: number;
   currentPageIndex: number;
-  cachedPageImageUrls: Record<number, string>;
+  // 页图取回前，条漫直接让浏览器按 pageImageUrl 懒加载；取回后换成 pageImage。
+  pageImage: (index: number) => string | undefined;
+  pageImageUrl: (index: number) => string;
   imageFilter: ImageFilter;
   scaleMode: ScaleMode;
   doublePage: boolean;
   nextBookId: number | null;
   nextBookLabel?: string | null;
-  getImageUrl: (bookId: string | undefined, pageNum: number) => string;
   onVisiblePageChange: (pageIndex: number) => void;
   onRenderRangeChange: (startIndex: number, endIndex: number) => void;
   onRenderedImageCountChange: (count: number) => void;
@@ -33,16 +34,15 @@ const TAP_MAX_DURATION = 400;
 
 export const WebtoonReader = forwardRef<WebtoonReaderHandle, WebtoonReaderProps>(function WebtoonReader({
   t,
-  bookId,
-  pages,
+  pageCount,
   currentPageIndex,
-  cachedPageImageUrls,
+  pageImage,
+  pageImageUrl,
   imageFilter,
   scaleMode,
   doublePage,
   nextBookId,
   nextBookLabel,
-  getImageUrl,
   onVisiblePageChange,
   onRenderRangeChange,
   onRenderedImageCountChange,
@@ -52,13 +52,13 @@ export const WebtoonReader = forwardRef<WebtoonReaderHandle, WebtoonReaderProps>
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const tapStateRef = useRef<{ x: number; y: number; t: number } | null>(null);
-  const itemCount = pages.length + (nextBookId ? 1 : 0);
+  const itemCount = pageCount + (nextBookId ? 1 : 0);
 
   useImperativeHandle(ref, () => ({
     scrollToIndex(index: number) {
-      virtuosoRef.current?.scrollToIndex({ index: Math.max(0, Math.min(pages.length - 1, index)), align: 'start', behavior: 'auto' });
+      virtuosoRef.current?.scrollToIndex({ index: Math.max(0, Math.min(pageCount - 1, index)), align: 'start', behavior: 'auto' });
     },
-  }), [pages.length]);
+  }), [pageCount]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!onCenterTap) return;
@@ -90,14 +90,14 @@ export const WebtoonReader = forwardRef<WebtoonReaderHandle, WebtoonReaderProps>
           rootRef.current = element as HTMLDivElement | null;
         }}
         totalCount={itemCount}
-        initialTopMostItemIndex={Math.max(0, Math.min(currentPageIndex, pages.length - 1))}
+        initialTopMostItemIndex={Math.max(0, Math.min(currentPageIndex, pageCount - 1))}
         increaseViewportBy={{ top: 900, bottom: 1400 }}
         overscan={6}
         rangeChanged={({ startIndex, endIndex }) => {
-          if (startIndex < pages.length) {
+          if (startIndex < pageCount) {
             onVisiblePageChange(startIndex);
           }
-          onRenderRangeChange(startIndex, Math.min(endIndex, pages.length - 1));
+          onRenderRangeChange(startIndex, Math.min(endIndex, pageCount - 1));
           window.requestAnimationFrame(() => {
             onRenderedImageCountChange(rootRef.current?.querySelectorAll('img[data-page-number]').length ?? 0);
           });
@@ -105,13 +105,12 @@ export const WebtoonReader = forwardRef<WebtoonReaderHandle, WebtoonReaderProps>
         atBottomStateChange={(atBottom) => {
           // 滚到底时把当前页定为最后一页——否则 rangeChanged 只报渲染范围的起始索引(受 overscan 影响，
           // 永远到不了末页)，长条漫会永远不算「读完」(last_read_page 达不到 page_count)。
-          if (atBottom && pages.length > 0) {
-            onVisiblePageChange(pages.length - 1);
+          if (atBottom && pageCount > 0) {
+            onVisiblePageChange(pageCount - 1);
           }
         }}
         itemContent={(index) => {
-          const page = pages[index];
-          if (!page) {
+          if (index >= pageCount) {
             if (!nextBookId) return null;
             return (
               <div className="flex justify-center py-10">
@@ -130,13 +129,13 @@ export const WebtoonReader = forwardRef<WebtoonReaderHandle, WebtoonReaderProps>
           return (
             <div className="flex w-full justify-center">
               <img
-                data-page-number={page.number}
-                src={cachedPageImageUrls[page.number] || getImageUrl(bookId, page.number)}
+                data-page-number={pageIndexToNumber(index)}
+                src={pageImage(index) || pageImageUrl(index)}
                 loading="lazy"
                 decoding="async"
                 style={getFilterStyle(imageFilter)}
                 className={getScaleClasses(scaleMode, doublePage, 'bg-gray-900 min-h-[50vh] drop-shadow-lg max-w-[100vw]')}
-                alt={`Page ${page.number}`}
+                alt={`Page ${pageIndexToNumber(index)}`}
               />
             </div>
           );

@@ -15,53 +15,19 @@ import {
   listOfflineBooks,
   reconcileOfflineOwner,
 } from '../../features/offline/offlineReader';
+import { stubCacheStorage, type FakeCache } from '../../test/fakeCacheStorage';
 
 const BOOKS_KEY = 'manga-manager:offline-books';
-
-// FakeCache 复刻我们用到的那一小块 Cache Storage 契约。
-class FakeCache {
-  entries = new Map<string, unknown>();
-
-  async put(request: Request, response: unknown) {
-    this.entries.set(request.url, response);
-  }
-
-  async keys() {
-    return Array.from(this.entries.keys()).map((url) => new Request(url));
-  }
-
-  async delete(request: Request | string) {
-    const url = typeof request === 'string' ? request : request.url;
-    return this.entries.delete(url);
-  }
-}
 
 let cache: FakeCache;
 
 beforeEach(() => {
   localStorage.clear();
-  cache = new FakeCache();
-  // supportsOfflineReaderCache 同时看 window.caches 与 navigator.serviceWorker，两者都要备齐。
-  vi.stubGlobal('caches', {
-    open: async () => cache,
-    // 真的清空字节：换用户与下载收尾并发时，这一条决定了残片看不看得见。
-    delete: async () => {
-      cache.entries.clear();
-      return true;
-    },
-    has: async () => true,
-    keys: async () => [],
-    match: async () => undefined,
-  });
-  Object.defineProperty(window.navigator, 'serviceWorker', {
-    configurable: true,
-    value: { register: async () => undefined },
-  });
+  cache = stubCacheStorage();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  Reflect.deleteProperty(window.navigator, 'serviceWorker');
   localStorage.clear();
 });
 
@@ -106,16 +72,15 @@ function interruptCacheKeys(at: number, interrupt: () => Promise<void> | void) {
 const OPTIONS = {
   bookId: '42',
   title: '测试书',
-  pages: [1, 2, 3, 4, 5],
+  pageImageUrls: [1, 2, 3, 4, 5].map((page) => `/api/pages/42/${page}`),
   imageProfile: 'original',
-  imageUrlForPage: (page: number) => `/api/pages/42/${page}`,
 };
 
 // 用户改过画质后重下的同一本书：路径一样，只是多了 query。
 const WEBP_OPTIONS = {
   ...OPTIONS,
   imageProfile: 'WEBP 80',
-  imageUrlForPage: (page: number) => `/api/pages/42/${page}?format=webp&q=80`,
+  pageImageUrls: [1, 2, 3, 4, 5].map((page) => `/api/pages/42/${page}?format=webp&q=80`),
 };
 
 const pageKeys = () => Array.from(cache.entries.keys()).filter((url) => url.includes('/api/pages/42/'));

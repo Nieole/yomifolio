@@ -72,7 +72,7 @@ function pageImageQuery({
 
 interface UsePageImageCacheOptions {
   // bookId 是这个阅读器实例打开的书：挂载时声明保留它与已知的下一本，只有它的页图进 cachedPageImageUrls。
-  bookId?: string;
+  bookId: string;
   imageFilter: ImageFilter;
   w2xScale: number;
   w2xNoise: number;
@@ -111,7 +111,7 @@ export function usePageImageCache({
     targetHeight,
   }), [autoCrop, imageFilter, readerImageFormat, readerImageQuality, targetHeight, targetWidth, w2xFormat, w2xNoise, w2xScale]);
 
-  useEffect(() => (bookId ? holdReaderBooks(bookId) : undefined), [bookId]);
+  useEffect(() => holdReaderBooks(bookId), [bookId]);
 
   // getBookCache 是取到一本书缓存的唯一入口，作废也就落在这里：调用方一拿到缓存，里面的条目
   // 必定属于当前参数。作废因此是「当前状态的函数」而不是一次事件，谁先谁后跑都收敛到同一结果——
@@ -128,10 +128,6 @@ export function usePageImageCache({
   const getImageUrlForBook = useCallback((targetBookId: string, pageNum: number) => {
     return `/api/pages/${targetBookId}/${pageNum}${imageQuery ? `?${imageQuery}` : ''}`;
   }, [imageQuery]);
-
-  const getImageUrl = useCallback((targetBookId: string | undefined, pageNum: number) => {
-    return getImageUrlForBook(targetBookId ?? '', pageNum);
-  }, [getImageUrlForBook]);
 
   const cachedImageUrlsForBook = useCallback((targetBookId: string, bookPages: Page[]) => {
     const cache = peekReaderBook(targetBookId);
@@ -192,20 +188,14 @@ export function usePageImageCache({
     return fetchPageImage(targetBookId, cache, requestUrl).then(show);
   }, [bookId, getBookCache, getImageUrlForBook]);
 
-  const isPagedImageReady = useCallback((pageNum: number) => {
-    return Boolean(cachedPageImageUrls[pageNum]);
-  }, [cachedPageImageUrls]);
-
   return {
     cachedPageImageUrls,
     setCachedPageImageUrls,
     getBookCache,
     getImageUrlForBook,
-    getImageUrl,
     cachedImageUrlsForBook,
     retainBookCaches: retainReaderBooks,
     releasePageImagesOutsideWindow,
     ensurePageImageLoaded,
-    isPagedImageReady,
   };
 }
