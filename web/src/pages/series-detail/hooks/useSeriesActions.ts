@@ -18,7 +18,7 @@ export function useSeriesActions({ seriesId, showToast, t }: UseSeriesActionsPar
       await postSeriesAction(seriesId, 'rescan');
       showToast(t('series.toast.rescanQueued'), 'success');
     } catch (err) {
-      showToast(`${t('series.toast.rescanFailed')}: ${getApiErrorMessage(err, t('series.toast.rescanFailed'))}`, 'error');
+      showToast(getApiErrorMessage(err, t('series.toast.rescanFailed')), 'error');
     } finally {
       setIsRescanning(false);
     }
@@ -31,7 +31,7 @@ export function useSeriesActions({ seriesId, showToast, t }: UseSeriesActionsPar
       await postSeriesAction(seriesId, 'open-dir');
       showToast(t('series.toast.openDirSuccess'), 'success');
     } catch (err) {
-      showToast(`${t('series.toast.openDirFailed')}: ${getApiErrorMessage(err, t('series.toast.openDirFailed'))}`, 'error');
+      showToast(getApiErrorMessage(err, t('series.toast.openDirFailed')), 'error');
     } finally {
       setIsOpeningDirectory(false);
     }

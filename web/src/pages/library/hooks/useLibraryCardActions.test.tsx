@@ -1,14 +1,14 @@
 /**
  * @vitest-environment jsdom
  *
- * 守资料库卡片上的收藏与重扫：收藏写成功才改卡片，重扫失败时提示里带上服务端给的原因。
+ * 守资料库卡片上的收藏与重扫：收藏写成功才改卡片；重扫失败时服务端给了原因就提示原因，没给就提示重扫自己的失败文案。
  */
 
 import type { MouseEvent } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { fetchStub, jsonResponse } from '../../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError } from '../../../test/fetchStub';
 import { seriesListItem } from '../../../test/fixtures';
 import { useLibraryCardActions } from './useLibraryCardActions';
 
@@ -62,11 +62,16 @@ it('重扫一个系列：强制重扫入队后提示已入队', async () => {
   expect(result.current.rescanningId).toBeNull();
 });
 
-it('重扫被拒时提示里带上服务端给的原因', async () => {
-  fetchStub().on('POST', '/api/series/5/rescan', jsonResponse({ error: '资料库正在扫描' }, { status: 409 }));
+it.each([
+  ['重扫被拒时提示服务端给的原因', jsonResponse({ error: '资料库正在扫描' }, { status: 409 }), '资料库正在扫描'],
+  ['重扫没到服务端时提示重扫自己的失败文案', networkError(), 'home.seriesRescanFailed'],
+])('%s', async (_name, reply, toast) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  fetchStub().on('POST', '/api/series/5/rescan', reply);
   const { result, showToast } = renderActions();
 
   await act(() => result.current.handleRescanSeries(click, SERIES));
 
-  expect(showToast).toHaveBeenCalledWith('home.seriesRescanFailed: 资料库正在扫描', 'error');
+  expect(showToast.mock.calls).toEqual([[toast, 'error']]);
+  expect(result.current.rescanningId).toBeNull();
 });

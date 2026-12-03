@@ -176,7 +176,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
         return;
       }
       console.error('Failed to update metadata', err);
-      showToast(`${t('series.toast.saveFailed')}: ${getApiErrorMessage(err, t('series.toast.saveFailed'))}`, 'error');
+      showToast(getApiErrorMessage(err, t('series.toast.saveFailed')), 'error');
     }
   }, [series, seriesId, editForm, lockedFields, reload, showToast, t, lifetime, invalidateLibrary]);
 

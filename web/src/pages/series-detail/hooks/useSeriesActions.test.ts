@@ -40,7 +40,7 @@ describe('useSeriesActions', () => {
 
     await act(async () => result.current.rescan());
 
-    expect(showToast).toHaveBeenCalledWith('series.toast.rescanFailed: 资料库正在扫描', 'error');
+    expect(showToast).toHaveBeenCalledWith('资料库正在扫描', 'error');
     expect(result.current.isRescanning).toBe(false);
   });
 
@@ -50,7 +50,7 @@ describe('useSeriesActions', () => {
 
     await act(async () => result.current.openDirectory());
 
-    expect(showToast).toHaveBeenCalledWith('series.toast.openDirFailed: series.toast.openDirFailed', 'error');
+    expect(showToast).toHaveBeenCalledWith('series.toast.openDirFailed', 'error');
     expect(result.current.isOpeningDirectory).toBe(false);
   });
 });

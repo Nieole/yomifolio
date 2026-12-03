@@ -65,7 +65,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           setNextOffset(data.next_offset);
           if (data.results.length === 0) showToast(t('series.toast.autoMatchNotFound'), 'error');
         } catch (err) {
-          showToast(`${t('series.toast.searchFailed')}: ${getApiErrorMessage(err, t('series.toast.searchFailed'))}`, 'error');
+          showToast(getApiErrorMessage(err, t('series.toast.searchFailed')), 'error');
         } finally {
           setIsScraping(false);
         }
@@ -89,7 +89,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           await reload();
         }
       } catch (err) {
-        showToast(`${t('series.toast.scrapeFailed')}: ${getApiErrorMessage(err, t('series.toast.scrapeFailed'))}`, 'error');
+        showToast(getApiErrorMessage(err, t('series.toast.scrapeFailed')), 'error');
       } finally {
         setIsScraping(false);
       }
@@ -127,7 +127,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
         showToast(t(notice.key, notice.params), notice.level);
         await reload();
       } catch (err) {
-        showToast(`${t('series.toast.applyMetadataFailed')}: ${getApiErrorMessage(err, t('series.toast.applyMetadataFailed'))}`, 'error');
+        showToast(getApiErrorMessage(err, t('series.toast.applyMetadataFailed')), 'error');
       } finally {
         setIsScraping(false);
         setSearchResults([]);
@@ -158,7 +158,7 @@ export function useSeriesScrape({ seriesId, series, reload, showToast, t }: UseS
           showToast(t('series.toast.searchNoResult'), 'error');
         }
       } catch (err) {
-        showToast(`${t('series.toast.searchFailed')}: ${getApiErrorMessage(err, t('series.toast.searchFailed'))}`, 'error');
+        showToast(getApiErrorMessage(err, t('series.toast.searchFailed')), 'error');
       } finally {
         setIsScraping(false);
       }

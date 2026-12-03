@@ -68,7 +68,7 @@ export function useLibraryCardActions({
         await throwIfNotOk(res);
         showToast(t('home.seriesRescanQueued'), 'success');
       } catch (err) {
-        showToast(`${t('home.seriesRescanFailed')}: ${getApiErrorMessage(err, t('home.seriesRescanFailed'))}`, 'error');
+        showToast(getApiErrorMessage(err, t('home.seriesRescanFailed')), 'error');
       } finally {
         setRescanningId(null);
       }

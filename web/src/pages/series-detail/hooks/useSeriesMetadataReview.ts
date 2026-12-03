@@ -50,7 +50,7 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
         }
       } catch (err) {
         if (!lifetime.isCurrent()) return;
-        showToast(`${t('series.toast.metadataReviewApplyFailed')}: ${getApiErrorMessage(err, t('series.toast.metadataReviewApplyFailed'))}`, 'error');
+        showToast(getApiErrorMessage(err, t('series.toast.metadataReviewApplyFailed')), 'error');
       } finally {
         if (deciding.current === lifetime) deciding.current = null;
         if (lifetime.isCurrent()) setBusy(null);
@@ -85,7 +85,7 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
         }
       } catch (err) {
         if (!lifetime.isCurrent()) return;
-        showToast(`${t('series.toast.metadataReviewRejectFailed')}: ${getApiErrorMessage(err, t('series.toast.metadataReviewRejectFailed'))}`, 'error');
+        showToast(getApiErrorMessage(err, t('series.toast.metadataReviewRejectFailed')), 'error');
       } finally {
         if (deciding.current === lifetime) deciding.current = null;
         if (lifetime.isCurrent()) setBusy(null);

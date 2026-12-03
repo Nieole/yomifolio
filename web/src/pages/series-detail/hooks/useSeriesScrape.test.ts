@@ -130,7 +130,7 @@ describe('useSeriesScrape 搜索与刮削', () => {
     });
 
     expect(result.current.showSearchModal).toBe(false);
-    expect(showToast).toHaveBeenCalledWith('series.toast.searchFailed: 来源未配置', 'error');
+    expect(showToast).toHaveBeenCalledWith('来源未配置', 'error');
   });
 
   it('applies a result from a non-identification source through scrape-apply and reports the queued review', async () => {
@@ -190,12 +190,12 @@ describe('useSeriesScrape 搜索与刮削', () => {
     await act(async () => {
       await result.current.handleScrape('llm');
     });
-    expect(showToast).toHaveBeenLastCalledWith('series.toast.scrapeFailed: 元数据来源限制了请求频率：请过一会再试。', 'error');
+    expect(showToast).toHaveBeenLastCalledWith('元数据来源限制了请求频率：请过一会再试。', 'error');
 
     await act(async () => {
       await result.current.handleScrape(PLAIN_PROVIDER);
     });
-    expect(showToast).toHaveBeenLastCalledWith('series.toast.searchFailed: 连不上元数据来源，或等它答复超时：请检查服务器的网络，稍后重试。', 'error');
+    expect(showToast).toHaveBeenLastCalledWith('连不上元数据来源，或等它答复超时：请检查服务器的网络，稍后重试。', 'error');
   });
 
   it('shows the localized fallback when the LLM scrape never reaches the server', async () => {
@@ -206,7 +206,7 @@ describe('useSeriesScrape 搜索与刮削', () => {
       await result.current.handleScrape('llm');
     });
 
-    expect(showToast).toHaveBeenCalledWith('series.toast.scrapeFailed: series.toast.scrapeFailed', 'error');
+    expect(showToast).toHaveBeenCalledWith('series.toast.scrapeFailed', 'error');
     expect(result.current.isScraping).toBe(false);
   });
 });
