@@ -49,10 +49,12 @@ const (
 )
 
 // ApplyResult 是一次应用的已分类结果。
-// SeriesID 只在提案被找到时有值；Applied/Remaining 只在真正写入过（applied / partial）时有值。
+// SeriesID 只在提案被找到时有值；LibraryID 与 Applied/Remaining 只在真正写入过（applied / partial）时有值。
 type ApplyResult struct {
 	Status   ApplyStatus
 	SeriesID int64
+	// LibraryID 是被写入的系列所在的资料库，调用方据此宣告哪个资料库的目录变了。
+	LibraryID int64
 	// Applied 是本次真正写进系列的字段名。
 	Applied []string
 	// Remaining 是留在这条提案里、下次还能再处理的字段名。
@@ -167,6 +169,7 @@ func (s *Service) Apply(ctx context.Context, proposalID int64, mode ApplyMode) (
 		}
 		partial := len(out.Remaining) > 0
 		out.Status = ApplyApplied
+		out.LibraryID = series.LibraryID
 		if partial {
 			out.Status = ApplyPartial
 		}

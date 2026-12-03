@@ -391,12 +391,16 @@ func (c *organizationHTTP) applyMetadataReview(r *http.Request) (MetadataReviewA
 	return MetadataReviewApplication{ReviewID: reviewID, Outcome: outcome, AppliedFields: result.Applied, RemainingFields: result.Remaining}, nil
 }
 
+// bulkApplyMetadataReviews applies a batch proposal by proposal and sorts each into its bucket. The
+// catalogue and review queues of every library it wrote to (applied or partial) are refreshed; a
+// batch that wrote nothing refreshes nothing.
 func (c *organizationHTTP) bulkApplyMetadataReviews(r *http.Request, in MetadataReviewBatch) (MetadataReviewBatchResult, error) {
 	ids, mode, err := metadataReviewBatchIDs(in)
 	if err != nil {
 		return MetadataReviewBatchResult{}, err
 	}
 	result := MetadataReviewBatchResult{Mode: mode, Total: len(ids)}
+	var written []int64
 	for _, id := range ids {
 		outcome, err := c.proposals.Apply(r.Context(), id, proposal.ApplyMode(mode))
 		if err != nil {
@@ -407,10 +411,12 @@ func (c *organizationHTTP) bulkApplyMetadataReviews(r *http.Request, in Metadata
 		switch outcome.Status {
 		case proposal.ApplyApplied:
 			result.Applied = append(result.Applied, id)
+			written = append(written, outcome.LibraryID)
 		case proposal.ApplyPartial:
 			// 只应用了一部分（fill_empty 筛掉的、或已被锁的）。单独成桶而不是塞进 Applied：
 			// 这条提案还留在收件箱里等着处理，报成「已应用」会让用户以为它已经消失了。
 			result.Partial = append(result.Partial, id)
+			written = append(written, outcome.LibraryID)
 		case proposal.ApplyLockedSkipped, proposal.ApplyNoChanges:
 			// 良性结果落 Skipped 而不是 Failed——前端把 Failed 当成出错来提示，
 			// 会让用户以为系统坏了。
@@ -423,6 +429,7 @@ func (c *organizationHTTP) bulkApplyMetadataReviews(r *http.Request, in Metadata
 			result.Failed = append(result.Failed, id)
 		}
 	}
+	refreshLibraries(c.publish, written, proposalsDecided)
 	return result, nil
 }
 

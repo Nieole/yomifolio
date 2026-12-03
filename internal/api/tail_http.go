@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"yomifolio/internal/application"
 	"yomifolio/internal/bookcontent"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
@@ -39,6 +40,7 @@ type catalogMaintenanceHTTP struct {
 	engine                        *task.Engine
 	openPath                      func(string) error
 	invalidateDashboardStatsCache func(string)
+	publish                       func(application.Refresh)
 }
 
 type coverHTTP struct {

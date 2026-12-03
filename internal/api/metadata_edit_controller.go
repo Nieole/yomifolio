@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/database"
 	"yomifolio/internal/seriesmeta"
 )
@@ -57,9 +58,10 @@ type seriesMetadataChanged struct{ current string }
 func (e *seriesMetadataChanged) Error() string { return seriesmeta.ErrConflict.Error() }
 func (e *seriesMetadataChanged) Unwrap() error { return seriesmeta.ErrConflict }
 
-// updateSeriesInfo saves the metadata editor's whole form and answers the saved series. The form
-// replaces tags, authors and links wholesale, so a save carrying an expected_version the series has
-// moved past is refused rather than wiping what another writer added.
+// updateSeriesInfo saves the metadata editor's whole form and answers the saved series, refreshing
+// the catalogue of that series and its library. The form replaces tags, authors and links wholesale,
+// so a save carrying an expected_version the series has moved past is refused rather than wiping
+// what another writer added.
 func (c *organizationHTTP) updateSeriesInfo(r *http.Request, req UpdateSeriesRequest) (SeriesView, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
@@ -78,6 +80,7 @@ func (c *organizationHTTP) updateSeriesInfo(r *http.Request, req UpdateSeriesReq
 		_, err = seriesFound(database.Series{}, err)
 		return SeriesView{}, err
 	}
+	c.publish(application.Refresh{LibraryID: result.Series.LibraryID, SeriesID: result.Series.ID, Areas: catalogueChanged})
 	return seriesViewOf(result.Series), nil
 }
 
