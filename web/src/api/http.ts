@@ -149,6 +149,35 @@ export function isCancel(err: unknown): boolean {
   return errorName(err) === 'AbortError';
 }
 
+/**
+ * TimedAbort 是一个到 REQUEST_TIMEOUT_MS 就以 TimeoutError 中止的 signal，也可以提前 abort。请求结束时调 clear
+ * 清掉定时器。
+ */
+export interface TimedAbort {
+  readonly signal: AbortSignal;
+  /** abort 提前中止，原因是 AbortError。 */
+  abort(): void;
+  /** failure 归类一次失败：因这个 signal 中止而失败的换成中止原因（超时即 TimeoutError），其余原样。 */
+  failure(error: unknown): unknown;
+  clear(): void;
+}
+
+/**
+ * timedAbort 给一次请求挂上 REQUEST_TIMEOUT_MS 的超时。sendJSON 没收到 signal 时用它，取数原语给每次读写的 load
+ * 用它。自挂定时器而不用 AbortSignal.timeout：请求一结束就清掉，假定时器也推得动；AbortSignal.any 又高于
+ * mm-adr-0018 的兼容下限，所以超时与别的取消原因共用这一个 signal。
+ */
+export function timedAbort(): TimedAbort {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+  return {
+    signal: controller.signal,
+    abort: () => controller.abort(),
+    failure: (error) => (controller.signal.aborted && isAbortFailure(error) ? controller.signal.reason : error),
+    clear: () => clearTimeout(timer),
+  };
+}
+
 /** isAbortFailure 判断请求是不是因 signal 中止而失败：主动中止（AbortError）或超时（TimeoutError）都算。 */
 export function isAbortFailure(err: unknown): boolean {
   const name = errorName(err);
@@ -231,9 +260,8 @@ export async function sendJSONWithETag<T = void>(
 
 async function exchange<T>(method: HttpMethod, path: string, options: SendOptions): Promise<{ data: T; headers: Headers }> {
   const { body, signal } = options;
-  // 自挂定时器而不用 AbortSignal.timeout：读完响应体就清掉，假定时器也推得动；中止原因同样是 TimeoutError。
-  const timeout = signal ? undefined : new AbortController();
-  const timer = timeout && setTimeout(() => timeout.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+  // 超时要连读完响应体一起算，定时器读完才清。
+  const timeout = signal ? undefined : timedAbort();
   try {
     const res = await fetch(`${path}${query(options.query ?? {})}`, {
       method,
@@ -250,7 +278,7 @@ async function exchange<T>(method: HttpMethod, path: string, options: SendOption
     const text = await res.text();
     return { data: (text ? JSON.parse(text) : undefined) as T, headers: res.headers };
   } finally {
-    clearTimeout(timer);
+    timeout?.clear();
   }
 }
 
