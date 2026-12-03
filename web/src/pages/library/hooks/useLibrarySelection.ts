@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { sendJSON } from '../../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import type { BulkUpdateSeriesRequest, SeriesListItem } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
@@ -8,7 +8,7 @@ interface UseLibrarySelectionParams {
   allSeries: SeriesListItem[];
   /** 操作完成后请求重取列表：无限滚动下选中项可能在前几屏，刷新范围由 useLibrarySeries 决定。 */
   onChanged: () => void;
-  /** 错误时提示 */
+  /** onError 提示一次失败：拿到的是文案键，或服务端已按界面语言给出的原因。 */
   onError: (msg: string) => void;
 }
 
@@ -102,7 +102,7 @@ export function useLibrarySelection({
           },
           onError: (err) => {
             console.error('Bulk favorite failed', err);
-            onError('home.bulkFavoriteFailed');
+            onError(getApiErrorMessage(err, 'home.bulkFavoriteFailed'));
           },
         },
       );
@@ -123,7 +123,7 @@ export function useLibrarySelection({
         },
         onError: (err) => {
           console.error('Bulk progress failed', err);
-          onError('home.bulkProgressFailed');
+          onError(getApiErrorMessage(err, 'home.bulkProgressFailed'));
         },
         onSettled: () => setBulkProgressUpdating(null),
       });

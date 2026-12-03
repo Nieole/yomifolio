@@ -285,7 +285,8 @@ it('disables both protocol toggles until the connections save completes', async 
 
 it.each([
  ['an invalid configuration when validation rejects it', jsonResponse({ code: 'config_invalid', validation: { valid: false, issues: [] } }, { status: 422 }), 'settings.toast.configInvalid'],
- ['a failed save when the server errors', jsonResponse({ error: 'boom' }, { status: 500 }), 'settings.toast.configSaveFailed'],
+ ['the server reason when the server explains the failure', jsonResponse({ error: 'boom' }, { status: 500 }), 'boom'],
+ ['a failed save when the server cannot be reached', networkError(), 'settings.toast.configSaveFailed'],
 ])('reports a protocol toggle rejected as %s', async (_label, reply, toast) => {
  stub.on('GET', '/api/system/client-connections', { base_url: 'http://localhost', endpoints: [], status: { opds_enabled: false, mihon_enabled: false } });
  stub.on('POST', '/api/system/config', reply);
@@ -294,7 +295,7 @@ it.each([
   render(<SettingsProvider><SettingsConnectionsPage /></SettingsProvider>);
   fireEvent.click(await screen.findByRole('button', { name: 'OPDS' }));
   await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(toast, 'error'));
-  expect(mocks.toast).not.toHaveBeenCalledWith(toast === 'settings.toast.configInvalid' ? 'settings.toast.configSaveFailed' : 'settings.toast.configInvalid', 'error');
+  expect(mocks.toast.mock.calls.filter(([, level]) => level === 'error')).toEqual([[toast, 'error']]);
   expect(mocks.toast).not.toHaveBeenCalledWith('settings.connections.protocolEnabledToast', 'success');
  } finally { log.mockRestore(); }
 });

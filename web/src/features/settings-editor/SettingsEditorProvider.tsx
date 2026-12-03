@@ -87,7 +87,8 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     publishConfig(session.draft);
   }, [session]);
 
-  // fetchConfig 重取服务端配置；失败按 failureMessage 提示。afterReceive 只在这一次仍有效、配置已收下之后调用。
+  // fetchConfig 重取服务端配置；失败时服务端给了原因就提示原因，否则提示 failureMessage。afterReceive 只在这一次仍有效、
+  // 配置已收下之后调用。
   const fetchConfig = useCallback((failureMessage: string, afterReceive?: () => void) => configRequest.run((signal) => sendJSONWithETag<SystemConfigResponse>('GET', '/api/system/config', { signal }), {
     onSuccess: ({ data, etag }) => {
       session.receive(data.config, etag || data.publication?.version || '');
@@ -100,7 +101,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     },
     onError: (error) => {
       console.error(error);
-      showToast(failureMessage, 'error');
+      showToast(getApiErrorMessage(error, failureMessage), 'error');
     },
     onSettled: () => setLoading(false),
   }), [configRequest, session, showToast]);
@@ -120,7 +121,8 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
     if (data.publication) { setLastPublication(data.publication); setConfigPublication(data.publication); }
   }, [session]);
 
-  // reportSaveFailure 提示一次保存的失败：版本已变时这一分区记为冲突；校验不过时按字段标出问题；其余按通用失败提示。
+  // reportSaveFailure 提示一次保存的失败：版本已变时这一分区记为冲突；校验不过时按字段标出问题；其余有原因提示原因，
+  // 没有就按通用失败提示。
   const reportSaveFailure = useCallback((error: unknown, section: EditorSectionKey, showValidation: (validation: ValidationResult) => void, texts: { invalid: string; failed: string }) => {
     console.error(error);
     const code = errorCode(error);
@@ -131,7 +133,7 @@ export function SettingsEditorProvider({ children }: { children: ReactNode }) {
       const rejected = rejectedValidation(error);
       if (rejected) showValidation(rejected);
       showToast(getApiErrorMessage(error, t(texts.invalid)), 'error');
-    } else showToast(t(texts.failed), 'error');
+    } else showToast(getApiErrorMessage(error, t(texts.failed)), 'error');
   }, [session, showToast, t]);
 
   const saveConfig = useCallback<EditorValue['saveConfig']>(async (section, successMessage = t('settings.toast.configSaved')) => {

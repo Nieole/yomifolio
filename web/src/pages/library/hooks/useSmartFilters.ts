@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { SmartFilter } from '../../../api/generated';
-import { sendJSON } from '../../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { DEFAULT_PAGE_SIZE, type SavedSmartFilter } from '../types';
 import { EMPTY_ADVANCED_FILTERS, type AdvancedFilters } from './libraryQuery';
@@ -8,6 +8,7 @@ import { normalizeRemoteSmartFilter, smartFilterRequestBody } from './smartFilte
 
 interface UseSmartFiltersParams {
   libId: string | undefined;
+  /** onError 提示一次失败：拿到的是文案键，或服务端已按界面语言给出的原因。 */
   onError: (msg: string) => void;
   onSaved: () => void;
   onApplied: (filter: SavedSmartFilter) => void;
@@ -172,7 +173,7 @@ export function useSmartFilters({
           // 与 deleteSmartFilter 一样要回滚乐观插入：留下的条目带的是客户端 id，后端并不认识它，
           // 用户去删只会拿到 404，再被删除那侧的回滚原样放回来，只能刷新页面才消得掉。
           setSavedSmartFilters(previous);
-          onError('home.smartFilters.saveFailed');
+          onError(getApiErrorMessage(err, 'home.smartFilters.saveFailed'));
         },
       });
     },
@@ -193,7 +194,7 @@ export function useSmartFilters({
           console.error('Failed to delete smart filter', err);
           setSavedSmartFilters(previous);
           writeCachedSmartFilters(libId, previous);
-          onError('home.smartFilters.deleteFailed');
+          onError(getApiErrorMessage(err, 'home.smartFilters.deleteFailed'));
         },
       });
     },

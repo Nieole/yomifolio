@@ -14,7 +14,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ApplicationSessionProvider } from '../session/ApplicationSessionProvider';
-import { fetchStub, jsonResponse, responseHandled, type FetchStub } from '../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled, type FetchStub, type StubReply } from '../test/fetchStub';
 import { scrapeResult } from '../test/fixtures';
 import Organize from './Organize';
 
@@ -100,13 +100,17 @@ describe('整理工作台的管理员动作', () => {
     expect(stub.requests('GET', '/api/health/report')).toHaveLength(2);
   });
 
-  it('修复被拒时提示提交失败', async () => {
+  // 失败提示照 web/SPEC.md：服务端给了原因就只显示原因，拿不到响应时显示提交失败。
+  it.each<[string, StubReply, string]>([
+    ['服务端说明了原因', jsonResponse({ error: 'busy' }, { status: 409 }), 'busy'],
+    ['断网', networkError(), zhCN['organize.toast.actionFailed'] as string],
+  ])('修复被拒且%s时，提示只说一遍', async (_name, reply, shown) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     renderOrganize(true);
-    stub.on('POST', '/api/series/7/scrape', jsonResponse({ error: 'busy' }, { status: 409 }));
+    stub.on('POST', '/api/series/7/scrape', reply);
     fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
 
-    expect(await screen.findByText(zhCN['organize.toast.actionFailed'] as string)).toBeTruthy();
+    expect(await screen.findByText(shown)).toBeTruthy();
     expect(screen.queryByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeNull();
   });
 

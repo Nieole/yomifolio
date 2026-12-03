@@ -104,9 +104,9 @@ export default function ReadingLists() {
       (signal) => sendJSON<SearchResult>('GET', '/api/search', { query: { q: term, target: 'series' }, signal }),
       {
         onSuccess: (data) => setSeriesResults(data.hits),
-        onError: () => {
+        onError: (error) => {
           setSeriesResults([]);
-          showToast(t('readingLists.toast.searchFailed'), 'error');
+          showToast(getApiErrorMessage(error, t('readingLists.toast.searchFailed')), 'error');
         },
       },
     );

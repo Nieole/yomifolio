@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { fetchStub, jsonResponse } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, type StubReply } from '../../test/fetchStub';
+import { refusal } from '../../test/libraryFixtures';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
@@ -105,4 +106,34 @@ it('clears finished runs by status, or by the applied filters without the free-t
   fireEvent.click(screen.getByText('clear filtered'));
   await waitFor(() => expect(stub.requests('DELETE', '/api/system/tasks')).toHaveLength(2));
   expect(stub.requests('DELETE', '/api/system/tasks').map((req) => req.url.search)).toEqual(['?status=completed', '?status=failed&scope=library&scope_id=7']);
+});
+
+// 失败提示照 web/SPEC.md：服务端给了原因就只显示原因，拿不到响应时显示这项操作自己的失败文案。
+const failures: Array<{ name: string; reply: StubReply; shown: string }> = [
+  { name: 'the server reason', reply: jsonResponse(refusal('run_not_pausable', '这条运行已经结束'), { status: 409 }), shown: '这条运行已经结束' },
+  { name: 'the action fallback', reply: networkError(), shown: zhCN['settings.maintenance.taskAction.pauseFailed'] },
+];
+it.each(failures)('a failed control shows $name', async ({ reply, shown }) => {
+  const { stub } = setup();
+  stub.on('POST', '/api/system/runs/9/pause', reply);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  start();
+  await waitFor(() => expect(screen.getByTestId('live').textContent).toContain('"active":6'));
+
+  fireEvent.click(screen.getByText('pause'));
+
+  expect(await screen.findByText(shown)).toBeTruthy();
+});
+
+const loadFailures: Array<{ name: string; reply: StubReply; shown: string }> = [
+  { name: 'the server reason', reply: jsonResponse(refusal('invalid_query', '筛选条件不认识'), { status: 400 }), shown: '筛选条件不认识' },
+  { name: 'the load fallback', reply: networkError(), shown: zhCN['settings.maintenance.taskCenterLoadFailed'] },
+];
+it.each(loadFailures)('a failed task list read shows $name', async ({ reply, shown }) => {
+  const { stub } = setup();
+  stub.on('GET', '/api/system/tasks/summary', reply);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  start();
+
+  expect(await screen.findByText(shown)).toBeTruthy();
 });

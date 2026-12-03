@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { sendJSON } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { PageCacheStats, StorageIODiagnosticsResponse } from '../../api/generated';
 import { AlertTriangle, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -49,7 +49,7 @@ export function SettingsMaintenancePage() {
       onSuccess: setPageCacheStats,
       onError: (error) => {
         console.error(error);
-        showToast(t('settings.maintenance.pageCacheStatsFailed'), 'error');
+        showToast(getApiErrorMessage(error, t('settings.maintenance.pageCacheStatsFailed')), 'error');
       },
       onSettled: () => setLoadingPageCache(false),
     });
@@ -61,7 +61,7 @@ export function SettingsMaintenancePage() {
       setStorageIO(await sendJSON<StorageIODiagnosticsResponse>('GET', '/api/system/storage-io'));
     } catch (error) {
       console.error(error);
-      showToast(t('settings.maintenance.storageIOFailed'), 'error');
+      showToast(getApiErrorMessage(error, t('settings.maintenance.storageIOFailed')), 'error');
     } finally {
       setLoadingStorageIO(false);
     }
@@ -78,7 +78,7 @@ export function SettingsMaintenancePage() {
       onSuccess: () => showToast(t('settings.maintenance.pageCacheClearSuccess'), 'success'),
       onError: (error) => {
         console.error(error);
-        showToast(t('settings.maintenance.pageCacheClearFailed'), 'error');
+        showToast(getApiErrorMessage(error, t('settings.maintenance.pageCacheClearFailed')), 'error');
       },
     });
     // 清空之后重读统计，读完才算清空结束。

@@ -109,7 +109,7 @@ export function KOReaderProvider({ children }: { children: ReactNode }) {
       console.error(error);
       if (reported) return;
       reported = true;
-      showToast(failureMessage, 'error');
+      showToast(getApiErrorMessage(error, failureMessage), 'error');
     };
     return Promise.all(projections.map((refetch) => refetch(report)));
   }, [showToast]);

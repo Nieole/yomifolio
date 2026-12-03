@@ -20,19 +20,18 @@ const click = { preventDefault() {}, stopPropagation() {} } as MouseEvent;
 
 function renderActions() {
   const patchSeries = vi.fn();
-  const showError = vi.fn();
   const showToast = vi.fn();
   const view = renderHook(() =>
-    useLibraryCardActions({ toggleSelectSeries: vi.fn(), patchSeries, showError, showToast, t: (key) => key }),
+    useLibraryCardActions({ toggleSelectSeries: vi.fn(), patchSeries, showToast, t: (key) => key }),
   );
-  return { ...view, patchSeries, showError, showToast };
+  return { ...view, patchSeries, showToast };
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('收藏一张卡片：把系列与新状态发给批量更新，成功后卡片随之改', async () => {
   const stub = fetchStub().on('POST', '/api/series/bulk-update', { updated: 1 });
-  const { result, patchSeries, showError } = renderActions();
+  const { result, patchSeries, showToast } = renderActions();
 
   await act(() => result.current.handleToggleFavorite(click, SERIES));
 
@@ -40,17 +39,22 @@ it('收藏一张卡片：把系列与新状态发给批量更新，成功后卡�
     { series_ids: [5], is_favorite: true },
   ]);
   expect(patchSeries).toHaveBeenCalledWith(5, { is_favorite: true });
-  expect(showError).not.toHaveBeenCalled();
+  expect(showToast).not.toHaveBeenCalled();
 });
 
-it('收藏写失败时卡片不变，提示收藏失败', async () => {
-  fetchStub().on('POST', '/api/series/bulk-update', jsonResponse({ error: 'forbidden' }, { status: 403 }));
-  const { result, patchSeries, showError } = renderActions();
+// 失败提示照 web/SPEC.md：服务端给了原因就只显示原因，拿不到响应时显示收藏失败。
+it.each([
+  ['服务端说明了原因', () => jsonResponse({ error: 'forbidden' }, { status: 403 }), 'forbidden'],
+  ['断网', () => networkError(), 'home.bulkFavoriteFailed'],
+] as const)('收藏写失败且%s时卡片不变，提示只说一遍', async (_name, reply, shown) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  fetchStub().on('POST', '/api/series/bulk-update', reply());
+  const { result, patchSeries, showToast } = renderActions();
 
   await act(() => result.current.handleToggleFavorite(click, SERIES));
 
   expect(patchSeries).not.toHaveBeenCalled();
-  expect(showError).toHaveBeenCalledWith('home.bulkFavoriteFailed');
+  expect(showToast.mock.calls).toEqual([[shown, 'error']]);
 });
 
 it('重扫一个系列：强制重扫入队后提示已入队', async () => {
@@ -86,12 +90,11 @@ it.each([
   const write = Promise.withResolvers<Response>();
   fetchStub().on('POST', path, () => write.promise);
   const patchSeries = vi.fn();
-  const showError = vi.fn();
   const showToast = vi.fn();
   const shown: { current?: ReturnType<typeof useLibraryCardActions> } = {};
   // 卡片动作挂在一个能单独卸下的页面里，旁边一直挂着这个库的刷新水位读数。
   function LibraryPage() {
-    const actions = useLibraryCardActions({ toggleSelectSeries: vi.fn(), patchSeries, showError, showToast, t: (key) => key });
+    const actions = useLibraryCardActions({ toggleSelectSeries: vi.fn(), patchSeries, showToast, t: (key) => key });
     useEffect(() => { shown.current = actions; });
     return null;
   }
@@ -107,6 +110,5 @@ it.each([
 
   expect(Number(screen.getByTestId('revision').textContent)).toBe(refreshes);
   expect(patchSeries).not.toHaveBeenCalled();
-  expect(showError).not.toHaveBeenCalled();
   expect(showToast).not.toHaveBeenCalled();
 });

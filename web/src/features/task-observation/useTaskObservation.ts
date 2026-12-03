@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sendJSON, type QueryValue } from '../../api/http';
+import { getApiErrorMessage, sendJSON, type QueryValue } from '../../api/http';
 import type { RunEventsResponse, RunSamplesResponse, RunLive, RunSnapshot, TaskSummary } from '../../api/generated';
 import type { TaskAction, TaskCenterFilters, TaskRunHistory, RunDetailView } from './types';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -50,7 +50,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
       onSuccess: (data) => setTasks(Array.isArray(data) ? data : []),
       onError: (error) => {
         console.error(error);
-        showToast(t('settings.maintenance.taskCenterLoadFailed'), 'error');
+        showToast(getApiErrorMessage(error, t('settings.maintenance.taskCenterLoadFailed')), 'error');
       },
       onSettled: () => setLoadingTasks(false),
     });
@@ -65,7 +65,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
       onError: (error) => {
         console.error(error);
         setHistory({ taskId, runs: [] });
-        showToast(t('settings.maintenance.taskCenterLoadFailed'), 'error');
+        showToast(getApiErrorMessage(error, t('settings.maintenance.taskCenterLoadFailed')), 'error');
       },
     });
   }, [historyRequest, showToast, t]);
@@ -92,7 +92,9 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
         const samples = settled(samplesResult);
         if (!events && !samples) {
           setDetail(undefined);
-          showToast(t('settings.maintenance.taskCenterLoadFailed'), 'error');
+          // 两条都失败时只提示一次，原因取事件流那条的。
+          const reason = eventsResult.status === 'rejected' ? eventsResult.reason : undefined;
+          showToast(getApiErrorMessage(reason, t('settings.maintenance.taskCenterLoadFailed')), 'error');
           return;
         }
         setDetail({ cardId, events, samples });
@@ -165,13 +167,14 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     return () => window.clearInterval(poll);
   }, [fetchLive, fetchTasks]);
 
-  // control 发一次控制写请求并提示结果，成功时返回 true，调用方据此重取；离开之后迟到的结果既不提示也不重取。
+  // control 发一次控制写请求并提示结果，成功时返回 true，调用方据此重取；失败时服务端给了原因就提示原因，否则提示
+  // failureKey。离开之后迟到的结果既不提示也不重取。
   const control = (path: string, method: 'POST' | 'DELETE', successKey: string | undefined, failureKey: string, params?: Record<string, QueryValue>) =>
     tasksRequest.write((signal) => sendJSON(method, path, { query: params, signal }), {
       onSuccess: () => { if (successKey) showToast(t(successKey)); },
       onError: (error) => {
         console.error(error);
-        showToast(t(failureKey), 'error');
+        showToast(getApiErrorMessage(error, t(failureKey)), 'error');
       },
     }).then((outcome) => outcome.status === 'done');
 

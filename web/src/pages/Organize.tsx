@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LibraryView } from '../api/generated';
-import { sendJSON, type QueryValue } from '../api/http';
+import { getApiErrorMessage, sendJSON, type QueryValue } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, ShieldAlert, Tags } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -91,7 +91,7 @@ export default function Organize() {
         },
         onError: (error) => {
           console.error(error);
-          showToast(t('organize.toast.loadFailed'), 'error');
+          showToast(getApiErrorMessage(error, t('organize.toast.loadFailed')), 'error');
         },
         onSettled: () => setLoading(false),
       },
@@ -184,7 +184,7 @@ export default function Organize() {
 
   const reportActionFailure = (error: unknown) => {
     console.error(error);
-    showToast(t('organize.toast.actionFailed'), 'error');
+    showToast(getApiErrorMessage(error, t('organize.toast.actionFailed')), 'error');
   };
 
   const runIssueAction = (issue: HealthIssue) => {

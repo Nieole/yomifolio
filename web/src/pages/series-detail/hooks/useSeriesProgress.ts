@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { getApiErrorMessage } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 import { useToast } from '../../../components/ToastProvider';
@@ -22,7 +23,7 @@ export function useSeriesProgress({ reload }: Pick<SeriesWorkspace, 'reload'>) {
     const marked = await markBooks(bookIds, isRead, {
       onError: (err) => {
         console.error('Progress update failed', err);
-        showToast(t('series.toast.actionFailed'), 'error');
+        showToast(getApiErrorMessage(err, t('series.toast.actionFailed')), 'error');
       },
     });
     if (marked.status === 'done') {
