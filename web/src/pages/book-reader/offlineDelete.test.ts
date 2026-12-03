@@ -13,52 +13,20 @@ import {
   deleteOfflineBook,
   listOfflineBooks,
 } from '../../features/offline/offlineReader';
+import { stubCacheStorage, type FakeCache } from '../../test/fakeCacheStorage';
 
 const BOOKS_KEY = 'manga-manager:offline-books';
-
-// FakeCache 复刻我们用到的那一小块 Cache Storage 契约。
-class FakeCache {
-  entries = new Map<string, unknown>();
-
-  async put(request: Request, response: unknown) {
-    this.entries.set(request.url, response);
-  }
-
-  async keys() {
-    return Array.from(this.entries.keys()).map((url) => new Request(url));
-  }
-
-  async delete(request: Request | string) {
-    const url = typeof request === 'string' ? request : request.url;
-    return this.entries.delete(url);
-  }
-}
 
 let cache: FakeCache;
 
 beforeEach(() => {
   localStorage.clear();
-  cache = new FakeCache();
-  vi.stubGlobal('caches', {
-    open: async () => cache,
-    delete: async () => {
-      cache.entries.clear();
-      return true;
-    },
-    has: async () => true,
-    keys: async () => [],
-    match: async () => undefined,
-  });
-  Object.defineProperty(window.navigator, 'serviceWorker', {
-    configurable: true,
-    value: { register: async () => undefined },
-  });
+  cache = stubCacheStorage();
   vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, clone: () => ({}) } as unknown as Response));
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  Reflect.deleteProperty(window.navigator, 'serviceWorker');
   localStorage.clear();
 });
 
@@ -66,14 +34,13 @@ function optionsFor(bookId: string) {
   return {
     bookId,
     title: `书 ${bookId}`,
-    pages: [1, 2],
+    pageImageUrls: [1, 2].map((page) => `/api/pages/${bookId}/${page}`),
     imageProfile: 'original',
-    imageUrlForPage: (page: number) => `/api/pages/${bookId}/${page}`,
   };
 }
 
 async function seedBook(bookId: string) {
-  await cacheBookForOffline(optionsFor(bookId) as never);
+  await cacheBookForOffline(optionsFor(bookId));
 }
 
 function storedIds() {

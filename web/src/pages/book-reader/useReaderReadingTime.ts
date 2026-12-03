@@ -7,8 +7,9 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { sendJSON } from '../../api/http';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useSessionActive } from '../../session/ApplicationSessionProvider';
-import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 
 const TICK_MS = 1000;
 const IDLE_MS = 90_000; // 超过 90 秒无任何操作视为离开，暂停计时（漫画翻页通常远比这频繁）
@@ -22,6 +23,7 @@ interface Options {
 
 export function useReaderReadingTime({ bookId, enabled = true }: Options) {
   const isSessionActive = useSessionActive();
+  const request = useLatestRequest();
   const activeSecondsRef = useRef(0);
   const lastActivityRef = useRef(0);
 
@@ -55,14 +57,10 @@ export function useReaderReadingTime({ bookId, enabled = true }: Options) {
         }
       }
       // 尽力而为：上报失败即丢弃本次未送达的秒数，不退回累加器。
-      // 退回会引入两个 bug：(1) 切书时失败的 .catch 在下一本的会话里执行，把上一本的秒数错记到新书；
+      // 退回会引入两个 bug：(1) 切书时失败的结局在下一本的会话里处理，把上一本的秒数错记到新书；
       // (2) 提交成功但响应丢失（lost-ack）时退回会导致下次重复上报、重复计数。阅读时长是软统计，可接受偶发少计。
-      fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      }).then(throwIfNotOk).catch(() => undefined);
+      // 写不随卸载中止：关阅读器时结算的那一笔照样送出。
+      void request.write((signal) => sendJSON('POST', url, { body, signal }));
     };
 
     const ticker = window.setInterval(() => {
@@ -85,8 +83,8 @@ export function useReaderReadingTime({ bookId, enabled = true }: Options) {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
       activityEvents.forEach((e) => window.removeEventListener(e, markActivity));
-      // 切书 / 卸载：组件仍存活，用普通请求结算旧书剩余时长。
+      // 卸载（换书或离开阅读器）：页面仍在，用普通请求结算这本书剩余的时长。
       flush(false);
     };
-  }, [bookId, enabled, isSessionActive]);
+  }, [bookId, enabled, isSessionActive, request]);
 }

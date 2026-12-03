@@ -1,23 +1,18 @@
 import type { CSSProperties } from 'react';
-import type { ImageFilter, Page, ReadDirection, ScaleMode } from './types';
+import type { ImageFilter, ReadDirection, ScaleMode } from './types';
 
-export function getPagedImages(
-  pages: Page[],
+// pagedSpread 是翻页模式下这一屏要画的页下标，按从左到右的摆放顺序：单页只有当前页；双页带上下一页，
+// 从右往左读时两页对调；末页没有搭档时单独一页。
+export function pagedSpread(
+  pageCount: number,
   currentPageIndex: number,
   doublePage: boolean,
   readDirection: ReadDirection,
-) {
-  if (pages.length === 0) return [];
-
-  const current = pages[currentPageIndex];
-  if (!doublePage) return [current];
-
-  if (currentPageIndex + 1 < pages.length) {
-    const next = pages[currentPageIndex + 1];
-    return readDirection === 'ltr' ? [current, next] : [next, current];
-  }
-
-  return [current];
+): number[] {
+  if (pageCount === 0) return [];
+  if (!doublePage || currentPageIndex + 1 >= pageCount) return [currentPageIndex];
+  const pair = [currentPageIndex, currentPageIndex + 1];
+  return readDirection === 'ltr' ? pair : pair.reverse();
 }
 
 export function getScaleClasses(
