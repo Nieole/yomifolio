@@ -2,7 +2,7 @@
 id: mm-adr-0021
 type: architecture-design
 title: 路由参数变化即新的页面实例
-status: draft
+status: active
 parent: mm-architecture
 references: [mm-web, mm-web-reader, mm-adr-0020]
 ---
