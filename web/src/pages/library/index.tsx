@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
 import { useAuth } from '../../auth/AuthProvider';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import BulkEditSeriesModal from '../../components/BulkEditSeriesModal';
@@ -15,7 +14,6 @@ import { LibraryPagination } from './LibraryPagination';
 import { LibrarySavedViews } from './LibrarySavedViews';
 import { LibrarySelectionBar } from './LibrarySelectionBar';
 import { ExternalLibraryDrawer } from './ExternalLibraryDrawer';
-import { LibraryScrapeModal } from './LibraryScrapeModal';
 import { TransferConfirmModal } from './TransferConfirmModal';
 import type { SeriesListItem } from '../../api/generated';
 import { type ViewMode } from './types';
@@ -25,9 +23,8 @@ import { useScrapeProviders } from '../../hooks/useScrapeProviders';
 import { useLibrarySelection } from './hooks/useLibrarySelection';
 import { useLibraryKeyboard } from './hooks/useLibraryKeyboard';
 import { useExternalLibrary } from '../../features/external-library/useExternalLibrary';
-import { useSeriesScraping } from './hooks/useSeriesScraping';
-import { ownerPickMessage } from '../../features/identification/ownerPick';
-import { scrapeNotice } from '../../features/series-metadata/scrape';
+import { useManualSearch } from '../../features/manual-search/useManualSearch';
+import { SeriesSearchModal } from '../series-detail/SeriesSearchModal';
 import { useSmartFilters } from './hooks/useSmartFilters';
 import { smartFilterView } from './hooks/smartFilterNormalize';
 import { useLibraryFilterOptions } from './hooks/useLibraryFilterOptions';
@@ -44,7 +41,6 @@ export default function LibraryPage() {
   const { showToast } = useToast();
   const { t } = useI18n();
   const { isAdmin } = useAuth();
-  const invalidateLibrary = useLibraryInvalidation();
 
   // 浏览查询持有筛选、排序、分页、关键词与它们在 URL 和本地存档里的样子，连同取回来的列表；页面只负责编排。
   const browse = useLibraryBrowseQuery({ libId, canFilterIdentification: isAdmin });
@@ -121,29 +117,30 @@ export default function LibraryPage() {
     t,
   });
 
-  // ===== 刮削 =====
-  const scraping = useSeriesScraping({
-    onApplied: (_seriesId, result) => {
-      const notice = scrapeNotice(result);
-      showToast(t(notice.key, notice.params), notice.level);
-      if (result.outcome === 'queued') refreshLoadedSeries();
-    },
-    onError: (message) => showToast(message, 'error'),
-    onIdentified: (_seriesId, result) => {
-      const message = ownerPickMessage(result);
-      showToast(t(message.key, message.params), 'success');
-      invalidateLibrary({ areas: ['reviews'] });
-      refreshLoadedSeries();
+  // ===== 手动搜索 =====
+  // 搜索对象就是卡片上的系列摘要，锁定字段取它已保存的值，标签由会话补拉。记下识别或提案入队之后刷新已加载的系列。
+  const manualSearch = useManualSearch({
+    onOutcome: (outcome) => {
+      if (outcome.kind === 'identified' || outcome.result.outcome === 'queued') refreshLoadedSeries();
     },
   });
+  const [scrapeMenuOpenId, setScrapeMenuOpenId] = useState<number | null>(null);
+  // 最近一次从卡片发起手动搜索的系列：会话忙着时，这张卡片的刮削按钮停用。
+  const [searchedSeriesId, setSearchedSeriesId] = useState<number | null>(null);
 
   // 稳定化传给 LibraryCard 的刮削菜单回调，配合 LibraryCard 的 React.memo，避免库页（扫描/刷新期）
-  // 重渲染时大量卡片跟着重算。先解构出稳定的函数（useState setter / useCallback）作为局部依赖，
-  // 既满足 exhaustive-deps，又不会因依赖整个每渲染新建的 scraping 对象而失去 memoization。
-  const { setScrapeMenuOpenId, startScrape } = scraping;
-  const handleOpenScrapeMenu = useCallback((s: SeriesListItem) => setScrapeMenuOpenId(s.id), [setScrapeMenuOpenId]);
-  const handleCloseScrapeMenu = useCallback(() => setScrapeMenuOpenId(null), [setScrapeMenuOpenId]);
-  const handleChooseScrapeProvider = useCallback((s: SeriesListItem, provider: string) => startScrape(s, provider), [startScrape]);
+  // 重渲染时大量卡片跟着重算：只依赖会话里稳定的 start，不依赖每次渲染都会变的整个会话对象。
+  const { start: startSearch } = manualSearch;
+  const handleOpenScrapeMenu = useCallback((s: SeriesListItem) => setScrapeMenuOpenId(s.id), []);
+  const handleCloseScrapeMenu = useCallback(() => setScrapeMenuOpenId(null), []);
+  const handleChooseScrapeProvider = useCallback(
+    (s: SeriesListItem, source: string) => {
+      setScrapeMenuOpenId(null);
+      setSearchedSeriesId(s.id);
+      void startSearch({ series: s }, source);
+    },
+    [startSearch],
+  );
 
   // ===== 转移 =====
   const transfer = useLibraryTransfer({
@@ -282,8 +279,8 @@ export default function LibraryPage() {
         isSelectionMode={selection.isSelectionMode}
         selectedSeriesIds={selection.selectedSet}
         rescanningId={rescanningId}
-        scrapingSeriesId={scraping.scrapingSeries?.id ?? null}
-        scrapeMenuOpenId={scraping.scrapeMenuOpenId}
+        scrapingSeriesId={manualSearch.busy ? searchedSeriesId : null}
+        scrapeMenuOpenId={scrapeMenuOpenId}
         externalSeriesMap={externalLib.externalSeriesMap}
         externalSessionActive={Boolean(externalLib.externalSession)}
         hasMore={hasMore}
@@ -400,7 +397,10 @@ export default function LibraryPage() {
         onConfirm={transfer.confirmTransfer}
       />
 
-      <LibraryScrapeModal scraping={scraping} providers={scrapeProviders} />
+      <SeriesSearchModal
+        session={manualSearch}
+        providerLabel={scrapeProviders.find((p) => p.id === manualSearch.source)?.name ?? manualSearch.source}
+      />
     </div>
   );
 }
