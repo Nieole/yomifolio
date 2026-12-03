@@ -5,7 +5,7 @@ import { useLibraryManagement } from '../features/libraries/useLibraryManagement
 import type { LibraryRunStart } from '../api/generated';
 import { csrfHeaders, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
-import type { LayoutOutletContext, Library, SearchHit } from './layout/types';
+import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
 import { useGlobalSearch } from './layout/useGlobalSearch';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -22,7 +22,6 @@ import { useLayoutShortcuts } from './layout/useLayoutShortcuts';
 
 import { DeleteLibraryDialog } from '../features/libraries/DeleteLibraryDialog';
 import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
-import { isImeComposing } from '../utils/keyboard';
 
 const LibraryFormModal = lazy(() => import('../features/libraries/LibraryFormModal').then((module) => ({ default: module.LibraryFormModal })));
 const SearchModal = lazy(() => import('./layout/SearchModal').then((module) => ({ default: module.SearchModal })));
@@ -98,21 +97,7 @@ export default function Layout() {
     const [confirmLoading, setConfirmLoading] = useState(false);
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
-    const {
-        searchQuery,
-        setSearchQuery,
-        searchResults,
-        searchStatus,
-        retrySearch,
-        hasMore, appendStatus, loadMore,
-        isSearchModalOpen,
-        setIsSearchModalOpen,
-        selectedIndex,
-        setSelectedIndex,
-        searchTarget,
-        setSearchTarget,
-        resetSearch,
-    } = useGlobalSearch();
+    const search = useGlobalSearch();
 
     const { libId } = useParams();
     const navigate = useNavigate();
@@ -122,37 +107,6 @@ export default function Layout() {
 
     const openConfirmDialog = (next: Omit<ConfirmDialogState, 'open'>) => {
         setConfirmDialog({ open: true, ...next });
-    };
-
-    const handleSelectResult = (hit: SearchHit) => {
-        if (!searchResults.includes(hit)) return;
-        setIsSearchModalOpen(false);
-        resetSearch();
-
-        const isSeries = hit.fields?.type === 'series' || hit.id.startsWith('s_');
-        if (isSeries) {
-            navigate(`/series/${hit.id.replace('s_', '')}`);
-        } else {
-            navigate(`/reader/${hit.id.replace('b_', '')}`);
-        }
-    };
-
-    const handleSearchKeyDown = (e: React.KeyboardEvent) => {
-        if (isImeComposing(e)) return;
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, searchResults.length - 1)));
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setSelectedIndex(prev => Math.max(prev - 1, 0));
-        } else if (e.key === 'Enter') {
-            e.preventDefault();
-            if (searchResults[selectedIndex]) {
-                handleSelectResult(searchResults[selectedIndex]);
-            }
-        } else if (e.key === 'Escape') {
-            setIsSearchModalOpen(false);
-        }
     };
 
     const modalFallback = (
@@ -183,7 +137,7 @@ export default function Layout() {
     }, [openEditLibraryModal]);
 
     useLayoutShortcuts({
-        onOpenSearch: () => setIsSearchModalOpen(true),
+        onOpenSearch: () => search.setIsSearchModalOpen(true),
         onOpenShortcuts: () => setShortcutsOpen(true),
         onToggleSidebar: toggleDesktopSidebar,
         onNavigate: navigate,
@@ -259,7 +213,7 @@ export default function Layout() {
                 <div className="flex-1 max-w-xl flex justify-end sm:justify-center px-2 sm:px-4">
                     {/* 桌面端搜索框 */}
                     <button
-                        onClick={() => setIsSearchModalOpen(true)}
+                        onClick={() => search.setIsSearchModalOpen(true)}
                         className="hidden md:flex w-full max-w-md bg-gray-900 border border-gray-800 rounded-lg px-4 py-2 items-center justify-between text-sm text-gray-500 hover:border-gray-700 hover:text-gray-300 transition-all opacity-80 hover:opacity-100 shadow-inner group overflow-hidden"
                     >
                         <div className="flex items-center min-w-0 overflow-hidden">
@@ -270,7 +224,7 @@ export default function Layout() {
                     </button>
                     {/* 移动端搜索图标 */}
                     <button
-                        onClick={() => setIsSearchModalOpen(true)}
+                        onClick={() => search.setIsSearchModalOpen(true)}
                         className="md:hidden p-2 text-gray-400 hover:text-komgaPrimary hover:bg-gray-800 rounded-full transition-colors"
                         title={t('layout.searchPlaceholder')}
                         aria-label={t('layout.searchPlaceholder')}
@@ -739,7 +693,7 @@ export default function Layout() {
 
             <ShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
-            {(showAddModal || showEditModal || isSearchModalOpen) ? (
+            {(showAddModal || showEditModal || search.isSearchModalOpen) ? (
                 <Suspense fallback={modalFallback}>
                     <LibraryFormModal
                         title={t('layout.libraryModal.addTitle')}
@@ -789,25 +743,7 @@ export default function Layout() {
                         onNavigateDirectory={navigateDirectoryBrowser}
                     />
 
-                    <SearchModal
-                        open={isSearchModalOpen}
-                        searchQuery={searchQuery}
-                        searchResults={searchResults}
-                        searchStatus={searchStatus}
-                        onRetrySearch={retrySearch}
-                        hasMore={hasMore}
-                        appendStatus={appendStatus}
-                        onLoadMore={loadMore}
-                        selectedIndex={selectedIndex}
-                        searchTarget={searchTarget}
-                        onClose={() => setIsSearchModalOpen(false)}
-                        onSearchQueryChange={setSearchQuery}
-                        onSearchKeyDown={handleSearchKeyDown}
-                        onResetSearch={resetSearch}
-                        onSearchTargetChange={setSearchTarget}
-                        onSelectResult={handleSelectResult}
-                        onHighlightIndex={setSelectedIndex}
-                    />
+                    <SearchModal session={search} />
                 </Suspense>
             ) : null}
 
