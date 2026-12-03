@@ -1,26 +1,53 @@
 import { describe, expect, it } from 'vitest';
 import {
   EMPTY_ADVANCED_FILTERS,
-  VALID_SORT_DIRS,
   hasAdvancedFilters,
   parseFiltersFromSearch,
   parseNumberParam,
   parseReadStateParam,
-  setOrDelete,
   supportsCursorPagination,
+  writeFiltersToSearch,
   type AdvancedFilters,
+  type LibraryUrlFilters,
 } from './libraryFilterParams';
 import { DEFAULT_PAGE_SIZE } from '../types';
 
-// 与 useLibraryFilters 写回 URL 时完全一致的高级筛选序列化，用于验证「序列化→解析」往返不丢字段。
-function serializeAdvanced(params: URLSearchParams, a: AdvancedFilters) {
-  setOrDelete(params, 'read', a.readState);
-  setOrDelete(params, 'rmin', a.minRating !== null ? String(a.minRating) : null);
-  setOrDelete(params, 'rmax', a.maxRating !== null ? String(a.maxRating) : null);
-  setOrDelete(params, 'pmin', a.minProgress !== null ? String(a.minProgress) : null);
-  setOrDelete(params, 'pmax', a.maxProgress !== null ? String(a.maxProgress) : null);
-  setOrDelete(params, 'days', a.addedWithinDays !== null ? String(a.addedWithinDays) : null);
-}
+// 资料库首访时的筛选：每个维度都是默认值。
+const DEFAULTS: LibraryUrlFilters = {
+  activeTag: null,
+  activeAuthor: null,
+  activeStatus: null,
+  activeIdentification: null,
+  activeLetter: null,
+  sortByField: 'name',
+  sortDir: 'asc',
+  keyword: '',
+  advanced: EMPTY_ADVANCED_FILTERS,
+  page: 1,
+  pageSize: DEFAULT_PAGE_SIZE,
+};
+
+// 每个维度都取非默认值的一份筛选，往返时任何一个键丢了都会露出来。
+const EVERY_KEY_SET: LibraryUrlFilters = {
+  activeTag: 'action',
+  activeAuthor: '尾田',
+  activeStatus: 'ongoing',
+  activeIdentification: 'not_found',
+  activeLetter: 'A',
+  sortByField: 'updated',
+  sortDir: 'desc',
+  keyword: 'one piece',
+  advanced: {
+    readState: 'reading',
+    minRating: 8,
+    maxRating: 9.5,
+    minProgress: 0, // zero must survive the URL round-trip
+    maxProgress: 100,
+    addedWithinDays: 30,
+  },
+  page: 3,
+  pageSize: 50,
+};
 
 describe('parseNumberParam', () => {
   it('treats null / empty / whitespace as "no filter"', () => {
@@ -60,24 +87,6 @@ describe('parseReadStateParam', () => {
     expect(parseReadStateParam('')).toBeNull();
     expect(parseReadStateParam(null)).toBeNull();
     expect(parseReadStateParam('UNREAD')).toBeNull();
-  });
-});
-
-describe('setOrDelete', () => {
-  it('sets non-empty values and deletes null / empty ones', () => {
-    const p = new URLSearchParams('a=1&b=2&c=3');
-    setOrDelete(p, 'a', 'x');
-    setOrDelete(p, 'b', null);
-    setOrDelete(p, 'c', '');
-    expect(p.get('a')).toBe('x');
-    expect(p.has('b')).toBe(false);
-    expect(p.has('c')).toBe(false);
-  });
-
-  it('keeps the string "0" (truthy string, a valid bound)', () => {
-    const p = new URLSearchParams();
-    setOrDelete(p, 'rmin', '0');
-    expect(p.get('rmin')).toBe('0');
   });
 });
 
@@ -131,18 +140,16 @@ describe('parseFiltersFromSearch', () => {
     expect(parseFiltersFromSearch(new URLSearchParams('foo=bar&baz=1'))).toBeNull();
   });
 
-  it('returns a full intent object when at least one recognised key exists', () => {
-    const r = parseFiltersFromSearch(new URLSearchParams('tag=action'));
-    expect(r).not.toBeNull();
-    expect(r?.activeTag).toBe('action');
-    // 缺省字段回落到默认。
-    expect(r?.activeAuthor).toBeNull();
-    expect(r?.keyword).toBe('');
-    expect(r?.sortByField).toBe('name');
-    expect(r?.sortDir).toBe('asc');
-    expect(r?.page).toBe(1);
-    expect(r?.pageSize).toBe(DEFAULT_PAGE_SIZE);
-    expect(r?.advanced).toEqual(EMPTY_ADVANCED_FILTERS);
+  // 任何一个筛选键出现，哪怕值是空的，URL 就整体为准：其余维度一律取默认，不与本地存档拼合。
+  it.each(['tag', 'author', 'status', 'ident', 'letter', 'q', 'sort', 'dir', 'size', 'page', 'read', 'rmin', 'rmax', 'pmin', 'pmax', 'days'])(
+    'treats a lone %s key as the whole filter, every other dimension at its default',
+    (key) => {
+      expect(parseFiltersFromSearch(new URLSearchParams(`${key}=&from=search`))).toEqual(DEFAULTS);
+    },
+  );
+
+  it('fills the dimensions the URL leaves out with their defaults', () => {
+    expect(parseFiltersFromSearch(new URLSearchParams('tag=action'))).toEqual({ ...DEFAULTS, activeTag: 'action' });
   });
 
   it('maps simple string filters', () => {
@@ -194,30 +201,54 @@ describe('parseFiltersFromSearch', () => {
     expect(r).not.toBeNull();
     expect(r?.advanced.readState).toBeNull();
   });
+});
 
-  it('round-trips advanced filters through serialize -> parse without losing zero or null fields', () => {
-    const original: AdvancedFilters = {
-      readState: 'reading',
-      minRating: 8,
-      maxRating: null,
-      minProgress: 0, // zero must survive the URL round-trip
-      maxProgress: 100,
-      addedWithinDays: 30,
-    };
-    const params = new URLSearchParams();
-    serializeAdvanced(params, original);
-    // sanity: null bound is absent from the URL entirely
+describe('writeFiltersToSearch', () => {
+  it('leaves every key that equals its default out of the URL, keeping unrelated keys', () => {
+    const base = new URLSearchParams(
+      'from=search&tag=a&author=b&status=c&ident=not_found&letter=A&q=x&sort=updated&dir=desc&size=50&page=3' +
+        '&read=reading&rmin=1&rmax=2&pmin=3&pmax=4&days=5',
+    );
+
+    const written = writeFiltersToSearch(base, DEFAULTS);
+
+    expect(written.toString()).toBe('from=search');
+    // 没有任何筛选键的 URL 不算带着筛选意图，水合回落到本地存档。
+    expect(parseFiltersFromSearch(written)).toBeNull();
+  });
+
+  it('does not write a keyword that is only whitespace', () => {
+    expect(writeFiltersToSearch(new URLSearchParams(), { ...DEFAULTS, keyword: '   ' }).has('q')).toBe(false);
+  });
+
+  it('trims the keyword it writes', () => {
+    expect(writeFiltersToSearch(new URLSearchParams(), { ...DEFAULTS, keyword: '  one piece ' }).get('q')).toBe('one piece');
+  });
+
+  it('does not write a sort direction it would not read back', () => {
+    expect(writeFiltersToSearch(new URLSearchParams(), { ...DEFAULTS, sortDir: 'sideways' }).has('dir')).toBe(false);
+  });
+
+  it('does not touch the base params', () => {
+    const base = new URLSearchParams('tag=a');
+    writeFiltersToSearch(base, DEFAULTS);
+    expect(base.toString()).toBe('tag=a');
+  });
+});
+
+describe('writeFiltersToSearch -> parseFiltersFromSearch', () => {
+  it('round-trips every filter dimension', () => {
+    expect(parseFiltersFromSearch(writeFiltersToSearch(new URLSearchParams(), EVERY_KEY_SET))).toEqual(EVERY_KEY_SET);
+  });
+
+  it('round-trips advanced filters without losing zero or null bounds', () => {
+    const advanced: AdvancedFilters = { ...EVERY_KEY_SET.advanced, maxRating: null };
+    const params = writeFiltersToSearch(new URLSearchParams(), { ...EVERY_KEY_SET, advanced });
+    // null bound is absent from the URL entirely; zero bound is written
     expect(params.has('rmax')).toBe(false);
     expect(params.get('pmin')).toBe('0');
 
-    const parsed = parseFiltersFromSearch(params);
-    expect(parsed?.advanced).toEqual(original);
-  });
-
-  it('VALID_SORT_DIRS exposes exactly asc and desc', () => {
-    expect(VALID_SORT_DIRS.has('asc')).toBe(true);
-    expect(VALID_SORT_DIRS.has('desc')).toBe(true);
-    expect(VALID_SORT_DIRS.has('random')).toBe(false);
+    expect(parseFiltersFromSearch(params)?.advanced).toEqual(advanced);
   });
 });
 
