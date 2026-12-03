@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * 守两个审阅收件箱的取数生命周期：换了筛选条件就放下上一份列表请求；审核区的刷新重取列表，别的区域的刷新不碰它。
+ * 守 AI 分组收件箱的取数生命周期：换了筛选条件就放下上一份列表请求；审核区的刷新重取列表，别的区域的刷新不碰它。
+ * 提案收件箱的同一组承诺由审阅队列守（features/review-queue）。
  */
 
 import type { PropsWithChildren, ReactElement } from 'react';
@@ -15,18 +16,13 @@ import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ApplicationSessionProvider, useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import type { LibraryChange } from '../session/refreshHits';
 import AIGroupingReviews from './AIGroupingReviews';
-import MetadataReviews from './MetadataReviews';
 import { fetchStub, hang } from '../test/fetchStub';
 import { LayoutOutlet } from '../test/layoutOutlet';
-import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage, metadataReviewInboxItem, metadataReviewInboxPage } from '../test/fixtures';
+import { aiGroupingCollection, aiGroupingReview, aiGroupingReviewPage } from '../test/fixtures';
 
 class Source {
   onmessage: ((event: { data: string }) => void) | null = null;
   close() {}
-}
-
-function metadataItem(id: number, seriesName: string) {
-  return metadataReviewInboxItem(id, { provider: 'anilist', series_name: seriesName });
 }
 
 function aiReview(id: number) {
@@ -71,19 +67,6 @@ afterEach(() => {
 });
 
 describe('审阅收件箱换筛选条件', () => {
-  it('元数据提案：换了关键词就放下旧关键词那份请求', async () => {
-    const stub = fetchStub().on('GET', '/api/metadata/reviews', (req) =>
-      req.query.get('q') ? metadataReviewInboxPage([metadataItem(9, '新关键词的系列')]) : hang()());
-    renderPage(<LayoutOutlet><MetadataReviews /></LayoutOutlet>);
-    await waitFor(() => expect(stub.requests('GET', '/api/metadata/reviews')).toHaveLength(1));
-
-    fireEvent.change(screen.getByPlaceholderText(zhCN['metadataReviews.searchPlaceholder']), { target: { value: '新关键词' } });
-    fireEvent.click(screen.getByText('搜索'));
-
-    await screen.findAllByText('新关键词的系列');
-    expect(stub.requests('GET', '/api/metadata/reviews')[0].signal?.aborted).toBe(true);
-  });
-
   it('分组提案：换了状态就放下旧状态那份请求', async () => {
     const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', (req) =>
       req.query.get('status') === 'pending' ? hang()() : aiGroupingReviewPage([aiReview(9)]));
@@ -98,21 +81,6 @@ describe('审阅收件箱换筛选条件', () => {
 });
 
 describe('审阅收件箱跟随审核区的刷新', () => {
-  it('元数据提案：审核区刷新就重取，目录刷新不重取', async () => {
-    let name = '刷新前的系列';
-    const stub = fetchStub().on('GET', '/api/metadata/reviews', () => (metadataReviewInboxPage([metadataItem(9, name)])));
-    renderPage(<LayoutOutlet><MetadataReviews /></LayoutOutlet>);
-    await screen.findAllByText('刷新前的系列');
-
-    act(() => invalidate({ areas: ['catalog'] }));
-    expect(stub.requests('GET', '/api/metadata/reviews')).toHaveLength(1);
-
-    name = '刷新后的系列';
-    act(() => invalidate({ areas: ['reviews'] }));
-    await screen.findAllByText('刷新后的系列');
-    expect(stub.requests('GET', '/api/metadata/reviews')).toHaveLength(2);
-  });
-
   it('分组提案：审核区刷新就重取，目录刷新不重取', async () => {
     let id = 9;
     const stub = fetchStub().on('GET', '/api/ai-grouping/reviews', () => (aiGroupingReviewPage([aiReview(id)])));

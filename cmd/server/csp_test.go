@@ -49,8 +49,8 @@ func TestSecurityHeadersContentSecurityPolicy(t *testing.T) {
 		"frame-ancestors": {"'none'"},
 		"form-action":     {"'self'"},
 		"script-src":      {"'self'"},
-		"style-src":       {"'self'", "'unsafe-inline'"},
-		"img-src":         {"'self'", "blob:", "data:", "https:"},
+		"style-src":       {"'self'"},
+		"img-src":         {"'self'", "blob:", "https:"},
 		"connect-src":     {"'self'"},
 		"worker-src":      {"'self'"},
 		"manifest-src":    {"'self'"},
@@ -72,16 +72,12 @@ func TestSecurityHeadersContentSecurityPolicy(t *testing.T) {
 		}
 	}
 
-	// 真正的门禁：防止有人为了让某个功能跑起来而图省事放开。
-	// style-src 是唯一有据可依的例外（comimi 在运行时注入 <style>，hash 不可维护）。
+	// 真正的门禁：防止有人为了让某个功能跑起来而图省事放开。这几项在任何指令里都没有正当理由，
+	// 前端为什么用不着它们见 contentSecurityPolicy 的注释。
 	for directive, sources := range got {
 		for _, src := range sources {
 			switch src {
-			case "'unsafe-inline'":
-				if directive != "style-src" {
-					t.Errorf("%s 出现 'unsafe-inline'：只有 style-src 有正当理由，其余指令放开等于让 CSP 失去意义", directive)
-				}
-			case "'unsafe-eval'", "*":
+			case "'unsafe-inline'", "'unsafe-eval'", "*":
 				t.Errorf("%s 出现 %s，CSP 对该指令等同于没有", directive, src)
 			}
 		}

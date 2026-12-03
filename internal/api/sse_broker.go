@@ -118,10 +118,12 @@ func (b *sseBroker) publishRefresh(change application.Refresh) {
 }
 
 // catalogueChanged and proposalsDecided are the areas a catalogue write refreshes: the catalogue, and
-// the review queues too when the write decided proposals.
+// the review queues too when the write decided proposals. proposalsRejected is what rejecting
+// proposals refreshes: only the review queues, as the series are left as they were.
 var (
-	catalogueChanged = []application.RefreshArea{application.RefreshCatalog}
-	proposalsDecided = []application.RefreshArea{application.RefreshCatalog, application.RefreshReviews}
+	catalogueChanged  = []application.RefreshArea{application.RefreshCatalog}
+	proposalsDecided  = []application.RefreshArea{application.RefreshCatalog, application.RefreshReviews}
+	proposalsRejected = []application.RefreshArea{application.RefreshReviews}
 )
 
 // refreshLibraries publishes one refresh of areas for each library in libraryIDs, once each, in the
