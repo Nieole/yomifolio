@@ -1,7 +1,7 @@
 // These tests guard the refresh scopes the assembled process announces on /api/events for the use
 // cases whose publication bootstrap wires: an open series page refreshes when that series' metadata
-// changes, and AI grouping refreshes the collection pages, and the review pages only when the review
-// queue changed, without touching the others.
+// changes, and AI grouping refreshes the collection pages it created, and the review pages only when
+// the review queue changed, without touching the others.
 
 package bootstrap_test
 
@@ -302,4 +302,44 @@ func TestApplyingTheWholeReviewRefreshesTheReviewsThoughACandidateStaysPending(t
 	}
 	stream.expect(map[string]any{"areas": []any{"collections", "reviews"}})
 	stream.quiet()
+}
+
+// TestRejectingRefreshesTheReviewsOnlyWhenItSettlesTheReview: a rejection creates no collection, so it
+// announces nothing while the review stays pending; once no candidate is left pending the review
+// drops out of the queue, and the review pages of its library refresh.
+func TestRejectingRefreshesTheReviewsOnlyWhenItSettlesTheReview(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		candidates []string
+		whole      bool
+		settles    bool
+	}{
+		{name: "another candidate stays pending", candidates: []string{"Rejected shelf", "Pending shelf"}},
+		{name: "the last candidate settles the review", candidates: []string{"Rejected shelf"}, settles: true},
+		{name: "rejecting the whole review settles it", candidates: []string{"Rejected shelf", "Pending shelf"}, whole: true, settles: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, cfg := fixture(t)
+			library := newPrefetchLibrary(t, store, "Grouped")
+			series := []int64{library.series("One", ""), library.series("Two", "")}
+			candidates := make([]groupingCandidate, 0, len(tc.candidates))
+			for _, name := range tc.candidates {
+				candidates = append(candidates, groupingCandidate{name: name, series: series})
+			}
+			review, ids := queueGrouping(t, store, library.lib.ID, candidates...)
+			web, stream := openGroupingStream(t, store, cfg)
+
+			path := fmt.Sprintf("/api/ai-grouping/reviews/%d/collections/%d/reject", review, ids[0])
+			if tc.whole {
+				path = fmt.Sprintf("/api/ai-grouping/reviews/%d/reject", review)
+			}
+			if rec := web.raw("POST", path, ""); rec.Code != http.StatusOK {
+				t.Fatalf("reject %d %s", rec.Code, rec.Body)
+			}
+			if tc.settles {
+				stream.expect(map[string]any{"library_id": float64(library.lib.ID), "areas": []any{"reviews"}})
+			}
+			stream.quiet()
+		})
+	}
 }
