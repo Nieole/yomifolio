@@ -1,12 +1,12 @@
 /**
- * 审阅队列：两个审阅收件箱共用的条目、活动项与标记，无限滚动的游标与哨兵，标完跳下一条，按批执行标记。
+ * 审阅队列：两个审阅收件箱共用的条目、活动项与标记，无限滚动的游标与哨兵，标完跳下一条，按批执行标记，单条写就地替换。
  * 每个收件箱只给一个 adapter；最新者胜、有效期与写的失效声明都经取数原语。
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getApiErrorMessage } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
-import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useLatestRequest, type Load, type WriteHandlers, type WriteOutcome } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { LibraryChange } from '../../session/refreshHits';
 import { REVIEWS_REFRESH } from '../../session/refreshScopes';
@@ -45,6 +45,12 @@ export interface BatchSubmit {
   appliedChange: LibraryChange;
 }
 
+/** ItemWriteHandlers 是单条写的 handler：原语的那几个，加上怎样从答复得出这一条的权威版本。 */
+export interface ItemWriteHandlers<T, R> extends WriteHandlers<R> {
+  /** replace 由已加载的那一条与答复得出权威条目；答复就是整条时直接返回答复。 */
+  replace: (current: T, reply: R) => T;
+}
+
 export interface ReviewQueueOptions {
   /** scope 是当前筛选：换了就是另一份列表，旧列表在飞的请求作废，标记清空，重取第一页。 */
   scope: string;
@@ -61,6 +67,8 @@ export interface ReviewQueue<T> {
   /** loading 是第一页在加载；loadingMore 是滚动加载下一页。 */
   loading: boolean;
   loadingMore: boolean;
+  /** reload 回到第一页重取，标记留着。 */
+  reload: () => void;
   /** scrollRootRef 挂在列表的滚动容器上，sentinelRef 挂在列表末尾的哨兵上：哨兵进入视口就加载下一页。 */
   scrollRootRef: (node: Element | null) => void;
   sentinelRef: (node: Element | null) => void;
@@ -77,8 +85,11 @@ export interface ReviewQueue<T> {
   executing: boolean;
   /** execute 执行全部标记，规则见实现处；没有标记或已在执行时答 false，否则执行完答 true。 */
   execute: () => Promise<boolean>;
-  /** replace 用答复里的权威条目替换已加载的同 id 那一条，条数、位置与活动项不变。 */
-  replace: (item: T) => void;
+  /**
+   * writeItem 发一次只动条目 id 的写，比如单条裁决、保存草稿。成功后先用 replace 得出的权威条目替换已加载的那一条，
+   * 条数、位置与活动项不变，再调 onSuccess。它和翻页同一个作用域：筛选换了之后才答复的写不碰新列表、不调 handler。
+   */
+  writeItem: <R>(id: number, load: Load<R>, handlers: ItemWriteHandlers<T, R>) => Promise<WriteOutcome<R>>;
 }
 
 /** useReviewQueue 持有一个收件箱的队列。adapter 每次渲染都可以换，队列总用最新的那个。 */
@@ -116,7 +127,8 @@ export function useReviewQueue<T extends { id: number }>(adapter: ReviewQueueAda
   // busy 是有一页在加载：滚动加载不叠加，重置照发并取代它。
   const busy = useRef(false);
 
-  const request = useLatestRequest({ scope, refresh: REVIEWS_REFRESH, onRefresh: () => { void load(true); } });
+  // 审核区的刷新回到第一页。执行标记期间不重取：执行完本来就回到第一页，中途重取只会让列表在提交间闪回加载态。
+  const request = useLatestRequest({ scope, refresh: REVIEWS_REFRESH, onRefresh: () => { if (!running.current) void load(true); } });
 
   // load 重置时取第一页，否则接着已加载的取下一页；答复它自己那一页的条目，被取代或作废时为空。
   const load = useCallback(async (reset: boolean): Promise<readonly T[]> => {
@@ -250,6 +262,7 @@ export function useReviewQueue<T extends { id: number }>(adapter: ReviewQueueAda
     hasMore,
     loading,
     loadingMore,
+    reload: () => { void load(true); },
     scrollRootRef,
     sentinelRef,
     active,
@@ -260,6 +273,12 @@ export function useReviewQueue<T extends { id: number }>(adapter: ReviewQueueAda
     clearMarks: () => setMarkState({ scope, marks: NO_MARKS }),
     executing,
     execute,
-    replace: (item) => setItems((current) => current.map((existing) => (existing.id === item.id ? item : existing))),
+    writeItem: (id, send, { replace, onSuccess, ...handlers }) => request.write(send, {
+      ...handlers,
+      onSuccess: (reply) => {
+        setItems((current) => current.map((existing) => (existing.id === id ? replace(existing, reply) : existing)));
+        onSuccess?.(reply);
+      },
+    }),
   };
 }

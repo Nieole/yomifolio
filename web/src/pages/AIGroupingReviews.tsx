@@ -1,15 +1,22 @@
-import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { csrfHeaders, errorCode, getApiErrorMessage, localeHeaders, query, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
-import { useLatestRequest } from '../hooks/useLatestRequest';
+import { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { CheckCircle2, Filter, Layers3, Loader2, Pencil, Save, X, XCircle } from 'lucide-react';
-import { useI18n } from '../i18n/LocaleProvider';
-import { useToast } from '../components/ToastProvider';
+import { errorCode, getApiErrorMessage, sendJSON } from '../api/http';
 import type { AIGroupingCollectionApplication, AIGroupingCollectionEdit, AIGroupingCollectionView, AIGroupingDecision, AIGroupingReviewApplication, AIGroupingReviewPage, AIGroupingReviewView, AIGroupingSeriesView, AIGroupingStatus } from '../api/generated';
 import type { LayoutOutletContext } from '../components/layout/types';
-import { REVIEWS_REFRESH } from '../session/refreshScopes';
+import { useToast } from '../components/ToastProvider';
+import { emptyBatchResult, type BatchResult } from '../features/review-queue/batchResult';
+import { useReviewQueue, type ReviewMark, type ReviewQueueAdapter } from '../features/review-queue/useReviewQueue';
+import { useI18n } from '../i18n/LocaleProvider';
+import type { LibraryChange } from '../session/refreshHits';
 
+const PAGE_SIZE = 20;
+
+// 应用审核建出合集，合集页与审核区（待办计数、收件箱）都要刷新；后端推的刷新也是这两个区域。
+const REVIEW_APPLIED: LibraryChange = { areas: ['collections', 'reviews'] };
+
+// 单个候选合集应用后只声明合集：审核区的刷新会让收件箱回到第一页，单条裁决要留在原处。
+const COLLECTION_CREATED: LibraryChange = { areas: ['collections'] };
 
 interface CollectionDraft {
   name: string;
@@ -17,8 +24,50 @@ interface CollectionDraft {
   seriesIds: number[];
 }
 
-type ReviewMark = 'apply' | 'reject';
+interface GroupingFilters {
+  libraryId: string;
+  status: AIGroupingStatus | '';
+}
 
+/**
+ * groupingAdapter 是 AI 分组收件箱给审阅队列的 adapter。AI 分组没有批量端点，所以一批只放一条：每条审核单独 POST，
+ * 各有各的超时。应用了就改了合集与审核区。
+ */
+function groupingAdapter(filters: GroupingFilters): ReviewQueueAdapter<AIGroupingReviewView> {
+  return {
+    fetchPage: (offset, signal) => sendJSON<AIGroupingReviewPage>('GET', '/api/ai-grouping/reviews', {
+      query: { library_id: filters.libraryId, status: filters.status, limit: PAGE_SIZE, offset },
+      signal,
+    }),
+    submit: { size: 1, send: (action, [id], signal) => decideReview(action, id, signal), appliedChange: REVIEW_APPLIED },
+    isPending: (review) => review.status === 'pending',
+  };
+}
+
+/**
+ * decideReview 提交一条审核的裁决并归桶：全部建成合集算已同意；建了一部分、审核还留着算部分应用；候选的系列都已
+ * 删除、什么也没建算跳过；在别处已处理过算已被处理；驳回成功算已拒绝。其余失败抛给队列，算失败。
+ */
+async function decideReview(action: ReviewMark, id: number, signal: AbortSignal): Promise<BatchResult> {
+  const settled = (bucket: 'applied' | 'rejected' | 'partial' | 'skipped' | 'conflict'): BatchResult => ({ ...emptyBatchResult(), [bucket]: [id] });
+  try {
+    if (action === 'reject') {
+      await sendJSON('POST', `/api/ai-grouping/reviews/${id}/reject`, { signal });
+      return settled('rejected');
+    }
+    const outcome = await sendJSON<AIGroupingReviewApplication>('POST', `/api/ai-grouping/reviews/${id}/apply`, { signal });
+    return settled(outcome.skipped > 0 ? 'partial' : 'applied');
+  } catch (err) {
+    switch (errorCode(err)) {
+      case 'ai_grouping_series_gone':
+        return settled('skipped');
+      case 'ai_grouping_not_pending':
+        return settled('conflict');
+      default:
+        throw err;
+    }
+  }
+}
 
 function statusClass(status: AIGroupingStatus) {
   switch (status) {
@@ -42,287 +91,54 @@ interface AIGroupingReviewsProps {
 export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsProps = {}) {
   const { t, formatDateTime } = useI18n();
   const { showToast } = useToast();
-
-  const invalidateLibrary = useLibraryInvalidation();
   const { libraries } = useOutletContext<LayoutOutletContext>();
-  const [items, setItems] = useState<AIGroupingReviewView[]>([]);
-  const [total, setTotal] = useState(0);
   const [libraryId, setLibraryId] = useState('0');
   const [status, setStatus] = useState<AIGroupingStatus | ''>('pending');
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [actingKey, setActingKey] = useState<string | null>(null);
   const [editingDrafts, setEditingDrafts] = useState<Record<number, CollectionDraft>>({});
-  const [activeReviewId, setActiveReviewId] = useState<number | null>(null);
-  const [markedActions, setMarkedActions] = useState<Record<number, ReviewMark>>({});
-  const listScrollRef = useRef<HTMLUListElement | null>(null);
-  const loadMoreRef = useRef<HTMLLIElement | null>(null);
-  const itemsLengthRef = useRef(0);
-  const hasMoreRef = useRef(true);
-  const requestBusyRef = useRef(false);
-  // 审核区的刷新重取第一页。
-  const reviewsRequest = useLatestRequest({ refresh: REVIEWS_REFRESH, onRefresh: () => { void loadReviews(true); } });
-
-  const limit = 20;
-  const activeReview = useMemo(
-    () => (activeReviewId == null ? null : items.find((item) => item.id === activeReviewId) || null),
-    [activeReviewId, items],
-  );
-  const markedEntries = useMemo(() => Object.entries(markedActions).map(([id, action]) => ({ id: Number(id), action })), [markedActions]);
-  const applyIds = useMemo(() => markedEntries.filter((item) => item.action === 'apply').map((item) => item.id), [markedEntries]);
-  const rejectIds = useMemo(() => markedEntries.filter((item) => item.action === 'reject').map((item) => item.id), [markedEntries]);
-  const markedCount = markedEntries.length;
-  const hasMore = items.length < total;
-
-  // 这两个 ref 是「屏幕上那份列表」的影子，且正是下一次翻页的输入（offset 与还有没有下一页）。
-  // 必须用 layout effect 在同一次提交里落地：passive effect 与提交之间隔着一个任务，浏览器完全
-  // 可能在这个缝里把哨兵的 IntersectionObserver 回调派发出去——那一刻 ref 还是上一页的值，
-  // 于是「加载更多」拿着上一页的 offset 重发已经加载过的那一页，取回的条目被去重整份丢掉，
-  // 条数不变、哨兵仍在视口里因而不会再次触发，无限滚动就此静悄悄地停在原地。
-  useLayoutEffect(() => {
-    itemsLengthRef.current = items.length;
-    hasMoreRef.current = hasMore;
-  }, [hasMore, items.length]);
-
-  // 三条路径都只认最近一次请求：失败那条尤其要认。旧筛选的请求失败时无条件清空列表，会把新筛选已经
-  // 取回并渲染出来的那份整份抹掉，界面退回「当前没有待审核的分组提案」。清空只对最近一次请求做。
-  const loadReviews = useCallback(async (reset = false) => {
-    if (!reset && requestBusyRef.current) return [];
-    if (reset) {
-      setLoading(true);
-    } else {
-      if (!hasMoreRef.current) return [];
-      setLoadingMore(true);
-    }
-    requestBusyRef.current = true;
-    const offset = reset ? 0 : itemsLengthRef.current;
-    const payload = await reviewsRequest.run(
-      async (signal) => {
-        const search = query({ library_id: libraryId, status, limit, offset });
-        const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal });
-        await throwIfNotOk(res);
-        return (await res.json()) as AIGroupingReviewPage;
-      },
-      {
-        onSuccess: (data) => {
-          const nextItems = data.items || [];
-          setItems((current) => reset ? nextItems : [...current, ...nextItems.filter((item) => !current.some((existing) => existing.id === item.id))]);
-          setTotal(data.total || 0);
-          setActiveReviewId((current) => {
-            if (!reset && current != null) return current;
-            if (current != null && nextItems.some((item) => item.id === current)) return current;
-            return nextItems[0]?.id ?? null;
-          });
-        },
-        onError: (err) => {
-          showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.loadFailed')), 'error');
-          if (reset) {
-            setItems([]);
-            setTotal(0);
-          }
-        },
-        onSettled: () => {
-          requestBusyRef.current = false;
-          setLoading(false);
-          setLoadingMore(false);
-        },
-      },
-    );
-    return payload.status === 'landed' && payload.own ? payload.value.items || [] : [];
-  }, [libraryId, reviewsRequest, showToast, status, t]);
-
-  // 一条审核里有多个候选合集，用户逐个处置。处置完一条就把列表重置成第一页，等于把滚动
-  // 累积的几十条踹回第一屏、右栏跳回队首，用户得重新滚回原处——因此这里只就地更新：
-  // 编辑就地更新候选，裁决以动作响应中的权威审核替换，随后刷新已加载页面。
-  const patchCollection = useCallback((reviewID: number, collectionID: number, patch: Partial<AIGroupingCollectionView>) => {
-    setItems((current) => current.map((review) => {
-      if (review.id !== reviewID) return review;
-      const collections = review.collections.map((item) => (item.id === collectionID ? { ...item, ...patch } : item));
-      return { ...review, collections };
-    }));
-  }, []);
-
-  // refreshLoadedReviews 重取第 1..N 页并按 id 就地更新：不追加、不删除，条数、顺序与选中项
-  // 都不变。刚落定的那条审核会因此掉出「待审核」筛选、不在重取结果里，它保留动作响应
-  // 落下的状态。它跟随当前请求、会被后发的请求作废，但从不作废别人——它若取代滚动加载，加载态就会卡死。
-  const refreshLoadedReviews = useCallback(async () => {
-    const loaded = itemsLengthRef.current;
-    if (loaded === 0) return;
-    await reviewsRequest.follow(
-      (signal) => Promise.all(
-        Array.from({ length: Math.ceil(loaded / limit) }, async (_, index) => {
-          const search = query({ library_id: libraryId, status, limit, offset: index * limit });
-          const res = await fetch(`/api/ai-grouping/reviews${search}`, { headers: localeHeaders(), signal });
-          await throwIfNotOk(res);
-          return (await res.json()) as AIGroupingReviewPage;
-        }),
-      ),
-      {
-        onSuccess: (pages) => {
-          const incoming = new Map<number, AIGroupingReviewView>();
-          for (const page of pages) {
-            for (const item of page.items || []) incoming.set(item.id, item);
-          }
-          setItems((current) => current.map((item) => incoming.get(item.id) ?? item));
-          setTotal(pages[0]?.total ?? 0);
-        },
-        onError: (err) => {
-          showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.loadFailed')), 'error');
-        },
-      },
-    );
-  }, [libraryId, reviewsRequest, showToast, status, t]);
-
-  useEffect(() => {
-    void loadReviews(true);
-  }, [loadReviews]);
-  useEffect(() => setMarkedActions({}), [libraryId, status]);
-
-  // 同理用 layout effect 挂哨兵：哨兵一进 DOM 就得被观察上。挂在 passive effect 里的话，
-  // 从列表提交到观察器建立之间有一段没人盯着的空窗，这段时间里哨兵的可见性变化没人接得住。
-  useLayoutEffect(() => {
-    const node = loadMoreRef.current;
-    const root = listScrollRef.current;
-    if (!node || !root) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        void loadReviews(false);
-      }
-    }, { root, rootMargin: '160px 0px' });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [items.length, loadReviews, loading]);
-
-  const focusNextReview = (id: number, nextMarks: Record<number, ReviewMark>) => {
-    const index = items.findIndex((item) => item.id === id);
-    if (index < 0) return;
-    const nextItem = items.slice(index + 1).find((item) => item.status === 'pending' && !nextMarks[item.id]);
-    if (nextItem) {
-      setActiveReviewId(nextItem.id);
-      return;
-    }
-    if (hasMoreRef.current) {
-      void loadReviews(false).then((loadedItems) => {
-        const loadedNext = loadedItems.find((item) => item.status === 'pending' && !nextMarks[item.id]);
-        if (loadedNext) {
-          setActiveReviewId(loadedNext.id);
-        }
-      });
-    }
-  };
-
-  const markReview = (review: AIGroupingReviewView, action: ReviewMark) => {
-    if (review.status !== 'pending') return;
-    const next = { ...markedActions };
-    const isClearing = next[review.id] === action;
-    if (isClearing) {
-      delete next[review.id];
-    } else {
-      next[review.id] = action;
-    }
-    setMarkedActions(next);
-    if (!isClearing) {
-      focusNextReview(review.id, next);
-    }
-  };
-
-  const clearMarks = () => setMarkedActions({});
+  const queue = useReviewQueue(groupingAdapter({ libraryId, status }), {
+    scope: JSON.stringify([libraryId, status]),
+    text: { loadFailed: t('aiGroupingReviews.toast.loadFailed'), actionFailed: t('aiGroupingReviews.toast.actionFailed') },
+  });
+  const { items, total, loading, loadingMore, hasMore, marked } = queue;
+  const activeReview = queue.active;
+  const markedCount = marked.apply + marked.reject;
+  const actionFailed = (err: unknown) => showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.actionFailed')), 'error');
 
   const runMarkedActions = async () => {
-    if (markedCount === 0) return;
-    setActingKey('marked');
-    // 逐条提交，每条的结局落进与元数据提案同一套的桶：建了一部分合集、审核还留在收件箱的算部分应用，
-    // 候选的系列都已删除、什么也没建的算跳过，在别处已处理过的算已被处理，其余失败算失败。
-    let applied = 0;
-    let rejected = 0;
-    let partial = 0;
-    let skipped = 0;
-    let conflict = 0;
-    let failed = 0;
-    const countRefusal = (err: unknown) => {
-      switch (errorCode(err)) {
-        case 'ai_grouping_series_gone':
-          skipped += 1;
-          break;
-        case 'ai_grouping_not_pending':
-          conflict += 1;
-          break;
-        default:
-          failed += 1;
-      }
-    };
-    try {
-      for (const id of applyIds) {
-        try {
-          const res = await fetch(`/api/ai-grouping/reviews/${id}/apply`, {
-            method: 'POST',
-            headers: { ...localeHeaders(), ...csrfHeaders() },
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          });
-          await throwIfNotOk(res);
-          const outcome = (await res.json()) as AIGroupingReviewApplication;
-          if (outcome.skipped > 0) partial += 1;
-          else applied += 1;
-          invalidateLibrary({ areas: ['collections'] });
-        } catch (err) {
-          countRefusal(err);
-        }
-      }
-      for (const id of rejectIds) {
-        try {
-          const res = await fetch(`/api/ai-grouping/reviews/${id}/reject`, {
-            method: 'POST',
-            headers: { ...localeHeaders(), ...csrfHeaders() },
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          });
-          await throwIfNotOk(res);
-          rejected += 1;
-        } catch (err) {
-          countRefusal(err);
-        }
-      }
-      showToast(t('reviewInbox.toast.markedApplied', { applied, rejected, partial, skipped, conflict, failed }), failed > 0 ? 'error' : 'success');
-      setMarkedActions({});
-      await loadReviews(true);
-      onReviewChange?.();
-    } finally {
-      setActingKey(null);
-    }
+    if (await queue.execute()) onReviewChange?.();
   };
 
-  const runCollectionAction = async (review: AIGroupingReviewView, collection: AIGroupingCollectionView, action: 'apply' | 'reject') => {
+  const cancelEdit = (collectionID: number) => {
+    setEditingDrafts((current) => {
+      const next = { ...current };
+      delete next[collectionID];
+      return next;
+    });
+  };
+
+  // 单个候选合集的裁决与保存都经队列：答复里的权威内容就地换进这条审核，收件箱不回到第一页。
+  const runCollectionAction = async (review: AIGroupingReviewView, collection: AIGroupingCollectionView, action: ReviewMark) => {
     if (review.status !== 'pending' || collection.status !== 'pending') return;
     setActingKey(`collection:${collection.id}:${action}`);
-    try {
-      const res = await fetch(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}/${action}`, {
-        method: 'POST',
-        headers: { ...localeHeaders(), ...csrfHeaders() },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      // 两种裁决都答同一事务里读回的整条审核，照它显示，不自己推算。
-      const outcome = (await res.json()) as AIGroupingCollectionApplication | AIGroupingDecision;
-      setItems((current) => current.map((item) => item.id === review.id ? outcome.review : item));
-      if ('created_collection_id' in outcome) {
-        invalidateLibrary({ areas: ['collections'] });
-        showToast(t('aiGroupingReviews.toast.collectionApplied', { id: outcome.created_collection_id }));
-
-      } else {
-        showToast(t('aiGroupingReviews.toast.collectionRejected'));
-
-      }
-      setEditingDrafts((current) => {
-        const next = { ...current };
-        delete next[collection.id];
-        return next;
-      });
-      await refreshLoadedReviews();
-      onReviewChange?.();
-    } catch (err: unknown) {
-      showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.actionFailed')), 'error');
-    } finally {
-      setActingKey(null);
-    }
+    await queue.writeItem(
+      review.id,
+      (signal) => sendJSON<AIGroupingCollectionApplication | AIGroupingDecision>('POST', `/api/ai-grouping/reviews/${review.id}/collections/${collection.id}/${action}`, { signal }),
+      {
+        // 两种裁决都答同一事务里读回的整条审核，照它显示，不自己推算。
+        replace: (_current, outcome) => outcome.review,
+        invalidates: (outcome) => ('created_collection_id' in outcome ? COLLECTION_CREATED : null),
+        onSuccess: (outcome) => {
+          showToast('created_collection_id' in outcome
+            ? t('aiGroupingReviews.toast.collectionApplied', { id: outcome.created_collection_id })
+            : t('aiGroupingReviews.toast.collectionRejected'));
+          cancelEdit(collection.id);
+          onReviewChange?.();
+        },
+        onError: actionFailed,
+      },
+    );
+    setActingKey(null);
   };
 
   const startEdit = (collection: AIGroupingCollectionView) => {
@@ -334,14 +150,6 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
         seriesIds: collection.series_ids,
       },
     }));
-  };
-
-  const cancelEdit = (collectionID: number) => {
-    setEditingDrafts((current) => {
-      const next = { ...current };
-      delete next[collectionID];
-      return next;
-    });
   };
 
   const updateDraft = (collectionID: number, patch: Partial<CollectionDraft>) => {
@@ -358,24 +166,23 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
     const draft = editingDrafts[collection.id];
     if (!draft || !draft.name.trim() || draft.seriesIds.length === 0) return;
     setActingKey(`collection:${collection.id}:save`);
-    try {
-      const res = await fetch(`/api/ai-grouping/reviews/${review.id}/collections/${collection.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-        body: JSON.stringify({ name: draft.name, description: draft.description, series_ids: draft.seriesIds } satisfies AIGroupingCollectionEdit),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      await throwIfNotOk(res);
-      const saved = (await res.json()) as AIGroupingCollectionView;
-      showToast(t('aiGroupingReviews.toast.collectionUpdated'));
-      cancelEdit(collection.id);
-      patchCollection(review.id, collection.id, saved);
-      await refreshLoadedReviews();
-    } catch (err: unknown) {
-      showToast(getApiErrorMessage(err, t('aiGroupingReviews.toast.actionFailed')), 'error');
-    } finally {
-      setActingKey(null);
-    }
+    await queue.writeItem(
+      review.id,
+      (signal) => sendJSON<AIGroupingCollectionView>('PUT', `/api/ai-grouping/reviews/${review.id}/collections/${collection.id}`, {
+        body: { name: draft.name, description: draft.description, series_ids: draft.seriesIds } satisfies AIGroupingCollectionEdit,
+        signal,
+      }),
+      {
+        // 保存只答改过的那条候选，把它换进审核里。
+        replace: (current, saved) => ({ ...current, collections: current.collections.map((item) => (item.id === saved.id ? saved : item)) }),
+        onSuccess: () => {
+          showToast(t('aiGroupingReviews.toast.collectionUpdated'));
+          cancelEdit(collection.id);
+        },
+        onError: actionFailed,
+      },
+    );
+    setActingKey(null);
   };
 
   const toggleDraftSeries = (collectionID: number, seriesID: number) => {
@@ -402,7 +209,7 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
           <option value="rejected">{t('aiGroupingReviews.status.rejected')}</option>
           <option value="">{t('aiGroupingReviews.status.all')}</option>
         </select>
-        <button onClick={() => loadReviews(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-komgaPrimary px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-komgaPrimary/20 hover:bg-komgaPrimaryHover">
+        <button onClick={queue.reload} className="inline-flex items-center justify-center gap-2 rounded-xl bg-komgaPrimary px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-komgaPrimary/20 hover:bg-komgaPrimaryHover">
           <Filter className="h-4 w-4" />
           {t('common.search')}
         </button>
@@ -412,11 +219,11 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-gray-500">{t('reviewInbox.loadedSummary', { loaded: items.length, total })}</span>
           {markedCount > 0 && (
-            <span className="text-xs text-gray-500">{t('reviewInbox.markedSummary', { apply: applyIds.length, reject: rejectIds.length })}</span>
+            <span className="text-xs text-gray-500">{t('reviewInbox.markedSummary', { apply: marked.apply, reject: marked.reject })}</span>
           )}
         </div>
         {markedCount > 0 && (
-          <button onClick={clearMarks} className="self-start rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/10 md:self-auto">
+          <button onClick={queue.clearMarks} className="self-start rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/10 md:self-auto">
             {t('reviewInbox.clearMarks')}
           </button>
         )}
@@ -435,23 +242,23 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
         <div className="grid gap-4 lg:grid-cols-[minmax(280px,30%)_1fr]">
           {/* 左：高密度 review 列表 */}
           <div className="rounded-2xl border border-white/10 bg-gray-950/40 overflow-hidden">
-            <ul ref={listScrollRef} className="max-h-[70vh] overflow-y-auto divide-y divide-white/5">
+            <ul ref={queue.scrollRootRef} className="max-h-[70vh] overflow-y-auto divide-y divide-white/5">
               {items.map((review) => {
-                const isActive = activeReviewId === review.id;
-                const mark = markedActions[review.id];
+                const isActive = activeReview?.id === review.id;
+                const mark = queue.markOf(review.id);
                 const markable = review.status === 'pending';
                 return (
                   <li key={review.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveReviewId(review.id)}
+                      onClick={() => queue.select(review.id)}
                       className={`flex w-full items-start gap-3 border-l-2 px-3 py-2.5 text-left transition-colors ${mark === 'apply' ? 'border-emerald-400' : mark === 'reject' ? 'border-red-400' : 'border-transparent'} ${isActive ? 'bg-komgaPrimary/15 ring-1 ring-inset ring-komgaPrimary/40' : 'hover:bg-white/5'}`}
                     >
                       <span className="flex shrink-0 flex-col gap-1" onClick={(event) => event.stopPropagation()}>
                         <span
                           role="button"
                           tabIndex={0}
-                          onClick={() => markReview(review, 'apply')}
+                          onClick={() => queue.mark(review, 'apply')}
                           className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${mark === 'apply' ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200' : markable ? 'border-white/10 bg-white/5 text-gray-500 hover:text-emerald-200' : 'border-white/5 bg-white/3 text-gray-700'}`}
                           title={t('reviewInbox.markApply')}
                         >
@@ -460,7 +267,7 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
                         <span
                           role="button"
                           tabIndex={0}
-                          onClick={() => markReview(review, 'reject')}
+                          onClick={() => queue.mark(review, 'reject')}
                           className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${mark === 'reject' ? 'border-red-400/50 bg-red-500/20 text-red-200' : markable ? 'border-white/10 bg-white/5 text-gray-500 hover:text-red-200' : 'border-white/5 bg-white/3 text-gray-700'}`}
                           title={t('reviewInbox.markReject')}
                         >
@@ -489,7 +296,7 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
                   </li>
                 );
               })}
-              <li ref={loadMoreRef} className="flex min-h-12 items-center justify-center px-3 py-3 text-xs text-gray-500">
+              <li ref={queue.sentinelRef} className="flex min-h-12 items-center justify-center px-3 py-3 text-xs text-gray-500">
                 {loadingMore ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin text-komgaPrimary" />
@@ -521,11 +328,11 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
                   </div>
                   {activeReview.status === 'pending' && (
                     <div className="flex flex-wrap gap-2">
-                      <button onClick={() => markReview(activeReview, 'reject')} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-40 ${markedActions[activeReview.id] === 'reject' ? 'border-red-400/50 bg-red-500/20 text-red-100' : 'border-red-400/20 bg-red-500/10 text-red-200 hover:bg-red-500/15'}`}>
+                      <button onClick={() => queue.mark(activeReview, 'reject')} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-40 ${queue.markOf(activeReview.id) === 'reject' ? 'border-red-400/50 bg-red-500/20 text-red-100' : 'border-red-400/20 bg-red-500/10 text-red-200 hover:bg-red-500/15'}`}>
                         <XCircle className="h-4 w-4" />
                         {t('reviewInbox.markReject')}
                       </button>
-                      <button onClick={() => markReview(activeReview, 'apply')} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 ${markedActions[activeReview.id] === 'apply' ? 'bg-emerald-500' : 'bg-komgaPrimary hover:bg-komgaPrimaryHover'}`}>
+                      <button onClick={() => queue.mark(activeReview, 'apply')} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 ${queue.markOf(activeReview.id) === 'apply' ? 'bg-emerald-500' : 'bg-komgaPrimary hover:bg-komgaPrimaryHover'}`}>
                         <CheckCircle2 className="h-4 w-4" />
                         {t('reviewInbox.markApply')}
                       </button>
@@ -627,15 +434,15 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900/90 backdrop-blur-xl border border-white/10 rounded-2xl px-6 py-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex flex-col sm:flex-row items-center gap-4 animate-in slide-in-from-bottom duration-300 select-none">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-white">
-              {t('reviewInbox.markedSummary', { apply: applyIds.length, reject: rejectIds.length })}
+              {t('reviewInbox.markedSummary', { apply: marked.apply, reject: marked.reject })}
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <button onClick={clearMarks} disabled={actingKey === 'marked'} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-gray-200 hover:bg-white/10 transition-all active:scale-95">
+            <button onClick={queue.clearMarks} disabled={queue.executing} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-gray-200 hover:bg-white/10 transition-all active:scale-95">
               {t('reviewInbox.clearMarks')}
             </button>
-            <button onClick={runMarkedActions} disabled={actingKey === 'marked'} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-komgaPrimary px-5 py-2 text-xs font-semibold text-white hover:bg-komgaPrimaryHover shadow-lg shadow-komgaPrimary/20 transition-all active:scale-95">
-              {actingKey === 'marked' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+            <button onClick={runMarkedActions} disabled={queue.executing} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-komgaPrimary px-5 py-2 text-xs font-semibold text-white hover:bg-komgaPrimaryHover shadow-lg shadow-komgaPrimary/20 transition-all active:scale-95">
+              {queue.executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
               {t('reviewInbox.applyMarked')}
             </button>
           </div>

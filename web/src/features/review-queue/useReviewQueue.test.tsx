@@ -2,11 +2,11 @@
  * @vitest-environment jsdom
  *
  * 守审阅队列对两个收件箱的承诺：无限滚动一路加载到底、不停在原地；标完跳到下一条待处理的；一批失败不拦后面的批次，
- * 失败的标记留着重试，汇总带上第一个失败的原因；换了筛选只认新的那份列表。破了的话，用户滚不到后面的条目、
- * 重试要从头再标，或旧筛选迟到的结果盖掉新列表。
+ * 失败的标记留着重试，汇总带上第一个失败的原因；单条写就地替换那一条；换了筛选只认新的那份列表。破了的话，用户滚不到
+ * 后面的条目、重试要从头再标、处置一条就被踹回队首，或旧筛选迟到的结果盖掉新列表。
  */
 
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -34,21 +34,29 @@ function row(id: number, fields: Partial<Row> = {}): Row {
   return { id, name: `条目${id}`, status: 'pending', ...fields };
 }
 
-/** rowsAdapter 是测试用的收件箱：一页 PAGE 条，一批 BATCH 条。 */
-function rowsAdapter(filter: string): ReviewQueueAdapter<Row> {
+/** rowsAdapter 是测试用的收件箱：一页 PAGE 条，一批 BATCH 条，有应用的批次声明 appliedChange。 */
+function rowsAdapter(filter: string, appliedChange: LibraryChange): ReviewQueueAdapter<Row> {
   return {
     fetchPage: (offset, signal) => sendJSON<{ items: Row[]; total: number }>('GET', '/api/rows', { query: { filter, offset, limit: PAGE }, signal }),
     submit: {
       size: BATCH,
       send: (action, ids, signal) => sendJSON<BatchResult>('POST', `/api/rows/${action}`, { body: { ids }, signal }),
-      appliedChange: { areas: ['catalog'] },
+      appliedChange,
     },
     isPending: (item) => item.status === 'pending',
   };
 }
 
-function Inbox({ filter = '', replacement }: { filter?: string; replacement?: Row }) {
-  const queue = useReviewQueue(rowsAdapter(filter), { scope: filter, text: { loadFailed: '加载失败', actionFailed: '执行失败' } });
+const CATALOG: LibraryChange = { areas: ['catalog'] };
+
+/** rename 是单条写：把条目改成 name，答复是改过的整条。 */
+function rename(id: number, name: string) {
+  return (signal: AbortSignal) => sendJSON<Row>('PUT', `/api/rows/${id}`, { body: { name }, signal });
+}
+
+function Inbox({ filter = '', appliedChange = CATALOG }: { filter?: string; appliedChange?: LibraryChange }) {
+  const queue = useReviewQueue(rowsAdapter(filter, appliedChange), { scope: filter, text: { loadFailed: '加载失败', actionFailed: '执行失败' } });
+  const [written, setWritten] = useState('');
   if (queue.loading) return <p>加载中</p>;
   return (
     <>
@@ -65,7 +73,15 @@ function Inbox({ filter = '', replacement }: { filter?: string; replacement?: Ro
         <li ref={queue.sentinelRef} />
       </ul>
       <button disabled={queue.executing} onClick={() => void queue.execute()}>执行标记</button>
-      {replacement && <button onClick={() => queue.replace(replacement)}>换上权威条目</button>}
+      <button onClick={queue.reload}>重新加载</button>
+      {queue.active && (
+        <button onClick={() => void queue.writeItem(queue.active!.id, rename(queue.active!.id, '改过的名字'), {
+          replace: (_current, reply) => reply,
+          invalidates: { areas: ['collections'] },
+          onSuccess: (reply) => setWritten(`已改名：${reply.name}`),
+        })}>改名</button>
+      )}
+      <p>{written}</p>
     </>
   );
 }
@@ -83,6 +99,14 @@ function CatalogWatcher() {
   return null;
 }
 
+let collectionsWatermark = 0;
+let reviewsWatermark = 0;
+function AreaWatcher() {
+  collectionsWatermark = useLibraryRefresh({ area: 'collections' });
+  reviewsWatermark = useLibraryRefresh({ area: 'reviews' });
+  return null;
+}
+
 let invalidate: (change?: LibraryChange) => void = () => {};
 function Invalidator() {
   invalidate = useLibraryInvalidation();
@@ -95,6 +119,7 @@ function Session({ inbox }: { inbox: ReactElement }) {
       <ToastProvider>
         <ApplicationSessionProvider identity="1:admin" isAdmin>
           <CatalogWatcher />
+          <AreaWatcher />
           <Invalidator />
           {inbox}
         </ApplicationSessionProvider>
@@ -114,6 +139,13 @@ function deferred() {
   let fail!: (error: unknown) => void;
   const promise = new Promise<never>((_resolve, reject) => { fail = reject; });
   return { promise, fail };
+}
+
+/** deferredReply 是由用例决定何时答复的应答。 */
+function deferredReply<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
 }
 
 /** summary 是执行标记后的汇总提示。 */
@@ -142,6 +174,8 @@ function serveRows(rows: () => Row[]) {
 
 beforeEach(() => {
   catalogWatermark = 0;
+  collectionsWatermark = 0;
+  reviewsWatermark = 0;
   vi.stubGlobal('EventSource', Source);
 });
 
@@ -286,6 +320,29 @@ describe('执行标记', () => {
     // 三批里第一批与第三批声明了目录改动：第二批若也声明，目录水位会走到第三次推进。
     expect(catalogWatermark).toBe(2);
   });
+  it('执行期间审核区的刷新不打断执行：已提交的批次声明了审核区的失效，后面的批次还在提交时不重取列表', async () => {
+    const secondBatch = deferredReply<BatchResult>();
+    const stub = serveRows(() => [1, 2, 3, 4].map((id) => row(id)))
+      .on('POST', '/api/rows/apply', (req) => {
+        const { ids } = req.body as { ids: number[] };
+        return ids.includes(1) ? batch({ applied: ids }) : secondBatch.promise;
+      });
+    await loadAll(4, <Inbox appliedChange={{ areas: ['reviews'] }} />);
+    for (const id of [1, 2, 3, 4]) fireEvent.click(screen.getByText(`同意 条目${id}`));
+    const loadedBefore = stub.requests('GET', '/api/rows').length;
+
+    fireEvent.click(screen.getByText('执行标记'));
+
+    // 第一批的失效已经渲染到会话里：队列若要因它重取，此刻已经发出了。
+    await waitFor(() => expect(reviewsWatermark).toBe(1));
+    await act(async () => {});
+    expect(stub.requests('POST', '/api/rows/apply')).toHaveLength(2);
+    expect(stub.requests('GET', '/api/rows')).toHaveLength(loadedBefore);
+    expect(screen.getByText('已加载 4 / 4')).toBeTruthy();
+
+    await act(async () => { secondBatch.resolve(batch({ applied: [3, 4] })); });
+    await screen.findByText(summary({ applied: 4 }));
+  });
 });
 
 describe('最新者胜', () => {
@@ -334,6 +391,27 @@ describe('最新者胜', () => {
     expect(pressed('同意 条目1')).toBe(false);
   });
 
+  it('重新加载回到第一页，标记留着', async () => {
+    const viewport = fakeIntersectionObserver();
+    let name = '重新加载前的条目';
+    const stub = serveRows(() => [row(1, { name }), row(2), row(3)]);
+    renderInbox(<Inbox />);
+    await screen.findByText('已加载 2 / 3');
+    await viewport.scrollIntoView();
+    await screen.findByText('已加载 3 / 3');
+    fireEvent.click(screen.getByText('同意 条目3'));
+
+    name = '重新加载后的条目';
+    fireEvent.click(screen.getByText('重新加载'));
+
+    await screen.findByText('重新加载后的条目');
+    expect(screen.getByText('已加载 2 / 3')).toBeTruthy();
+    expect(stub.requests('GET', '/api/rows').map((req) => req.query.get('offset'))).toEqual(['0', '2', '0']);
+    await viewport.scrollIntoView();
+    await screen.findByText('已加载 3 / 3');
+    expect(pressed('同意 条目3')).toBe(true);
+  });
+
   it('审核区的刷新重取第一页，目录的刷新不重取', async () => {
     fakeIntersectionObserver();
     let name = '刷新前的条目';
@@ -351,20 +429,51 @@ describe('最新者胜', () => {
   });
 });
 
-describe('就地替换', () => {
-  it('用权威条目替换同 id 的那一条：已加载的条数、位置与活动项都不变，也不重取', async () => {
+describe('单条写', () => {
+  it('答复算出的权威条目就地替换同 id 那一条：已加载的条数、位置与活动项都不变，也不重取', async () => {
     const viewport = fakeIntersectionObserver();
-    const stub = serveRows(() => [1, 2, 3, 4].map((id) => row(id)));
-    renderInbox(<Inbox replacement={row(3, { name: '权威的条目3', status: 'done' })} />);
+    const stub = serveRows(() => [1, 2, 3, 4].map((id) => row(id)))
+      .on('PUT', '/api/rows/3', (req) => row(3, { name: (req.body as { name: string }).name, status: 'done' }));
+    renderInbox(<Inbox />);
     await screen.findByText('已加载 2 / 4');
     await viewport.scrollIntoView();
     await screen.findByText('已加载 4 / 4');
     fireEvent.click(screen.getByText('条目3'));
 
-    fireEvent.click(screen.getByText('换上权威条目'));
+    fireEvent.click(screen.getByText('改名'));
 
-    expect(screen.getByText('当前：权威的条目3')).toBeTruthy();
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent?.split('同意')[0])).toEqual(['条目1', '条目2', '权威的条目3', '条目4', '']);
+    await screen.findByText('已改名：改过的名字');
+    expect(screen.getByText('当前：改过的名字')).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent?.split('同意')[0])).toEqual(['条目1', '条目2', '改过的名字', '条目4', '']);
     expect(stub.requests('GET', '/api/rows')).toHaveLength(2);
+  });
+
+  it('写提交后广播它声明的失效', async () => {
+    fakeIntersectionObserver();
+    serveRows(() => [row(1)]).on('PUT', '/api/rows/1', row(1, { name: '改过的名字' }));
+    renderInbox(<Inbox />);
+    await screen.findByText('当前：条目1');
+
+    fireEvent.click(screen.getByText('改名'));
+
+    await screen.findByText('已改名：改过的名字');
+    expect(collectionsWatermark).toBe(1);
+  });
+
+  it('换了筛选之后才答复的写不碰新筛选的列表', async () => {
+    fakeIntersectionObserver();
+    const reply = deferredReply<Row>();
+    fetchStub()
+      .on('GET', '/api/rows', (req) => ({ items: [row(1, { name: req.query.get('filter') === 'b' ? '新筛选的条目' : '条目1' })], total: 1 }))
+      .on('PUT', '/api/rows/1', () => reply.promise);
+    const { show } = renderInbox(<Inbox filter="a" />);
+    fireEvent.click(await screen.findByText('改名'));
+    show(<Inbox filter="b" />);
+    await screen.findByText('当前：新筛选的条目');
+
+    await act(async () => { reply.resolve(row(1, { name: '改过的名字' })); });
+
+    expect(screen.getByText('当前：新筛选的条目')).toBeTruthy();
+    expect(screen.queryByText('已改名：改过的名字')).toBeNull();
   });
 });
