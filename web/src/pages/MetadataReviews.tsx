@@ -60,7 +60,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
   const [appliedQuery, setAppliedQuery] = useState('');
   const [mode, setMode] = useState<MetadataReviewMode>('fill_empty');
   const queue = useReviewQueue(proposalAdapter({ libraryId, provider, query: appliedQuery }, mode), {
-    scope: JSON.stringify([libraryId, provider, appliedQuery]),
+    scope: [libraryId, provider, appliedQuery],
     text: { loadFailed: t('metadataReviews.toast.loadFailed'), actionFailed: t('metadataReviews.toast.actionFailed') },
   });
   const { items, total, loading, loadingMore, hasMore, marked } = queue;

@@ -87,13 +87,26 @@ export interface LatestRequest {
 }
 
 /**
+ * RequestScope 是一个作用域的值：一个键，或几个键的元组（比如几项筛选）。元组逐项比较，每次渲染新建的元组只要
+ * 各项相同就是同一个作用域，不必先拼成字符串。
+ */
+export type RequestScope = string | number | readonly (string | number | boolean | null | undefined)[];
+
+/** sameScope 判断两个作用域值是不是同一个作用域：键全等，元组逐项全等。 */
+export function sameScope(a: RequestScope | undefined, b: RequestScope | undefined): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((item, index) => Object.is(item, b[index]));
+}
+
+/**
  * LatestRequestOptions：scope 是这批请求所属的作用域，比如页面内选中的对象。每个 scope 值拿到各自的
  * LatestRequest：scope 一换，旧作用域在飞的读作废并中止，在飞的写照常提交但不调 handler；旧闭包之后发起的
  * run、follow 与 write 一出生就作废，不取代新 scope 的请求。要手动结束一个作用域（比如清掉一次会话），把纪元编进
  * scope 值、结束时加一；几个实例传同一个 scope 值，就共享同一个作用域。别的字段声明刷新订阅（RefreshSubscription）。
  */
 export interface LatestRequestOptions extends Partial<RefreshSubscription> {
-  scope?: string | number;
+  scope?: RequestScope;
 }
 
 /**
@@ -133,7 +146,7 @@ export function useLatestRequest(options: LatestRequestOptions = {}): LatestRequ
   const inFlight = useRef(new Set<TimedAbort>());
   // 这批请求属于哪个作用域。渲染时就换：换了 scope 之后、effect 跑到之前迟到的响应，也认得出是旧作用域的。
   const activeScope = useRef({ scope: options.scope });
-  if (activeScope.current.scope !== options.scope) activeScope.current = { scope: options.scope };
+  if (!sameScope(activeScope.current.scope, options.scope)) activeScope.current = { scope: options.scope };
   const owner = activeScope.current;
 
   // end 结束当前这一代并中止在飞的读：打开它的 run 的等待者接上 successor 的命运，没有后继就作废。

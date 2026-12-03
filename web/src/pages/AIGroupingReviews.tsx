@@ -94,7 +94,7 @@ export default function AIGroupingReviews({ onReviewChange }: AIGroupingReviewsP
   const [actingKey, setActingKey] = useState<string | null>(null);
   const [editingDrafts, setEditingDrafts] = useState<Record<number, CollectionDraft>>({});
   const queue = useReviewQueue(groupingAdapter({ libraryId, status }), {
-    scope: JSON.stringify([libraryId, status]),
+    scope: [libraryId, status],
     text: { loadFailed: t('aiGroupingReviews.toast.loadFailed'), actionFailed: t('aiGroupingReviews.toast.actionFailed') },
   });
   const { items, total, loading, loadingMore, hasMore, marked } = queue;

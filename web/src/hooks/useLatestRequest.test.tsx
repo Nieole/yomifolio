@@ -324,6 +324,21 @@ describe('useLatestRequest 作用域', () => {
     unmount();
     expect(second.isCurrent()).toBe(false);
   });
+
+  it('元组作 scope 时逐项比较：每次渲染新建、逐项相同的元组是同一个作用域，任一项变了才换', () => {
+    const { result, rerender } = renderHook(({ library, status }) => useLatestRequest({ scope: [library, status] }), {
+      initialProps: { library: '1', status: 'pending' },
+    });
+    const first = result.current;
+
+    rerender({ library: '1', status: 'pending' });
+    expect(result.current).toBe(first);
+    expect(first.isCurrent()).toBe(true);
+
+    rerender({ library: '1', status: 'applied' });
+    expect(first.isCurrent()).toBe(false);
+    expect(result.current.isCurrent()).toBe(true);
+  });
 });
 
 describe('useLatestRequest 超时与打断', () => {

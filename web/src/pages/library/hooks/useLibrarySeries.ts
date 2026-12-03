@@ -148,7 +148,7 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
   // 换下来的那一屏迟到的结果、错误与就地修补都不落地，它的闭包里留下的重取也不发起。本库的目录刷新静默重取
   // 屏幕上已有的范围，不动查询与选择。
   const request = useLatestRequest({
-    scope: JSON.stringify([cursorScope, page, enabled]),
+    scope: [cursorScope, page, enabled],
     refresh: { libraryId: libId },
     onRefresh: () => { if (enabled) refreshLoadedSeries(); },
   });
