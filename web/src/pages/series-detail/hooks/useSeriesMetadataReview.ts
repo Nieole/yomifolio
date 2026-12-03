@@ -41,7 +41,7 @@ export function useSeriesMetadataReview({ seriesId, reload, showToast, t }: UseS
           if (refreshed.status === 'failed') showToast(t(applied ? 'series.toast.savedRefreshFailed' : 'series.content.loadFailed'), 'error');
           else if (refreshed.status === 'landed') showToast(t('series.toast.metadataReviewApplied'), 'success');
         } finally {
-          // A known commit outlives this view; publish only after our refresh settles.
+          // A known commit outlives this view: publish even after a failed refresh or a target switch.
           if (applied) invalidateLibrary({ areas: [...SERIES_AND_READING_LIST_AREAS, 'reviews'] });
         }
       } catch (err) {
