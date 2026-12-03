@@ -3,10 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { DEFAULT_PAGE_SIZE } from '../types';
 import {
   EMPTY_ADVANCED_FILTERS,
-  VALID_SORT_DIRS,
   parseFiltersFromSearch,
   parseIdentificationParam,
-  setOrDelete,
+  writeFiltersToSearch,
   type AdvancedFilters,
 } from './libraryFilterParams';
 
@@ -177,26 +176,22 @@ export function useLibraryFilters({ libId }: { libId: string | undefined }): Use
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [libId]);
 
-  // 2. 状态变更后写回 URL（非空字段）+ 持久化到 server settings（节流）
+  // 2. 状态变更后写回 URL（只写非默认值）+ 持久化到 server settings（节流）
   useEffect(() => {
     if (!libId || !currentSettingsReady) return;
-    const next = new URLSearchParams(searchParams);
-    setOrDelete(next, 'tag', activeTag);
-    setOrDelete(next, 'author', activeAuthor);
-    setOrDelete(next, 'status', activeStatus);
-    setOrDelete(next, 'ident', activeIdentification);
-    setOrDelete(next, 'letter', activeLetter);
-    setOrDelete(next, 'q', keyword.trim());
-    setOrDelete(next, 'sort', sortByField === 'name' ? null : sortByField);
-    setOrDelete(next, 'dir', VALID_SORT_DIRS.has(sortDir) && sortDir !== 'asc' ? sortDir : null);
-    setOrDelete(next, 'size', pageSize === DEFAULT_PAGE_SIZE ? null : String(pageSize));
-    setOrDelete(next, 'page', page === 1 ? null : String(page));
-    setOrDelete(next, 'read', advanced.readState);
-    setOrDelete(next, 'rmin', advanced.minRating !== null ? String(advanced.minRating) : null);
-    setOrDelete(next, 'rmax', advanced.maxRating !== null ? String(advanced.maxRating) : null);
-    setOrDelete(next, 'pmin', advanced.minProgress !== null ? String(advanced.minProgress) : null);
-    setOrDelete(next, 'pmax', advanced.maxProgress !== null ? String(advanced.maxProgress) : null);
-    setOrDelete(next, 'days', advanced.addedWithinDays !== null ? String(advanced.addedWithinDays) : null);
+    const next = writeFiltersToSearch(searchParams, {
+      activeTag,
+      activeAuthor,
+      activeStatus,
+      activeIdentification,
+      activeLetter,
+      sortByField,
+      sortDir,
+      keyword,
+      advanced,
+      page,
+      pageSize,
+    });
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
