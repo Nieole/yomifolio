@@ -28,7 +28,7 @@ The current direct dependencies and their reviewed license families are:
 | License family | Modules / versions |
 |---|---|
 | MIT | disintegration/imaging 1.6.2; gen2brain/avif 0.6.0 (Go wrapper only); go-chi/chi/v5 5.5.0; go-chi/cors 1.2.2; google/jsonschema-go 0.4.3; mozillazg/go-pinyin 0.21.0; natefinch/lumberjack.v2 2.2.1 |
-| BSD-3-Clause | chai2010/webp 1.4.0 (also see nested libwebp); fsnotify/fsnotify **1.10.1**; golang.org/x/crypto 0.59.0; x/image 0.48.0; x/sync 0.25.0; x/sys 0.50.0; modernc.org/sqlite 1.62.0 (wrapper; embedded components differ) |
+| BSD-3-Clause | chai2010/webp 1.4.0 (also see nested libwebp); fsnotify/fsnotify **1.10.1**; golang.org/x/crypto 0.59.0; x/image 0.48.0; x/sync 0.25.0; x/sys 0.50.0; modernc.org/sqlite 1.63.0 (wrapper; embedded components differ) |
 | ISC | nfnt/resize 0.0.0-20180221191011-83c6a9932646 |
 | BSD-2-Clause | nwaples/rardecode/v2 2.4.6; no unRAR restriction appears in this module's license |
 | MPL-2.0 | hashicorp/golang-lru/v2 2.0.7 — see source-code access below |
@@ -38,7 +38,7 @@ Indirect dependencies, including ebitengine/purego 0.11.3 (Apache-2.0) and tetra
 
 ### SQLite and libc
 
-For modernc.org/sqlite 1.62.0 preserve `LICENSE` (wrapper BSD-3-Clause), `LICENSE-SQLITE` (SQLite public-domain statement), `LICENSE-SQLITE_VEC` (sqlite_vec MIT), and the newly supplied `LICENSE-3RD-PARTY.md` (upstream's flattened third-party inventory and full legal texts). The latter includes inherited notices and MPL-2.0/BSD text for golang-lru; retain it whole, without treating its upstream linkage classifications as verification of our release. SQLite's public-domain status does not make its wrappers or all embedded extensions public domain.
+For modernc.org/sqlite 1.63.0 preserve `LICENSE` (wrapper BSD-3-Clause), `LICENSE-SQLITE` (SQLite public-domain statement), `LICENSE-SQLITE_VEC` (sqlite_vec MIT), and the newly supplied `LICENSE-3RD-PARTY.md` (upstream's flattened third-party inventory and full legal texts). The latter includes inherited notices and MPL-2.0/BSD text for golang-lru; retain it whole, without treating its upstream linkage classifications as verification of our release. SQLite's public-domain status does not make its wrappers or all embedded extensions public domain.
 
 For modernc.org/libc 1.81.2 retain **both** `LICENSE` and `LICENSE-3RD-PARTY.md`. The latter contains musl and other third-party copyright and permission texts. Consult those original texts rather than treating libc's top-level license as the complete set. Other modernc modules' collected legal texts remain separate.
 

@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-28",
+  "date": "2026-12-02",
   "scope": "conservative legal-file inventory, not SBOM or full legal audit",
   "packages": [
     {
@@ -450,15 +450,15 @@
     {
       "ecosystem": "Go",
       "name": "modernc.org/sqlite",
-      "version": "v1.62.0",
+      "version": "v1.63.0",
       "scope": "full module graph; not linkage proof",
-      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.62.0.zip",
+      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.63.0.zip",
       "files": [
-        "LICENSES/go/modernc.org/sqlite@v1.62.0/AUTHORS",
-        "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE",
-        "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE-3RD-PARTY.md",
-        "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE-SQLITE",
-        "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE-SQLITE_VEC"
+        "LICENSES/go/modernc.org/sqlite@v1.63.0/AUTHORS",
+        "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE",
+        "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE-3RD-PARTY.md",
+        "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE-SQLITE",
+        "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE-SQLITE_VEC"
       ]
     },
     {
@@ -5260,39 +5260,39 @@
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/go/modernc.org/sqlite@v1.62.0/AUTHORS",
-      "bytes": 1335,
-      "sha256": "86555660d038cc73180fbc221e83ce43ac6624c5b4ce629172e0011df06b321d",
-      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.62.0.zip!/modernc.org/sqlite@v1.62.0/AUTHORS",
-      "collected": "2026-11-16"
+      "file": "LICENSES/go/modernc.org/sqlite@v1.63.0/AUTHORS",
+      "bytes": 1376,
+      "sha256": "3fe10713adcef8bd15c499764823f3cda06552f4f3d8d5ada080af9fbdd1601f",
+      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.63.0.zip!/modernc.org/sqlite@v1.63.0/AUTHORS",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE",
+      "file": "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE",
       "bytes": 1489,
       "sha256": "c6fe05491a60ae13bcd223088d2705e36dede24e5587226231d2459ada5c4822",
-      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.62.0.zip!/modernc.org/sqlite@v1.62.0/LICENSE",
-      "collected": "2026-11-16"
+      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.63.0.zip!/modernc.org/sqlite@v1.63.0/LICENSE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE-3RD-PARTY.md",
+      "file": "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE-3RD-PARTY.md",
       "bytes": 74353,
       "sha256": "f4a00ade8f4057ab0ea49097d9c459df8559fcf10ca78da0c950343fb7428d37",
-      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.62.0.zip!/modernc.org/sqlite@v1.62.0/LICENSE-3RD-PARTY.md",
-      "collected": "2026-11-16"
+      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.63.0.zip!/modernc.org/sqlite@v1.63.0/LICENSE-3RD-PARTY.md",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE-SQLITE",
+      "file": "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE-SQLITE",
       "bytes": 1506,
       "sha256": "8438c9c89b849131ead81d5435cb97fcf052df5b0b286dda8a2d4c29e6cb3fd0",
-      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.62.0.zip!/modernc.org/sqlite@v1.62.0/LICENSE-SQLITE",
-      "collected": "2026-11-16"
+      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.63.0.zip!/modernc.org/sqlite@v1.63.0/LICENSE-SQLITE",
+      "collected": "2026-12-02"
     },
     {
-      "file": "LICENSES/go/modernc.org/sqlite@v1.62.0/LICENSE-SQLITE_VEC",
+      "file": "LICENSES/go/modernc.org/sqlite@v1.63.0/LICENSE-SQLITE_VEC",
       "bytes": 1068,
       "sha256": "6ce72bbe12d975bd5286e5ab0a064c069693300c47bccbc57bec18485f1621ea",
-      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.62.0.zip!/modernc.org/sqlite@v1.62.0/LICENSE-SQLITE_VEC",
-      "collected": "2026-11-16"
+      "source": "https://proxy.golang.org/modernc.org/sqlite/@v/v1.63.0.zip!/modernc.org/sqlite@v1.63.0/LICENSE-SQLITE_VEC",
+      "collected": "2026-12-02"
     },
     {
       "file": "LICENSES/go/modernc.org/strutil@v1.2.1/AUTHORS",
@@ -7407,9 +7407,9 @@
     "Installed NPM package has no collected legal file: @tybys/wasm-util@0.10.3 (node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util)"
   ],
   "inputs": {
-    "go.mod": "5ca06fe4c5dc19cdc20481269a9eced71de3bee90edae81081954beae92b9250",
+    "go.mod": "cf63e942ee21a0ec1022f0fb68b82cfabc311544efa836ac936c7e4dbd821a3e",
     "web/package-lock.json": "da9ab5e05d7e73cff5073a2807e85b0bb633bdfc5c6cecb804de1e2fda7dd24b",
-    "go.sum": "f66af9e64a3f83ead3b55893eaa2702174da0cc16916f9854255c681138b507e",
+    "go.sum": "03c3f5c594a9e3115c654a0937d27b0bbd38882b8ef6eec1c75187b474238dfa",
     "web/package.json": "0bf5b7f0b45e697ba484ce679c7073b1f73a458d7569c13c2f24fc936caa5779"
   }
 }
