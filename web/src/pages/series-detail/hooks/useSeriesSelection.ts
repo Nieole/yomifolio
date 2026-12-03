@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { BookView } from '../../../api/generated';
-import type { SeriesVolume } from '../../../features/series-context/volumes';
+import type { SeriesVolume } from '../../../features/series-workspace/volumes';
 
 export interface UseSeriesSelectionParams {
   /** 页面此刻渲染的书，即全选的范围。 */
