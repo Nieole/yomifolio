@@ -1,9 +1,17 @@
 import type { Config } from './types';
 
-// connections 也是一个配置分区（协议开关落在 config.protocols 下），只是它没有 SaveBar。
-// 开关即时保存，不先改草稿；仍使用同一套分区基线和版本规则。
+// connections 也是一个配置分区（协议开关落在 config.protocols 下），沿用同一套分区基线和版本规则。
 export type ConfigSectionKey = 'library' | 'media' | 'ai' | 'connections' | 'mcp';
 export type EditorSectionKey = ConfigSectionKey | 'koreader';
+
+// DRAFT_SECTIONS 是有草稿与保存条的分区：改动先进草稿，按保存条才提交。导航脏点、离页拦截与冲突横幅
+// 只认这份名单。connections 不在其中：它的开关即时保存，没有草稿，也就没有未保存与冲突可言。
+export const DRAFT_SECTIONS = ['library', 'media', 'ai', 'mcp', 'koreader'] as const satisfies readonly EditorSectionKey[];
+export type DraftSectionKey = (typeof DRAFT_SECTIONS)[number];
+
+export function isDraftSection(section: string): section is DraftSectionKey {
+  return (DRAFT_SECTIONS as readonly string[]).includes(section);
+}
 
 // SECTION_FIELD_PATHS 是「哪些配置字段属于哪个分区」的**唯一**事实源。
 //

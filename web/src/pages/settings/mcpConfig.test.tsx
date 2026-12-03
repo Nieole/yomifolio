@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import Settings from '../Settings';
 import { SettingsMCPPage } from './SettingsMCPPage';
 import { SettingsProvider } from '../../features/settings-editor';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
@@ -24,8 +26,8 @@ const config = {
   mcp: { public_url: 'https://library.example.com', allow_lan_http: false },
 };
 
-function configResponse(overrides: Record<string, unknown> = {}, validation: object = { valid: true, issues: [] }) {
-  return jsonResponse({ config: { ...config, ...overrides }, validation, capabilities: {} }, { headers: { ETag: '"one"' } });
+function configResponse(overrides: Record<string, unknown> = {}, validation: object = { valid: true, issues: [] }, etag = '"one"') {
+  return jsonResponse({ config: { ...config, ...overrides }, validation, capabilities: {} }, { headers: { ETag: etag } });
 }
 
 let stub: FetchStub;
@@ -131,4 +133,68 @@ it('collapses the setup guide and remembers it', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Collapse setup guide' }));
   expect(screen.queryAllByText(/mcp-proxy/)).toHaveLength(0);
   expect(window.localStorage.getItem('mcp-guide-collapsed')).toBe('1');
+});
+
+// setupInLayout 把 MCP 页挂在真实的设置布局里：导航脏点、离页拦截与冲突横幅都由布局按分区名单渲染。
+function setupInLayout() {
+  render(
+    <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}>
+      <MemoryRouter initialEntries={['/settings/mcp']}>
+        <Routes>
+          <Route path="/settings" element={<Settings />}>
+            <Route path="mcp" element={<SettingsMCPPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </LocaleProvider>,
+  );
+}
+
+const mcpNavItem = () => within(screen.getByRole('navigation')).getByRole('button', { name: /MCP access/ });
+const unsavedMark = () => within(mcpNavItem()).queryByRole('img', { name: 'Unsaved changes' });
+
+// leaveBlocked 模拟关标签页或刷新：页面有未保存的修改时，beforeunload 被取消，浏览器弹出离开确认。
+function leaveBlocked() {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+it('marks MCP as unsaved in the settings navigation and guards leaving while its draft is dirty', async () => {
+  setupInLayout();
+  const input = await screen.findByDisplayValue('https://library.example.com');
+  expect(unsavedMark()).toBeNull();
+  expect(leaveBlocked()).toBe(false);
+
+  fireEvent.change(input, { target: { value: 'https://books.example.net' } });
+
+  expect(unsavedMark()).not.toBeNull();
+  expect(leaveBlocked()).toBe(true);
+});
+
+it('shows the conflict banner when the server moved under a dirty MCP draft and reloads the section on request', async () => {
+  stub.on('POST', '/api/system/config', jsonResponse({ code: 'version_changed', error: 'Settings were saved elsewhere.' }, { status: 409 }));
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    setupInLayout();
+    fireEvent.change(await screen.findByDisplayValue('https://library.example.com'), { target: { value: 'https://books.example.net' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save server settings' }));
+
+    const banner = await screen.findByRole('alert');
+    expect(banner.textContent).toContain('Server settings changed');
+    expect(screen.getByDisplayValue('https://books.example.net')).toBeTruthy();
+
+    stub.on('GET', '/api/system/config', configResponse({ mcp: { public_url: 'https://elsewhere.example.org', allow_lan_http: true } }, undefined, '"three"'));
+    stub.on('POST', '/api/system/config', jsonResponse({ config, validation: { valid: true, issues: [] } }, { headers: { ETag: '"four"' } }));
+    fireEvent.click(within(banner).getByRole('button', { name: 'Discard this section’s edits and reload' }));
+
+    expect(await screen.findByDisplayValue('https://elsewhere.example.org')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(unsavedMark()).toBeNull();
+    expect(leaveBlocked()).toBe(false);
+    // 读回的是服务端的新版本：下一次保存以它为前提。
+    fireEvent.click(screen.getByRole('button', { name: 'Save server settings' }));
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1].headers.get('If-Match')).toBe('"three"');
+  } finally { log.mockRestore(); }
 });
