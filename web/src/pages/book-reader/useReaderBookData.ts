@@ -5,7 +5,7 @@ import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { BookView } from '../../api/generated';
 import { readerBookOf, type BookInfoBody } from './readerBook';
 import { pageIndexToNumber, pageNumberToIndex } from './readerPageNavigation';
-import type { ReaderBookCache } from './usePageImageCache';
+import type { ReaderBookCache } from './readerBookCaches';
 import type { Page } from './types';
 
 interface UseReaderBookDataOptions {
@@ -155,7 +155,6 @@ export function useReaderBookData({
     nextBookIdRef.current = null;
     setBookTitle('');
     setBookVolume('');
-    deps.retainBookCaches([targetBookId]);
 
     void request.run((signal) => Promise.all([
       deps.fetchPagesForBook(targetBookId, signal),
