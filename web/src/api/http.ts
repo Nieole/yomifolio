@@ -1,18 +1,18 @@
 /**
- * 调用处直接写 fetch 时用的小工具函数：不包装 fetch，只准备请求输入、检查响应、给出错误文案。
- * 一个请求的完整写法见 throwIfNotOk 的符号 doc。
+ * 发请求 module：JSON 请求经 sendJSON 发出，语言头、CSRF、超时、会话过期通知与解码都由它负责。
+ * 其余导出读懂失败（HttpError、errorCode、getApiErrorMessage），并给照旧直接写 fetch 的二进制请求与 beacon 备齐请求头。
  */
 
 import { getCsrfToken } from '../utils/apiAuth';
 import type { RefusalCode, RefusalDetails } from './generated';
 
-/** REQUEST_TIMEOUT_MS 是每个请求的超时：`signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)`。 */
+/** REQUEST_TIMEOUT_MS 是每个请求的超时。sendJSON 没收到 signal 时自己挂上；直接写 fetch 的写 `signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)`。 */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * csrfHeaders 返回改写类请求要带的 CSRF 头；没有令牌时返回空对象。
  *
- * POST / PUT / PATCH / DELETE 都展开它，和每个请求都带的 localeHeaders() 一起：
+ * sendJSON 已经代为带上。直接写 fetch 的 POST / PUT / PATCH / DELETE 都展开它，和每个请求都带的 localeHeaders() 一起：
  * `headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() }`。
  * 测试里 fetchStub 默认检查：有令牌时没带它的改写请求让测试失败。
  */
@@ -33,7 +33,7 @@ export function setRequestLocale(locale: string | undefined | null): void {
  * localeHeaders 返回带界面语言的请求头：X-App-Locale 与 Accept-Language 都设成界面语言，后端按它选
  * `{ error }` 文案的语言。还没有语言时返回空对象，Accept-Language 用浏览器自带的。
  *
- * 每个请求（含 GET）都展开它，改写类请求再展开 csrfHeaders()：`headers: { ...localeHeaders(), ...csrfHeaders() }`。
+ * sendJSON 已经代为带上。直接写 fetch 的每个请求（含 GET）都展开它，改写类请求再展开 csrfHeaders()：`headers: { ...localeHeaders(), ...csrfHeaders() }`。
  * 测试里 fetchStub 默认检查：有语言时没带它的请求让测试失败。
  */
 export function localeHeaders(): Record<string, string> {
@@ -108,6 +108,7 @@ export function onUnauthorized(listener: () => void): () => void {
 /**
  * throwIfNotOk 在响应不是 2xx 时读出响应体并抛出 HttpError；2xx 时什么都不读，响应体留给调用方。
  * 401 且不是登录或状态探测（按 res.url 判断）时，抛错前先通知 onUnauthorized 的监听器。
+ * sendJSON 已经代为调用它；下面是直接写 fetch 的请求的完整写法。
  *
  *     const res = await fetch(`/api/series/${id}/tags${query({ force })}`, {
  *       method: 'POST',
@@ -178,6 +179,79 @@ export function query<T extends { [K in keyof T]: QueryValue }>(params: T): stri
   }
   const text = search.toString();
   return text ? `?${text}` : '';
+}
+
+/** HttpMethod 是 sendJSON 发得出的方法；GET 之外都是改写，带 CSRF 头。 */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/** SendOptions 是 sendJSON 在方法与路径之外的输入，都可省略。 */
+export interface SendOptions {
+  /** 查询参数，拼法同 query()：值为 undefined 或 null 的键不发。 */
+  query?: Readonly<Record<string, QueryValue>>;
+  /** 请求体，按 JSON 序列化发出并声明 Content-Type；省略就不带请求体。 */
+  body?: unknown;
+  /** 中止这次请求的 signal，在取数原语里就是它交给 load 的那个；省略时 REQUEST_TIMEOUT_MS 到点中止。 */
+  signal?: AbortSignal;
+  /** 额外的请求头，比如版本前提 If-Match。语言、CSRF 与 Content-Type 由 sendJSON 决定，不写在这里；它带上的同名头优先。 */
+  headers?: Readonly<Record<string, string>>;
+}
+
+/**
+ * sendJSON 发一个 JSON 请求，答复解码后的响应体。T 是期望的生成视图，不做校验；不写 T 时是 void，只看成败的写
+ * 就这样用。响应体为空时答复 undefined。
+ *
+ * 每个请求的约定都在这里：带语言头，GET 之外再带 CSRF 头；没给 signal 时 REQUEST_TIMEOUT_MS 到点以 TimeoutError
+ * 中止；非 2xx 时同 throwIfNotOk 抛带响应体的 HttpError，会话过期的 401 先通知 onUnauthorized。它不缓存、不重试，
+ * 也不管生命周期：最新者胜与有效期归取数原语，把原语交给 load 的 signal 传进来即可。
+ *
+ *     const load = (signal: AbortSignal) =>                                       // 交给取数原语的 load
+ *       sendJSON<SeriesListResponse>('GET', '/api/series', { query: { q, page: 2 }, signal });
+ *     await sendJSON('POST', `/api/series/${id}/tags`, { body: { tags }, signal }); // 只看成败
+ *     const book = await sendJSON<BookView>('PATCH', `/api/books/${id}`, { body: patch }); // 不在原语里：默认超时
+ *
+ * 失败按 errorCode 分支、用 getApiErrorMessage 提示。要读响应头里的版本时用 sendJSONWithETag。页图、下载这类二进制
+ * 请求与 beacon 不走它，照旧直接写 fetch，并显式展开 localeHeaders() 与 csrfHeaders()。
+ */
+export async function sendJSON<T = void>(method: HttpMethod, path: string, options: SendOptions = {}): Promise<T> {
+  return (await exchange<T>(method, path, options)).data;
+}
+
+/**
+ * sendJSONWithETag 同 sendJSON，另答复响应头里的 ETag（没有时为 null），供带版本前提的读与存使用：
+ * `const { data, etag } = await sendJSONWithETag<Saved>('POST', url, { body, headers: { 'If-Match': version } })`。
+ */
+export async function sendJSONWithETag<T = void>(
+  method: HttpMethod,
+  path: string,
+  options: SendOptions = {},
+): Promise<{ data: T; etag: string | null }> {
+  const { data, headers } = await exchange<T>(method, path, options);
+  return { data, etag: headers.get('ETag') };
+}
+
+async function exchange<T>(method: HttpMethod, path: string, options: SendOptions): Promise<{ data: T; headers: Headers }> {
+  const { body, signal } = options;
+  // 自挂定时器而不用 AbortSignal.timeout：读完响应体就清掉，假定时器也推得动；中止原因同样是 TimeoutError。
+  const timeout = signal ? undefined : new AbortController();
+  const timer = timeout && setTimeout(() => timeout.abort(new DOMException('signal timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${path}${query(options.query ?? {})}`, {
+      method,
+      headers: {
+        ...options.headers,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...localeHeaders(),
+        ...(method === 'GET' ? {} : csrfHeaders()),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal ?? timeout?.signal,
+    });
+    await throwIfNotOk(res);
+    const text = await res.text();
+    return { data: (text ? JSON.parse(text) : undefined) as T, headers: res.headers };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // 拿不到响应的三种失败：断网（fetch 抛 TypeError）、超时、中止。它们的 message 是浏览器给的英文。

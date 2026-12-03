@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { setCsrfToken } from '../utils/apiAuth';
-import { csrfHeaders, errorBody, errorCode, getApiErrorMessage, HttpError, isAbortFailure, isCancel, localeHeaders, onUnauthorized, query, REQUEST_TIMEOUT_MS, setRequestLocale, throwIfNotOk } from './http';
+import { fetchStub, hang, jsonResponse, STUB_CSRF_TOKEN, STUB_LOCALE } from '../test/fetchStub';
+import { csrfHeaders, errorBody, errorCode, getApiErrorMessage, HttpError, isAbortFailure, isCancel, localeHeaders, onUnauthorized, query, REQUEST_TIMEOUT_MS, sendJSON, sendJSONWithETag, setRequestLocale, throwIfNotOk } from './http';
 
 afterEach(() => {
   setCsrfToken('');
@@ -243,5 +244,144 @@ describe('errorBody', () => {
     { name: 'null', error: null, expected: undefined },
   ])('$name → $expected', ({ error, expected }) => {
     expect(errorBody(error)).toBe(expected);
+  });
+});
+
+describe('sendJSON', () => {
+  it('reads with the locale headers only, and decodes the JSON answer', async () => {
+    const stub = fetchStub().on('GET', '/api/series', { items: [{ id: 7 }], total: 1 });
+
+    const data = await sendJSON<{ items: { id: number }[]; total: number }>('GET', '/api/series', { query: { q: '海贼 王', page: 2, tag: undefined } });
+
+    expect(data).toEqual({ items: [{ id: 7 }], total: 1 });
+    const [req] = stub.requests('GET', '/api/series');
+    expect(Object.fromEntries(req.query)).toEqual({ q: '海贼 王', page: '2' });
+    expect(req.headers.get('X-App-Locale')).toBe(STUB_LOCALE);
+    expect(req.headers.get('Accept-Language')).toBe(STUB_LOCALE);
+    expect(req.headers.has('X-CSRF-Token')).toBe(false);
+    expect(req.headers.has('Content-Type')).toBe(false);
+    expect(req.body).toBeUndefined();
+  });
+
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)('%s writes with the CSRF and locale headers and a JSON body', async (method) => {
+    const stub = fetchStub().on(method, '/api/series/7/tags', { ok: true });
+
+    await sendJSON(method, '/api/series/7/tags', { query: { force: true }, body: { tags: ['热血'] } });
+
+    const [req] = stub.requests(method, '/api/series/7/tags');
+    expect(req.query.get('force')).toBe('true');
+    expect(req.headers.get('X-CSRF-Token')).toBe(STUB_CSRF_TOKEN);
+    expect(req.headers.get('X-App-Locale')).toBe(STUB_LOCALE);
+    expect(req.headers.get('Content-Type')).toBe('application/json');
+    expect(req.body).toEqual({ tags: ['热血'] });
+  });
+
+  it('writes without a body when none is given, and declares no content type', async () => {
+    const stub = fetchStub().on('POST', '/api/ai-grouping/reviews/3/apply', {});
+
+    await sendJSON('POST', '/api/ai-grouping/reviews/3/apply');
+
+    const [req] = stub.requests('POST', '/api/ai-grouping/reviews/3/apply');
+    expect(req.headers.get('X-CSRF-Token')).toBe(STUB_CSRF_TOKEN);
+    expect(req.headers.has('Content-Type')).toBe(false);
+    expect(req.body).toBeUndefined();
+  });
+
+  it('times out after REQUEST_TIMEOUT_MS when the caller gives no signal', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const stub = fetchStub().on('GET', '/api/series', hang());
+
+    const sent = sendJSON('GET', '/api/series').catch((err: unknown) => err);
+    const [req] = stub.requests('GET', '/api/series');
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+    expect(req.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    const error = await sent;
+    expect(req.signal?.aborted).toBe(true);
+    expect(error).toMatchObject({ name: 'TimeoutError' });
+    expect(isAbortFailure(error)).toBe(true);
+    expect(isCancel(error)).toBe(false);
+  });
+
+  it("follows the caller's signal instead of the default timeout", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const stub = fetchStub().on('GET', '/api/series', hang());
+    const controller = new AbortController();
+
+    const sent = sendJSON('GET', '/api/series', { signal: controller.signal }).catch((err: unknown) => err);
+    const [req] = stub.requests('GET', '/api/series');
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS * 2);
+    expect(req.signal?.aborted).toBe(false);
+    controller.abort();
+
+    expect(isCancel(await sent)).toBe(true);
+    expect(req.signal).toBe(controller.signal);
+  });
+
+  it.each([
+    { name: 'an empty 200', reply: () => new Response(null, { status: 200 }) },
+    { name: 'a 204', reply: () => new Response(null, { status: 204 }) },
+  ])('answers undefined for $name', async ({ reply }) => {
+    fetchStub().on('DELETE', '/api/collections/4', reply);
+
+    await expect(sendJSON('DELETE', '/api/collections/4')).resolves.toBeUndefined();
+  });
+
+  it('throws an HttpError carrying the response body and its refusal code', async () => {
+    fetchStub().on('POST', '/api/libraries/7/scan', jsonResponse({ error: '资料库正忙', code: 'library_busy' }, { status: 409 }));
+
+    const error = await sendJSON('POST', '/api/libraries/7/scan').catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({ status: 409, body: { error: '资料库正忙', code: 'library_busy' } });
+    expect(errorCode(error)).toBe('library_busy');
+    expect(getApiErrorMessage(error, 'fallback')).toBe('资料库正忙');
+  });
+
+  it.each([
+    { name: 'an API 401', method: 'GET' as const, path: '/api/books/1', notified: true },
+    { name: 'a wrong password at login', method: 'POST' as const, path: '/api/auth/login', notified: false },
+  ])('$name → session-expiry listeners notified: $notified, still throws', async ({ method, path, notified }) => {
+    fetchStub().on(method, path, jsonResponse({ error: 'unauthorized' }, { status: 401 }));
+    const listener = vi.fn();
+    onTestFinished(onUnauthorized(listener));
+
+    const error = await sendJSON(method, path).catch((err: unknown) => err);
+
+    expect(error).toMatchObject({ status: 401 });
+    expect(listener).toHaveBeenCalledTimes(notified ? 1 : 0);
+  });
+});
+
+describe('sendJSONWithETag', () => {
+  it('sends the version precondition with the usual headers, and answers the body with the new ETag', async () => {
+    const stub = fetchStub().on('POST', '/api/system/koreader', jsonResponse({ enabled: true }, { headers: { ETag: '"v2"' } }));
+
+    const saved = await sendJSONWithETag<{ enabled: boolean }>('POST', '/api/system/koreader', { body: { enabled: true }, headers: { 'If-Match': '"v1"' } });
+
+    expect(saved).toEqual({ data: { enabled: true }, etag: '"v2"' });
+    const [req] = stub.requests('POST', '/api/system/koreader');
+    expect(req.headers.get('If-Match')).toBe('"v1"');
+    expect(req.headers.get('X-CSRF-Token')).toBe(STUB_CSRF_TOKEN);
+    expect(req.headers.get('Content-Type')).toBe('application/json');
+  });
+
+  it('keeps its own locale and CSRF headers over extra headers with the same name', async () => {
+    const stub = fetchStub().on('POST', '/api/system/config', {});
+
+    await sendJSONWithETag('POST', '/api/system/config', { body: {}, headers: { 'X-App-Locale': 'xx', 'X-CSRF-Token': '' } });
+
+    const [req] = stub.requests('POST', '/api/system/config');
+    expect(req.headers.get('X-App-Locale')).toBe(STUB_LOCALE);
+    expect(req.headers.get('X-CSRF-Token')).toBe(STUB_CSRF_TOKEN);
+  });
+
+  it('answers a null ETag when the server sends none', async () => {
+    fetchStub().on('GET', '/api/system/config', { config: {} });
+
+    await expect(sendJSONWithETag('GET', '/api/system/config')).resolves.toEqual({ data: { config: {} }, etag: null });
   });
 });
