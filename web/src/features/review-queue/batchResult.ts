@@ -1,19 +1,17 @@
-/**
- * BatchResult 是审阅队列执行标记的结局：每条标记按 6 个桶归一次，桶里是条目 id。
- * - applied / rejected：同意或拒绝已落定，条目离开收件箱；
- * - partial：只应用了一部分，条目仍留在收件箱里等处理；
- * - skipped：没什么可做（比如字段都已锁定、要用的系列都已删除）；
- * - conflict：已在别处处理过；
- * - failed：没做成，可以重试。整批请求失败时，这一批的每条都算 failed。
- * failure 是第一个失败的请求错误，汇总凭它说出服务端给的原因；只有各条结局、没有请求失败时不带。
- */
+/** BatchResult 是审阅队列执行标记的结局：每条标记归进 6 个桶中的一个，桶里是条目 id。 */
 export interface BatchResult {
+  /** applied 与 rejected：同意或拒绝已落定，条目离开收件箱。 */
   readonly applied: readonly number[];
   readonly rejected: readonly number[];
+  /** partial：只应用了一部分，条目仍留在收件箱里等处理。 */
   readonly partial: readonly number[];
+  /** skipped：没什么可做，比如字段都已锁定、要用的系列都已删除。 */
   readonly skipped: readonly number[];
+  /** conflict：已在别处处理过。 */
   readonly conflict: readonly number[];
+  /** failed：没做成，可以重试。整批请求失败时，这一批的每条都算 failed。 */
   readonly failed: readonly number[];
+  /** failure 是第一个失败的请求错误，汇总凭它说出服务端给的原因；只有各条结局、没有请求失败时不带。 */
   readonly failure?: unknown;
 }
 

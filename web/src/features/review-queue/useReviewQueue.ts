@@ -195,7 +195,7 @@ export function useReviewQueue<T extends { id: number }>(adapter: ReviewQueueAda
   };
 
   // execute 按 apply、reject 的顺序分批提交标记。一批失败不拦后面的批次；全部提交完，成功的清掉标记、失败的留着
-  // 重试，汇总带上第一个失败的原因，再回到第一页。筛选换了或页面卸下时，已开始的提交照样做完，只是不再动界面。
+  // 重试，汇总带上第一个失败的原因，再回到第一页。筛选换了或页面卸下时，已开始的提交照样做完，界面不动。
   const execute = async () => {
     const { submit } = latest.current.adapter;
     const marked = Object.entries(marks).map(([id, action]) => ({ id: Number(id), action }));
