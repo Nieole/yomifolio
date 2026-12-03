@@ -16,6 +16,9 @@ export default defineConfig({
     // 浏览器兼容下限，见 mm-adr-0018（docs/adr/0018-browser-support-floor.md）。写死而不用 Vite
     // 的默认值：默认值会随 Vite 升级抬高。CSS 的 cssTarget 未单列，跟随这里。
     target: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
+    // import 的图片与字体一律产出文件、不内联成 data URI：服务端 CSP 不放行 data:（cmd/server/main.go 的
+    // contentSecurityPolicy），内联了就会被静默拦掉。
+    assetsInlineLimit: 0,
     rolldownOptions: {
       output: {
         // 分组按 priority 认领模块，且默认把组内模块的依赖一并收进该组（includeDependenciesRecursively）。
