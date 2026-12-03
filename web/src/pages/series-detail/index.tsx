@@ -26,7 +26,6 @@ import { SeriesSearchModal } from './SeriesSearchModal';
 import type { BookView, ComicInfoWriteStart } from '../../api/generated';
 import { useSeriesContext } from '../../features/series-context/useSeriesContext';
 import { useSeriesSelection } from './hooks/useSeriesSelection';
-import { useSeriesScrape } from './hooks/useSeriesScrape';
 import { useSeriesEdit } from '../../features/series-metadata/useSeriesEdit';
 import { useSeriesActions } from './hooks/useSeriesActions';
 import { useSeriesMetadataReview } from './hooks/useSeriesMetadataReview';
@@ -37,6 +36,7 @@ import { useSeriesOpenVolumes } from './hooks/useSeriesOpenVolumes';
 import { buildContinueCta } from './hooks/useSeriesContinue';
 import { SeriesFranchiseView } from './SeriesFranchiseView';
 import { isIdentificationSource } from '../../features/identification/sources';
+import { useManualSearch } from '../../features/manual-search/useManualSearch';
 
 /**
  * 业务注释：SeriesDetailPage 是前端系列详情链路，负责卷册聚合、元数据审核、关系维护和阅读入口的页面、组件或工具入口，负责把领域状态转换为用户可操作的界面行为。
@@ -85,7 +85,24 @@ export default function SeriesDetailPage() {
 
   const progress = useSeriesProgress({ reload: ctx.reload, showToast, t });
   const actions = useSeriesActions({ seriesId, showToast, t });
-  const scrape = useSeriesScrape({ seriesId, series: ctx.series, reload: ctx.reload, showToast, t });
+  const [scrapeMenuOpen, setScrapeMenuOpen] = useState(false);
+  // 每在手动搜索里记下一次人工识别就加一，识别区据此重读服务端的识别。
+  const [identificationRevision, setIdentificationRevision] = useState(0);
+  const manualSearch = useManualSearch({
+    onOutcome: (outcome) => {
+      if (outcome.kind === 'identified') setIdentificationRevision((n) => n + 1);
+      if (outcome.kind === 'identified' || outcome.result.outcome === 'queued') void ctx.reload();
+    },
+  });
+  // 搜索对象取上下文里已保存的系列与标签：锁定字段以保存过的为准，编辑器里没保存的切换不算。
+  const { start: startSearch } = manualSearch;
+  const startManualSearch = useCallback(
+    (source: string) => {
+      setScrapeMenuOpen(false);
+      if (ctx.series) void startSearch({ series: ctx.series, tags: ctx.tags }, source);
+    },
+    [ctx.series, ctx.tags, startSearch],
+  );
   const edit = useSeriesEdit({
     seriesId,
     series: ctx.series,
@@ -291,14 +308,14 @@ export default function SeriesDetailPage() {
               onWriteComicInfo={handleWriteSeriesComicInfo}
               onOpenDirectory={actions.openDirectory}
               onRescan={actions.rescan}
-              onScrape={scrape.handleScrape}
+              onScrape={startManualSearch}
               providers={scrapeProviders}
-              scrapeMenuOpen={scrape.scrapeMenuOpen}
-              onToggleScrapeMenu={() => scrape.setScrapeMenuOpen((v) => !v)}
-              onCloseScrapeMenu={() => scrape.setScrapeMenuOpen(false)}
+              scrapeMenuOpen={scrapeMenuOpen}
+              onToggleScrapeMenu={() => setScrapeMenuOpen((v) => !v)}
+              onCloseScrapeMenu={() => setScrapeMenuOpen(false)}
               isOpeningDirectory={actions.isOpeningDirectory}
               isRescanning={actions.isRescanning}
-              isScraping={scrape.isScraping}
+              isScraping={manualSearch.busy}
             />
           }
           badgeSlot={
@@ -478,9 +495,9 @@ export default function SeriesDetailPage() {
         retryingTaskId={failedTasks.retryingTaskId}
         onRetryFailedTask={failedTasks.retry}
         taskTypeLabel={taskTypeLabel}
-        onReplaceIdentification={scrape.handleScrape}
+        onReplaceIdentification={startManualSearch}
         replaceableSources={replaceableSources}
-        identificationRevision={scrape.identificationRevision}
+        identificationRevision={identificationRevision}
         onIdentificationChanged={() => void ctx.reload()}
       />
 
@@ -498,25 +515,8 @@ export default function SeriesDetailPage() {
       />
 
       <SeriesSearchModal
-        open={scrape.showSearchModal}
-        modalSearchQuery={scrape.modalSearchQuery}
-        isScraping={scrape.isScraping}
-        searchResults={scrape.searchResults}
-        currentOffset={scrape.currentOffset}
-        searchTotal={scrape.searchTotal}
-        nextOffset={scrape.nextOffset}
-        onClose={scrape.closeSearchModal}
-        providerLabel={scrapeProviders.find((p) => p.id === scrape.searchProvider)?.name ?? scrape.searchProvider}
-        provider={scrape.searchProvider}
-        identification={scrape.searchIdentification}
-        currentSeries={ctx.series}
-        currentTags={ctx.tags}
-        lockedFields={edit.lockedFields}
-        selectedResult={scrape.selectedSearchResult}
-        onSelectMetadata={scrape.setSelectedSearchResult}
-        onSearchQueryChange={scrape.setModalSearchQuery}
-        onReSearch={scrape.handleModalReSearch}
-        onApplyMetadata={scrape.handleApplyMetadata}
+        session={manualSearch}
+        providerLabel={scrapeProviders.find((p) => p.id === manualSearch.source)?.name ?? manualSearch.source}
       />
 
       {showCollectionModal && seriesId && (

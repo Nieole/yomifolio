@@ -7,7 +7,7 @@ import type { OwnerIdentification, ScrapeResult, SeriesIdentification, SeriesLis
 import { identifyAsOwner, loadIdentification } from '../../../features/identification/ownerPick';
 import { isIdentificationSource } from '../../../features/identification/sources';
 import { applyScrapedEntry, searchScrapeCandidates } from '../../../features/series-metadata/scrape';
-import type { SeriesSearchSubject } from '../../series-detail/SeriesSearchModal';
+import type { ManualSearchSeries } from '../../../features/manual-search/useManualSearch';
 
 async function fetchSeriesDetail(seriesId: number, signal: AbortSignal): Promise<SeriesView> {
   const res = await fetch(`/api/series/info/${seriesId}`, { headers: localeHeaders(), signal });
@@ -44,7 +44,7 @@ interface UseSeriesScrapingResult {
   scrapingSeries: SeriesListItem | null;
   scrapeSeriesDetail: SeriesView | null;
   /** 弹窗对比列用的系列字段：读到详情就用详情，否则用书架卡片。 */
-  scrapeSubject: SeriesSearchSubject | null;
+  scrapeSubject: ManualSearchSeries | null;
   scrapeCurrentTags: TagView[];
   scrapeLockedFields: Set<string>;
   /** 弹窗所指系列的识别；不是目录来源或读不到时为 null。 */
@@ -192,7 +192,7 @@ export function useSeriesScraping({ onApplied, onError, onIdentified }: UseSerie
     [scrapingSeries, scrapeProvider, onApplied, onIdentified, closeScrapeModal, failed, invalidateLibrary],
   );
 
-  const scrapeSubject: SeriesSearchSubject | null = scrapeSeriesDetail ?? scrapingSeries;
+  const scrapeSubject: ManualSearchSeries | null = scrapeSeriesDetail ?? scrapingSeries;
 
   return {
     scrapeProvider,
