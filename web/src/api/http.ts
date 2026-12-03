@@ -1,20 +1,19 @@
 /**
  * 发请求 module：JSON 请求经 sendJSON 发出，语言头、CSRF、超时、会话过期通知与解码都由它负责。
- * 其余导出读懂失败（HttpError、errorCode、getApiErrorMessage），并给照旧直接写 fetch 的二进制请求与 beacon 备齐请求头。
+ * 其余导出读懂失败（HttpError、errorCode、getApiErrorMessage），并给直接写 fetch 的二进制请求备齐它要带的头。
  */
 
 import { getCsrfToken } from '../utils/apiAuth';
 import type { RefusalCode, RefusalDetails } from './generated';
 
-/** REQUEST_TIMEOUT_MS 是每个请求的超时。sendJSON 没收到 signal 时自己挂上；直接写 fetch 的写 `signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)`。 */
+/** REQUEST_TIMEOUT_MS 是每个请求的超时。sendJSON 没收到 signal 时自己挂上；直接写 fetch 的请求写 `signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)`。 */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * csrfHeaders 返回改写类请求要带的 CSRF 头；没有令牌时返回空对象。
  *
- * sendJSON 已经代为带上。直接写 fetch 的 POST / PUT / PATCH / DELETE 都展开它，和每个请求都带的 localeHeaders() 一起：
- * `headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() }`。
- * 测试里 fetchStub 默认检查：有令牌时没带它的改写请求让测试失败。
+ * sendJSON 已经代为带上。直接写 fetch 的改写请求（multipart 上传）自己展开它，缺了它后端答 403：
+ * `headers: { ...localeHeaders(), ...csrfHeaders() }`。beacon 带不了请求头，它的端点豁免 CSRF。
  */
 export function csrfHeaders(): Record<string, string> {
   const token = getCsrfToken();
@@ -33,8 +32,8 @@ export function setRequestLocale(locale: string | undefined | null): void {
  * localeHeaders 返回带界面语言的请求头：X-App-Locale 与 Accept-Language 都设成界面语言，后端按它选
  * `{ error }` 文案的语言。还没有语言时返回空对象，Accept-Language 用浏览器自带的。
  *
- * sendJSON 已经代为带上。直接写 fetch 的每个请求（含 GET）都展开它，改写类请求再展开 csrfHeaders()：`headers: { ...localeHeaders(), ...csrfHeaders() }`。
- * 测试里 fetchStub 默认检查：有语言时没带它的请求让测试失败。
+ * sendJSON 已经代为带上。直接写 fetch 的请求失败时要给用户看后端的说明，就自己展开它；
+ * 失败不读响应体的（页图、离线下载）不带。
  */
 export function localeHeaders(): Record<string, string> {
   return requestLocale ? { 'X-App-Locale': requestLocale, 'Accept-Language': requestLocale } : {};
@@ -109,16 +108,16 @@ export function onUnauthorized(listener: () => void): () => void {
 /**
  * throwIfNotOk 在响应不是 2xx 时读出响应体并抛出 HttpError；2xx 时什么都不读，响应体留给调用方。
  * 401 且不是登录或状态探测（按 res.url 判断）时，抛错前先通知 onUnauthorized 的监听器。
- * sendJSON 已经代为调用它；下面是直接写 fetch 的请求的完整写法。
+ * sendJSON 已经代为调用它；下面是直接写 fetch 的二进制请求的完整写法，以 multipart 上传为例。
  *
- *     const res = await fetch(`/api/series/${id}/tags${query({ force })}`, {
+ *     const res = await fetch(`/api/books/${id}/cover/upload`, {
  *       method: 'POST',
- *       headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },  // GET 只带 localeHeaders()
- *       body: JSON.stringify(payload),                                       // FormData 不设 Content-Type
+ *       headers: { ...localeHeaders(), ...csrfHeaders() },  // FormData 不设 Content-Type，boundary 由 fetch 生成
+ *       body: form,
  *       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
  *     });
  *     await throwIfNotOk(res);
- *     const data = (await res.json()) as TagsResponse;                       // 用到响应体才读
+ *     const cover = (await res.json()) as BookCover;       // 用到响应体才读
  */
 export async function throwIfNotOk(res: Response): Promise<void> {
   if (res.ok) return;
@@ -169,7 +168,7 @@ export type QueryValue = string | number | boolean | null | undefined;
 /**
  * query 生成带前导 `?` 的查询串，跳过值为 undefined 或 null 的键；一个键都不剩时返回空串。
  *
- * 用法：fetch(`/api/series${query({ q, page, library_id: libraryId })}`, init)。
+ * sendJSON 的 query 选项就按它拼；单拿它用在要同一份查询串的地方，比如把查询当去重的键。
  * 空串、0、false 照常写出。编码同 URLSearchParams（空格写成 `+`）。
  */
 export function query<T extends { [K in keyof T]: QueryValue }>(params: T): string {
@@ -210,8 +209,8 @@ export interface SendOptions {
  *     await sendJSON('POST', `/api/series/${id}/tags`, { body: { tags }, signal }); // 只看成败
  *     const book = await sendJSON<BookView>('PATCH', `/api/books/${id}`, { body: patch }); // 不在原语里：默认超时
  *
- * 失败按 errorCode 分支、用 getApiErrorMessage 提示。要读响应头里的版本时用 sendJSONWithETag。页图、下载这类二进制
- * 请求与 beacon 不走它，照旧直接写 fetch，并显式展开 localeHeaders() 与 csrfHeaders()。
+ * 失败按 errorCode 分支、用 getApiErrorMessage 提示。要读响应头里的版本时用 sendJSONWithETag。页图、上传、下载这类
+ * 二进制请求不走它，直接写 fetch，要带的头显式写出（见 csrfHeaders、localeHeaders）；beacon 也不走它。
  */
 export async function sendJSON<T = void>(method: HttpMethod, path: string, options: SendOptions = {}): Promise<T> {
   return (await exchange<T>(method, path, options)).data;

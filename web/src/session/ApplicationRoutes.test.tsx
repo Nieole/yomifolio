@@ -112,7 +112,7 @@ describe('a route parameter change starts a new page instance', () => {
   });
 
   it('reader: the help panel opened on one book is gone on the next', async () => {
-    // jsdom 没有 Object URL；页图换成一张空图，不走接口桩（页图请求不带语言头）。
+    // jsdom 没有 Object URL；页图换成一张空图，不走接口桩。
     vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:page'; } static revokeObjectURL() {} });
     renderApp('/reader/1', ['/reader/2'], url => {
       const info = /^\/api\/book-info\/(\d+)$/.exec(url);

@@ -117,6 +117,7 @@ export function fetchPageImage(bookId: string, cache: ReaderBookCache, requestUr
 
   const generation = cache.generation;
   const controller = new AbortController();
+  // 页图是 GET，失败也不读响应体：不要 CSRF 头，也不要语言头。
   const request = fetch(requestUrl, { signal: controller.signal })
     .then((response) => {
       if (!response.ok) {

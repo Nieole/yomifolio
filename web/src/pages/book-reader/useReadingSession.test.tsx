@@ -25,8 +25,8 @@ import { useReadingSession } from './useReadingSession';
 
 const PAGE_IMAGE = /^\/api\/pages\/\d+\/\d+/;
 
-// stubBook 应答打开第 id 本书要发的读：页清单、书信息、下一本与前后书、系列上下文；页图请求不带语言头，不归
-// fetchStub 管，直接给一张图。没给的前后书按「没有」回 404，系列上下文是一个空系列。
+// stubBook 应答打开第 id 本书要发的读：页清单、书信息、下一本与前后书、系列上下文；页图请求不经 fetchStub，
+// 直接给一张假图。没给的前后书按「没有」回 404，系列上下文是一个空系列。
 function stubBook(id: number, replies: { pages: StubReply; info: StubReply; next?: StubReply; prev?: StubReply }): FetchStub {
   const stub = fetchStub()
     .on('GET', /^\/api\/series\/\d+\/context$/, (req) => seriesContext(Number(req.path.split('/')[3])))

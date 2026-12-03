@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState, type PropsWithChildren } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import { getApiErrorMessage, REQUEST_TIMEOUT_MS, sendJSON } from '../api/http';
 import { ApplicationSessionProvider, useLibraryInvalidation, useLibraryRefresh } from '../session/ApplicationSessionProvider';
 import { fetchStub, jsonResponse, responseHandled, type FetchStub, type StubRequest } from '../test/fetchStub';
 import { useLatestRequest, type ReadOutcome } from './useLatestRequest';
@@ -29,11 +29,9 @@ function stubItems(): FetchStub {
     }));
 }
 
-/** 调用处照旧直接写 fetch：signal 与语言头原样交给它。 */
+/** 调用处经 sendJSON 发出，把原语给的 signal 原样交给它。 */
 async function getItem(id: number, signal: AbortSignal): Promise<string> {
-  const res = await fetch(`/api/items/${id}`, { signal, headers: localeHeaders() });
-  await throwIfNotOk(res);
-  return ((await res.json()) as { name: string }).name;
+  return (await sendJSON<{ name: string }>('GET', `/api/items/${id}`, { signal })).name;
 }
 
 /** 放行某条在飞的请求，并等调用处处理完它的应答。 */
@@ -400,11 +398,9 @@ function stubSaves(stub: FetchStub = fetchStub()): FetchStub {
     }));
 }
 
-/** 写请求照旧直接写 fetch：原语给的 signal 只管超时。 */
+/** 写请求同样经 sendJSON 发出：原语给的 signal 只管超时。 */
 async function saveItem(id: number, signal: AbortSignal): Promise<number> {
-  const res = await fetch(`/api/items/${id}/save`, { method: 'POST', signal, headers: { ...localeHeaders(), ...csrfHeaders() } });
-  await throwIfNotOk(res);
-  return ((await res.json()) as { saved: number }).saved;
+  return (await sendJSON<{ saved: number }>('POST', `/api/items/${id}/save`, { signal })).saved;
 }
 
 /** 让挂起的保存按 reply 应答，并等这次写的结局。 */

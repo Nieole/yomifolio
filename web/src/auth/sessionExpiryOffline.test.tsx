@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider, useAuth } from './AuthProvider';
 import { isOfflineReadableRoute } from './offlineAccess';
-import { csrfHeaders, localeHeaders, throwIfNotOk } from '../api/http';
+import { sendJSON } from '../api/http';
 import { getQueuedOfflineProgress, hasOfflineOwner, queueOfflineProgress } from '../features/offline/offlineReader';
 import { fetchStub, jsonResponse, networkError, type FetchStub } from '../test/fetchStub';
 
@@ -117,8 +117,7 @@ describe('会话过期不是换人', () => {
 
     stub.on('GET', '/api/books/1/progress', jsonResponse({ error: 'unauthorized' }, { status: 401 }));
     await act(async () => {
-      const res = await fetch('/api/books/1/progress', { headers: { ...localeHeaders(), ...csrfHeaders() } });
-      await throwIfNotOk(res).catch(() => {});
+      await sendJSON('GET', '/api/books/1/progress').catch(() => {});
     });
 
     // 登录态照旧清空，回到登录页；离线数据不跟着陪葬。

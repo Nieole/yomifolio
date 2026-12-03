@@ -24,7 +24,8 @@ vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ isAdmin: false }) 
 const LAST_BOOK = 4;
 const PAGE_IMAGE = /^\/api\/pages\/(\d+)\/(\d+)/;
 
-// imageRequests 按到达顺序记下页图请求的路径（不含查询串）；页图请求不带语言头，不归 fetchStub 管。
+// imageRequests 按到达顺序记下页图请求的路径（不含查询串）；页图请求不经 fetchStub，答的假图带着路径，
+// createObjectURL 据此认出它装的是哪一页。
 let imageRequests: string[] = [];
 // created 把每个 Object URL 对到它装的那张页图的路径；revoked 记下被撤销的 Object URL。
 let created: Map<string, string>;

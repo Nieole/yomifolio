@@ -284,6 +284,8 @@ export async function cacheBookForOffline({
         await abandonDownload(cache, bookId, written);
         return null;
       }
+      // 整份响应原样存进缓存，离线时由 Service Worker 交出去，所以页清单与书籍信息也不经 sendJSON 解码。
+      // 下的都是 GET，失败也不读响应体：不要 CSRF 头，也不要语言头。
       const response = await fetch(new Request(absoluteURL(item.requestUrl), { credentials: 'same-origin' }));
       if (!response.ok) {
         throw new Error(`Failed to cache ${item.requestUrl}: ${response.status}`);
