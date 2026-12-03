@@ -1,14 +1,32 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { errorCode, localeHeaders, query as searchQuery, throwIfNotOk } from '../../api/http';
 import type { SearchResult } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useSessionQueryScope } from '../../session/ApplicationSessionProvider';
+import { isImeComposing } from '../../utils/keyboard';
 import { isAnyModalOpen } from '../ui/openModals';
 import type { SearchHit } from './types';
 
 export type SearchStatus = 'idle' | 'debouncing' | 'loading' | 'success' | 'error';
 export type AppendStatus = 'idle' | 'loading' | 'error' | 'invalid';
 
+/** isSeriesHit 判断命中是系列还是书：选中系列进系列页，选中书进阅读器。 */
+export function isSeriesHit(hit: SearchHit): boolean {
+  return hit.fields?.type === 'series' || hit.id.startsWith('s_');
+}
+
+function hitDestination(hit: SearchHit): string {
+  return isSeriesHit(hit) ? `/series/${hit.id.replace('s_', '')}` : `/reader/${hit.id.replace('b_', '')}`;
+}
+
+/** GlobalSearchSession 是一次全局搜索会话：Layout 只用它开关弹窗，SearchModal 拿整个对象渲染与交互。 */
+export type GlobalSearchSession = ReturnType<typeof useGlobalSearch>;
+
+/**
+ * useGlobalSearch 持有全局搜索会话：输入、范围、请求与迟到隔离、追加分页、键盘选择，以及选中后的导航。
+ * 须挂在 Router 之内。
+ */
 export function useGlobalSearch() {
   const [session, setSession] = useState({ query: '', target: 'all', open: false, immediate: false });
   type Response = { owner: typeof session; scope: object; hits: SearchHit[]; status: SearchStatus; appendStatus: AppendStatus; hasMore: boolean; cursor: string };
@@ -16,6 +34,7 @@ export function useGlobalSearch() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const scope = useSessionQueryScope();
   const request = useLatestRequest();
+  const navigate = useNavigate();
   const continuation = useRef<{ owner: typeof session; scope: object; load: () => void } | undefined>(undefined);
   // Ownership is checked during render too: debounce must never leave old hits selectable.
   const owned = response?.owner === session && response.scope === scope;
@@ -95,10 +114,34 @@ export function useGlobalSearch() {
       setSelectedIndex(0);
     }
   };
+  // 只有当前成功结果里的命中可以打开；选中即关闭并清空会话，再进入目的地。
+  const selectResult = (hit: SearchHit) => {
+    if (!searchResults.includes(hit)) return;
+    setIsSearchModalOpen(false);
+    resetSearch();
+    navigate(hitDestination(hit));
+  };
+  const handleSearchKeyDown = (e: KeyboardEvent | ReactKeyboardEvent) => {
+    if (isImeComposing(e)) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, searchResults.length - 1)));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const hit = searchResults[selectedIndex];
+      if (hit) selectResult(hit);
+    } else if (e.key === 'Escape') {
+      setIsSearchModalOpen(false);
+    }
+  };
   return {
     searchStatus, retrySearch, hasMore, appendStatus, loadMore,
     searchQuery: session.query, setSearchQuery, searchResults,
     isSearchModalOpen: session.open, setIsSearchModalOpen,
     selectedIndex, setSelectedIndex, searchTarget: session.target, setSearchTarget, resetSearch,
+    selectResult, handleSearchKeyDown,
   };
 }
