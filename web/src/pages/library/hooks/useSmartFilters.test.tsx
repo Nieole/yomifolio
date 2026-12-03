@@ -237,6 +237,36 @@ describe('智能视图与高级筛选', () => {
   });
 });
 
+describe('离开资料库页之后才答复的视图写', () => {
+  it.each([
+    ['保存成功', 'POST', SMART_FILTERS_URL, { id: '1', name: '高分未读' }],
+    ['保存失败', 'POST', SMART_FILTERS_URL, jsonResponse({ error: 'boom' }, { status: 500 })],
+    ['删除失败', 'DELETE', '/api/smart-filters/41', jsonResponse({ error: 'boom' }, { status: 500 })],
+  ] as const)('%s都不提示', async (_name, method, path, reply) => {
+    const write = Promise.withResolvers<Response>();
+    const stub = fetchStub().on(method, path, () => write.promise);
+    const said: string[] = [];
+    const view = renderHook(() =>
+      useSmartFilters({ libId: LIB_ID, onError: (msg) => said.push(msg), onSaved: () => said.push('saved'), onApplied: () => {} }),
+    );
+    let action!: Promise<void>;
+    act(() => {
+      action = method === 'POST'
+        ? view.result.current.saveSmartFilter('高分未读', {
+          activeTag: null, activeAuthor: null, activeStatus: null, activeLetter: null,
+          sortByField: 'name', sortDir: 'asc', pageSize: DEFAULT_PAGE_SIZE, advanced: ADVANCED,
+        })
+        : view.result.current.deleteSmartFilter('41');
+    });
+    await waitFor(() => expect(stub.requests(method, path)).toHaveLength(1));
+
+    view.unmount();
+    await act(async () => { write.resolve(reply instanceof Response ? reply : jsonResponse(reply)); await action; });
+
+    expect(said).toEqual([]);
+  });
+});
+
 describe('删除智能视图', () => {
   it('删除时立刻从列表里去掉；服务端拒绝时放回原处并提示', async () => {
     stored = [{ ...EMPTY_ADVANCED_FILTERS, id: '41', name: '旧视图', sortByField: 'name', sortDir: 'asc', pageSize: DEFAULT_PAGE_SIZE } as SavedSmartFilter];

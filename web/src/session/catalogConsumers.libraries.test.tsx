@@ -4,7 +4,7 @@ import { act, cleanup, renderHook, screen, waitFor } from '@testing-library/reac
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
-import { ApplicationSessionProvider } from './ApplicationSessionProvider';
+import { ApplicationSessionProvider, useLibraryRefresh } from './ApplicationSessionProvider';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
 import type { PropsWithChildren } from 'react';
@@ -62,4 +62,31 @@ it('保存成功而随后的列表刷新失败时提示刷新失败：刷新订�
 
   expect(await screen.findByText(messages['librarySave.refreshFailed'])).toBeTruthy();
   expect(view.result.current.librariesError).toBe(true);
+});
+
+// 资料库的集合与名字变了：别的资料库页、统计与带着资料库名的审核条目都要重取，和全量失效命中的一样多。
+it.each([
+  ['新增', 'POST', '/api/libraries'],
+  ['编辑', 'PUT', '/api/libraries/1'],
+] as const)('%s资料库提交后失效命中每一个作用域', async (_name, method, path) => {
+  vi.stubGlobal('EventSource', Source);
+  const stub = fetchStub()
+    .on('GET', '/api/libraries', [{ id: 1, name: '漫画', path: '/books' }])
+    .on('GET', '/api/system/capabilities', {})
+    .on(method, path, { id: 1, name: '漫画', path: '/books' });
+  const view = renderHook(() => ({
+    libraries: useLibraryManagement(true, vi.fn()),
+    revisions: [useLibraryRefresh({ libraryId: '9' }), useLibraryRefresh({ area: 'stats' }), useLibraryRefresh({ area: 'reviews' })],
+  }), { wrapper });
+  await waitFor(() => expect(view.result.current.libraries.libraries).toHaveLength(1));
+  if (method === 'POST') {
+    act(() => { view.result.current.libraries.setShowAddModal(true); view.result.current.libraries.addForm.bindings.onNameChange('漫画'); view.result.current.libraries.addForm.setPath('/books'); });
+    await act(() => view.result.current.libraries.handleAddLibrary({ preventDefault() {} } as React.FormEvent));
+  } else {
+    act(() => view.result.current.libraries.openEditLibraryModal(1));
+    await act(() => view.result.current.libraries.handleEditLibrarySubmit({ preventDefault() {} } as React.FormEvent));
+  }
+
+  expect(stub.requests(method, path)).toHaveLength(1);
+  expect(view.result.current.revisions).toEqual([1, 1, 1]);
 });

@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import type { ExternalSeriesCoverage, ExternalSession } from '../../api/generated';
+import type { FollowOutcome } from '../../hooks/useLatestRequest';
 import type { SeriesTransferFacts, TransferSummary } from './types';
 
 interface UseLibraryTransferParams {
@@ -8,8 +9,8 @@ interface UseLibraryTransferParams {
   externalSeriesMap: Record<number, ExternalSeriesCoverage>;
   allSeries: SeriesTransferFacts[];
   selectedSeries: number[];
-  /** 按 id 补查外部库覆盖；问不到时必须抛错，不能拿空结果冒充「外部库里没有」。 */
-  queryExternalSeriesStatus: (ids: number[]) => Promise<ExternalSeriesCoverage[]>;
+  /** 按 id 补查外部库覆盖；问不到时结局是失败，不能拿空结果冒充「外部库里没有」；会话换了就作废。 */
+  queryExternalSeriesStatus: (ids: number[]) => Promise<FollowOutcome<ExternalSeriesCoverage[]>>;
   startExternalTransfer: (seriesIds: number[], onSuccess: () => void) => Promise<void>;
   clearSelection: () => void;
   showError: (key: string) => void;
@@ -29,8 +30,6 @@ export function useLibraryTransfer({
   showToast,
   t,
 }: UseLibraryTransferParams) {
-  const activeSessionId = useRef(externalSession?.session_id);
-  activeSessionId.current = externalSession?.session_id;
   const [showTransferConfirmModal, setShowTransferConfirmModal] = useState(false);
   const [pendingTransferSummary, setPendingTransferSummary] = useState<TransferSummary | null>(null);
 
@@ -53,19 +52,17 @@ export function useLibraryTransfer({
     let coverage = externalSeriesMap;
     const unresolvedIds = selectedSeries.filter((seriesId) => !coverage[seriesId]);
     if (unresolvedIds.length > 0) {
-      try {
-        const fetched = await queryExternalSeriesStatus(unresolvedIds);
-        if (activeSessionId.current !== externalSession.session_id) return;
-        coverage = { ...externalSeriesMap };
-        fetched.forEach((item) => {
-          coverage[item.series_id] = item;
-        });
-      } catch (err) {
-        if (activeSessionId.current !== externalSession.session_id) return;
-        console.error('Failed to resolve external coverage for the selection', err);
+      const fetched = await queryExternalSeriesStatus(unresolvedIds);
+      if (fetched.status === 'void') return;
+      if (fetched.status === 'failed') {
+        console.error('Failed to resolve external coverage for the selection', fetched.error);
         showError('home.external.statusUnavailable');
         return;
       }
+      coverage = { ...externalSeriesMap };
+      fetched.value.forEach((item) => {
+        coverage[item.series_id] = item;
+      });
     }
     const summary = selectedSeries.reduce<TransferSummary>(
       (acc, seriesId) => {

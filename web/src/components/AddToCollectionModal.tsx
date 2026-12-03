@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import type { CollectionSummary } from '../api/generated';
-import { csrfHeaders, getApiErrorMessage, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
+import type { AddSeriesToCollectionRequest, CollectionSummary } from '../api/generated';
+import { getApiErrorMessage, localeHeaders, sendJSON, throwIfNotOk } from '../api/http';
 import { FolderHeart, Loader2 } from 'lucide-react';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { ModalShell } from './ui/ModalShell';
@@ -11,6 +11,7 @@ import { useToast } from './ToastProvider';
 interface Props {
     seriesIds: number[];
     onClose: () => void;
+    /** 加入成功后调用；合集的失效由弹窗自己声明，调用方只管提示与收尾。 */
     onSuccess: () => void;
 }
 
@@ -20,9 +21,8 @@ export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: 
     const [collections, setCollections] = useState<CollectionSummary[]>([]);
     const [loading, setLoading] = useState(true);
     const [addingTo, setAddingTo] = useState<number | null>(null);
-    // 合集列表随弹窗挂载读取；加入只 follow，弹窗关掉之后迟到的结果不落地。写请求不接 follow 的 signal。
+    // 合集列表随弹窗挂载读取；弹窗关掉之后迟到的读与加入都不落地，已提交的加入照样失效合集。
     const list = useLatestRequest();
-    const writes = useLatestRequest();
 
     useEffect(() => {
         void list.run(async signal => {
@@ -38,15 +38,11 @@ export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: 
 
     const handleAddToCollection = (collectionId: number) => {
         setAddingTo(collectionId);
-        void writes.follow(async () => {
-            const res = await fetch(`/api/collections/${collectionId}/series`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...localeHeaders(), ...csrfHeaders() },
-                body: JSON.stringify({ series_ids: seriesIds }),
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            });
-            await throwIfNotOk(res);
-        }, {
+        void list.write(signal => sendJSON('POST', `/api/collections/${collectionId}/series`, {
+            body: { series_ids: seriesIds } satisfies AddSeriesToCollectionRequest,
+            signal,
+        }), {
+            invalidates: { areas: ['collections'] },
             onSuccess: () => {
                 onSuccess();
                 setTimeout(() => onClose(), 500); // 稍微延迟关闭以显示反馈
