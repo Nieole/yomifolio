@@ -19,7 +19,9 @@ import { useCollectionSeries } from './useCollectionSeries';
 import { CollectionListPanel } from './CollectionListPanel';
 import { CollectionDetailPanel } from './CollectionDetailPanel';
 import { CreateCollectionModal, EditCollectionModal } from './CollectionFormModals';
-import { SmartEditModal } from './SmartEditModal';
+import { SmartEditModal, type SmartShelfDraft } from './SmartEditModal';
+import { DEFAULT_VIEW } from '../library/hooks/libraryQuery';
+import { smartFilterConditions, smartFilterView } from '../library/hooks/smartFilterNormalize';
 import { SnapshotModal } from './SnapshotModal';
 import { FranchiseRepairStatus } from '../../features/organize/FranchiseRepairStatus';
 
@@ -40,20 +42,7 @@ export default function Collections() {
   const [showEdit, setShowEdit] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
-  const [smartName, setSmartName] = useState('');
-  const [smartTag, setSmartTag] = useState('');
-  const [smartAuthor, setSmartAuthor] = useState('');
-  const [smartStatus, setSmartStatus] = useState('');
-  const [smartLetter, setSmartLetter] = useState('');
-  const [smartReadState, setSmartReadState] = useState('');
-  const [smartMinRating, setSmartMinRating] = useState('');
-  const [smartMaxRating, setSmartMaxRating] = useState('');
-  const [smartMinProgress, setSmartMinProgress] = useState('');
-  const [smartMaxProgress, setSmartMaxProgress] = useState('');
-  const [smartAddedWithinDays, setSmartAddedWithinDays] = useState('');
-  const [smartSortBy, setSmartSortBy] = useState('name');
-  const [smartSortDir, setSmartSortDir] = useState('asc');
-  const [smartPageSize, setSmartPageSize] = useState(30);
+  const [smartDraft, setSmartDraft] = useState<SmartShelfDraft>({ name: '', view: DEFAULT_VIEW });
   const [showSmartEdit, setShowSmartEdit] = useState(false);
   const [showSnapshot, setShowSnapshot] = useState(false);
   const [snapshotName, setSnapshotName] = useState('');
@@ -112,20 +101,7 @@ export default function Collections() {
   const openSmartEdit = () => {
     if (!selected || selected.kind !== 'smart') return;
     const filter = selected.smart_filter;
-    setSmartName(selected.name);
-    setSmartTag(filter?.activeTag || '');
-    setSmartAuthor(filter?.activeAuthor || '');
-    setSmartStatus(filter?.activeStatus || '');
-    setSmartLetter(filter?.activeLetter || '');
-    setSmartReadState(filter?.readState || '');
-    setSmartMinRating(filter?.minRating != null ? String(filter.minRating) : '');
-    setSmartMaxRating(filter?.maxRating != null ? String(filter.maxRating) : '');
-    setSmartMinProgress(filter?.minProgress != null ? String(filter.minProgress) : '');
-    setSmartMaxProgress(filter?.maxProgress != null ? String(filter.maxProgress) : '');
-    setSmartAddedWithinDays(filter?.addedWithinDays != null ? String(filter.addedWithinDays) : '');
-    setSmartSortBy(filter?.sortByField || 'name');
-    setSmartSortDir(filter?.sortDir || 'asc');
-    setSmartPageSize(filter?.pageSize || 30);
+    setSmartDraft({ name: selected.name, view: filter ? smartFilterView(filter) : DEFAULT_VIEW });
     setShowSmartEdit(true);
   };
 
@@ -140,24 +116,9 @@ export default function Collections() {
   };
 
   const submitSmartEdit = () => {
-    if (!selected || selected.kind !== 'smart' || !smartName.trim()) return;
+    if (!selected || selected.kind !== 'smart' || !smartDraft.name.trim()) return;
     write((signal) => sendJSON<SmartFilter>('PUT', `/api/smart-filters/${selected.numeric_id}`, {
-      body: {
-        name: smartName,
-        activeTag: smartTag || null,
-        activeAuthor: smartAuthor || null,
-        activeStatus: smartStatus || null,
-        activeLetter: smartLetter || null,
-        readState: smartReadState || null,
-        minRating: smartMinRating === '' ? null : Number(smartMinRating),
-        maxRating: smartMaxRating === '' ? null : Number(smartMaxRating),
-        minProgress: smartMinProgress === '' ? null : Number(smartMinProgress),
-        maxProgress: smartMaxProgress === '' ? null : Number(smartMaxProgress),
-        addedWithinDays: smartAddedWithinDays === '' ? null : Number(smartAddedWithinDays),
-        sortByField: smartSortBy,
-        sortDir: smartSortDir,
-        pageSize: smartPageSize,
-      },
+      body: { name: smartDraft.name, ...smartFilterConditions(smartDraft.view) },
       signal,
     }), (filter) => {
       setShowSmartEdit(false);
@@ -332,38 +293,8 @@ export default function Collections() {
         open={showSmartEdit}
         onClose={() => setShowSmartEdit(false)}
         onSubmit={submitSmartEdit}
-        values={{
-          name: smartName,
-          tag: smartTag,
-          author: smartAuthor,
-          status: smartStatus,
-          letter: smartLetter,
-          readState: smartReadState,
-          minRating: smartMinRating,
-          maxRating: smartMaxRating,
-          minProgress: smartMinProgress,
-          maxProgress: smartMaxProgress,
-          addedWithinDays: smartAddedWithinDays,
-          sortBy: smartSortBy,
-          sortDir: smartSortDir,
-          pageSize: smartPageSize,
-        }}
-        set={{
-          setName: setSmartName,
-          setTag: setSmartTag,
-          setAuthor: setSmartAuthor,
-          setStatus: setSmartStatus,
-          setLetter: setSmartLetter,
-          setReadState: setSmartReadState,
-          setMinRating: setSmartMinRating,
-          setMaxRating: setSmartMaxRating,
-          setMinProgress: setSmartMinProgress,
-          setMaxProgress: setSmartMaxProgress,
-          setAddedWithinDays: setSmartAddedWithinDays,
-          setSortBy: setSmartSortBy,
-          setSortDir: setSmartSortDir,
-          setPageSize: setSmartPageSize,
-        }}
+        draft={smartDraft}
+        onChange={setSmartDraft}
         t={t}
       />
 
