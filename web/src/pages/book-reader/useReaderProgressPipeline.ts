@@ -165,7 +165,7 @@ export function useReaderProgressPipeline({
   useEffect(() => {
     if (!loading && pagesBelongToCurrentBook && pages.length > 0 && pages[currentPageIndex]) {
       // 双页翻页模式上报跨页里更靠后那页，确保末页能达到 page_count（否则书永不算读完）。
-      const pageNumber = reportedProgressPage(pages, currentPageIndex, readMode === 'paged', doublePage);
+      const pageNumber = reportedProgressPage(currentPageIndex, pages.length, readMode === 'paged', doublePage);
       if (pageNumber != null) {
         const timer = setTimeout(() => {
           updateProgress(pageNumber);
