@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import App from './App.tsx'
 import { ThemeProvider } from './theme/ThemeProvider.tsx'
 import { initializeTheme } from './theme/themes.ts'
@@ -22,6 +22,12 @@ async function bootstrap() {
       : [loadLocaleMessages(initialLocale), loadLocaleMessages(fallbackLocale)],
   )
 
+  // 路由表在 App 的 <Routes> 里。数据路由只在外面包一条通配路由，页面因此用得上只有数据路由才有的
+  // useBlocker（设置页的离页确认）。
+  const router = createBrowserRouter([
+    { path: '*', element: <AuthProvider><App /></AuthProvider> },
+  ])
+
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <LocaleProvider
@@ -31,11 +37,7 @@ async function bootstrap() {
       >
         <ThemeProvider>
           <ToastProvider>
-            <BrowserRouter>
-              <AuthProvider>
-                <App />
-              </AuthProvider>
-            </BrowserRouter>
+            <RouterProvider router={router} />
           </ToastProvider>
         </ThemeProvider>
       </LocaleProvider>
