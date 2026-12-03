@@ -13,7 +13,7 @@ import {
   emptyBulkOutcome,
   mergeBulkOutcomes,
 } from './metadataReviewBulk';
-import { REVIEWS_REFRESH, SERIES_LISTING_AREAS } from '../session/refreshScopes';
+import { REVIEWS_REFRESH } from '../session/refreshScopes';
 
 
 type ReviewMark = 'apply' | 'reject';
@@ -213,7 +213,7 @@ export default function MetadataReviews({ embedded, onReviewChange }: MetadataRe
       const completed = [...outcome.applied, ...outcome.rejected];
       completed.forEach(id => completedReviews.current.add(id));
       if (completed.length > 0 || outcome.partial.length > 0) changedReviewBatch.current = true;
-      if (outcome.applied.length + outcome.partial.length > 0) invalidateLibrary({ areas: SERIES_LISTING_AREAS });
+      if (outcome.applied.length + outcome.partial.length > 0) invalidateLibrary({ areas: ['catalog'] });
     }
     return totals;
   };

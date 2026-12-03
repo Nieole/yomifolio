@@ -2,7 +2,6 @@ import { useCallback } from 'react';
 import { csrfHeaders, localeHeaders, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../../api/http';
 import type { SeriesSelectionEdit } from '../../api/generated';
 import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider';
-import { SERIES_AND_READING_LIST_AREAS } from '../../session/refreshScopes';
 
 export interface SelectionEdit {
   seriesIds: number[];
@@ -39,7 +38,7 @@ export function useBulkSeriesEdit() {
     });
     await throwIfNotOk(res);
     const data = (await res.json()) as SeriesSelectionEdit;
-    if (data.committed) invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
+    if (data.committed) invalidateLibrary({ areas: ['catalog'] });
     return { committed: data.committed, updated: data.committed_series_ids.length, refreshFailed: data.refresh_failed_series_ids.length > 0 };
   }, [invalidateLibrary]);
 }

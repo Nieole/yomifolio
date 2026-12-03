@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { localeHeaders, throwIfNotOk } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import type { LibraryRefreshScopes } from '../../session/ApplicationSessionProvider';
+import type { LibraryRefreshScopes } from '../../session/refreshHits';
 
 export interface InsightPanelOptions {
   /** refresh 是这块面板关心的刷新作用域，一个或几个；命中时静默重取，期间照旧显示上一份数字。不给就不跟随刷新。 */

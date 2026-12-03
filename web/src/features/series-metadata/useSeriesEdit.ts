@@ -4,7 +4,6 @@ import { useLibraryInvalidation } from '../../session/ApplicationSessionProvider
 import type { AuthorView, SeriesLinkView, SeriesView, TagUsageView, TagView, UpdateSeriesRequest } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
-import { SERIES_AND_READING_LIST_AREAS } from '../../session/refreshScopes';
 export type { SeriesEditForm, SeriesFormField, SeriesFormValue } from './draft';
 
 interface UseSeriesEditParams {
@@ -161,7 +160,7 @@ export function useSeriesEdit({ seriesId, series, tags, authors, links, metadata
         }
       } finally {
         // Publish even after refresh failure or a target switch, but never supersede our awaited refresh.
-        invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
+        invalidateLibrary({ areas: ['catalog'] });
       }
     } catch (err) {
       if (!lifetime.isCurrent()) return;

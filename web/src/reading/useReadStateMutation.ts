@@ -2,7 +2,6 @@ import { useCallback, useRef } from 'react';
 import { useLibraryInvalidation } from '../session/ApplicationSessionProvider';
 import { csrfHeaders, localeHeaders, refusalDetail, REQUEST_TIMEOUT_MS, throwIfNotOk } from '../api/http';
 import type { BulkUpdateBookProgressRequest, BulkUpdateSeriesProgressRequest, ReadMarkResult } from '../api/generated';
-import { SERIES_AND_READING_LIST_AREAS } from '../session/refreshScopes';
 
 export interface MarkOutcome { committed: boolean; incomplete: boolean; warnings: boolean }
 
@@ -54,7 +53,7 @@ export function useReadStateMutation() {
       // The action's authoritative refresh must settle before its own shared invalidation.
       if (committed || !incomplete) await refreshLocal?.();
     } finally {
-      if (committed) invalidateLibrary({ areas: SERIES_AND_READING_LIST_AREAS });
+      if (committed) invalidateLibrary({ areas: ['catalog'] });
     }
     return { committed, incomplete, warnings: warnings > 0 };
   }, [invalidateLibrary]);

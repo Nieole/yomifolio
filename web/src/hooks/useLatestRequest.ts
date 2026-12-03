@@ -5,7 +5,8 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { isAbortFailure, REQUEST_TIMEOUT_MS } from '../api/http';
-import { refreshScopeKey, useLibraryRefresh, useSessionActive, type LibraryRefreshScopes } from '../session/ApplicationSessionProvider';
+import { useLibraryRefresh, useSessionActive } from '../session/ApplicationSessionProvider';
+import { refreshScopeKey, type LibraryRefreshScopes } from '../session/refreshHits';
 
 /**
  * Load 是一次取数：把 signal 原样交给 fetch，`fetch(url, { signal, headers: localeHeaders() })`。
