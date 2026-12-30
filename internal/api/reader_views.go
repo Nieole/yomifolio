@@ -17,15 +17,16 @@ import (
 // reader's progress in it. Paths, sizes, hashes and fingerprints stay on the server; has_cover says
 // whether the cover endpoint has an image for it.
 type BookView struct {
-	ID           int64   `json:"id"`
-	SeriesID     int64   `json:"series_id"`
-	Name         string  `json:"name"`
-	Title        *string `json:"title"`
-	Volume       string  `json:"volume"`
-	PageCount    int64   `json:"page_count"`
-	LastReadPage *int64  `json:"last_read_page"`
-	IsRead       bool    `json:"is_read"`
-	HasCover     bool    `json:"has_cover"`
+	ID             int64     `json:"id"`
+	SeriesID       int64     `json:"series_id"`
+	Name           string    `json:"name"`
+	Title          *string   `json:"title"`
+	Volume         string    `json:"volume"`
+	PageCount      int64     `json:"page_count"`
+	LastReadPage   *int64    `json:"last_read_page"`
+	IsRead         bool      `json:"is_read"`
+	HasCover       bool      `json:"has_cover"`
+	FileModifiedAt time.Time `json:"file_modified_at"`
 }
 
 // SeriesView is a series' own fields.
@@ -135,6 +136,7 @@ func bookViewOf(view reading.BookView) BookView {
 		ID: facts.ID, SeriesID: facts.SeriesID, Name: facts.Name, Title: nullableString(facts.Title),
 		Volume: facts.Volume, PageCount: facts.PageCount, LastReadPage: nullableInt(state.LastReadPage),
 		IsRead: state.IsRead, HasCover: facts.CoverPath.Valid && strings.TrimSpace(facts.CoverPath.String) != "",
+		FileModifiedAt: facts.FileModifiedAt,
 	}
 }
 

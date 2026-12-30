@@ -15,6 +15,7 @@ import { copyFailureKey } from '../../utils/clipboard';
 
 import { SeriesHeroBar } from './SeriesHeroBar';
 import { SeriesQuickActions } from './SeriesQuickActions';
+import { SeriesBrowseOrderControl } from './SeriesBrowseOrderControl';
 import { SeriesVolumeAccordion } from './SeriesVolumeAccordion';
 import { SeriesVolumeGrid } from './SeriesVolumeGrid';
 import { SeriesBookGrid } from './SeriesBookGrid';
@@ -32,6 +33,11 @@ import { useSeriesRelations } from './hooks/useSeriesRelations';
 import { useSeriesProgress } from './hooks/useSeriesProgress';
 import { useSeriesFailedTasks } from './hooks/useSeriesFailedTasks';
 import { useSeriesOpenVolumes } from './hooks/useSeriesOpenVolumes';
+import {
+  sortBooksByBrowseOrder,
+  sortVolumesByBrowseOrder,
+  useSeriesBrowseOrder,
+} from './hooks/useSeriesBrowseOrder';
 import { buildContinueCta } from './hooks/useSeriesContinue';
 import { SeriesFranchiseView } from './SeriesFranchiseView';
 import { isIdentificationSource } from '../../features/identification/sources';
@@ -42,7 +48,7 @@ import { useManualSearch } from '../../features/manual-search/useManualSearch';
  * 调整时应同时检查加载态、空态、错误态、主题适配和调用方传入的业务语义。
  */
 export default function SeriesDetailPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { seriesId } = useParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -55,30 +61,50 @@ export default function SeriesDetailPage() {
   const ctx = useSeriesWorkspace({ seriesId });
   const { volumes, standaloneBooks } = ctx;
   const openVolumes = useSeriesOpenVolumes({ seriesId, knownVolumes: volumes.map((v) => v.name) });
+  const browseOrder = useSeriesBrowseOrder(seriesId);
+
+  const displayedVolumes = useMemo(
+    () => sortVolumesByBrowseOrder(volumes, browseOrder.order, locale),
+    [volumes, browseOrder.order, locale],
+  );
+
+  const displayedStandaloneBooks = useMemo(
+    () => sortBooksByBrowseOrder(standaloneBooks, browseOrder.order, locale),
+    [standaloneBooks, browseOrder.order, locale],
+  );
 
   const [searchParams, setSearchParams] = useSearchParams();
   const activeVolumeName = searchParams.get('volume');
 
-  const [volumeViewMode, setVolumeViewMode] = useState<'accordion' | 'grid'>(
-    () => (localStorage.getItem('komga-volume-view-mode') as 'accordion' | 'grid') || 'accordion'
-  );
+  const [volumeViewMode, setVolumeViewMode] = useState<'accordion' | 'grid'>(() => {
+    try {
+      const saved = localStorage.getItem('komga-volume-view-mode');
+      return saved === 'grid' ? 'grid' : 'accordion';
+    } catch {
+      return 'accordion';
+    }
+  });
 
   const handleVolumeViewModeChange = useCallback((mode: 'accordion' | 'grid') => {
     setVolumeViewMode(mode);
-    localStorage.setItem('komga-volume-view-mode', mode);
+    try {
+      localStorage.setItem('komga-volume-view-mode', mode);
+    } catch {
+      /* ignore storage errors */
+    }
   }, []);
 
   // 选择拿到的是此刻渲染的书与卷：卷视图只渲染当前卷的书、不渲染卷，总览渲染全部卷与独立书。
   const activeVolumeBooks = useMemo(
-    () => (activeVolumeName ? (volumes.find((v) => v.name === activeVolumeName)?.books ?? []) : []),
-    [activeVolumeName, volumes],
+    () => (activeVolumeName ? (displayedVolumes.find((v) => v.name === activeVolumeName)?.books ?? []) : []),
+    [activeVolumeName, displayedVolumes],
   );
   const renderedSelectables = useMemo(
     () =>
       activeVolumeName
         ? { books: activeVolumeBooks, volumes: [] }
-        : { books: [...volumes.flatMap((v) => v.books), ...standaloneBooks], volumes },
-    [activeVolumeName, activeVolumeBooks, volumes, standaloneBooks],
+        : { books: [...displayedVolumes.flatMap((v) => v.books), ...displayedStandaloneBooks], volumes: displayedVolumes },
+    [activeVolumeName, activeVolumeBooks, displayedVolumes, displayedStandaloneBooks],
   );
   const selection = useSeriesSelection(renderedSelectables);
 
@@ -281,22 +307,29 @@ export default function SeriesDetailPage() {
           <div className="space-y-8">
             {activeVolumeName ? (
               <div className="space-y-4">
-                <div className="flex items-center gap-4">
-                  <button
-                    onClick={() => {
-                      const newParams = new URLSearchParams(searchParams);
-                      newParams.delete('volume');
-                      // 退出卷视图同样用 replace（卷视图是页内状态），保持历史里系列页只占一条。
-                      setSearchParams(newParams, { replace: true });
-                    }}
-                    className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition-colors border border-white/5 shadow-xs"
-                  >
-                    <ArrowLeft className="w-5 h-5" />
-                  </button>
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                    <FolderOpen className="w-5 h-5 text-komgaPrimary" />
-                    {activeVolumeName}
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-4">
+                    <button
+                      onClick={() => {
+                        const newParams = new URLSearchParams(searchParams);
+                        newParams.delete('volume');
+                        // 退出卷视图同样用 replace（卷视图是页内状态），保持历史里系列页只占一条。
+                        setSearchParams(newParams, { replace: true });
+                      }}
+                      className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition-colors border border-white/5 shadow-xs"
+                    >
+                      <ArrowLeft className="w-5 h-5" />
+                    </button>
+                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                      <FolderOpen className="w-5 h-5 text-komgaPrimary" />
+                      {activeVolumeName}
+                    </h3>
+                  </div>
+                  <SeriesBrowseOrderControl
+                    order={browseOrder.order}
+                    onFieldChange={browseOrder.setField}
+                    onToggleDir={browseOrder.toggleDir}
+                  />
                 </div>
                 <SeriesBookGrid
                   books={activeVolumeBooks}
@@ -311,36 +344,43 @@ export default function SeriesDetailPage() {
               </div>
             ) : (
               <>
-                {volumes.length > 0 && (
+                {displayedVolumes.length > 0 && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between mb-4 ml-1">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4 ml-1">
                       <h3 className="text-sm font-extrabold text-white tracking-widest uppercase flex items-center gap-2 drop-shadow-md">
                         <FolderOpen className="w-5 h-5 text-komgaPrimary drop-shadow-[0_0_8px_rgba(var(--rgb-komga-primary),0.5)]" />
                         {t('series.content.volumes')}
                       </h3>
-                      <div className="flex items-center gap-1 bg-black/40 rounded-lg p-1 border border-white/5 shadow-inner">
-                        <button
-                          onClick={() => handleVolumeViewModeChange('accordion')}
-                          className={`p-1.5 rounded-md transition-all ${
-                            volumeViewMode === 'accordion' ? 'bg-white/10 text-komgaPrimary shadow-xs' : 'text-gray-500 hover:text-gray-300'
-                          }`}
-                        >
-                          <List className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleVolumeViewModeChange('grid')}
-                          className={`p-1.5 rounded-md transition-all ${
-                            volumeViewMode === 'grid' ? 'bg-white/10 text-komgaPrimary shadow-xs' : 'text-gray-500 hover:text-gray-300'
-                          }`}
-                        >
-                          <Grid className="w-4 h-4" />
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SeriesBrowseOrderControl
+                          order={browseOrder.order}
+                          onFieldChange={browseOrder.setField}
+                          onToggleDir={browseOrder.toggleDir}
+                        />
+                        <div className="flex items-center gap-1 bg-black/40 rounded-lg p-1 border border-white/5 shadow-inner">
+                          <button
+                            onClick={() => handleVolumeViewModeChange('accordion')}
+                            className={`p-1.5 rounded-md transition-all ${
+                              volumeViewMode === 'accordion' ? 'bg-white/10 text-komgaPrimary shadow-xs' : 'text-gray-500 hover:text-gray-300'
+                            }`}
+                          >
+                            <List className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleVolumeViewModeChange('grid')}
+                            className={`p-1.5 rounded-md transition-all ${
+                              volumeViewMode === 'grid' ? 'bg-white/10 text-komgaPrimary shadow-xs' : 'text-gray-500 hover:text-gray-300'
+                            }`}
+                          >
+                            <Grid className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
 
                     {volumeViewMode === 'accordion' ? (
                       <SeriesVolumeAccordion
-                        volumes={volumes}
+                        volumes={displayedVolumes}
                         isOpen={openVolumes.isOpen}
                         onToggle={openVolumes.toggle}
                         isSelectionMode={selection.isSelectionMode}
@@ -357,7 +397,7 @@ export default function SeriesDetailPage() {
                       />
                     ) : (
                       <SeriesVolumeGrid
-                        volumes={volumes}
+                        volumes={displayedVolumes}
                         isSelectionMode={selection.isSelectionMode}
                         selectedVolumes={selection.selectedVolumes}
                         onToggleVolumeSelection={selection.toggleVolume}
@@ -375,14 +415,23 @@ export default function SeriesDetailPage() {
                   </div>
                 )}
                 
-                {standaloneBooks.length > 0 && (
+                {displayedStandaloneBooks.length > 0 && (
                   <div>
-                    <h3 className="text-sm font-extrabold text-white tracking-widest uppercase flex items-center gap-2 drop-shadow-md mb-4 ml-1">
-                      <BookImage className="w-5 h-5 text-cyan-400 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
-                      {t('series.content.standalone')}
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4 ml-1">
+                      <h3 className="text-sm font-extrabold text-white tracking-widest uppercase flex items-center gap-2 drop-shadow-md">
+                        <BookImage className="w-5 h-5 text-cyan-400 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
+                        {t('series.content.standalone')}
+                      </h3>
+                      {volumes.length === 0 && (
+                        <SeriesBrowseOrderControl
+                          order={browseOrder.order}
+                          onFieldChange={browseOrder.setField}
+                          onToggleDir={browseOrder.toggleDir}
+                        />
+                      )}
+                    </div>
                     <SeriesBookGrid
-                      books={standaloneBooks}
+                      books={displayedStandaloneBooks}
                       isSelectionMode={selection.isSelectionMode}
                       selectedBooks={selection.selectedBooks}
                       onCardClick={(b) => selection.toggleBook(b.id)}

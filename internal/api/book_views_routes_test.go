@@ -41,9 +41,10 @@ func assertBookView(t *testing.T, body, want map[string]any) {
 func TestBookInfoCarriesOnlyTheBookView(t *testing.T) {
 	c, store, _, root := newTestController(t)
 	lib, series, _ := seedBookFixture(t, store, root, "Lib", "Series", "00.cbz", 10)
+	titledModTime := time.Date(2026, 3, 15, 8, 30, 0, 0, time.UTC)
 	titled, err := store.CreateBook(context.Background(), database.CreateBookParams{
 		SeriesID: series.ID, LibraryID: lib.ID, Name: "02.cbz", Volume: "Vol 1", Path: filepath.Join(series.Path, "02.cbz"),
-		Size: 2048, FileModifiedAt: time.Now(), PageCount: 20,
+		Size: 2048, FileModifiedAt: titledModTime, PageCount: 20,
 		Title: sql.NullString{String: "第二话", Valid: true}, CoverPath: sql.NullString{String: "ab/cover.webp", Valid: true},
 	})
 	if err != nil {
@@ -59,12 +60,14 @@ func TestBookInfoCarriesOnlyTheBookView(t *testing.T) {
 	assertBookView(t, body, map[string]any{
 		"id": float64(titled.ID), "series_id": float64(series.ID), "name": "02.cbz", "title": "第二话", "volume": "Vol 1",
 		"page_count": float64(20), "last_read_page": float64(7), "is_read": false, "has_cover": true,
+		"file_modified_at": titledModTime.Format(time.RFC3339Nano),
 	})
 
 	session.call(http.MethodGet, bookPath("book-info", untitled.ID), nil, http.StatusOK, &body)
 	assertBookView(t, body, map[string]any{
 		"id": float64(untitled.ID), "series_id": float64(series.ID), "name": "01.cbz", "title": nil, "volume": "",
 		"page_count": float64(10), "last_read_page": nil, "is_read": false, "has_cover": false,
+		"file_modified_at": untitled.FileModifiedAt.Format(time.RFC3339Nano),
 	})
 }
 
@@ -90,6 +93,7 @@ func TestAdjacentBooksFollowTheSeriesOrder(t *testing.T) {
 		assertBookView(t, body, map[string]any{
 			"id": float64(step.to.ID), "series_id": float64(series.ID), "name": step.to.Name, "title": step.to.Title.String, "volume": "",
 			"page_count": float64(10), "last_read_page": nil, "is_read": false, "has_cover": false,
+			"file_modified_at": step.to.FileModifiedAt.Format(time.RFC3339Nano),
 		})
 	}
 

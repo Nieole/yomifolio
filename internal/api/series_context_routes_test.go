@@ -148,9 +148,10 @@ func TestSeriesContextBooksCarryOnlyTheBookView(t *testing.T) {
 	c, store, _, root := newTestController(t)
 	lib, series, seeded := seedBookFixture(t, store, root, "Lib", "Series", "00.cbz", 10)
 	untitled := createVolumeBook(t, store, lib, series, "", "01.cbz")
+	titledModTime := time.Date(2026, 3, 15, 8, 30, 0, 0, time.UTC)
 	titled, err := store.CreateBook(context.Background(), database.CreateBookParams{
 		SeriesID: series.ID, LibraryID: lib.ID, Name: "02.cbz", Volume: "Vol 1", Path: filepath.Join(series.Path, "02.cbz"),
-		Size: 2048, FileModifiedAt: time.Now(), PageCount: 20,
+		Size: 2048, FileModifiedAt: titledModTime, PageCount: 20,
 		Title: sql.NullString{String: "第二话", Valid: true}, CoverPath: sql.NullString{String: "ab/cover.webp", Valid: true},
 	})
 	if err != nil {
@@ -166,9 +167,9 @@ func TestSeriesContextBooksCarryOnlyTheBookView(t *testing.T) {
 	session.call(http.MethodGet, "/api/series/"+strconv.FormatInt(series.ID, 10)+"/context", nil, http.StatusOK, &body)
 
 	want := map[string]map[string]any{
-		"00.cbz": {"id": float64(seeded.ID), "series_id": float64(series.ID), "name": "00.cbz", "title": "Book Title", "volume": "", "page_count": float64(10), "last_read_page": nil, "is_read": false, "has_cover": false},
-		"01.cbz": {"id": float64(untitled.ID), "series_id": float64(series.ID), "name": "01.cbz", "title": nil, "volume": "", "page_count": float64(10), "last_read_page": nil, "is_read": false, "has_cover": false},
-		"02.cbz": {"id": float64(titled.ID), "series_id": float64(series.ID), "name": "02.cbz", "title": "第二话", "volume": "Vol 1", "page_count": float64(20), "last_read_page": float64(7), "is_read": false, "has_cover": true},
+		"00.cbz": {"id": float64(seeded.ID), "series_id": float64(series.ID), "name": "00.cbz", "title": "Book Title", "volume": "", "page_count": float64(10), "last_read_page": nil, "is_read": false, "has_cover": false, "file_modified_at": seeded.FileModifiedAt.Format(time.RFC3339Nano)},
+		"01.cbz": {"id": float64(untitled.ID), "series_id": float64(series.ID), "name": "01.cbz", "title": nil, "volume": "", "page_count": float64(10), "last_read_page": nil, "is_read": false, "has_cover": false, "file_modified_at": untitled.FileModifiedAt.Format(time.RFC3339Nano)},
+		"02.cbz": {"id": float64(titled.ID), "series_id": float64(series.ID), "name": "02.cbz", "title": "第二话", "volume": "Vol 1", "page_count": float64(20), "last_read_page": float64(7), "is_read": false, "has_cover": true, "file_modified_at": titledModTime.Format(time.RFC3339Nano)},
 	}
 	if len(body.Books) != len(want) {
 		t.Fatalf("books %v", body.Books)
