@@ -191,6 +191,7 @@ export interface BookView {
   last_read_page: number | null;
   is_read: boolean;
   has_cover: boolean;
+  file_modified_at: string;
 }
 
 export interface BookmarkDeleted {

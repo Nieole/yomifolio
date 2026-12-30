@@ -62,6 +62,7 @@ export function bookView(id: number, fields: Partial<BookView> = {}): BookView {
     last_read_page: null,
     is_read: false,
     has_cover: false,
+    file_modified_at: '2026-01-01T00:00:00Z',
     ...fields,
   };
 }

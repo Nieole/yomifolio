@@ -67,8 +67,12 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
 
   const [drawerWidth, setDrawerWidth] = useState(() => {
     if (typeof window === 'undefined') return 576;
-    const saved = localStorage.getItem('komga-series-sidepanel-width');
-    return saved ? parseInt(saved, 10) : 576;
+    try {
+      const saved = localStorage.getItem('komga-series-sidepanel-width');
+      return saved ? parseInt(saved, 10) : 576;
+    } catch {
+      return 576;
+    }
   });
   const isDragging = useRef(false);
 
@@ -82,7 +86,11 @@ export function SeriesSidePanel(props: SeriesSidePanelProps) {
     const handleMouseUp = () => {
       if (isDragging.current) {
         setDrawerWidth((currentWidth) => {
-          localStorage.setItem('komga-series-sidepanel-width', currentWidth.toString());
+          try {
+            localStorage.setItem('komga-series-sidepanel-width', currentWidth.toString());
+          } catch {
+            /* ignore storage errors */
+          }
           return currentWidth;
         });
       }
