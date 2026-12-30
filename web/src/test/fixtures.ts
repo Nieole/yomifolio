@@ -88,6 +88,7 @@ export function seriesView(id: number, fields: Partial<SeriesView> = {}): Series
     volume_count: 0,
     book_count: 0,
     total_pages: 0,
+    book_sort_mode: 'auto',
     ...fields,
   };
 }

@@ -16,6 +16,7 @@ import { copyFailureKey } from '../../utils/clipboard';
 import { SeriesHeroBar } from './SeriesHeroBar';
 import { SeriesQuickActions } from './SeriesQuickActions';
 import { SeriesBrowseOrderControl } from './SeriesBrowseOrderControl';
+import { SeriesBookOrderControl } from './SeriesBookOrderControl';
 import { SeriesVolumeAccordion } from './SeriesVolumeAccordion';
 import { SeriesVolumeGrid } from './SeriesVolumeGrid';
 import { SeriesBookGrid } from './SeriesBookGrid';
@@ -28,6 +29,7 @@ import { useSeriesWorkspace } from '../../features/series-workspace/useSeriesWor
 import { useSeriesSelection } from './hooks/useSeriesSelection';
 import { useSeriesEdit } from '../../features/series-metadata/useSeriesEdit';
 import { useSeriesActions } from './hooks/useSeriesActions';
+import { useSeriesBookOrder } from './hooks/useSeriesBookOrder';
 import { useSeriesMetadataReview } from './hooks/useSeriesMetadataReview';
 import { useSeriesRelations } from './hooks/useSeriesRelations';
 import { useSeriesProgress } from './hooks/useSeriesProgress';
@@ -110,6 +112,7 @@ export default function SeriesDetailPage() {
 
   const progress = useSeriesProgress(ctx);
   const actions = useSeriesActions(ctx);
+  const bookOrder = useSeriesBookOrder(ctx);
   const [scrapeMenuOpen, setScrapeMenuOpen] = useState(false);
   // 每在手动搜索里记下一次人工识别就加一，识别区据此重读服务端的识别。
   const [identificationRevision, setIdentificationRevision] = useState(0);
@@ -325,11 +328,18 @@ export default function SeriesDetailPage() {
                       {activeVolumeName}
                     </h3>
                   </div>
-                  <SeriesBrowseOrderControl
-                    order={browseOrder.order}
-                    onFieldChange={browseOrder.setField}
-                    onToggleDir={browseOrder.toggleDir}
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SeriesBrowseOrderControl
+                      order={browseOrder.order}
+                      onFieldChange={browseOrder.setField}
+                      onToggleDir={browseOrder.toggleDir}
+                    />
+                    <SeriesBookOrderControl
+                      mode={ctx.series.book_sort_mode}
+                      busy={bookOrder.isUpdating}
+                      onChangeMode={bookOrder.setMode}
+                    />
+                  </div>
                 </div>
                 <SeriesBookGrid
                   books={activeVolumeBooks}
@@ -356,6 +366,11 @@ export default function SeriesDetailPage() {
                           order={browseOrder.order}
                           onFieldChange={browseOrder.setField}
                           onToggleDir={browseOrder.toggleDir}
+                        />
+                        <SeriesBookOrderControl
+                          mode={ctx.series.book_sort_mode}
+                          busy={bookOrder.isUpdating}
+                          onChangeMode={bookOrder.setMode}
                         />
                         <div className="flex items-center gap-1 bg-black/40 rounded-lg p-1 border border-white/5 shadow-inner">
                           <button
@@ -423,11 +438,18 @@ export default function SeriesDetailPage() {
                         {t('series.content.standalone')}
                       </h3>
                       {volumes.length === 0 && (
-                        <SeriesBrowseOrderControl
-                          order={browseOrder.order}
-                          onFieldChange={browseOrder.setField}
-                          onToggleDir={browseOrder.toggleDir}
-                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <SeriesBrowseOrderControl
+                            order={browseOrder.order}
+                            onFieldChange={browseOrder.setField}
+                            onToggleDir={browseOrder.toggleDir}
+                          />
+                          <SeriesBookOrderControl
+                            mode={ctx.series.book_sort_mode}
+                            busy={bookOrder.isUpdating}
+                            onChangeMode={bookOrder.setMode}
+                          />
+                        </div>
                       )}
                     </div>
                     <SeriesBookGrid

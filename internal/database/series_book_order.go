@@ -141,6 +141,9 @@ func RefreshSeriesBookOrderTx(ctx context.Context, q *Queries, seriesID int64) e
 	return err
 }
 
+// ErrInvalidBookSortMode is returned when a series book sort mode is not one of the known modes.
+var ErrInvalidBookSortMode = errors.New("invalid series book sort mode")
+
 // RefreshSeriesBookOrder recomputes books.canonical_order according to series.book_sort_mode
 // and refreshes series_stats atomically.
 func (s *SqlStore) RefreshSeriesBookOrder(ctx context.Context, seriesID int64) error {
@@ -150,6 +153,66 @@ func (s *SqlStore) RefreshSeriesBookOrder(ctx context.Context, seriesID int64) e
 	return s.ExecTx(ctx, func(q *Queries) error {
 		return RefreshSeriesBookOrderTx(ctx, q, seriesID)
 	})
+}
+
+// UpdateSeriesBookSortMode updates series.book_sort_mode inside a transaction, snapshots the
+// current effective order into books.manual_order (step 10 per volume) when switching from an
+// automatic mode to manual without an existing manual order, preserves existing manual_order when
+// switching back to an automatic mode, and refreshes books.canonical_order and series_stats.
+func (s *SqlStore) UpdateSeriesBookSortMode(ctx context.Context, seriesID int64, mode booksort.Mode) (Series, error) {
+	parsed, ok := booksort.ParseMode(string(mode))
+	if !ok {
+		return Series{}, ErrInvalidBookSortMode
+	}
+	var updated Series
+	err := s.ExecTx(ctx, func(q *Queries) error {
+		series, err := q.GetSeries(ctx, seriesID)
+		if err != nil {
+			return err
+		}
+		currentMode := booksort.NormalizeMode(series.BookSortMode)
+		if currentMode != booksort.ModeManual && parsed == booksort.ModeManual {
+			if err := snapshotSeriesManualOrderIfUnsetTx(ctx, q.db, seriesID, currentMode); err != nil {
+				return err
+			}
+		}
+		if _, err := q.db.ExecContext(ctx, `UPDATE series SET book_sort_mode = ? WHERE id = ?`, string(parsed), seriesID); err != nil {
+			return err
+		}
+		if err := RefreshSeriesBookOrderTx(ctx, q, seriesID); err != nil {
+			return err
+		}
+		series.BookSortMode = string(parsed)
+		updated = series
+		return nil
+	})
+	if err != nil {
+		return Series{}, err
+	}
+	return updated, nil
+}
+
+func snapshotSeriesManualOrderIfUnsetTx(ctx context.Context, db DBTX, seriesID int64, effectiveMode booksort.Mode) error {
+	items, err := loadSeriesOrderBooks(ctx, db, seriesID)
+	if err != nil || len(items) == 0 {
+		return err
+	}
+	for _, item := range items {
+		if item.manualOrder.Valid {
+			return nil
+		}
+	}
+	booksort.SortSlice(effectiveMode, items, seriesOrderBookRow.toBooksortBook)
+	rankByVolume := make(map[string]int64)
+	for _, item := range items {
+		vol := strings.TrimSpace(item.volume)
+		rankByVolume[vol]++
+		manualOrder := rankByVolume[vol] * 10
+		if _, err := db.ExecContext(ctx, `UPDATE books SET manual_order = ? WHERE id = ?`, manualOrder, item.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // backfillSeriesBookOrder recomputes books.sort_number and books.canonical_order across all series

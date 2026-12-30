@@ -75,7 +75,7 @@ func TestShelfPageAnswersSeriesListItems(t *testing.T) {
 	item, _ := items[0].(map[string]any)
 	assertKeys(t, "item", item,
 		"id", "library_id", "name", "title", "summary", "publisher", "status", "rating", "language", "locked_fields",
-		"name_initial", "path", "created_at", "updated_at", "is_favorite", "volume_count", "book_count", "total_pages",
+		"name_initial", "path", "created_at", "updated_at", "is_favorite", "volume_count", "book_count", "total_pages", "book_sort_mode",
 		"cover_path", "read_pages", "last_read_at", "last_read_book_id", "last_read_page")
 	want := map[string]any{
 		"id": float64(series.ID), "name": "Series", "title": nil, "summary": nil, "rating": nil, "cover_path": nil,
@@ -139,7 +139,7 @@ func TestSeriesInfoAnswersTheSeriesView(t *testing.T) {
 	reader.call(http.MethodGet, "/api/series/info/"+strconv.FormatInt(series.ID, 10), nil, http.StatusOK, &info)
 	assertKeys(t, "series", info,
 		"id", "library_id", "name", "title", "summary", "publisher", "status", "rating", "language", "locked_fields",
-		"name_initial", "path", "created_at", "updated_at", "is_favorite", "volume_count", "book_count", "total_pages")
+		"name_initial", "path", "created_at", "updated_at", "is_favorite", "volume_count", "book_count", "total_pages", "book_sort_mode")
 	if info["title"] != "表题" || info["locked_fields"] != "title,summary" || info["summary"] != nil || info["rating"] != nil {
 		t.Fatalf("series %v", info)
 	}
@@ -309,7 +309,7 @@ func TestRecentSeriesAnswersTheReadersLatestSeries(t *testing.T) {
 	item := items[0].(map[string]any)
 	assertKeys(t, "recent series", item,
 		"id", "library_id", "name", "title", "summary", "publisher", "status", "rating", "language", "locked_fields",
-		"name_initial", "path", "created_at", "updated_at", "is_favorite", "volume_count", "book_count", "total_pages",
+		"name_initial", "path", "created_at", "updated_at", "is_favorite", "volume_count", "book_count", "total_pages", "book_sort_mode",
 		"cover_path", "recent_book_id", "last_read_at", "last_read_page")
 	if item["id"] != float64(series.ID) || item["recent_book_id"] != float64(book.ID) || item["last_read_page"] != float64(4) || item["title"] != nil || item["cover_path"] != nil {
 		t.Fatalf("recent series %v", item)

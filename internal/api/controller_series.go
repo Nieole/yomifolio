@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"yomifolio/internal/application"
+	"yomifolio/internal/booksort"
 	"yomifolio/internal/database"
 )
 
@@ -17,11 +19,12 @@ const maxSeriesPageLimit = 200
 
 // getRecentReadSeries 返回该资源库下含有书籍最新阅读记录的系列
 
-// mountSeriesMaintenance serves opening a series' folder and saving its custom fields inside the
-// shared /api/series subrouter.
+// mountSeriesMaintenance serves opening a series' folder, saving its custom fields, and
+// changing its book ordering mode inside the shared /api/series subrouter.
 func (c *catalogMaintenanceHTTP) mountSeriesMaintenance(r chi.Router) {
 	jsonRoute(r, http.MethodPost, "/{seriesId}/open-dir", http.StatusOK, seriesEditRefusals, c.openSeriesDirectory)
 	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/custom-fields", http.StatusOK, seriesEditRefusals, c.replaceSeriesCustomFields)
+	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/book-order/mode", http.StatusOK, seriesEditRefusals, c.updateSeriesBookSortMode)
 }
 
 // SeriesDirectory names the series whose folder the server opened.
@@ -32,6 +35,17 @@ type SeriesDirectory struct {
 // SeriesCustomFieldsRequest replaces a series' custom fields wholesale.
 type SeriesCustomFieldsRequest struct {
 	Fields []SeriesCustomFieldView `json:"fields"`
+}
+
+// SeriesBookSortModeRequest switches the persistent book ordering strategy of a series.
+type SeriesBookSortModeRequest struct {
+	Mode SeriesBookSortMode `json:"mode"`
+}
+
+// SeriesBookOrderState reports a series' active book ordering mode after an order update.
+type SeriesBookOrderState struct {
+	SeriesID     int64              `json:"series_id"`
+	BookSortMode SeriesBookSortMode `json:"book_sort_mode"`
 }
 
 // openSeriesDirectory opens the series' folder in the file manager of the machine the server runs on.
@@ -91,6 +105,33 @@ func (c *catalogMaintenanceHTTP) replaceSeriesCustomFields(r *http.Request, req 
 		out[i] = SeriesCustomFieldView{Key: field.Key, Value: field.Value}
 	}
 	return out, err
+}
+
+// updateSeriesBookSortMode switches a series' persistent book ordering strategy and recomputes
+// its materialized canonical order and cached cover statistics inside one transaction.
+func (c *catalogMaintenanceHTTP) updateSeriesBookSortMode(r *http.Request, req SeriesBookSortModeRequest) (SeriesBookOrderState, error) {
+	seriesID, err := parseID(r, "seriesId")
+	if err != nil {
+		return SeriesBookOrderState{}, err
+	}
+	mode, ok := booksort.ParseMode(strings.TrimSpace(string(req.Mode)))
+	if !ok {
+		return SeriesBookOrderState{}, errInvalidBookSortMode
+	}
+	series, err := seriesFound(c.store.UpdateSeriesBookSortMode(r.Context(), seriesID, mode))
+	if err != nil {
+		if errors.Is(err, database.ErrInvalidBookSortMode) {
+			return SeriesBookOrderState{}, errInvalidBookSortMode
+		}
+		return SeriesBookOrderState{}, err
+	}
+	if c.publish != nil {
+		c.publish(application.Refresh{LibraryID: series.LibraryID, SeriesID: seriesID, Areas: catalogueChanged})
+	}
+	return SeriesBookOrderState{
+		SeriesID:     seriesID,
+		BookSortMode: SeriesBookSortMode(mode),
+	}, nil
 }
 
 // mountTagEdits serves renaming, merging and deleting tags inside the shared /api/tags subrouter.

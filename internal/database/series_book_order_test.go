@@ -3,9 +3,12 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"yomifolio/internal/booksort"
 )
 
 func TestRefreshSeriesBookOrderCoversAllModesAndVolumeBoundaries(t *testing.T) {
@@ -487,5 +490,172 @@ func TestCanonicalOrderDrivesAllSQLCoversAndBookLists(t *testing.T) {
 	recentUser, err := sqlStore.GetUserRecentReadSeries(ctx, 7, lib.ID, 10)
 	if err != nil || len(recentUser) != 1 || recentUser[0].CoverPath.String != "cover_5.webp" {
 		t.Errorf("GetUserRecentReadSeries = %+v err=%v, want cover_5.webp", recentUser, err)
+	}
+}
+
+func TestUpdateSeriesBookSortModeTransitionsSnapshotsAndPreservesManualOrder(t *testing.T) {
+	ctx := context.Background()
+	store := newStoreForTest(t)
+
+	lib, err := store.CreateLibrary(ctx, CreateLibraryParams{
+		Name:         "Lib",
+		Path:         filepath.Join(t.TempDir(), "lib"),
+		ScanMode:     "none",
+		ScanInterval: 60,
+		ScanFormats:  "cbz",
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	series, err := store.CreateSeries(ctx, CreateSeriesParams{
+		LibraryID:   lib.ID,
+		Name:        "Mode Series",
+		Path:        filepath.Join(lib.Path, "Mode Series"),
+		NameInitial: "M",
+	})
+	if err != nil {
+		t.Fatalf("CreateSeries: %v", err)
+	}
+
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	mkBook := func(volume, name string, modOffset time.Duration, cover string) Book {
+		t.Helper()
+		b, err := store.CreateBook(ctx, CreateBookParams{
+			SeriesID:       series.ID,
+			LibraryID:      lib.ID,
+			Volume:         volume,
+			Name:           name,
+			Path:           filepath.Join(series.Path, volume, name),
+			Size:           100,
+			FileModifiedAt: base.Add(modOffset),
+			SortNumber:     ExtractBookSortNumber(name, sql.NullString{}),
+			PageCount:      10,
+			CoverPath:      sql.NullString{String: cover, Valid: cover != ""},
+		})
+		if err != nil {
+			t.Fatalf("CreateBook(%s/%s): %v", volume, name, err)
+		}
+		return b
+	}
+
+	// Volume 1:
+	// - auto:       v1Ch4 (4) -> v1Alpha (99)
+	// - natural:    v1Alpha ("aaa...") -> v1Ch4 ("第4局...")
+	// - modified_at: v1Alpha (oldest) -> v1Ch4
+	v1Ch4 := mkBook("第1卷", "第4局.cbz", 2*time.Hour, "v1_ch4.webp")
+	v1Alpha := mkBook("第1卷", "aaa 第99局.cbz", 1*time.Hour, "v1_alpha.webp")
+	// Standalone:
+	// - auto:       sCh1 (1) -> sAlpha (88)
+	// - natural:    sAlpha ("aaa...") -> sCh1 ("第1话...")
+	// - modified_at: sCh1 (oldest) -> sAlpha
+	sCh1 := mkBook("", "第1话.cbz", 3*time.Hour, "s_ch1.webp")
+	sAlpha := mkBook("", "aaa 第88话.cbz", 4*time.Hour, "s_alpha.webp")
+
+	// Missing series returns sql.ErrNoRows.
+	if _, err := store.UpdateSeriesBookSortMode(ctx, 999999, booksort.ModeNatural); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing series err = %v, want sql.ErrNoRows", err)
+	}
+	// Invalid mode is rejected.
+	if _, err := store.UpdateSeriesBookSortMode(ctx, series.ID, booksort.Mode("invalid")); err == nil {
+		t.Fatalf("invalid mode succeeded, want error")
+	}
+
+	// 1) Switch auto -> natural: updates book_sort_mode, canonical_order, and series_stats cover.
+	updated, err := store.UpdateSeriesBookSortMode(ctx, series.ID, booksort.ModeNatural)
+	if err != nil {
+		t.Fatalf("UpdateSeriesBookSortMode(natural): %v", err)
+	}
+	if updated.BookSortMode != string(booksort.ModeNatural) {
+		t.Fatalf("updated.BookSortMode = %q, want natural", updated.BookSortMode)
+	}
+	books, err := store.ListBooksBySeries(ctx, series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNatural := []int64{v1Alpha.ID, v1Ch4.ID, sAlpha.ID, sCh1.ID}
+	for i, wantID := range wantNatural {
+		if books[i].ID != wantID {
+			t.Fatalf("natural order[%d] = %d (%s), want %d", i, books[i].ID, books[i].Name, wantID)
+		}
+		if books[i].ManualOrder.Valid {
+			t.Fatalf("natural mode should leave manual_order NULL on book %d, got %v", books[i].ID, books[i].ManualOrder)
+		}
+	}
+	statsCover, err := store.GetEnrichmentCoverBook(ctx, series.ID)
+	if err != nil || statsCover.ID != v1Alpha.ID {
+		t.Fatalf("natural cover book = %+v err=%v, want %d", statsCover, err, v1Alpha.ID)
+	}
+
+	// 2) Switch natural -> manual when no manual_order exists: snapshots current effective (natural)
+	// order into manual_order with step 10, 20, ... per volume.
+	updated, err = store.UpdateSeriesBookSortMode(ctx, series.ID, booksort.ModeManual)
+	if err != nil {
+		t.Fatalf("UpdateSeriesBookSortMode(manual): %v", err)
+	}
+	if updated.BookSortMode != string(booksort.ModeManual) {
+		t.Fatalf("updated.BookSortMode = %q, want manual", updated.BookSortMode)
+	}
+	books, err = store.ListBooksBySeries(ctx, series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSnapshot := []struct {
+		id          int64
+		manualOrder int64
+	}{
+		{v1Alpha.ID, 10},
+		{v1Ch4.ID, 20},
+		{sAlpha.ID, 10},
+		{sCh1.ID, 20},
+	}
+	for i, want := range wantSnapshot {
+		if books[i].ID != want.id {
+			t.Fatalf("manual snapshot order[%d] = %d, want %d", i, books[i].ID, want.id)
+		}
+		if !books[i].ManualOrder.Valid || books[i].ManualOrder.Int64 != want.manualOrder {
+			t.Fatalf("book %d manual_order = %+v, want %d", books[i].ID, books[i].ManualOrder, want.manualOrder)
+		}
+	}
+
+	// 3) Switch manual -> auto: canonical_order switches to auto, while existing manual_order is preserved.
+	if _, err := store.UpdateSeriesBookSortMode(ctx, series.ID, booksort.ModeAuto); err != nil {
+		t.Fatalf("UpdateSeriesBookSortMode(auto): %v", err)
+	}
+	books, err = store.ListBooksBySeries(ctx, series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAuto := []struct {
+		id          int64
+		manualOrder int64
+	}{
+		{v1Ch4.ID, 20},
+		{v1Alpha.ID, 10},
+		{sCh1.ID, 20},
+		{sAlpha.ID, 10},
+	}
+	for i, want := range wantAuto {
+		if books[i].ID != want.id {
+			t.Fatalf("auto order[%d] = %d, want %d", i, books[i].ID, want.id)
+		}
+		if !books[i].ManualOrder.Valid || books[i].ManualOrder.Int64 != want.manualOrder {
+			t.Fatalf("switching manual->auto cleared/changed book %d manual_order = %+v, want %d",
+				books[i].ID, books[i].ManualOrder, want.manualOrder)
+		}
+	}
+
+	// 4) Switch auto -> manual again: existing manual_order is NOT overwritten by auto snapshot!
+	if _, err := store.UpdateSeriesBookSortMode(ctx, series.ID, booksort.ModeManual); err != nil {
+		t.Fatalf("UpdateSeriesBookSortMode(manual again): %v", err)
+	}
+	books, err = store.ListBooksBySeries(ctx, series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range wantSnapshot {
+		if books[i].ID != want.id || !books[i].ManualOrder.Valid || books[i].ManualOrder.Int64 != want.manualOrder {
+			t.Fatalf("restored manual[%d] = (id=%d manual=%+v), want (id=%d manual=%d)",
+				i, books[i].ID, books[i].ManualOrder, want.id, want.manualOrder)
+		}
 	}
 }

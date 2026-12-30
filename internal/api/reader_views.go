@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"yomifolio/internal/booksort"
 	"yomifolio/internal/database"
 	"yomifolio/internal/reading"
 	"yomifolio/internal/seriescontext"
@@ -29,6 +30,16 @@ type BookView struct {
 	FileModifiedAt time.Time `json:"file_modified_at"`
 }
 
+// SeriesBookSortMode identifies the persistent book ordering strategy of a series.
+type SeriesBookSortMode string
+
+const (
+	SeriesBookSortModeAuto       SeriesBookSortMode = SeriesBookSortMode(booksort.ModeAuto)
+	SeriesBookSortModeNatural    SeriesBookSortMode = SeriesBookSortMode(booksort.ModeNatural)
+	SeriesBookSortModeModifiedAt SeriesBookSortMode = SeriesBookSortMode(booksort.ModeModifiedAt)
+	SeriesBookSortModeManual     SeriesBookSortMode = SeriesBookSortMode(booksort.ModeManual)
+)
+
 // SeriesView is a series' own fields.
 type SeriesView struct {
 	ID        int64    `json:"id"`
@@ -41,15 +52,16 @@ type SeriesView struct {
 	Rating    *float64 `json:"rating"`
 	Language  *string  `json:"language"`
 	// LockedFields names the fields metadata writes leave alone, comma separated.
-	LockedFields *string   `json:"locked_fields"`
-	NameInitial  string    `json:"name_initial"`
-	Path         string    `json:"path"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	IsFavorite   bool      `json:"is_favorite"`
-	VolumeCount  int64     `json:"volume_count"`
-	BookCount    int64     `json:"book_count"`
-	TotalPages   int64     `json:"total_pages"`
+	LockedFields *string            `json:"locked_fields"`
+	NameInitial  string             `json:"name_initial"`
+	Path         string             `json:"path"`
+	CreatedAt    time.Time          `json:"created_at"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+	IsFavorite   bool               `json:"is_favorite"`
+	VolumeCount  int64              `json:"volume_count"`
+	BookCount    int64              `json:"book_count"`
+	TotalPages   int64              `json:"total_pages"`
+	BookSortMode SeriesBookSortMode `json:"book_sort_mode"`
 }
 
 // TagView is one tag of a series.
@@ -149,6 +161,7 @@ func seriesViewOf(series database.Series) SeriesView {
 		LockedFields: nullableString(series.LockedFields), NameInitial: series.NameInitial, Path: series.Path,
 		CreatedAt: series.CreatedAt, UpdatedAt: series.UpdatedAt, IsFavorite: series.IsFavorite,
 		VolumeCount: series.VolumeCount, BookCount: series.BookCount, TotalPages: series.TotalPages,
+		BookSortMode: SeriesBookSortMode(booksort.NormalizeMode(series.BookSortMode)),
 	}
 }
 

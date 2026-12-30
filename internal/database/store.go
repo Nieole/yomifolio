@@ -13,6 +13,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"yomifolio/internal/booksort"
 	"yomifolio/internal/database/sqliteconn"
 )
 
@@ -150,6 +151,9 @@ type Store interface {
 	// RefreshSeriesBookOrder recomputes books.canonical_order according to series.book_sort_mode
 	// and refreshes series_stats atomically.
 	RefreshSeriesBookOrder(ctx context.Context, seriesID int64) error
+	// UpdateSeriesBookSortMode persists a series' book_sort_mode, snapshots manual_order when
+	// first entering manual mode, and refreshes books.canonical_order and series_stats atomically.
+	UpdateSeriesBookSortMode(ctx context.Context, seriesID int64, mode booksort.Mode) (Series, error)
 	// RefreshSeriesDerivedData 重算系列的全部派生数据（冗余统计 + 规范位次 + series_stats + 每用户聚合），
 	// 供「系列组成发生变化」的调用方（删书、批量移除）统一收口。
 	RefreshSeriesDerivedData(ctx context.Context, seriesID int64) error

@@ -4,6 +4,7 @@ import (
 	"context"
 	"yomifolio/internal/application"
 	"yomifolio/internal/bookcontent"
+	"yomifolio/internal/booksort"
 	"yomifolio/internal/config"
 	"yomifolio/internal/database"
 	"yomifolio/internal/metadata"
@@ -29,6 +30,7 @@ type contentHTTP struct {
 type CatalogueMaintenanceStore interface {
 	GetSeries(context.Context, int64) (database.Series, error)
 	UpdateSeriesFavorite(context.Context, database.UpdateSeriesFavoriteParams) error
+	UpdateSeriesBookSortMode(context.Context, int64, booksort.Mode) (database.Series, error)
 	ReplaceSeriesCustomFields(context.Context, int64, []database.SeriesCustomField) error
 	ListSeriesCustomFields(context.Context, int64) ([]database.SeriesCustomField, error)
 	RenameTag(context.Context, int64, string) error
