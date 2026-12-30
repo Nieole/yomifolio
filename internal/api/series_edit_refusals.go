@@ -23,8 +23,6 @@ var (
 	// errSeriesDirectoryOpenFailed is a server that could not open a series folder in a file manager,
 	// typically one running without a desktop session.
 	errSeriesDirectoryOpenFailed = errors.New("series directory could not be opened")
-	// errInvalidBookSortMode is a request asking for an unknown series book ordering mode.
-	errInvalidBookSortMode = errors.New("invalid series book sort mode")
 )
 
 // seriesEditRefusals answers the refusals of editing a series and its books: scraping and its
@@ -43,7 +41,7 @@ var seriesEditRefusals = refusalTable{
 	})},
 	{err: errSeriesDirectoryMissing, status: http.StatusBadRequest, code: "series_directory_missing", message: "series.directory_missing"},
 	{err: errSeriesDirectoryOpenFailed, status: http.StatusInternalServerError, code: "series_directory_open_failed", message: "series.directory_open_failed"},
-	{err: errInvalidBookSortMode, status: http.StatusBadRequest, code: "invalid_book_sort_mode", message: "series.book_order.invalid_mode"},
+	{err: database.ErrInvalidBookSortMode, status: http.StatusBadRequest, code: "invalid_book_sort_mode", message: "series.book_order.invalid_mode"},
 	{err: database.ErrManualOrderBooksRequired, status: http.StatusBadRequest, code: "manual_order_books_required", message: "series.book_order.books_required"},
 	{err: database.ErrManualOrderDuplicateBook, status: http.StatusBadRequest, code: "manual_order_duplicate_book", message: "series.book_order.duplicate_book"},
 	{err: database.ErrManualOrderBookForeign, status: http.StatusBadRequest, code: "manual_order_book_foreign", message: "series.book_order.book_foreign"},

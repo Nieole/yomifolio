@@ -124,6 +124,16 @@ func (c *catalogMaintenanceHTTP) replaceSeriesCustomFields(r *http.Request, req 
 	return out, err
 }
 
+func (c *catalogMaintenanceHTTP) bookOrderUpdated(series database.Series) SeriesBookOrderState {
+	if c.publish != nil {
+		c.publish(application.Refresh{LibraryID: series.LibraryID, SeriesID: series.ID, Areas: catalogueChanged})
+	}
+	return SeriesBookOrderState{
+		SeriesID:     series.ID,
+		BookSortMode: SeriesBookSortMode(booksort.NormalizeMode(series.BookSortMode)),
+	}
+}
+
 // updateSeriesBookSortMode switches a series' persistent book ordering strategy and recomputes
 // its materialized canonical order and cached cover statistics inside one transaction.
 func (c *catalogMaintenanceHTTP) updateSeriesBookSortMode(r *http.Request, req SeriesBookSortModeRequest) (SeriesBookOrderState, error) {
@@ -133,22 +143,13 @@ func (c *catalogMaintenanceHTTP) updateSeriesBookSortMode(r *http.Request, req S
 	}
 	mode, ok := booksort.ParseMode(strings.TrimSpace(string(req.Mode)))
 	if !ok {
-		return SeriesBookOrderState{}, errInvalidBookSortMode
+		return SeriesBookOrderState{}, database.ErrInvalidBookSortMode
 	}
 	series, err := seriesFound(c.store.UpdateSeriesBookSortMode(r.Context(), seriesID, mode))
 	if err != nil {
-		if errors.Is(err, database.ErrInvalidBookSortMode) {
-			return SeriesBookOrderState{}, errInvalidBookSortMode
-		}
 		return SeriesBookOrderState{}, err
 	}
-	if c.publish != nil {
-		c.publish(application.Refresh{LibraryID: series.LibraryID, SeriesID: seriesID, Areas: catalogueChanged})
-	}
-	return SeriesBookOrderState{
-		SeriesID:     seriesID,
-		BookSortMode: SeriesBookSortMode(mode),
-	}, nil
+	return c.bookOrderUpdated(series), nil
 }
 
 // saveSeriesManualBookOrder saves a manual book ordering sequence for one volume (or standalone)
@@ -162,13 +163,7 @@ func (c *catalogMaintenanceHTTP) saveSeriesManualBookOrder(r *http.Request, req 
 	if err != nil {
 		return SeriesBookOrderState{}, err
 	}
-	if c.publish != nil {
-		c.publish(application.Refresh{LibraryID: series.LibraryID, SeriesID: seriesID, Areas: catalogueChanged})
-	}
-	return SeriesBookOrderState{
-		SeriesID:     seriesID,
-		BookSortMode: SeriesBookSortMode(booksort.NormalizeMode(series.BookSortMode)),
-	}, nil
+	return c.bookOrderUpdated(series), nil
 }
 
 // resetSeriesManualBookOrder clears saved manual book ordering for one volume or the whole series,
@@ -182,24 +177,15 @@ func (c *catalogMaintenanceHTTP) resetSeriesManualBookOrder(r *http.Request, req
 	if req.Mode != nil {
 		parsed, ok := booksort.ParseMode(strings.TrimSpace(string(*req.Mode)))
 		if !ok {
-			return SeriesBookOrderState{}, errInvalidBookSortMode
+			return SeriesBookOrderState{}, database.ErrInvalidBookSortMode
 		}
 		modePtr = &parsed
 	}
 	series, err := seriesFound(c.store.ResetSeriesManualBookOrder(r.Context(), seriesID, req.Volume, modePtr))
 	if err != nil {
-		if errors.Is(err, database.ErrInvalidBookSortMode) {
-			return SeriesBookOrderState{}, errInvalidBookSortMode
-		}
 		return SeriesBookOrderState{}, err
 	}
-	if c.publish != nil {
-		c.publish(application.Refresh{LibraryID: series.LibraryID, SeriesID: seriesID, Areas: catalogueChanged})
-	}
-	return SeriesBookOrderState{
-		SeriesID:     seriesID,
-		BookSortMode: SeriesBookSortMode(booksort.NormalizeMode(series.BookSortMode)),
-	}, nil
+	return c.bookOrderUpdated(series), nil
 }
 
 // mountTagEdits serves renaming, merging and deleting tags inside the shared /api/tags subrouter.

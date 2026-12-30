@@ -25,85 +25,60 @@ export function useSeriesBookOrder({
   const notice = useCommandNotice();
   const [isUpdating, setIsUpdating] = useState(false);
 
-  const setMode = useCallback(
-    async (mode: SeriesBookSortMode): Promise<boolean> => {
+  const runOrderCommand = useCallback(
+    async (
+      method: 'PUT' | 'POST',
+      subpath: string,
+      body: unknown,
+      successKey: string,
+      failureKey: string,
+    ): Promise<boolean> => {
       if (!seriesId) return false;
       setIsUpdating(true);
-      const body: SeriesBookSortModeRequest = { mode };
       const outcome = await command(
         (signal) =>
-          sendJSON<SeriesBookOrderState>('PUT', `/api/series/${seriesId}/book-order/mode`, {
+          sendJSON<SeriesBookOrderState>(method, `/api/series/${seriesId}/book-order/${subpath}`, {
             body,
             signal,
           }),
         {
           invalidates: { seriesId },
-          onError: (err) => showToast(getApiErrorMessage(err, t('series.bookOrder.updateFailed')), 'error'),
+          onError: (err) => showToast(getApiErrorMessage(err, t(failureKey)), 'error'),
         },
       );
       if (outcome.status === 'void') return false;
       setIsUpdating(false);
       if (outcome.status === 'done') {
-        notice('series.bookOrder.modeUpdated', outcome.refresh);
+        notice(successKey, outcome.refresh);
         return true;
       }
       return false;
     },
     [seriesId, command, notice, showToast, t],
+  );
+
+  const setMode = useCallback(
+    (mode: SeriesBookSortMode): Promise<boolean> => {
+      const body: SeriesBookSortModeRequest = { mode };
+      return runOrderCommand('PUT', 'mode', body, 'series.bookOrder.modeUpdated', 'series.bookOrder.updateFailed');
+    },
+    [runOrderCommand],
   );
 
   const saveManualOrder = useCallback(
-    async (volume: string, bookIds: number[]): Promise<boolean> => {
-      if (!seriesId) return false;
-      setIsUpdating(true);
+    (volume: string, bookIds: number[]): Promise<boolean> => {
       const body: SeriesManualBookOrderRequest = { volume, book_ids: bookIds };
-      const outcome = await command(
-        (signal) =>
-          sendJSON<SeriesBookOrderState>('PUT', `/api/series/${seriesId}/book-order/manual`, {
-            body,
-            signal,
-          }),
-        {
-          invalidates: { seriesId },
-          onError: (err) => showToast(getApiErrorMessage(err, t('series.bookOrder.saveFailed')), 'error'),
-        },
-      );
-      if (outcome.status === 'void') return false;
-      setIsUpdating(false);
-      if (outcome.status === 'done') {
-        notice('series.bookOrder.manualSaved', outcome.refresh);
-        return true;
-      }
-      return false;
+      return runOrderCommand('PUT', 'manual', body, 'series.bookOrder.manualSaved', 'series.bookOrder.saveFailed');
     },
-    [seriesId, command, notice, showToast, t],
+    [runOrderCommand],
   );
 
   const resetManualOrder = useCallback(
-    async (volume?: string | null): Promise<boolean> => {
-      if (!seriesId) return false;
-      setIsUpdating(true);
+    (volume?: string | null): Promise<boolean> => {
       const body: SeriesBookOrderResetRequest = volume != null ? { volume } : {};
-      const outcome = await command(
-        (signal) =>
-          sendJSON<SeriesBookOrderState>('POST', `/api/series/${seriesId}/book-order/reset`, {
-            body,
-            signal,
-          }),
-        {
-          invalidates: { seriesId },
-          onError: (err) => showToast(getApiErrorMessage(err, t('series.bookOrder.resetFailed')), 'error'),
-        },
-      );
-      if (outcome.status === 'void') return false;
-      setIsUpdating(false);
-      if (outcome.status === 'done') {
-        notice('series.bookOrder.resetDone', outcome.refresh);
-        return true;
-      }
-      return false;
+      return runOrderCommand('POST', 'reset', body, 'series.bookOrder.resetDone', 'series.bookOrder.resetFailed');
     },
-    [seriesId, command, notice, showToast, t],
+    [runOrderCommand],
   );
 
   return {

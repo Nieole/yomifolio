@@ -260,6 +260,22 @@ export default function SeriesDetailPage() {
     );
   }
 
+  const orderControls = (
+    <>
+      <SeriesBrowseOrderControl
+        order={browseOrder.order}
+        onFieldChange={browseOrder.setField}
+        onToggleDir={browseOrder.toggleDir}
+      />
+      <SeriesBookOrderControl
+        mode={ctx.series.book_sort_mode}
+        busy={bookOrder.isUpdating}
+        onChangeMode={bookOrder.setMode}
+        onOpenManualReorder={() => setManualReorderOpen(true)}
+      />
+    </>
+  );
+
   return (
     <div className="relative min-h-dvh">
       {coverUrl && (
@@ -348,17 +364,7 @@ export default function SeriesDetailPage() {
                     </h3>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <SeriesBrowseOrderControl
-                      order={browseOrder.order}
-                      onFieldChange={browseOrder.setField}
-                      onToggleDir={browseOrder.toggleDir}
-                    />
-                    <SeriesBookOrderControl
-                      mode={ctx.series.book_sort_mode}
-                      busy={bookOrder.isUpdating}
-                      onChangeMode={bookOrder.setMode}
-                      onOpenManualReorder={() => setManualReorderOpen(true)}
-                    />
+                    {orderControls}
                   </div>
                 </div>
                 <SeriesBookGrid
@@ -382,17 +388,7 @@ export default function SeriesDetailPage() {
                         {t('series.content.volumes')}
                       </h3>
                       <div className="flex flex-wrap items-center gap-2">
-                        <SeriesBrowseOrderControl
-                          order={browseOrder.order}
-                          onFieldChange={browseOrder.setField}
-                          onToggleDir={browseOrder.toggleDir}
-                        />
-                        <SeriesBookOrderControl
-                          mode={ctx.series.book_sort_mode}
-                          busy={bookOrder.isUpdating}
-                          onChangeMode={bookOrder.setMode}
-                          onOpenManualReorder={() => setManualReorderOpen(true)}
-                        />
+                        {orderControls}
                         <div className="flex items-center gap-1 bg-black/40 rounded-lg p-1 border border-white/5 shadow-inner">
                           <button
                             onClick={() => handleVolumeViewModeChange('accordion')}
@@ -460,17 +456,7 @@ export default function SeriesDetailPage() {
                       </h3>
                       {volumes.length === 0 && (
                         <div className="flex flex-wrap items-center gap-2">
-                          <SeriesBrowseOrderControl
-                            order={browseOrder.order}
-                            onFieldChange={browseOrder.setField}
-                            onToggleDir={browseOrder.toggleDir}
-                          />
-                          <SeriesBookOrderControl
-                            mode={ctx.series.book_sort_mode}
-                            busy={bookOrder.isUpdating}
-                            onChangeMode={bookOrder.setMode}
-                            onOpenManualReorder={() => setManualReorderOpen(true)}
-                          />
+                          {orderControls}
                         </div>
                       )}
                     </div>

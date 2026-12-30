@@ -245,6 +245,31 @@ func (s *SqlStore) SaveSeriesManualBookOrder(ctx context.Context, seriesID int64
 			}
 		}
 
+		// When transitioning from natural or modified_at into manual mode, snapshot any sibling
+		// volume that has no preserved manual_order yet so it keeps its current effective order
+		// instead of silently reverting to auto. Sibling volumes in auto mode already match the
+		// NULL fallback, and volumes with existing manual_order keep their preserved sequence.
+		currentMode := booksort.NormalizeMode(series.BookSortMode)
+		if currentMode == booksort.ModeNatural || currentMode == booksort.ModeModifiedAt {
+			hasManualByVol := make(map[string]bool)
+			for _, item := range items {
+				if item.manualOrder.Valid {
+					hasManualByVol[strings.TrimSpace(item.volume)] = true
+				}
+			}
+			siblingBooks := make([]seriesOrderBookRow, 0, len(items))
+			for _, item := range items {
+				vol := strings.TrimSpace(item.volume)
+				if vol == targetVol || hasManualByVol[vol] {
+					continue
+				}
+				siblingBooks = append(siblingBooks, item)
+			}
+			if err := writeManualOrderSnapshotTx(ctx, q.db, siblingBooks, currentMode); err != nil {
+				return err
+			}
+		}
+
 		// Clear stale manual_order on books in the same volume that were not in the submitted list
 		// (newly scanned books already have NULL and stay NULL to trail in auto order).
 		for _, item := range items {
@@ -359,6 +384,13 @@ func snapshotSeriesManualOrderIfUnsetTx(ctx context.Context, db DBTX, seriesID i
 		if item.manualOrder.Valid {
 			return nil
 		}
+	}
+	return writeManualOrderSnapshotTx(ctx, db, items, effectiveMode)
+}
+
+func writeManualOrderSnapshotTx(ctx context.Context, db DBTX, items []seriesOrderBookRow, effectiveMode booksort.Mode) error {
+	if len(items) == 0 {
+		return nil
 	}
 	booksort.SortSlice(effectiveMode, items, seriesOrderBookRow.toBooksortBook)
 	rankByVolume := make(map[string]int64)

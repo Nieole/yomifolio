@@ -84,15 +84,14 @@ async function renderSeriesPage(initialEntry: string, role: 'regular' | 'admin' 
     </LocaleProvider>,
   );
   await screen.findByText(role === 'admin' ? '管理员' : '普通用户');
-  await screen.findByRole('button', { name: '进入批量选择' });
+  await screen.findByText('进入批量选择');
   return rendered;
 }
 
 function bookCardHrefs(): string[] {
-  return screen
-    .getAllByRole('link')
+  return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href^="/reader/"]'))
     .map((link) => link.getAttribute('href'))
-    .filter((href): href is string => Boolean(href?.startsWith('/reader/')));
+    .filter((href): href is string => Boolean(href));
 }
 
 afterEach(() => {

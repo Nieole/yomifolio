@@ -70,7 +70,7 @@ async function renderAdminSeriesPage(initialEntry: string) {
     </LocaleProvider>,
   );
   await screen.findByText('管理员');
-  await screen.findByRole('button', { name: '进入批量选择' });
+  await screen.findByText('进入批量选择');
 }
 
 function openManualModal() {
@@ -85,10 +85,9 @@ function modalRowTitles(dialog: HTMLElement): string[] {
 }
 
 function bookCardHrefs(): string[] {
-  return screen
-    .getAllByRole('link')
+  return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href^="/reader/"]'))
     .map((link) => link.getAttribute('href'))
-    .filter((href): href is string => Boolean(href?.startsWith('/reader/')));
+    .filter((href): href is string => Boolean(href));
 }
 
 afterEach(() => {
@@ -148,9 +147,20 @@ describe('系列详情页「自定义调序」弹窗', () => {
     fireEvent.dragEnd(currentRows[2]);
     expect(modalRowTitles(dialog)).toEqual(['第4局', '第3局', '第1局', '第2局']);
 
+    // 在跳转输入框上触发 dragStart 应被阻止，不会劫持文本选择或改写顺序
+    const updatedRows = rows();
+    const firstJumpInput = within(updatedRows[0]).getByRole('textbox', { name: /目标位次/ });
+    const dragNotCancelled = fireEvent.dragStart(firstJumpInput, {
+      dataTransfer: { effectAllowed: 'move', setData: () => {} },
+    });
+    expect(dragNotCancelled).toBe(false);
+    fireEvent.dragOver(updatedRows[3]);
+    fireEvent.drop(updatedRows[3]);
+    expect(modalRowTitles(dialog)).toEqual(['第4局', '第3局', '第1局', '第2局']);
+
     // 点击取消：关闭弹窗，不发出任何写请求
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('dialog[open]')).toBeNull();
     const writeCalls = stub.calls.filter((c) => c.method === 'PUT' || c.method === 'POST');
     expect(writeCalls).toHaveLength(0);
   });
@@ -190,7 +200,7 @@ describe('系列详情页「自定义调序」弹窗', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.querySelector('dialog[open]')).toBeNull();
     });
     await waitFor(() => {
       expect(bookCardHrefs()).toEqual(['/reader/103', '/reader/101', '/reader/102']);
@@ -246,17 +256,19 @@ describe('系列详情页「自定义调序」弹窗', () => {
     const extra1 = bookView(401, { name: '番外.cbz', title: '独立番外', volume: '' });
 
     let mode: SeriesBookSortMode = 'manual';
+    let v1Order: BookView[] = [v1b, v1a];
     let v2Order: BookView[] = [v2b, v2a];
 
     const stub = mockBaseApi(() =>
       seriesContext(1, {
         series: { name: '多卷系列', book_sort_mode: mode },
-        books: [v1a, v1b, ...v2Order, extra1],
-        volumes: [volumeSummary('第1卷', [v1a, v1b]), volumeSummary('第2卷', v2Order)],
+        books: [...v1Order, ...v2Order, extra1],
+        volumes: [volumeSummary('第1卷', v1Order), volumeSummary('第2卷', v2Order)],
       }),
     );
     stub.on('POST', '/api/series/1/book-order/reset', () => {
       mode = 'auto';
+      v1Order = [v1a, v1b];
       v2Order = [v2a, v2b];
       return { series_id: 1, book_sort_mode: 'auto' };
     });
@@ -272,11 +284,11 @@ describe('系列详情页「自定义调序」弹窗', () => {
 
     // 切换分卷到第1卷与独立区
     fireEvent.change(scopeSelect, { target: { value: '第1卷' } });
-    expect(modalRowTitles(dialog)).toEqual(['卷1-话1', '卷1-话2']);
+    expect(modalRowTitles(dialog)).toEqual(['卷1-话2', '卷1-话1']);
     fireEvent.change(scopeSelect, { target: { value: '' } });
     expect(modalRowTitles(dialog)).toEqual(['独立番外']);
 
-    // 切回第2卷并点击「按自动规则重置」
+    // 切回第2卷并点击「按自动规则重置」：全系列统一重置并回到自动规则
     fireEvent.change(scopeSelect, { target: { value: '第2卷' } });
     expect(modalRowTitles(dialog)).toEqual(['卷2-话2', '卷2-话1']);
 
@@ -286,9 +298,11 @@ describe('系列详情页「自定义调序」弹窗', () => {
       expect(modalRowTitles(dialog)).toEqual(['卷2-话1', '卷2-话2']);
     });
     expect(screen.queryByTestId('series-book-order-badge')).toBeNull();
+    fireEvent.change(scopeSelect, { target: { value: '第1卷' } });
+    expect(modalRowTitles(dialog)).toEqual(['卷1-话1', '卷1-话2']);
 
     const resetCalls = stub.calls.filter((c) => c.method === 'POST' && c.path === '/api/series/1/book-order/reset');
     expect(resetCalls).toHaveLength(1);
-    expect(resetCalls[0].body).toEqual({ volume: '第2卷' });
+    expect(resetCalls[0].body).toEqual({});
   });
 });

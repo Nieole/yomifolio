@@ -1,6 +1,6 @@
 /**
  * 系列详情页内容区工具栏的管理员「书序设置」入口：
- * 仅对管理员展示，提供自动策略切换、非默认模式徽章以及自定义调序弹窗入口。
+ * 仅对管理员展示，提供书序策略切换、非默认模式徽章以及自定义调序弹窗入口。
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -14,10 +14,10 @@ export interface SeriesBookOrderControlProps {
   mode: SeriesBookSortMode;
   busy?: boolean;
   onChangeMode: (mode: SeriesBookSortMode) => void;
-  onOpenManualReorder?: () => void;
+  onOpenManualReorder: () => void;
 }
 
-const AUTO_MODES: readonly SeriesBookSortMode[] = ['auto', 'natural', 'modified_at'];
+const ORDER_MODES: readonly SeriesBookSortMode[] = ['auto', 'natural', 'modified_at', 'manual'];
 
 export function SeriesBookOrderControl({
   mode,
@@ -69,7 +69,7 @@ export function SeriesBookOrderControl({
             <div className="px-3 py-2 text-[11px] font-semibold text-gray-400 border-b border-white/5 bg-komgaSurface/50">
               {t('series.bookOrder.menuTitle')}
             </div>
-            {AUTO_MODES.map((option) => {
+            {ORDER_MODES.map((option) => {
               const active = mode === option;
               return (
                 <button
@@ -95,23 +95,17 @@ export function SeriesBookOrderControl({
             <div className="border-t border-white/10">
               <button
                 type="button"
-                disabled={busy || !onOpenManualReorder}
-                aria-pressed={mode === 'manual'}
+                disabled={busy}
                 onClick={() => {
                   closeMenu();
-                  onOpenManualReorder?.();
+                  onOpenManualReorder();
                 }}
-                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                  mode === 'manual'
-                    ? 'bg-komgaPrimary/15 text-komgaPrimary font-semibold'
-                    : 'text-gray-200 hover:bg-komgaPrimary/15 hover:text-white'
-                }`}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-gray-200 transition-colors hover:bg-komgaPrimary/15 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <ListOrdered className="w-3.5 h-3.5 shrink-0" />
                   <span>{t('series.bookOrder.customAction')}</span>
                 </span>
-                {mode === 'manual' && <Check className="w-3.5 h-3.5 shrink-0" />}
               </button>
             </div>
           </AnchoredPopover>

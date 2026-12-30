@@ -106,7 +106,8 @@ func TestRefreshSeriesBookOrderCoversAllModesAndVolumeBoundaries(t *testing.T) {
 	// Default mode = auto: Vol 1 (4 -> 5 -> 160), then Vol 2 (1).
 	assertIDs("auto", []int64{v1Ch4.ID, v1Ch5.ID, v1Ch160.ID, v2Ch1.ID})
 
-	// Switch to natural: Vol 1 natural order ("第4局" < "第5局" < "第160局"), wait: let's add a book where natural != auto!
+	// Add a book whose natural-order rank differs from auto: auto places it last in Vol 1 (999),
+	// while natural order places it first ("aaa...").
 	v1Alpha := seedBook("第1卷", "aaa 第999局.cbz", 4*time.Hour) // auto puts last in Vol 1; natural puts FIRST in Vol 1!
 	assertIDs("auto with aaa", []int64{v1Ch4.ID, v1Ch5.ID, v1Ch160.ID, v1Alpha.ID, v2Ch1.ID})
 
@@ -863,6 +864,135 @@ func TestSaveAndResetSeriesManualBookOrder(t *testing.T) {
 	for _, b := range books {
 		if b.ManualOrder.Valid {
 			t.Fatalf("full reset left manual_order on book %d: %+v", b.ID, b.ManualOrder)
+		}
+	}
+}
+
+func TestSaveManualOrderFromNaturalAndModifiedAtSnapshotsSiblingVolumes(t *testing.T) {
+	ctx := context.Background()
+	store := newStoreForTest(t)
+
+	lib, err := store.CreateLibrary(ctx, CreateLibraryParams{
+		Name:         "SiblingLib",
+		Path:         filepath.Join(t.TempDir(), "siblinglib"),
+		ScanMode:     "none",
+		ScanInterval: 60,
+		ScanFormats:  "cbz",
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	series, err := store.CreateSeries(ctx, CreateSeriesParams{
+		LibraryID:   lib.ID,
+		Name:        "MultiVol Series",
+		Path:        filepath.Join(lib.Path, "MultiVol Series"),
+		NameInitial: "M",
+	})
+	if err != nil {
+		t.Fatalf("CreateSeries: %v", err)
+	}
+
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	mkBook := func(volume, name string, modOffset time.Duration) Book {
+		t.Helper()
+		b, err := store.CreateBook(ctx, CreateBookParams{
+			SeriesID:       series.ID,
+			LibraryID:      lib.ID,
+			Volume:         volume,
+			Name:           name,
+			Path:           filepath.Join(series.Path, volume, name),
+			Size:           100,
+			FileModifiedAt: base.Add(modOffset),
+			SortNumber:     ExtractBookSortNumber(name, sql.NullString{}),
+			PageCount:      10,
+		})
+		if err != nil {
+			t.Fatalf("CreateBook(%s/%s): %v", volume, name, err)
+		}
+		return b
+	}
+
+	v1a := mkBook("第1卷", "第1话.cbz", 2*time.Hour)
+	v1b := mkBook("第1卷", "第2话.cbz", 1*time.Hour)
+	// Volume 2:
+	// - auto:        v2Ch1 (1) -> v2Alpha (99)
+	// - natural:     v2Alpha ("aaa...") -> v2Ch1 ("第1话...")
+	// - modified_at: v2Alpha (oldest) -> v2Ch1
+	v2Ch1 := mkBook("第2卷", "第1话.cbz", 4*time.Hour)
+	v2Alpha := mkBook("第2卷", "aaa 第99话.cbz", 3*time.Hour)
+	// Standalone:
+	// - auto:        sCh1 (1) -> sCh2 (2)
+	// - modified_at: sCh2 (oldest) -> sCh1
+	sCh1 := mkBook("", "第1话.cbz", 6*time.Hour)
+	sCh2 := mkBook("", "第2话.cbz", 5*time.Hour)
+
+	// 1) In natural mode, save manual order for Vol 1: Vol 2 and standalone must be snapshotted
+	// in natural order instead of silently reverting to auto.
+	if _, err := store.UpdateSeriesBookSortMode(ctx, series.ID, booksort.ModeNatural); err != nil {
+		t.Fatalf("UpdateSeriesBookSortMode(natural): %v", err)
+	}
+	if _, err := store.SaveSeriesManualBookOrder(ctx, series.ID, "第1卷", []int64{v1b.ID, v1a.ID}); err != nil {
+		t.Fatalf("SaveSeriesManualBookOrder(vol1 from natural): %v", err)
+	}
+	books, err := store.ListBooksBySeries(ctx, series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFromNatural := []struct {
+		id     int64
+		manual int64
+	}{
+		{v1b.ID, 10},
+		{v1a.ID, 20},
+		{v2Alpha.ID, 10},
+		{v2Ch1.ID, 20},
+		{sCh1.ID, 10},
+		{sCh2.ID, 20},
+	}
+	for i, w := range wantFromNatural {
+		if books[i].ID != w.id || !books[i].ManualOrder.Valid || books[i].ManualOrder.Int64 != w.manual {
+			t.Fatalf("from natural [%d] = (id=%d manual=%+v), want (id=%d manual=%d)",
+				i, books[i].ID, books[i].ManualOrder, w.id, w.manual)
+		}
+	}
+
+	// 2) Reset standalone only, switch to modified_at (keeping Vol 2's preserved manual_order),
+	// then save Vol 1 manually: Vol 2's preserved manual_order must NOT be overwritten, while
+	// standalone (which has no manual_order) is snapshotted in modified_at order (sCh2 -> sCh1).
+	if _, err := store.SaveSeriesManualBookOrder(ctx, series.ID, "第2卷", []int64{v2Ch1.ID, v2Alpha.ID}); err != nil {
+		t.Fatalf("SaveSeriesManualBookOrder(vol2 custom): %v", err)
+	}
+	standaloneScope := ""
+	if _, err := store.ResetSeriesManualBookOrder(ctx, series.ID, &standaloneScope, nil); err != nil {
+		t.Fatalf("ResetSeriesManualBookOrder(standalone): %v", err)
+	}
+	if _, err := store.UpdateSeriesBookSortMode(ctx, series.ID, booksort.ModeModifiedAt); err != nil {
+		t.Fatalf("UpdateSeriesBookSortMode(modified_at): %v", err)
+	}
+	if _, err := store.SaveSeriesManualBookOrder(ctx, series.ID, "第1卷", []int64{v1a.ID, v1b.ID}); err != nil {
+		t.Fatalf("SaveSeriesManualBookOrder(vol1 from modified_at): %v", err)
+	}
+	books, err = store.ListBooksBySeries(ctx, series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFromModifiedAt := []struct {
+		id     int64
+		manual int64
+	}{
+		{v1a.ID, 10},
+		{v1b.ID, 20},
+		// Vol 2 kept its preserved manual order (v2Ch1=10, v2Alpha=20) rather than modified_at snapshot.
+		{v2Ch1.ID, 10},
+		{v2Alpha.ID, 20},
+		// Standalone had no manual_order, so it snapshotted modified_at order (sCh2 -> sCh1).
+		{sCh2.ID, 10},
+		{sCh1.ID, 20},
+	}
+	for i, w := range wantFromModifiedAt {
+		if books[i].ID != w.id || !books[i].ManualOrder.Valid || books[i].ManualOrder.Int64 != w.manual {
+			t.Fatalf("from modified_at [%d] = (id=%d manual=%+v), want (id=%d manual=%d)",
+				i, books[i].ID, books[i].ManualOrder, w.id, w.manual)
 		}
 	}
 }

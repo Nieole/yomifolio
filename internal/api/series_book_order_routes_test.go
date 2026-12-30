@@ -1,6 +1,7 @@
-// Admin switching of a series' persistent book ordering strategy through the real route table:
-// typed mode updates, auth/CSRF/validation refusals, manual snapshot/preservation, and downstream
-// propagation across series context, reader navigation, continue reading, reading lists, and cover.
+// Guards the invariant that the three admin book-order routes (mode, manual, reset) enforce
+// admin/CSRF/scope validation and atomically propagate canonical order to series context,
+// reader navigation, continue reading, reading lists, and covers. Breaking it lets regular
+// users mutate order or leaves reader next/prev, continue reading, and covers out of sync.
 
 package api
 

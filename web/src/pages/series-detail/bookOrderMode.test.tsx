@@ -82,14 +82,13 @@ async function renderSeriesPage(initialEntry: string, role: 'admin' | 'regular')
     </LocaleProvider>,
   );
   await screen.findByText(role === 'admin' ? '管理员' : '普通用户');
-  await screen.findByRole('button', { name: '进入批量选择' });
+  await screen.findByText('进入批量选择');
 }
 
 function bookCardHrefs(): string[] {
-  return screen
-    .getAllByRole('link')
+  return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href^="/reader/"]'))
     .map((link) => link.getAttribute('href'))
-    .filter((href): href is string => Boolean(href?.startsWith('/reader/')));
+    .filter((href): href is string => Boolean(href));
 }
 
 afterEach(() => {
@@ -110,7 +109,7 @@ describe('系列详情页管理员「书序设置」', () => {
     expect(screen.queryByTestId('series-book-order-badge')).toBeNull();
   });
 
-  it('管理员切换系列书序策略后立即刷新上下文、更新页面书序与模式徽章，并预留自定义调序菜单项', async () => {
+  it('管理员切换系列书序策略（含切回自定义书序）后立即刷新上下文、更新页面书序与模式徽章', async () => {
     setupPopoverMocks();
     let currentMode: SeriesBookSortMode = 'auto';
     const stub = mockBaseApi('admin', () => makeContext(currentMode));
@@ -126,11 +125,12 @@ describe('系列详情页管理员「书序设置」', () => {
     expect(screen.queryByTestId('series-book-order-badge')).toBeNull();
     expect(bookCardHrefs()).toEqual(['/reader/101', '/reader/102', '/reader/103']);
 
-    // 打开「书序设置」菜单：应包含三种自动策略与预留的「自定义调序」
+    // 打开「书序设置」菜单：应包含四种书序策略与「自定义调序」弹窗入口
     fireEvent.click(screen.getByRole('button', { name: '书序设置' }));
     expect(screen.getByRole('button', { name: /智能书序/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /文件名自然序/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /文件修改时间/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /自定义书序/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /自定义调序/ })).toBeTruthy();
 
     // 切换为「文件名自然序」
@@ -141,9 +141,9 @@ describe('系列详情页管理员「书序设置」', () => {
     expect(screen.getByTestId('series-book-order-badge').textContent).toBe('文件名自然序');
 
     // 校验发出的 PUT 请求体
-    const putCalls = stub.calls.filter((c) => c.method === 'PUT' && c.path === '/api/series/1/book-order/mode');
-    expect(putCalls).toHaveLength(1);
-    expect(putCalls[0].body).toEqual({ mode: 'natural' });
+    const putCalls = () => stub.calls.filter((c) => c.method === 'PUT' && c.path === '/api/series/1/book-order/mode');
+    expect(putCalls()).toHaveLength(1);
+    expect(putCalls()[0].body).toEqual({ mode: 'natural' });
 
     // 切换为「文件修改时间」
     fireEvent.click(screen.getByRole('button', { name: '书序设置' }));
@@ -160,6 +160,16 @@ describe('系列详情页管理员「书序设置」', () => {
       expect(bookCardHrefs()).toEqual(['/reader/101', '/reader/102', '/reader/103']);
     });
     expect(screen.queryByTestId('series-book-order-badge')).toBeNull();
+
+    // 从「智能书序」直接切回「自定义书序」：发送 mode='manual' 恢复已保留的手工书序，不打开调序弹窗
+    fireEvent.click(screen.getByRole('button', { name: '书序设置' }));
+    fireEvent.click(screen.getByRole('button', { name: /自定义书序/ }));
+    await waitFor(() => {
+      expect(bookCardHrefs()).toEqual(['/reader/102', '/reader/103', '/reader/101']);
+    });
+    expect(screen.getByTestId('series-book-order-badge').textContent).toBe('自定义书序');
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(putCalls().at(-1)?.body).toEqual({ mode: 'manual' });
   });
 
   it('在多卷总览视图与单卷视图中管理员均可见书序设置入口与自定义书序徽章', async () => {

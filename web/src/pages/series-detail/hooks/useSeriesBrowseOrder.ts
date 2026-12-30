@@ -114,20 +114,14 @@ function saveStoredBrowseOrder(seriesId: string | undefined, order: BrowseOrder)
  * 不写入 URL 也不改变服务端系列书序。
  */
 export function useSeriesBrowseOrder(seriesId: string | undefined) {
-  const [state, setState] = useState<{ seriesId: string | undefined; order: BrowseOrder }>(() => ({
-    seriesId,
-    order: loadStoredBrowseOrder(seriesId),
-  }));
-
-  const order = state.seriesId === seriesId ? state.order : loadStoredBrowseOrder(seriesId);
+  const [order, setOrder] = useState<BrowseOrder>(() => loadStoredBrowseOrder(seriesId));
 
   const update = useCallback(
     (updater: (prev: BrowseOrder) => BrowseOrder) => {
-      setState((prev) => {
-        const base = prev.seriesId === seriesId ? prev.order : loadStoredBrowseOrder(seriesId);
-        const next = updater(base);
+      setOrder((prev) => {
+        const next = updater(prev);
         saveStoredBrowseOrder(seriesId, next);
-        return { seriesId, order: next };
+        return next;
       });
     },
     [seriesId],

@@ -172,13 +172,12 @@ export function SeriesManualBookOrderModal({
 
   const handleReset = useCallback(async () => {
     if (!activeScope || busy) return;
-    const scopeVolume = scopes.length > 1 ? activeScope.volume : null;
-    const ok = await onReset(scopeVolume);
+    const ok = await onReset(null);
     if (ok) {
       setDraftIds(null);
       setJumpInputs({});
     }
-  }, [activeScope, busy, onReset, scopes.length]);
+  }, [activeScope, busy, onReset]);
 
   const headerContent =
     scopes.length > 1 && activeScope ? (
@@ -270,6 +269,11 @@ export function SeriesManualBookOrderModal({
                 draggable={!busy}
                 onDragStart={(event) => {
                   if (busy) return;
+                  const targetEl = event.target instanceof Element ? event.target : null;
+                  if (targetEl?.closest('input, button, select, textarea')) {
+                    event.preventDefault();
+                    return;
+                  }
                   setDragIndex(index);
                   setDragOverIndex(index);
                   if (event.dataTransfer) {

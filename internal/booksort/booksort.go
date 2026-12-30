@@ -80,23 +80,7 @@ func (k Key) SortNumber() (float64, bool) {
 
 // SortBooks sorts books in place according to mode while preserving outer volume boundaries.
 func SortBooks(mode Mode, books []Book) {
-	if len(books) < 2 {
-		return
-	}
-	mode = NormalizeMode(string(mode))
-	prepared := prepareBooks(mode, books)
-	order := make([]int, len(books))
-	for i := range order {
-		order[i] = i
-	}
-	sort.SliceStable(order, func(i, j int) bool {
-		return comparePrepared(mode, prepared[order[i]], prepared[order[j]]) < 0
-	})
-	sorted := make([]Book, len(books))
-	for i, idx := range order {
-		sorted[i] = books[idx]
-	}
-	copy(books, sorted)
+	SortSlice(mode, books, func(b Book) Book { return b })
 }
 
 // SortSlice sorts items in place according to mode using project to extract each item's Book fields.
@@ -231,18 +215,8 @@ func stripKnownArchiveExt(label string) string {
 	}
 }
 
-func extractVolumeNumber(label string) (float64, bool) {
-	if match := arabicVolumeRegexp.FindStringSubmatch(label); len(match) >= 2 {
-		if value, err := strconv.ParseFloat(match[1], 64); err == nil {
-			return value, true
-		}
-	}
-	if match := chineseVolumeRegexp.FindStringSubmatch(label); len(match) >= 2 {
-		if value, ok := parseChineseInteger(match[1]); ok {
-			return float64(value), true
-		}
-	}
-	if match := latinVolumeRegexp.FindStringSubmatch(label); len(match) >= 2 {
+func parseFloatSubmatch(re *regexp.Regexp, label string) (float64, bool) {
+	if match := re.FindStringSubmatch(label); len(match) >= 2 {
 		if value, err := strconv.ParseFloat(match[1], 64); err == nil {
 			return value, true
 		}
@@ -250,28 +224,31 @@ func extractVolumeNumber(label string) (float64, bool) {
 	return 0, false
 }
 
-func extractKnownChapterNumber(label string) (float64, bool) {
-	if match := arabicChapterRegexp.FindStringSubmatch(label); len(match) >= 2 {
-		if value, err := strconv.ParseFloat(match[1], 64); err == nil {
-			return value, true
+func extractVolumeNumber(label string) (float64, bool) {
+	if value, ok := parseFloatSubmatch(arabicVolumeRegexp, label); ok {
+		return value, true
+	}
+	if match := chineseVolumeRegexp.FindStringSubmatch(label); len(match) >= 2 {
+		if value, ok := parseChineseInteger(match[1]); ok {
+			return float64(value), true
 		}
+	}
+	return parseFloatSubmatch(latinVolumeRegexp, label)
+}
+
+func extractKnownChapterNumber(label string) (float64, bool) {
+	if value, ok := parseFloatSubmatch(arabicChapterRegexp, label); ok {
+		return value, true
 	}
 	if match := chineseChapterRegexp.FindStringSubmatch(label); len(match) >= 2 {
 		if value, ok := parseChineseInteger(match[1]); ok {
 			return float64(value), true
 		}
 	}
-	if match := latinChapterRegexp.FindStringSubmatch(label); len(match) >= 2 {
-		if value, err := strconv.ParseFloat(match[1], 64); err == nil {
-			return value, true
-		}
+	if value, ok := parseFloatSubmatch(latinChapterRegexp, label); ok {
+		return value, true
 	}
-	if match := hashChapterRegexp.FindStringSubmatch(label); len(match) >= 2 {
-		if value, err := strconv.ParseFloat(match[1], 64); err == nil {
-			return value, true
-		}
-	}
-	return 0, false
+	return parseFloatSubmatch(hashChapterRegexp, label)
 }
 
 // extractGeneralizedChapterNumber matches "第<arabic|chinese><single Han>" where the counter
