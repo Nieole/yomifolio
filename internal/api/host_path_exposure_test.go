@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,7 +58,17 @@ func newHostPathFixture(t *testing.T) hostPathFixture {
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	order := []database.Book{book, book2}
-	sort.SliceStable(order, func(i, j int) bool { return booksort.CompareBooks(order[i], order[j]) < 0 })
+	booksort.SortSlice(booksort.ModeAuto, order, func(b database.Book) booksort.Book {
+		return booksort.Book{
+			ID:             b.ID,
+			Volume:         b.Volume,
+			Name:           b.Name,
+			Title:          b.Title.String,
+			Number:         b.Number.String,
+			SortNumber:     b.SortNumber,
+			FileModifiedAt: b.FileModifiedAt,
+		}
+	})
 	return hostPathFixture{router: r, srv: srv, lib: lib, series: series, book: book, book2: book2, order: order, root: rootDir}
 }
 

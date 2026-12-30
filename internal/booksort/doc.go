@@ -1,8 +1,7 @@
-// Package booksort 解析书名与卷标签里的卷话序号（阿拉伯数字、中文数字、西文前缀），据此定自然序。
+// Package booksort 实现系列书序的纯函数排序引擎：解析卷话复合序号、自然数序比较，
+// 并按系列排序模式（auto、natural、modified_at、manual）在保持子目录分卷边界的前提下排列书目。
 //
-// 它是一组无状态纯函数：输入只有标签文本与 database.Book 的字段，不碰磁盘也不读写数据库。
-// 书的有效序号优先从 Name、Title、Number 的文本现取，落库的 sort_number 只作最后兜底。
+// 本包只依赖标准库，不 import 任何内部兄弟包，也不接触磁盘或数据库。
 //
-// 边界：把序号写进 sort_number 归 scanner；何时用 CompareBooks、CompareLabels 重排结果集
-// 由 api 的控制器决定；从内容或外部源推导元数据、产出提案不属于这里。
+// 边界：把语义序号或物化规范位次落库归 scanner 与 database；何时读取并呈现结果归 reading 与 api。
 package booksort

@@ -7,8 +7,6 @@ import (
 	"database/sql"
 	"sort"
 	"testing"
-
-	"yomifolio/internal/database"
 )
 
 // TestExtractSortNumberMixedCJKForms 覆盖多种中日卷/话形式与小数章、缺号回退。
@@ -55,45 +53,45 @@ func TestExtractSortNumberTenVsTwoNaturalOrder(t *testing.T) {
 // TestEffectiveBookSortNumberFieldPriority 覆盖 Name > Title > Number(float) > Number(extract) > SortNumber 的取号优先级。
 func TestEffectiveBookSortNumberFieldPriority(t *testing.T) {
 	// Name 命中即使 SortNumber 存在旧值。
-	b := database.Book{Name: "第3话.cbz", SortNumber: sql.NullFloat64{Float64: 99, Valid: true}}
+	b := Book{Name: "第3话.cbz", SortNumber: sql.NullFloat64{Float64: 99, Valid: true}}
 	if v, ok := EffectiveBookSortNumber(b); !ok || v != 3 {
 		t.Fatalf("Name should win: got %v,%v want 3,true", v, ok)
 	}
 
 	// Name 无号时用 Title。
-	b = database.Book{Name: "SpecialEdition", Title: sql.NullString{String: "第7卷", Valid: true}}
+	b = Book{Name: "SpecialEdition", Title: "第7卷"}
 	if v, ok := EffectiveBookSortNumber(b); !ok || v != 7 {
 		t.Fatalf("Title fallback failed: got %v,%v want 7,true", v, ok)
 	}
 
 	// Number 为纯浮点串时用 ParseFloat。
-	b = database.Book{Name: "noDigits", Number: sql.NullString{String: "12", Valid: true}}
+	b = Book{Name: "noDigits", Number: "12"}
 	if v, ok := EffectiveBookSortNumber(b); !ok || v != 12 {
 		t.Fatalf("Number float parse failed: got %v,%v want 12,true", v, ok)
 	}
 
 	// Number 为 CJK 序数串时用 ExtractSortNumber。
-	b = database.Book{Name: "noDigits", Number: sql.NullString{String: "第8话", Valid: true}}
+	b = Book{Name: "noDigits", Number: "第8话"}
 	if v, ok := EffectiveBookSortNumber(b); !ok || v != 8 {
 		t.Fatalf("Number extract fallback failed: got %v,%v want 8,true", v, ok)
 	}
 
 	// 全部失败时回退 SortNumber。
-	b = database.Book{Name: "noDigits", SortNumber: sql.NullFloat64{Float64: 5.5, Valid: true}}
+	b = Book{Name: "noDigits", SortNumber: sql.NullFloat64{Float64: 5.5, Valid: true}}
 	if v, ok := EffectiveBookSortNumber(b); !ok || v != 5.5 {
 		t.Fatalf("SortNumber fallback failed: got %v,%v want 5.5,true", v, ok)
 	}
 
 	// 什么都没有 -> (0,false)。
-	if v, ok := EffectiveBookSortNumber(database.Book{}); ok || v != 0 {
+	if v, ok := EffectiveBookSortNumber(Book{}); ok || v != 0 {
 		t.Fatalf("empty book should yield 0,false; got %v,%v", v, ok)
 	}
 }
 
 // TestCompareBooksVolumeDominatesNumber 确认卷号比较先于章号，即使章号相反。
 func TestCompareBooksVolumeDominatesNumber(t *testing.T) {
-	a := database.Book{Volume: "第2卷", Name: "第100话"}
-	b := database.Book{Volume: "第1卷", Name: "第1话"}
+	a := Book{Volume: "第2卷", Name: "第100话"}
+	b := Book{Volume: "第1卷", Name: "第1话"}
 	if CompareBooks(a, b) <= 0 {
 		t.Fatalf("expected a(vol2) to sort after b(vol1) regardless of chapter, got %d", CompareBooks(a, b))
 	}
@@ -104,8 +102,8 @@ func TestCompareBooksVolumeDominatesNumber(t *testing.T) {
 
 // TestCompareBooksNumberedBeforeUnnumbered 确认可解析号的书排在无号书之前。
 func TestCompareBooksNumberedBeforeUnnumbered(t *testing.T) {
-	numbered := database.Book{Name: "第1话.cbz"}
-	unnumbered := database.Book{Name: "afterword.cbz"}
+	numbered := Book{Name: "第1话.cbz"}
+	unnumbered := Book{Name: "afterword.cbz"}
 	if CompareBooks(numbered, unnumbered) >= 0 {
 		t.Fatalf("expected numbered before unnumbered, got %d", CompareBooks(numbered, unnumbered))
 	}

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"yomifolio/internal/booksort"
@@ -132,12 +131,31 @@ func (q *Queries) SeriesBooks(ctx context.Context, subject Subject, sid int64) (
 	if err != nil {
 		return BookSeriesView{}, err
 	}
-	sort.SliceStable(books, func(i, j int) bool { return booksort.CompareBooks(books[i], books[j]) < 0 })
+	booksort.SortSlice(booksort.ModeAuto, books, booksortBookOf)
 	views, err := q.bindBooks(ctx, subject, books)
 	if err != nil {
 		return BookSeriesView{}, err
 	}
 	return BookSeriesView{Books: views, Continue: summarize(views)}, nil
+}
+
+func booksortBookOf(book database.Book) booksort.Book {
+	var title, number string
+	if book.Title.Valid {
+		title = book.Title.String
+	}
+	if book.Number.Valid {
+		number = book.Number.String
+	}
+	return booksort.Book{
+		ID:             book.ID,
+		Volume:         book.Volume,
+		Name:           book.Name,
+		Title:          title,
+		Number:         number,
+		SortNumber:     book.SortNumber,
+		FileModifiedAt: book.FileModifiedAt,
+	}
 }
 
 func (q *Queries) AdjacentView(ctx context.Context, subject Subject, bid int64, next bool) (BookView, error) {

@@ -241,6 +241,104 @@ func TestSeriesContextRefusals(t *testing.T) {
 	session.refused(http.MethodGet, "/api/series/0/context", nil, http.StatusBadRequest, "invalid_id")
 }
 
+// TestSeriesOrderRoutesGeneralizedCounterWithSubtitleDigits guards series context, adjacent-book
+// navigation, and continue reading for generalized counters with digits in subtitles.
+func TestSeriesOrderRoutesGeneralizedCounterWithSubtitleDigits(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, series, book160 := seedBookFixture(t, store, root, "Lib", "Series", "第160局 5决.cbz", 10)
+	book5 := seedBookInSeries(t, store, series, lib.ID, "第5局 惨败.cbz", 10)
+	book4 := seedBookInSeries(t, store, series, lib.ID, "第4局 愚弄.cbz", 10)
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	session := newRouteServer(t, c).signIn("reader")
+
+	ctxBody := readSeriesContext(t, session, series.ID)
+	wantNames := []string{"第4局 愚弄.cbz", "第5局 惨败.cbz", "第160局 5决.cbz"}
+	if !equalStrings(bookNames(ctxBody), wantNames) {
+		t.Fatalf("context books = %v, want %v", bookNames(ctxBody), wantNames)
+	}
+
+	var adj BookView
+	session.call(http.MethodGet, bookPath("book-next", book4.ID), nil, http.StatusOK, &adj)
+	if adj.ID != book5.ID {
+		t.Fatalf("book-next(第4局) = %q, want 第5局 惨败.cbz", adj.Name)
+	}
+	session.call(http.MethodGet, bookPath("book-next", book5.ID), nil, http.StatusOK, &adj)
+	if adj.ID != book160.ID {
+		t.Fatalf("book-next(第5局) = %q, want 第160局 5决.cbz", adj.Name)
+	}
+	session.call(http.MethodGet, bookPath("book-prev", book160.ID), nil, http.StatusOK, &adj)
+	if adj.ID != book5.ID {
+		t.Fatalf("book-prev(第160局) = %q, want 第5局 惨败.cbz", adj.Name)
+	}
+
+	continuePath := "/api/series/" + strconv.FormatInt(series.ID, 10) + "/continue"
+	var cont struct {
+		NextUnreadBookID int64 `json:"next_unread_book_id"`
+	}
+	session.call(http.MethodGet, continuePath, nil, http.StatusOK, &cont)
+	if cont.NextUnreadBookID != book4.ID {
+		t.Fatalf("initial continue next_unread_book_id = %d, want %d (第4局)", cont.NextUnreadBookID, book4.ID)
+	}
+	session.call(http.MethodPost, bookPath("books", book4.ID)+"/progress", map[string]any{"page": 10}, http.StatusOK, nil)
+	session.call(http.MethodGet, continuePath, nil, http.StatusOK, &cont)
+	if cont.NextUnreadBookID != book5.ID {
+		t.Fatalf("continue after 第4局 next_unread_book_id = %d, want %d (第5局)", cont.NextUnreadBookID, book5.ID)
+	}
+}
+
+// TestSeriesOrderRoutesCompositeVolumeAndChapter guards series context, adjacent-book navigation,
+// and continue reading when titles carry both volume and chapter numbers.
+func TestSeriesOrderRoutesCompositeVolumeAndChapter(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, series, v3c22 := seedBookFixture(t, store, root, "Lib", "Series", "第3巻 第22話.cbz", 10)
+	v2c1 := seedBookInSeries(t, store, series, lib.ID, "第2卷 第1话.cbz", 10)
+	v3c21 := seedBookInSeries(t, store, series, lib.ID, "第3巻 第21話.cbz", 10)
+	v1c2 := seedBookInSeries(t, store, series, lib.ID, "第1卷 第2话.cbz", 10)
+	v1c1 := seedBookInSeries(t, store, series, lib.ID, "第1卷 第1话.cbz", 10)
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	session := newRouteServer(t, c).signIn("reader")
+
+	ctxBody := readSeriesContext(t, session, series.ID)
+	wantNames := []string{
+		"第1卷 第1话.cbz",
+		"第1卷 第2话.cbz",
+		"第2卷 第1话.cbz",
+		"第3巻 第21話.cbz",
+		"第3巻 第22話.cbz",
+	}
+	if !equalStrings(bookNames(ctxBody), wantNames) {
+		t.Fatalf("context books = %v, want %v", bookNames(ctxBody), wantNames)
+	}
+
+	var adj BookView
+	session.call(http.MethodGet, bookPath("book-next", v1c2.ID), nil, http.StatusOK, &adj)
+	if adj.ID != v2c1.ID {
+		t.Fatalf("book-next(第1卷 第2话) = %q, want 第2卷 第1话.cbz", adj.Name)
+	}
+	session.call(http.MethodGet, bookPath("book-next", v3c21.ID), nil, http.StatusOK, &adj)
+	if adj.ID != v3c22.ID {
+		t.Fatalf("book-next(第3巻 第21話) = %q, want 第3巻 第22話.cbz", adj.Name)
+	}
+	session.call(http.MethodGet, bookPath("book-prev", v3c21.ID), nil, http.StatusOK, &adj)
+	if adj.ID != v2c1.ID {
+		t.Fatalf("book-prev(第3巻 第21話) = %q, want 第2卷 第1话.cbz", adj.Name)
+	}
+
+	continuePath := "/api/series/" + strconv.FormatInt(series.ID, 10) + "/continue"
+	var cont struct {
+		NextUnreadBookID int64 `json:"next_unread_book_id"`
+	}
+	session.call(http.MethodGet, continuePath, nil, http.StatusOK, &cont)
+	if cont.NextUnreadBookID != v1c1.ID {
+		t.Fatalf("initial continue next_unread_book_id = %d, want %d (第1卷 第1话)", cont.NextUnreadBookID, v1c1.ID)
+	}
+	session.call(http.MethodPost, bookPath("books", v1c1.ID)+"/progress", map[string]any{"page": 10}, http.StatusOK, nil)
+	session.call(http.MethodGet, continuePath, nil, http.StatusOK, &cont)
+	if cont.NextUnreadBookID != v1c2.ID {
+		t.Fatalf("continue after 第1卷 第1话 next_unread_book_id = %d, want %d (第1卷 第2话)", cont.NextUnreadBookID, v1c2.ID)
+	}
+}
+
 // serveReaderSeriesViews answers req through the reader family's typed /api/series routes without
 // the session gate, as an anonymous reader. Tests of other families use it to read what the series
 // context reports; the context's own tests sign in through the full route table.
