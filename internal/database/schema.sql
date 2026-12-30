@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS series (
     volume_count INTEGER NOT NULL DEFAULT 0,
     book_count INTEGER NOT NULL DEFAULT 0,
     total_pages INTEGER NOT NULL DEFAULT 0,
+    book_sort_mode TEXT NOT NULL DEFAULT 'auto' CHECK (book_sort_mode IN ('auto', 'natural', 'modified_at', 'manual')),
     FOREIGN KEY(library_id) REFERENCES libraries(id) ON DELETE CASCADE
 );
 
@@ -173,6 +174,8 @@ CREATE TABLE IF NOT EXISTS books (
     summary TEXT,
     number TEXT,
     sort_number REAL,
+    manual_order INTEGER,
+    canonical_order INTEGER NOT NULL DEFAULT 0,
     page_count INTEGER NOT NULL DEFAULT 0,
     cover_path TEXT,
     -- cover_locked 为真表示 cover_path 是用户自己指定的（书这一侧的锁定字段）：
@@ -201,6 +204,7 @@ CREATE INDEX IF NOT EXISTS idx_books_quick_hash ON books(quick_hash);
 CREATE INDEX IF NOT EXISTS idx_books_path_fingerprint ON books(path_fingerprint);
 CREATE INDEX IF NOT EXISTS idx_books_path_fingerprint_no_ext ON books(path_fingerprint_no_ext);
 CREATE INDEX IF NOT EXISTS idx_books_series_sort ON books(series_id, volume, sort_number, name);
+CREATE INDEX IF NOT EXISTS idx_books_series_canonical ON books(series_id, canonical_order, id);
 CREATE INDEX IF NOT EXISTS idx_books_series_read ON books(series_id, last_read_page);
 CREATE INDEX IF NOT EXISTS idx_books_read_progress_series ON books(last_read_page, series_id) WHERE last_read_page > 0;
 CREATE INDEX IF NOT EXISTS idx_books_cover_pick ON books(series_id, sort_number, name) WHERE cover_path IS NOT NULL AND cover_path != '';

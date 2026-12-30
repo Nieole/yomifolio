@@ -100,3 +100,87 @@ func TestBoundBookViewsKeepSubjectFactsNavigationAndUnknownCompletion(t *testing
 		t.Fatalf("other=%+v err=%v", otherView, err)
 	}
 }
+
+func TestSeriesBooksFollowsPersistedBookSortModeAndManualOrder(t *testing.T) {
+	store, uid, bid := positionFixture(t)
+	ctx := context.Background()
+	first, err := store.GetBook(ctx, bid)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	// Update initial fixture book to be a known filename and mtime.
+	if _, err := store.DB().ExecContext(ctx,
+		`UPDATE books SET name = '第10话.cbz', title = '第10话', file_modified_at = ? WHERE id = ?`,
+		base.Add(1*time.Hour), first.ID); err != nil {
+		t.Fatalf("update first book: %v", err)
+	}
+	ch2, err := store.CreateBook(ctx, database.CreateBookParams{
+		Name: "第2话.cbz", Path: first.Path + "_2", LibraryID: first.LibraryID, SeriesID: first.SeriesID,
+		PageCount: 10, FileModifiedAt: base.Add(3 * time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha, err := store.CreateBook(ctx, database.CreateBookParams{
+		Name: "aaa 第99话.cbz", Path: first.Path + "_a", LibraryID: first.LibraryID, SeriesID: first.SeriesID,
+		PageCount: 10, FileModifiedAt: base.Add(2 * time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sub, err := reading.UserSubject(uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := reading.NewQueries(store)
+
+	assertOrder := func(mode string, want []int64) {
+		t.Helper()
+		view, err := queries.SeriesBooks(ctx, sub, first.SeriesID)
+		if err != nil {
+			t.Fatalf("mode %s SeriesBooks: %v", mode, err)
+		}
+		if len(view.Books) != len(want) {
+			t.Fatalf("mode %s: got %d books, want %d", mode, len(view.Books), len(want))
+		}
+		for i, id := range want {
+			if view.Books[i].Facts.ID != id {
+				t.Fatalf("mode %s: position %d = %d, want %d (full=%v)", mode, i, view.Books[i].Facts.ID, id, want)
+			}
+		}
+		if view.Continue.NextUnreadBookID != want[0] {
+			t.Fatalf("mode %s: NextUnreadBookID = %d, want %d", mode, view.Continue.NextUnreadBookID, want[0])
+		}
+		next, err := queries.AdjacentView(ctx, sub, want[0], true)
+		if err != nil || next.Facts.ID != want[1] {
+			t.Fatalf("mode %s: AdjacentView(next) = %+v err=%v, want %d", mode, next.Facts.ID, err, want[1])
+		}
+	}
+
+	// Default auto: ch2 (2) -> first (10) -> alpha (99)
+	assertOrder("auto", []int64{ch2.ID, first.ID, alpha.ID})
+
+	// natural: aaa 第99话 -> 第2话 -> 第10话
+	if _, err := store.DB().ExecContext(ctx, `UPDATE series SET book_sort_mode = 'natural' WHERE id = ?`, first.SeriesID); err != nil {
+		t.Fatal(err)
+	}
+	assertOrder("natural", []int64{alpha.ID, ch2.ID, first.ID})
+
+	// modified_at: first (+1h) -> alpha (+2h) -> ch2 (+3h)
+	if _, err := store.DB().ExecContext(ctx, `UPDATE series SET book_sort_mode = 'modified_at' WHERE id = ?`, first.SeriesID); err != nil {
+		t.Fatal(err)
+	}
+	assertOrder("modified_at", []int64{first.ID, alpha.ID, ch2.ID})
+
+	// manual: assign manual_order=10 to alpha, leave ch2 & first NULL (trailing in auto: ch2 -> first)
+	if _, err := store.DB().ExecContext(ctx, `UPDATE series SET book_sort_mode = 'manual' WHERE id = ?`, first.SeriesID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(ctx, `UPDATE books SET manual_order = 10 WHERE id = ?`, alpha.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertOrder("manual", []int64{alpha.ID, ch2.ID, first.ID})
+}

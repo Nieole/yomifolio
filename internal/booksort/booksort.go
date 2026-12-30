@@ -3,6 +3,7 @@ package booksort
 import (
 	"cmp"
 	"database/sql"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -183,7 +184,7 @@ var (
 // Chapter extraction follows strict priority:
 // known chapter counters > generalized "第<num><single Han>" > volume counters > bracket/year-stripped fallback.
 func ExtractKey(label string) Key {
-	label = strings.TrimSpace(label)
+	label = stripKnownArchiveExt(strings.TrimSpace(label))
 	if label == "" {
 		return Key{}
 	}
@@ -217,6 +218,17 @@ func ExtractKey(label string) Key {
 // It returns (0, false) when no semantic number can be extracted.
 func ExtractSortNumber(label string) (float64, bool) {
 	return ExtractKey(label).SortNumber()
+}
+
+func stripKnownArchiveExt(label string) string {
+	ext := strings.ToLower(filepath.Ext(label))
+	switch ext {
+	case ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar",
+		".pdf", ".epub", ".mobi", ".azw3", ".djvu", ".webp", ".jpg", ".jpeg", ".png":
+		return strings.TrimSpace(strings.TrimSuffix(label, filepath.Ext(label)))
+	default:
+		return label
+	}
 }
 
 func extractVolumeNumber(label string) (float64, bool) {

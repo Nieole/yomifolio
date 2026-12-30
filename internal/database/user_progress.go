@@ -205,7 +205,7 @@ func (s *SqlStore) GetUserRecentReadSeries(ctx context.Context, userID, libraryI
 			FROM user_book_progress ubp JOIN books b ON b.id = ubp.book_id
 			WHERE ubp.user_id = ? AND ubp.last_read_at IS NOT NULL AND b.library_id = ?
 		)
-		SELECT s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages,
+		SELECT s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages, s.book_sort_mode,
 			rb.book_id, rb.last_read_at, rb.last_read_page,
 			(SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.sort_number, b.name LIMIT 1)
 		FROM series s
@@ -222,7 +222,7 @@ func (s *SqlStore) GetUserRecentReadSeries(ctx context.Context, userID, libraryI
 		var i GetRecentReadSeriesRow
 		if err := rows.Scan(&i.ID, &i.LibraryID, &i.Name, &i.Title, &i.Summary, &i.Publisher, &i.Status, &i.Rating,
 			&i.Language, &i.LockedFields, &i.NameInitial, &i.Path, &i.CreatedAt, &i.UpdatedAt, &i.IsFavorite,
-			&i.VolumeCount, &i.BookCount, &i.TotalPages, &i.RecentBookID, &i.LastReadAt, &i.LastReadPage, &i.CoverPath); err != nil {
+			&i.VolumeCount, &i.BookCount, &i.TotalPages, &i.BookSortMode, &i.RecentBookID, &i.LastReadAt, &i.LastReadPage, &i.CoverPath); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -306,7 +306,7 @@ func (s *SqlStore) RefreshSeriesDerivedData(ctx context.Context, seriesID int64)
 	}); err != nil {
 		return err
 	}
-	if err := s.RefreshSeriesStats(ctx, seriesID); err != nil {
+	if err := s.RefreshSeriesBookOrder(ctx, seriesID); err != nil {
 		return err
 	}
 	return s.RefreshUserSeriesProgressForAllUsers(ctx, seriesID)

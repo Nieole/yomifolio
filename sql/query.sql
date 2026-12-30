@@ -60,7 +60,8 @@ SELECT
        s.is_favorite,
        s.volume_count,
        s.book_count,
-       s.total_pages
+       s.total_pages,
+       s.book_sort_mode
 FROM series s
 WHERE s.library_id = ?;
 
@@ -573,6 +574,7 @@ SELECT
     s.volume_count,
     s.book_count,
     s.total_pages,
+    s.book_sort_mode,
     GROUP_CONCAT(DISTINCT t.name) as tags_string,
     (SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.sort_number, b.name LIMIT 1) as cover_path,
     (SELECT COUNT(DISTINCT CASE WHEN b.is_read OR b.last_read_page > 0 THEN b.id END) FROM books b WHERE b.series_id = s.id) as read_count

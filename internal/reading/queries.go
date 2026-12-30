@@ -9,6 +9,7 @@ import (
 
 // BookQueryStore supplies catalogue rows and one batched reader-position lookup.
 type BookQueryStore interface {
+	GetSeries(context.Context, int64) (database.Series, error)
 	GetBook(context.Context, int64) (database.Book, error)
 	ListBooksBySeries(context.Context, int64) ([]database.Book, error)
 	GetUserBookProgressMap(context.Context, int64, []int64) (map[int64]database.UserBookProgress, error)

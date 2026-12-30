@@ -99,7 +99,7 @@ func recentSeriesOf(row database.GetRecentReadSeriesRow) RecentSeries {
 		Publisher: row.Publisher, Status: row.Status, Rating: row.Rating, Language: row.Language,
 		LockedFields: row.LockedFields, NameInitial: row.NameInitial, Path: row.Path, CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt, IsFavorite: row.IsFavorite, VolumeCount: row.VolumeCount, BookCount: row.BookCount,
-		TotalPages: row.TotalPages,
+		TotalPages: row.TotalPages, BookSortMode: row.BookSortMode,
 	}
 	return RecentSeries{
 		SeriesView: seriesViewOf(series), CoverPath: nonEmptyString(row.CoverPath), RecentBookID: row.RecentBookID,

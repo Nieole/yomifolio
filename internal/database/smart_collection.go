@@ -36,7 +36,7 @@ func (s *Queries) SearchSmartCollectionSeries(ctx context.Context, filter SmartC
 
 	selectQuery := `
 		SELECT
-			s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages,
+			s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages, s.book_sort_mode,
 			sc.cover_path,
 			COALESCE(sc.tag_names_cache, '') as tags_string,
 			COALESCE(ss.read_pages, 0) as read_count
@@ -72,6 +72,7 @@ func (s *Queries) SearchSmartCollectionSeries(ctx context.Context, filter SmartC
 			&item.VolumeCount,
 			&item.BookCount,
 			&item.TotalPages,
+			&item.BookSortMode,
 			&item.CoverPath,
 			&item.TagsString,
 			&item.ReadCount,

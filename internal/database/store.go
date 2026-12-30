@@ -147,7 +147,10 @@ type Store interface {
 	GetUserRecentReadSeries(ctx context.Context, userID, libraryID, limit int64) ([]GetRecentReadSeriesRow, error)
 	RefreshUserSeriesProgressForAllUsers(ctx context.Context, seriesID int64) error
 	GetUserTopReadingTags(ctx context.Context, userID, limit int64) ([]GetTopReadingTagsRow, error)
-	// RefreshSeriesDerivedData 重算系列的全部派生数据（冗余统计 + series_stats + 每用户聚合），
+	// RefreshSeriesBookOrder recomputes books.canonical_order according to series.book_sort_mode
+	// and refreshes series_stats atomically.
+	RefreshSeriesBookOrder(ctx context.Context, seriesID int64) error
+	// RefreshSeriesDerivedData 重算系列的全部派生数据（冗余统计 + 规范位次 + series_stats + 每用户聚合），
 	// 供「系列组成发生变化」的调用方（删书、批量移除）统一收口。
 	RefreshSeriesDerivedData(ctx context.Context, seriesID int64) error
 	// ForEachReferencedCoverPath 流式遍历被引用的封面路径（见 cover_paths.go 的契约注释）。
@@ -517,7 +520,7 @@ func (s *SqlStore) CreateBook(ctx context.Context, arg CreateBookParams) (Book, 
 	if err != nil {
 		return Book{}, err
 	}
-	if err := s.RefreshSeriesStats(ctx, book.SeriesID); err != nil {
+	if err := s.RefreshSeriesBookOrder(ctx, book.SeriesID); err != nil {
 		return Book{}, err
 	}
 	return book, nil
@@ -528,7 +531,7 @@ func (s *SqlStore) UpsertBookByPath(ctx context.Context, arg UpsertBookByPathPar
 	if err != nil {
 		return Book{}, err
 	}
-	if err := s.RefreshSeriesStats(ctx, book.SeriesID); err != nil {
+	if err := s.RefreshSeriesBookOrder(ctx, book.SeriesID); err != nil {
 		return Book{}, err
 	}
 	return book, nil
@@ -543,7 +546,7 @@ func (s *SqlStore) DeleteBook(ctx context.Context, id int64) error {
 		return err
 	}
 	if err == nil {
-		return s.RefreshSeriesStats(ctx, seriesID)
+		return s.RefreshSeriesBookOrder(ctx, seriesID)
 	}
 	return nil
 }
@@ -557,7 +560,7 @@ func (s *SqlStore) DeleteBookByPath(ctx context.Context, path string) error {
 		return err
 	}
 	if err == nil {
-		return s.RefreshSeriesStats(ctx, seriesID)
+		return s.RefreshSeriesBookOrder(ctx, seriesID)
 	}
 	return nil
 }

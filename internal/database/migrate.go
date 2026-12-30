@@ -20,7 +20,8 @@ import (
 //
 //	注意 user_version 是在回填**成功之后**才写的，所以回填中途被杀不会留下「已完成」的假象，
 //	下次启动会整份重来——这正是我们要的语义，别改成「表非空就算已回填」那种探针。
-const currentSchemaVersion = 6
+const currentSchemaVersion = 7
+const seriesBookOrderVersion = 7
 const normalizedBookSearchVersion = 6
 const normalizedSeriesSearchVersion = 5
 
@@ -72,6 +73,8 @@ func Migrate(dbPath string) error {
 		{table: "books", name: "summary", definition: "TEXT"},
 		{table: "books", name: "number", definition: "TEXT"},
 		{table: "books", name: "sort_number", definition: "REAL"},
+		{table: "books", name: "manual_order", definition: "INTEGER"},
+		{table: "books", name: "canonical_order", definition: "INTEGER NOT NULL DEFAULT 0"},
 		{table: "books", name: "cover_path", definition: "TEXT"},
 		{table: "books", name: "cover_locked", definition: "BOOLEAN NOT NULL DEFAULT FALSE"},
 		{table: "books", name: "last_read_page", definition: "INTEGER"},
@@ -91,6 +94,7 @@ func Migrate(dbPath string) error {
 		{table: "series", name: "volume_count", definition: "INTEGER NOT NULL DEFAULT 0"},
 		{table: "series", name: "book_count", definition: "INTEGER NOT NULL DEFAULT 0"},
 		{table: "series", name: "total_pages", definition: "INTEGER NOT NULL DEFAULT 0"},
+		{table: "series", name: "book_sort_mode", definition: "TEXT NOT NULL DEFAULT 'auto' CHECK (book_sort_mode IN ('auto', 'natural', 'modified_at', 'manual'))"},
 		{table: "collections", name: "source_type", definition: "TEXT NOT NULL DEFAULT 'manual'"},
 		{table: "collections", name: "source_review_id", definition: "INTEGER"},
 		{table: "smart_filters", name: "read_state", definition: "TEXT"},
@@ -161,6 +165,7 @@ func Migrate(dbPath string) error {
 		`CREATE INDEX IF NOT EXISTS idx_series_library_pages_desc ON series(library_id, total_pages DESC, name, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_series_library_favorite_desc ON series(library_id, is_favorite DESC, name, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_books_series_sort ON books(series_id, volume, sort_number, name)`,
+		`CREATE INDEX IF NOT EXISTS idx_books_series_canonical ON books(series_id, canonical_order, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_books_series_read ON books(series_id, last_read_page)`,
 		`CREATE INDEX IF NOT EXISTS idx_books_read_progress_series ON books(last_read_page, series_id) WHERE last_read_page > 0`,
 		`CREATE INDEX IF NOT EXISTS idx_books_cover_pick ON books(series_id, sort_number, name) WHERE cover_path IS NOT NULL AND cover_path != ''`,
@@ -274,15 +279,22 @@ func Migrate(dbPath string) error {
 		if err := backfillSeriesInitials(db); err != nil {
 			return err
 		}
-		if err := backfillSeriesStats(db); err != nil {
-			return err
-		}
 		// tags.series_count 触发器只维护增量，历史数据需在升级时一次性回填，
 		// 否则老库的标签 facet 计数/排序会一直不准。
 		if err := backfillTagSeriesCount(db); err != nil {
 			return err
 		}
 		if err := backfillSeriesMetadataProvenance(db); err != nil {
+			return err
+		}
+	}
+	if userVersion < seriesBookOrderVersion {
+		if err := backfillSeriesBookOrder(db); err != nil {
+			return err
+		}
+	}
+	if needFullBackfill || userVersion < seriesBookOrderVersion {
+		if err := backfillSeriesStats(db); err != nil {
 			return err
 		}
 	}

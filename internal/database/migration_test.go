@@ -1216,3 +1216,258 @@ func TestMigrateDropsTheTaskKeyColumn(t *testing.T) {
 		})
 	}
 }
+
+// TestMigrateBackfillsSeriesBookOrderAndIsIdempotent verifies upgrading a legacy v6 database
+// (missing book_sort_mode/manual_order/canonical_order and holding stale sort_number values)
+// adds the new columns & index, backfills sort_number/canonical_order/series_stats via booksort,
+// enforces valid book_sort_mode values, and remains crash-safe & idempotent on re-run.
+func TestMigrateBackfillsSeriesBookOrderAndIsIdempotent(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy_book_order.db")
+
+	db, err := sql.Open("sqlite", sqliteconn.DSN(dbPath))
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE libraries (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			path TEXT NOT NULL UNIQUE,
+			scan_mode TEXT NOT NULL DEFAULT 'none',
+			koreader_sync_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+			scan_interval INTEGER NOT NULL DEFAULT 60,
+			scan_formats TEXT NOT NULL DEFAULT 'zip,cbz,rar,cbr',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE series (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			library_id INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			title TEXT,
+			summary TEXT,
+			publisher TEXT,
+			status TEXT,
+			rating REAL,
+			language TEXT,
+			locked_fields TEXT DEFAULT '',
+			name_initial TEXT NOT NULL DEFAULT '#',
+			path TEXT NOT NULL UNIQUE,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
+			volume_count INTEGER NOT NULL DEFAULT 0,
+			book_count INTEGER NOT NULL DEFAULT 0,
+			total_pages INTEGER NOT NULL DEFAULT 0,
+			FOREIGN KEY(library_id) REFERENCES libraries(id) ON DELETE CASCADE
+		);
+		CREATE TABLE books (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			series_id INTEGER NOT NULL,
+			library_id INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			path TEXT NOT NULL UNIQUE,
+			size INTEGER NOT NULL,
+			file_modified_at DATETIME NOT NULL,
+			volume TEXT NOT NULL DEFAULT '',
+			title TEXT,
+			summary TEXT,
+			number TEXT,
+			sort_number REAL,
+			page_count INTEGER NOT NULL DEFAULT 0,
+			cover_path TEXT,
+			cover_locked BOOLEAN NOT NULL DEFAULT FALSE,
+			last_read_page INTEGER,
+			last_read_at DATETIME,
+			is_read BOOLEAN NOT NULL DEFAULT FALSE,
+			file_hash TEXT,
+			quick_hash TEXT,
+			path_fingerprint TEXT,
+			path_fingerprint_no_ext TEXT,
+			filename_fingerprint TEXT,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE,
+			FOREIGN KEY(library_id) REFERENCES libraries(id) ON DELETE CASCADE
+		);
+		CREATE TABLE series_stats (
+			series_id INTEGER PRIMARY KEY,
+			cover_path TEXT NOT NULL DEFAULT '',
+			cover_book_id INTEGER NOT NULL DEFAULT 0,
+			read_pages INTEGER NOT NULL DEFAULT 0,
+			read_book_count INTEGER NOT NULL DEFAULT 0,
+			completed_book_count INTEGER NOT NULL DEFAULT 0,
+			last_read_at DATETIME,
+			last_read_book_id INTEGER NOT NULL DEFAULT 0,
+			tag_names_cache TEXT NOT NULL DEFAULT '',
+			author_names_cache TEXT NOT NULL DEFAULT '',
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY(series_id) REFERENCES series(id) ON DELETE CASCADE
+		);
+		INSERT INTO libraries (id, name, path) VALUES (1, 'Lib', '/lib');
+		INSERT INTO series (id, library_id, name, path, name_initial) VALUES (1, 1, 'Match Series', '/lib/Match Series', 'M');
+		INSERT INTO books (id, series_id, library_id, name, path, size, file_modified_at, title, sort_number, cover_path) VALUES
+			(10, 1, 1, '第160局 5决.cbz', '/lib/Match Series/160.cbz', 100, '2026-01-01 00:00:00', '第160局 5决', 1, 'c160.webp'),
+			(11, 1, 1, '第4局 愚弄.cbz', '/lib/Match Series/4.cbz', 100, '2026-01-02 00:00:00', '第4局 愚弄', 4, 'c4.webp'),
+			(12, 1, 1, '第5局 惨败.cbz', '/lib/Match Series/5.cbz', 100, '2026-01-03 00:00:00', '第5局 惨败', 5, 'c5.webp'),
+			(13, 1, 1, '附录.cbz', '/lib/Match Series/extra.cbz', 100, '2026-01-04 00:00:00', '附录', 0, NULL),
+			(14, 1, 1, 'sample.7z', '/lib/Match Series/sample.7z', 100, '2026-01-05 00:00:00', 'sample', 7, NULL);
+		INSERT INTO series_stats (series_id, cover_path, cover_book_id) VALUES (1, 'c160.webp', 10);
+		PRAGMA user_version = 6;
+	`)
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("seed legacy v6 db: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	if err := Migrate(dbPath); err != nil {
+		t.Fatalf("first Migrate failed: %v", err)
+	}
+
+	verifyBackfill := func(phase string) {
+		t.Helper()
+		conn, err := sql.Open("sqlite", sqliteconn.DSN(dbPath))
+		if err != nil {
+			t.Fatalf("%s: reopen db: %v", phase, err)
+		}
+		defer conn.Close()
+
+		var version int
+		if err := conn.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+			t.Fatalf("%s: read user_version: %v", phase, err)
+		}
+		if version != 7 {
+			t.Fatalf("%s: user_version = %d, want 7", phase, version)
+		}
+		if !testColumnExists(t, conn, "series", "book_sort_mode") {
+			t.Fatalf("%s: expected series.book_sort_mode column", phase)
+		}
+		if !testColumnExists(t, conn, "books", "manual_order") {
+			t.Fatalf("%s: expected books.manual_order column", phase)
+		}
+		if !testColumnExists(t, conn, "books", "canonical_order") {
+			t.Fatalf("%s: expected books.canonical_order column", phase)
+		}
+		if !testIndexExists(t, conn, "idx_books_series_canonical") {
+			t.Fatalf("%s: expected idx_books_series_canonical index", phase)
+		}
+
+		var mode string
+		if err := conn.QueryRow(`SELECT book_sort_mode FROM series WHERE id = 1`).Scan(&mode); err != nil {
+			t.Fatalf("%s: read book_sort_mode: %v", phase, err)
+		}
+		if mode != "auto" {
+			t.Fatalf("%s: series.book_sort_mode = %q, want auto", phase, mode)
+		}
+
+		type bookRow struct {
+			sortNumber     sql.NullFloat64
+			manualOrder    sql.NullInt64
+			canonicalOrder int64
+		}
+		got := map[int64]bookRow{}
+		rows, err := conn.Query(`SELECT id, sort_number, manual_order, canonical_order FROM books WHERE series_id = 1`)
+		if err != nil {
+			t.Fatalf("%s: query books: %v", phase, err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var r bookRow
+			if err := rows.Scan(&id, &r.sortNumber, &r.manualOrder, &r.canonicalOrder); err != nil {
+				t.Fatalf("%s: scan book: %v", phase, err)
+			}
+			got[id] = r
+		}
+
+		wantSort := map[int64]sql.NullFloat64{
+			11: {Float64: 4, Valid: true},
+			12: {Float64: 5, Valid: true},
+			10: {Float64: 160, Valid: true},
+			13: {Valid: false},
+			14: {Valid: false},
+		}
+		for id, want := range wantSort {
+			if got[id].sortNumber != want {
+				t.Errorf("%s: book %d sort_number = %+v, want %+v", phase, id, got[id].sortNumber, want)
+			}
+			if got[id].manualOrder.Valid {
+				t.Errorf("%s: book %d manual_order should stay NULL, got %+v", phase, id, got[id].manualOrder)
+			}
+		}
+
+		if got[11].canonicalOrder != 1 || got[12].canonicalOrder != 2 || got[10].canonicalOrder != 3 {
+			t.Errorf("%s: numbered canonical_order = [4:%d, 5:%d, 160:%d], want [1, 2, 3]",
+				phase, got[11].canonicalOrder, got[12].canonicalOrder, got[10].canonicalOrder)
+		}
+		if got[14].canonicalOrder != 4 || got[13].canonicalOrder != 5 {
+			t.Errorf("%s: unnumbered canonical_order = [sample:%d, 附录:%d], want [4, 5]",
+				phase, got[14].canonicalOrder, got[13].canonicalOrder)
+		}
+
+		var coverPath string
+		var coverBookID int64
+		if err := conn.QueryRow(`SELECT cover_path, cover_book_id FROM series_stats WHERE series_id = 1`).Scan(&coverPath, &coverBookID); err != nil {
+			t.Fatalf("%s: read series_stats: %v", phase, err)
+		}
+		if coverPath != "c4.webp" || coverBookID != 11 {
+			t.Errorf("%s: series_stats cover = (%q, %d), want (c4.webp, 11)", phase, coverPath, coverBookID)
+		}
+	}
+
+	verifyBackfill("after first migrate")
+
+	// Second migrate at user_version=7 must be idempotent.
+	if err := Migrate(dbPath); err != nil {
+		t.Fatalf("second Migrate failed: %v", err)
+	}
+	verifyBackfill("after second migrate")
+
+	// Simulate crash recovery & CHECK constraint verification:
+	// - invalid book_sort_mode must be rejected by CHECK
+	// - downgrading user_version to 6 after setting manual mode + manual_order and re-running Migrate
+	//   must preserve manual_order/book_sort_mode and recompute canonical_order cleanly.
+	db, err = sql.Open("sqlite", sqliteconn.DSN(dbPath))
+	if err != nil {
+		t.Fatalf("open migrated db: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE series SET book_sort_mode = 'bogus' WHERE id = 1`); err == nil {
+		_ = db.Close()
+		t.Fatal("expected CHECK constraint to reject invalid book_sort_mode")
+	}
+	if _, err := db.Exec(`
+		UPDATE series SET book_sort_mode = 'manual' WHERE id = 1;
+		UPDATE books SET manual_order = 10 WHERE id = 10;
+		UPDATE books SET canonical_order = 0 WHERE series_id = 1;
+		PRAGMA user_version = 6;
+	`); err != nil {
+		_ = db.Close()
+		t.Fatalf("prepare crash-recovery rerun: %v", err)
+	}
+	_ = db.Close()
+
+	if err := Migrate(dbPath); err != nil {
+		t.Fatalf("crash-recovery Migrate failed: %v", err)
+	}
+
+	db, err = sql.Open("sqlite", sqliteconn.DSN(dbPath))
+	if err != nil {
+		t.Fatalf("reopen db: %v", err)
+	}
+	defer db.Close()
+	var mode string
+	var manualOrder sql.NullInt64
+	var canonicalOrder int64
+	if err := db.QueryRow(`SELECT book_sort_mode FROM series WHERE id = 1`).Scan(&mode); err != nil {
+		t.Fatalf("read mode: %v", err)
+	}
+	if err := db.QueryRow(`SELECT manual_order, canonical_order FROM books WHERE id = 10`).Scan(&manualOrder, &canonicalOrder); err != nil {
+		t.Fatalf("read book 10: %v", err)
+	}
+	if mode != "manual" || !manualOrder.Valid || manualOrder.Int64 != 10 || canonicalOrder != 1 {
+		t.Fatalf("after crash-recovery rerun: mode=%q manual_order=%+v canonical_order=%d, want manual/10/1",
+			mode, manualOrder, canonicalOrder)
+	}
+}

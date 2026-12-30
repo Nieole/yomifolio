@@ -15,7 +15,7 @@ type cleanupStore interface {
 	ListBooksBySeries(context.Context, int64) ([]database.Book, error)
 	DeleteMissingSeries(context.Context, int64) error
 	DeleteMissingBook(context.Context, int64) error
-	UpdateSeriesStatistics(context.Context, database.UpdateSeriesStatisticsParams) error
+	RefreshSeriesDerivedData(context.Context, int64) error
 }
 
 // libraryCleanup owns reachability, surviving-book and ratio guards before deletion.
@@ -130,14 +130,12 @@ func (c *libraryCleanup) run(ctx context.Context, libraryID int64) error {
 				}
 			}
 		}
-		// 如果有卷被删除，更新系列的统计信息
+		// 如果有书被删除，统一刷新系列的统计、规范位次、series_stats 与每用户进度聚合。
 		if booksChanged {
-			_ = c.store.UpdateSeriesStatistics(ctx, database.UpdateSeriesStatisticsParams{
-				SeriesID:   series.ID,
-				SeriesID_2: series.ID,
-				SeriesID_3: series.ID,
-				ID:         series.ID,
-			})
+			if err := c.store.RefreshSeriesDerivedData(ctx, series.ID); err != nil {
+				slog.WarnContext(ctx, "Failed to refresh series derived data after cleanup",
+					"series_id", series.ID, "error", err)
+			}
 		}
 	}
 

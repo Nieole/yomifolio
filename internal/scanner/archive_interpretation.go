@@ -134,10 +134,10 @@ func (i *archiveInterpreter) interpret(ctx context.Context, job archiveCandidate
 		seriesName = filepath.Base(seriesPath)
 	}
 
-	// 尝试解析文件名中的第一个可能代表话数的数字作为自然排序依据，支持 01、第十话 等格式。
-	var sortNumber float64 = 0
+	// 尝试从文件名解析语义话号/卷号作为排序与外部导出依据；无法解析时写入 NULL（不写 0）。
+	var sortNumber sql.NullFloat64
 	if val, ok := booksort.ExtractSortNumber(bookTitle.String); ok {
-		sortNumber = val
+		sortNumber = sql.NullFloat64{Float64: val, Valid: true}
 	}
 
 	// 封面缓存只在扫描 worker 内做轻量命中检查；缺失时交给后台封面队列生成。
@@ -166,7 +166,7 @@ func (i *archiveInterpreter) interpret(ctx context.Context, job archiveCandidate
 		Volume:         volumeName,
 		Title:          bookTitle,
 		PageCount:      int64(len(pages)),
-		SortNumber:     sql.NullFloat64{Float64: sortNumber, Valid: true},
+		SortNumber:     sortNumber,
 		CoverPath:      coverPath,
 	}
 	// 两处指纹都是最干净的**磁盘作业**形状：取令牌 → 读一遍文件 → 立刻归还。闭包只捕获自己的

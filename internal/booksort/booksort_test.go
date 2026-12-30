@@ -160,6 +160,8 @@ func TestExtractKeyCompositeAndPriority(t *testing.T) {
 		{"特别篇.cbz", Key{}, 0, false},
 		{"序章.cbz", Key{}, 0, false},
 		{"afterword.cbz", Key{}, 0, false},
+		{"sample.7z", Key{}, 0, false},
+		{"sample.cb7", Key{}, 0, false},
 		{"", Key{}, 0, false},
 		{"   ", Key{}, 0, false},
 	}

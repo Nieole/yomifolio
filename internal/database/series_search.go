@@ -344,7 +344,7 @@ func globalSeriesStatement(keyword string, limit int32, after *GlobalSearchKey) 
 	seek, sa := globalSearchSeek(after, 1)
 	args = append(args, sa...)
 	args = append(args, limit)
-	return `WITH ranked AS (` + fields + `),top AS MATERIALIZED (SELECT * FROM ranked r WHERE 1=1 ` + seek + ` ORDER BY r.tier,r.position,r.extra,r.id LIMIT ?)` + ` SELECT s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages,
+	return `WITH ranked AS (` + fields + `),top AS MATERIALIZED (SELECT * FROM ranked r WHERE 1=1 ` + seek + ` ORDER BY r.tier,r.position,r.extra,r.id LIMIT ?)` + ` SELECT s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages, s.book_sort_mode,
  ss.cover_path, COALESCE(ss.tag_names_cache, ''), COALESCE(ss.read_pages, 0),ss.last_read_at,NULLIF(ss.last_read_book_id,0),
  (SELECT b2.last_read_page FROM books b2 WHERE b2.id=ss.last_read_book_id), r.tier,r.position,r.extra
  FROM top r JOIN series s ON s.id=r.id LEFT JOIN series_stats ss ON ss.series_id=s.id
@@ -442,7 +442,7 @@ func buildSeriesSearchQuery(libraryID int64, f SeriesListFilters) (baseQuery, pr
 
 	baseQuery = `
 		SELECT
-            s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages,
+            s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages, s.book_sort_mode,
             sc.cover_path,
             COALESCE(sc.tag_names_cache, '') as tags_string,
             COALESCE(ss.read_pages, 0) as read_count,
@@ -596,6 +596,7 @@ func scanSearchSeriesPagedRows(rows *sql.Rows) ([]SearchSeriesPagedRow, error) {
 			&i.VolumeCount,
 			&i.BookCount,
 			&i.TotalPages,
+			&i.BookSortMode,
 			&i.CoverPath,
 			&i.TagsString,
 			&i.ReadCount,
@@ -642,6 +643,7 @@ func scanSeriesSearchHits(rows *sql.Rows) ([]SeriesSearchHit, error) {
 			&i.VolumeCount,
 			&i.BookCount,
 			&i.TotalPages,
+			&i.BookSortMode,
 			&i.CoverPath,
 			&i.TagsString,
 			&i.ReadCount,

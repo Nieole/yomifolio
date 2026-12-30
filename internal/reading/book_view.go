@@ -59,6 +59,8 @@ type BookFacts struct {
 	Summary              sql.NullString
 	Number               sql.NullString
 	SortNumber           sql.NullFloat64
+	ManualOrder          sql.NullInt64
+	CanonicalOrder       int64
 	PageCount            int64
 	CoverPath            sql.NullString
 	CoverLocked          bool
@@ -108,7 +110,8 @@ func bookView(subject Subject, book database.Book, state ReaderState) BookView {
 			ID: book.ID, SeriesID: book.SeriesID, LibraryID: book.LibraryID,
 			Name: book.Name, Path: book.Path, Size: book.Size, FileModifiedAt: book.FileModifiedAt,
 			Volume: book.Volume, Title: book.Title, Summary: book.Summary, Number: book.Number,
-			SortNumber: book.SortNumber, PageCount: book.PageCount, CoverPath: book.CoverPath,
+			SortNumber: book.SortNumber, ManualOrder: book.ManualOrder, CanonicalOrder: book.CanonicalOrder,
+			PageCount: book.PageCount, CoverPath: book.CoverPath,
 			CoverLocked: book.CoverLocked, FileHash: book.FileHash, QuickHash: book.QuickHash,
 			PathFingerprint: book.PathFingerprint, PathFingerprintNoExt: book.PathFingerprintNoExt,
 			FilenameFingerprint: book.FilenameFingerprint, CreatedAt: book.CreatedAt, UpdatedAt: book.UpdatedAt,
@@ -127,11 +130,20 @@ func (q *Queries) SeriesBooks(ctx context.Context, subject Subject, sid int64) (
 	if err := subject.validate(); err != nil {
 		return BookSeriesView{}, err
 	}
+	mode := booksort.ModeAuto
+	series, err := q.store.GetSeries(ctx, sid)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return BookSeriesView{}, err
+		}
+	} else {
+		mode = booksort.NormalizeMode(series.BookSortMode)
+	}
 	books, err := q.store.ListBooksBySeries(ctx, sid)
 	if err != nil {
 		return BookSeriesView{}, err
 	}
-	booksort.SortSlice(booksort.ModeAuto, books, booksortBookOf)
+	booksort.SortSlice(mode, books, booksortBookOf)
 	views, err := q.bindBooks(ctx, subject, books)
 	if err != nil {
 		return BookSeriesView{}, err
@@ -155,6 +167,7 @@ func booksortBookOf(book database.Book) booksort.Book {
 		Number:         number,
 		SortNumber:     book.SortNumber,
 		FileModifiedAt: book.FileModifiedAt,
+		ManualOrder:    book.ManualOrder,
 	}
 }
 
