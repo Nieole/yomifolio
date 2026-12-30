@@ -145,7 +145,7 @@ SELECT
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS INTEGER) as cover_book_id
 FROM series s
@@ -184,7 +184,7 @@ SELECT
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS INTEGER) as cover_book_id
 FROM series s
@@ -223,7 +223,7 @@ SELECT
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS INTEGER) as cover_book_id
 FROM series s
@@ -262,7 +262,7 @@ SELECT
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS INTEGER) as cover_book_id
 FROM series s
@@ -288,7 +288,7 @@ SELECT COALESCE(cover_path, '') AS cover_path FROM books WHERE id = ? LIMIT 1;
 SELECT * FROM books WHERE path = ? LIMIT 1;
 
 -- name: ListBooksBySeries :many
-SELECT * FROM books WHERE series_id = ? ORDER BY volume, sort_number, name;
+SELECT * FROM books WHERE series_id = ? ORDER BY canonical_order, id;
 
 
 
@@ -478,7 +478,7 @@ SELECT
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS INTEGER) as cover_book_id
 FROM metadata_reviews mr
@@ -576,7 +576,7 @@ SELECT
     s.total_pages,
     s.book_sort_mode,
     GROUP_CONCAT(DISTINCT t.name) as tags_string,
-    (SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.sort_number, b.name LIMIT 1) as cover_path,
+    (SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.canonical_order, b.id LIMIT 1) as cover_path,
     (SELECT COUNT(DISTINCT CASE WHEN b.is_read OR b.last_read_page > 0 THEN b.id END) FROM books b WHERE b.series_id = s.id) as read_count
 FROM series s
 LEFT JOIN series_tags st ON s.id = st.series_id
@@ -602,14 +602,14 @@ SELECT
         SELECT b.cover_path
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), '') AS cover_path,
     COALESCE((
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS cover_book_id,
     CURRENT_TIMESTAMP
@@ -640,14 +640,14 @@ SELECT
         SELECT b.cover_path
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), '') AS cover_path,
     COALESCE((
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS cover_book_id,
     COALESCE((
@@ -763,11 +763,10 @@ DELETE FROM series_authors WHERE series_id = ?;
 -- name: GetNextBookInSeries :one
 SELECT nb.* FROM books nb
 INNER JOIN books cb ON cb.id = ? AND nb.series_id = cb.series_id
-WHERE 
-   (nb.volume > cb.volume)
-   OR (nb.volume = cb.volume AND nb.sort_number > cb.sort_number)
-   OR (nb.volume = cb.volume AND nb.sort_number = cb.sort_number AND nb.name > cb.name)
-ORDER BY nb.volume ASC, nb.sort_number ASC, nb.name ASC
+WHERE
+   (nb.canonical_order > cb.canonical_order)
+   OR (nb.canonical_order = cb.canonical_order AND nb.id > cb.id)
+ORDER BY nb.canonical_order ASC, nb.id ASC
 LIMIT 1;
 
 -- name: GetAllTags :many
@@ -802,7 +801,7 @@ SELECT
     rb.book_id AS recent_book_id,
     rb.last_read_at,
     rb.last_read_page,
-    (SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.sort_number, b.name LIMIT 1) as cover_path
+    (SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.canonical_order, b.id LIMIT 1) as cover_path
 FROM series s
 JOIN RankedBooks rb ON s.id = rb.series_id AND rb.rn = 1
 WHERE s.library_id = ?
@@ -1038,7 +1037,7 @@ SELECT
         SELECT b.cover_path
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), '') AS TEXT) as cover_path,
     CAST(0 AS INTEGER) as next_book_id
@@ -1074,14 +1073,14 @@ SELECT
         SELECT b.cover_path
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), '') AS TEXT) as cover_path,
     CAST(COALESCE((
         SELECT b.id
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), 0) AS INTEGER) as cover_book_id,
     CAST(0 AS INTEGER) as next_book_id
@@ -1164,7 +1163,7 @@ SELECT
     s.name AS series_name,
     (SELECT b.cover_path FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name LIMIT 1) AS cover_path,
+        ORDER BY b.canonical_order, b.id LIMIT 1) AS cover_path,
     s.book_count,
     cs.added_at
 FROM collection_series cs
@@ -1256,7 +1255,7 @@ SELECT
         SELECT b.cover_path
         FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name
+        ORDER BY b.canonical_order, b.id
         LIMIT 1
     ), '') AS TEXT) AS cover_path
 FROM collection_series cs
@@ -1490,7 +1489,7 @@ unread_series AS (
 SELECT s.id, s.name, s.title, s.book_count,
     (SELECT b.cover_path FROM books b
         WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-        ORDER BY b.sort_number, b.name LIMIT 1) AS cover_path,
+        ORDER BY b.canonical_order, b.id LIMIT 1) AS cover_path,
     COUNT(st.tag_id) AS score
 FROM unread_series us
 JOIN series s ON s.id = us.id
@@ -1741,7 +1740,7 @@ ORDER BY review_id ASC, id ASC;
 SELECT id, series_id, library_id, path, volume
 FROM books
 WHERE series_id IN (sqlc.slice('series_ids'))
-ORDER BY series_id, volume, sort_number, name;
+ORDER BY series_id, canonical_order, id;
 
 
 -- name: GetFranchiseRebuildState :one
@@ -1768,4 +1767,4 @@ WHERE id = 1 AND applied_version < sqlc.arg(version) AND last_attempt_version <=
 -- name: GetEnrichmentCoverBook :one
 SELECT b.* FROM books b JOIN series s ON s.id=b.series_id AND s.library_id=b.library_id
 WHERE b.series_id=? AND coalesce(b.cover_path,'')<>''
-ORDER BY b.sort_number,b.name,b.id LIMIT 1;
+ORDER BY b.canonical_order, b.id LIMIT 1;

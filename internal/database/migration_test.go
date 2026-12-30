@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -1311,6 +1312,8 @@ func TestMigrateBackfillsSeriesBookOrderAndIsIdempotent(t *testing.T) {
 			(12, 1, 1, '第5局 惨败.cbz', '/lib/Match Series/5.cbz', 100, '2026-01-03 00:00:00', '第5局 惨败', 5, 'c5.webp'),
 			(13, 1, 1, '附录.cbz', '/lib/Match Series/extra.cbz', 100, '2026-01-04 00:00:00', '附录', 0, NULL),
 			(14, 1, 1, 'sample.7z', '/lib/Match Series/sample.7z', 100, '2026-01-05 00:00:00', 'sample', 7, NULL);
+		CREATE INDEX idx_books_series_sort ON books(series_id, volume, sort_number, name);
+		CREATE INDEX idx_books_cover_pick ON books(series_id, sort_number, name) WHERE cover_path IS NOT NULL AND cover_path != '';
 		INSERT INTO series_stats (series_id, cover_path, cover_book_id) VALUES (1, 'c160.webp', 10);
 		PRAGMA user_version = 6;
 	`)
@@ -1350,8 +1353,17 @@ func TestMigrateBackfillsSeriesBookOrderAndIsIdempotent(t *testing.T) {
 		if !testColumnExists(t, conn, "books", "canonical_order") {
 			t.Fatalf("%s: expected books.canonical_order column", phase)
 		}
-		if !testIndexExists(t, conn, "idx_books_series_canonical") {
-			t.Fatalf("%s: expected idx_books_series_canonical index", phase)
+		if testIndexExists(t, conn, "idx_books_series_canonical") {
+			t.Fatalf("%s: temporary idx_books_series_canonical index should be removed", phase)
+		}
+		for _, idxName := range []string{"idx_books_series_sort", "idx_books_cover_pick"} {
+			var defSQL string
+			if err := conn.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&defSQL); err != nil {
+				t.Fatalf("%s: read %s definition: %v", phase, idxName, err)
+			}
+			if !strings.Contains(defSQL, "(series_id, canonical_order, id)") {
+				t.Fatalf("%s: %s = %q, want (series_id, canonical_order, id)", phase, idxName, defSQL)
+			}
 		}
 
 		var mode string

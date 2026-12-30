@@ -193,3 +193,299 @@ func TestRefreshSeriesBookOrderCoversAllModesAndVolumeBoundaries(t *testing.T) {
 		t.Fatalf("UpsertBookByPathKeepingPagesAndCover overwrote manual_order: got %+v, want 20", gotAlpha.ManualOrder)
 	}
 }
+
+func TestCanonicalOrderDrivesAllSQLCoversAndBookLists(t *testing.T) {
+	ctx := context.Background()
+	store := newStoreForTest(t)
+	sqlStore := store.(*SqlStore)
+
+	lib, err := store.CreateLibrary(ctx, CreateLibraryParams{
+		Name:         "CoverLib",
+		Path:         filepath.Join(t.TempDir(), "coverlib"),
+		ScanMode:     "none",
+		ScanInterval: 60,
+		ScanFormats:  "cbz",
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	series, err := store.CreateSeries(ctx, CreateSeriesParams{
+		LibraryID:   lib.ID,
+		Name:        "Canonical Cover Series",
+		Path:        filepath.Join(lib.Path, "Canonical Cover Series"),
+		NameInitial: "C",
+	})
+	if err != nil {
+		t.Fatalf("CreateSeries: %v", err)
+	}
+	if _, err := sqlStore.DB().ExecContext(ctx, `UPDATE series SET summary = 'Has summary for AI candidates' WHERE id = ?`, series.ID); err != nil {
+		t.Fatalf("set summary: %v", err)
+	}
+
+	// Add a second favorite series sharing a tag so GetRecommendations returns our unread series.
+	favSeries, err := store.CreateSeries(ctx, CreateSeriesParams{
+		LibraryID:   lib.ID,
+		Name:        "Fav Seed",
+		Path:        filepath.Join(lib.Path, "Fav Seed"),
+		NameInitial: "F",
+	})
+	if err != nil {
+		t.Fatalf("CreateSeries fav: %v", err)
+	}
+	if err := store.UpdateSeriesFavorite(ctx, UpdateSeriesFavoriteParams{IsFavorite: true, ID: favSeries.ID}); err != nil {
+		t.Fatalf("UpdateSeriesFavorite: %v", err)
+	}
+	tag, err := store.UpsertTag(ctx, "Mystery")
+	if err != nil {
+		t.Fatalf("UpsertTag: %v", err)
+	}
+	for _, sid := range []int64{series.ID, favSeries.ID} {
+		if err := store.LinkSeriesTag(ctx, LinkSeriesTagParams{SeriesID: sid, TagID: tag.ID}); err != nil {
+			t.Fatalf("LinkSeriesTag(%d): %v", sid, err)
+		}
+	}
+
+	// Reading list, collection, pending metadata review, and user for cover subqueries.
+	rl, err := store.CreateReadingList(ctx, CreateReadingListParams{Name: "RL", Description: ""})
+	if err != nil {
+		t.Fatalf("CreateReadingList: %v", err)
+	}
+	if _, err := store.AddReadingListItem(ctx, AddReadingListItemParams{ReadingListID: rl.ID, SeriesID: series.ID, Note: ""}); err != nil {
+		t.Fatalf("AddReadingListItem: %v", err)
+	}
+	colID, err := store.CreateSimpleCollection(ctx, CreateSimpleCollectionParams{Name: "Col", Description: sql.NullString{String: "", Valid: true}})
+	if err != nil {
+		t.Fatalf("CreateSimpleCollection: %v", err)
+	}
+	if _, err := sqlStore.DB().ExecContext(ctx, `INSERT INTO collection_series (collection_id, series_id, sort_order) VALUES (?, ?, 1)`, colID, series.ID); err != nil {
+		t.Fatalf("insert collection_series: %v", err)
+	}
+	if _, err := sqlStore.DB().ExecContext(ctx, `INSERT INTO metadata_reviews (series_id, provider, status) VALUES (?, 'bangumi', 'pending')`, series.ID); err != nil {
+		t.Fatalf("insert metadata_review: %v", err)
+	}
+	if _, err := sqlStore.DB().ExecContext(ctx, `INSERT INTO users (id, username, password_hash, role) VALUES (7, 'reader', 'x', 'user')`); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	baseTime := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	seedBook := func(name string, modOffset time.Duration, cover string) Book {
+		t.Helper()
+		b, err := store.CreateBook(ctx, CreateBookParams{
+			SeriesID:       series.ID,
+			LibraryID:      lib.ID,
+			Name:           name,
+			Path:           filepath.Join(series.Path, name),
+			Size:           100,
+			FileModifiedAt: baseTime.Add(modOffset),
+			Title:          sql.NullString{String: name, Valid: true},
+			SortNumber:     ExtractBookSortNumber(name, sql.NullString{}),
+			PageCount:      10,
+			CoverPath:      sql.NullString{String: cover, Valid: cover != ""},
+		})
+		if err != nil {
+			t.Fatalf("CreateBook(%s): %v", name, err)
+		}
+		return b
+	}
+
+	// Each mode puts a different book first:
+	// - auto:        bCh4 (4 < 5 < 160 < 999)
+	// - natural:     bAlpha ("aaa 第999局" sorts before "第...")
+	// - modified_at: bCh160 (oldest mtime)
+	// - manual:      bCh5 (manual_order=10)
+	bCh160 := seedBook("第160局 5决.cbz", 1*time.Hour, "cover_160.webp")
+	bCh5 := seedBook("第5局 惨败.cbz", 3*time.Hour, "cover_5.webp")
+	bCh4 := seedBook("第4局 愚弄.cbz", 2*time.Hour, "cover_4.webp")
+	bAlpha := seedBook("aaa 第999局.cbz", 4*time.Hour, "cover_alpha.webp")
+
+	checkAll := func(label string, wantOrder []Book) {
+		t.Helper()
+		wantFirst := wantOrder[0]
+		wantSecond := wantOrder[1]
+		wantCover := wantFirst.CoverPath.String
+
+		// RefreshSeriesCover & series_stats
+		if err := store.RefreshSeriesCover(ctx, series.ID); err != nil {
+			t.Fatalf("%s: RefreshSeriesCover: %v", label, err)
+		}
+		var statsCover string
+		var statsBookID int64
+		if err := sqlStore.DB().QueryRowContext(ctx, `SELECT cover_path, cover_book_id FROM series_stats WHERE series_id = ?`, series.ID).Scan(&statsCover, &statsBookID); err != nil {
+			t.Fatalf("%s: query series_stats: %v", label, err)
+		}
+		if statsCover != wantCover || statsBookID != wantFirst.ID {
+			t.Errorf("%s: series_stats = (%q, %d), want (%q, %d)", label, statsCover, statsBookID, wantCover, wantFirst.ID)
+		}
+
+		// ListBooksBySeries
+		listed, err := store.ListBooksBySeries(ctx, series.ID)
+		if err != nil {
+			t.Fatalf("%s: ListBooksBySeries: %v", label, err)
+		}
+		if len(listed) != len(wantOrder) {
+			t.Fatalf("%s: ListBooksBySeries len=%d, want %d", label, len(listed), len(wantOrder))
+		}
+		for i, wb := range wantOrder {
+			if listed[i].ID != wb.ID {
+				t.Errorf("%s: ListBooksBySeries[%d] = %d, want %d", label, i, listed[i].ID, wb.ID)
+			}
+		}
+
+		// ListExternalTransferBooksBySeries
+		transferRows, err := store.ListExternalTransferBooksBySeries(ctx, []int64{series.ID})
+		if err != nil {
+			t.Fatalf("%s: ListExternalTransferBooksBySeries: %v", label, err)
+		}
+		if len(transferRows) != len(wantOrder) || transferRows[0].ID != wantFirst.ID || transferRows[1].ID != wantSecond.ID {
+			t.Errorf("%s: ListExternalTransferBooksBySeries = %+v, want first=%d second=%d", label, transferRows, wantFirst.ID, wantSecond.ID)
+		}
+
+		// GetNextBookInSeries
+		nextBook, err := store.GetNextBookInSeries(ctx, wantFirst.ID)
+		if err != nil {
+			t.Fatalf("%s: GetNextBookInSeries: %v", label, err)
+		}
+		if nextBook.ID != wantSecond.ID {
+			t.Errorf("%s: GetNextBookInSeries(%d) = %d, want %d", label, wantFirst.ID, nextBook.ID, wantSecond.ID)
+		}
+
+		// GetEnrichmentCoverBook
+		enrichCover, err := store.GetEnrichmentCoverBook(ctx, series.ID)
+		if err != nil {
+			t.Fatalf("%s: GetEnrichmentCoverBook: %v", label, err)
+		}
+		if enrichCover.ID != wantFirst.ID {
+			t.Errorf("%s: GetEnrichmentCoverBook = %d, want %d", label, enrichCover.ID, wantFirst.ID)
+		}
+
+		// GetSeriesByLibrary
+		libRows, err := store.GetSeriesByLibrary(ctx, lib.ID)
+		if err != nil {
+			t.Fatalf("%s: GetSeriesByLibrary: %v", label, err)
+		}
+		var foundLibCover string
+		for _, r := range libRows {
+			if r.ID == series.ID {
+				foundLibCover = r.CoverPath.String
+			}
+		}
+		if foundLibCover != wantCover {
+			t.Errorf("%s: GetSeriesByLibrary cover = %q, want %q", label, foundLibCover, wantCover)
+		}
+
+		// Mihon series queries
+		mihonDetail, err := store.GetMihonSeries(ctx, series.ID)
+		if err != nil {
+			t.Fatalf("%s: GetMihonSeries: %v", label, err)
+		}
+		if mihonDetail.CoverBookID != wantFirst.ID {
+			t.Errorf("%s: GetMihonSeries cover_book_id = %d, want %d", label, mihonDetail.CoverBookID, wantFirst.ID)
+		}
+		mihonList, err := store.ListMihonSeries(ctx, ListMihonSeriesParams{LibraryID: lib.ID, Query: "Canonical", Limit: 10, Offset: 0})
+		if err != nil || len(mihonList) != 1 || mihonList[0].CoverBookID != wantFirst.ID {
+			t.Errorf("%s: ListMihonSeries = %+v err=%v, want cover_book_id=%d", label, mihonList, err, wantFirst.ID)
+		}
+		mihonUpd, err := store.ListMihonSeriesByUpdated(ctx, ListMihonSeriesByUpdatedParams{LibraryID: lib.ID, Query: "Canonical", Limit: 10, Offset: 0})
+		if err != nil || len(mihonUpd) != 1 || mihonUpd[0].CoverBookID != wantFirst.ID {
+			t.Errorf("%s: ListMihonSeriesByUpdated = %+v err=%v, want cover_book_id=%d", label, mihonUpd, err, wantFirst.ID)
+		}
+		mihonBooks, err := store.ListMihonSeriesByBooks(ctx, ListMihonSeriesByBooksParams{LibraryID: lib.ID, Query: "Canonical", Limit: 10, Offset: 0})
+		if err != nil || len(mihonBooks) != 1 || mihonBooks[0].CoverBookID != wantFirst.ID {
+			t.Errorf("%s: ListMihonSeriesByBooks = %+v err=%v, want cover_book_id=%d", label, mihonBooks, err, wantFirst.ID)
+		}
+
+		// Pending metadata review inbox
+		inbox, err := store.ListPendingMetadataReviewInbox(ctx, ListPendingMetadataReviewInboxParams{LibraryID: lib.ID, Limit: 10, Offset: 0})
+		if err != nil || len(inbox) != 1 || inbox[0].CoverBookID != wantFirst.ID {
+			t.Errorf("%s: ListPendingMetadataReviewInbox = %+v err=%v, want cover_book_id=%d", label, inbox, err, wantFirst.ID)
+		}
+
+		// Reading lists (items & page)
+		rlItems, err := store.ListReadingListItems(ctx, rl.ID)
+		if err != nil || len(rlItems) != 1 || rlItems[0].CoverPath != wantCover {
+			t.Errorf("%s: ListReadingListItems = %+v err=%v, want cover=%q", label, rlItems, err, wantCover)
+		}
+		rlPage, err := store.ListReadingListSeriesPage(ctx, ListReadingListSeriesPageParams{ReadingListID: rl.ID, Limit: 10, Offset: 0})
+		if err != nil || len(rlPage) != 1 || rlPage[0].CoverPath != wantCover || rlPage[0].CoverBookID != wantFirst.ID {
+			t.Errorf("%s: ListReadingListSeriesPage = %+v err=%v, want cover=(%q,%d)", label, rlPage, err, wantCover, wantFirst.ID)
+		}
+
+		// Collections (list & paged)
+		colSeries, err := store.ListCollectionSeries(ctx, colID)
+		if err != nil || len(colSeries) != 1 || colSeries[0].CoverPath.String != wantCover {
+			t.Errorf("%s: ListCollectionSeries = %+v err=%v, want cover=%q", label, colSeries, err, wantCover)
+		}
+		colPaged, err := store.ListStaticCollectionSeriesPaged(ctx, ListStaticCollectionSeriesPagedParams{CollectionID: colID, LimitCount: 10, OffsetValue: 0})
+		if err != nil || len(colPaged) != 1 || colPaged[0].CoverPath != wantCover {
+			t.Errorf("%s: ListStaticCollectionSeriesPaged = %+v err=%v, want cover=%q", label, colPaged, err, wantCover)
+		}
+
+		// Recommendations & AI candidates (unread series)
+		recs, err := store.GetRecommendations(ctx, 10)
+		if err != nil {
+			t.Fatalf("%s: GetRecommendations: %v", label, err)
+		}
+		var foundRecCover string
+		for _, r := range recs {
+			if r.ID == series.ID {
+				foundRecCover = r.CoverPath.String
+			}
+		}
+		if foundRecCover != wantCover {
+			t.Errorf("%s: GetRecommendations cover = %q (rows=%+v), want %q", label, foundRecCover, recs, wantCover)
+		}
+		aiCands, err := sqlStore.SampleCandidateSeriesForAI(ctx, 7, 10)
+		if err != nil || len(aiCands) != 1 || aiCands[0].CoverPath.String != wantCover {
+			t.Errorf("%s: SampleCandidateSeriesForAI = %+v err=%v, want cover=%q", label, aiCands, err, wantCover)
+		}
+	}
+
+	// 1) auto
+	checkAll("auto", []Book{bCh4, bCh5, bCh160, bAlpha})
+
+	// 2) natural
+	if _, err := sqlStore.DB().ExecContext(ctx, `UPDATE series SET book_sort_mode = 'natural' WHERE id = ?`, series.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSeriesBookOrder(ctx, series.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkAll("natural", []Book{bAlpha, bCh4, bCh5, bCh160})
+
+	// 3) modified_at
+	if _, err := sqlStore.DB().ExecContext(ctx, `UPDATE series SET book_sort_mode = 'modified_at' WHERE id = ?`, series.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSeriesBookOrder(ctx, series.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkAll("modified_at", []Book{bCh160, bCh4, bCh5, bAlpha})
+
+	// 4) manual (bCh5 first)
+	if _, err := sqlStore.DB().ExecContext(ctx, `UPDATE series SET book_sort_mode = 'manual' WHERE id = ?`, series.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlStore.DB().ExecContext(ctx, `UPDATE books SET manual_order = 10 WHERE id = ?`, bCh5.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSeriesBookOrder(ctx, series.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkAll("manual", []Book{bCh5, bCh4, bCh160, bAlpha})
+
+	// 5) Recent read series (global & per-user) under manual mode
+	if _, err := sqlStore.DB().ExecContext(ctx, `UPDATE books SET last_read_page = 1, last_read_at = CURRENT_TIMESTAMP WHERE id = ?`, bCh4.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlStore.DB().ExecContext(ctx, `INSERT INTO user_book_progress (user_id, book_id, last_read_page, last_read_at, is_read) VALUES (7, ?, 1, CURRENT_TIMESTAMP, 0)`, bCh4.ID); err != nil {
+		t.Fatal(err)
+	}
+	recentGlobal, err := store.GetRecentReadSeries(ctx, GetRecentReadSeriesParams{LibraryID: lib.ID, LibraryID_2: lib.ID, Limit: 10})
+	if err != nil || len(recentGlobal) != 1 || recentGlobal[0].CoverPath.String != "cover_5.webp" {
+		t.Errorf("GetRecentReadSeries = %+v err=%v, want cover_5.webp", recentGlobal, err)
+	}
+	recentUser, err := sqlStore.GetUserRecentReadSeries(ctx, 7, lib.ID, 10)
+	if err != nil || len(recentUser) != 1 || recentUser[0].CoverPath.String != "cover_5.webp" {
+		t.Errorf("GetUserRecentReadSeries = %+v err=%v, want cover_5.webp", recentUser, err)
+	}
+}

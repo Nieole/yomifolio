@@ -207,7 +207,7 @@ func (s *SqlStore) GetUserRecentReadSeries(ctx context.Context, userID, libraryI
 		)
 		SELECT s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages, s.book_sort_mode,
 			rb.book_id, rb.last_read_at, rb.last_read_page,
-			(SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.sort_number, b.name LIMIT 1)
+			(SELECT b.cover_path FROM books b WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != '' ORDER BY b.canonical_order, b.id LIMIT 1)
 		FROM series s
 		JOIN RankedBooks rb ON s.id = rb.series_id AND rb.rn = 1
 		WHERE s.library_id = ?

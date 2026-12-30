@@ -203,11 +203,10 @@ CREATE INDEX IF NOT EXISTS idx_books_file_hash ON books(file_hash);
 CREATE INDEX IF NOT EXISTS idx_books_quick_hash ON books(quick_hash);
 CREATE INDEX IF NOT EXISTS idx_books_path_fingerprint ON books(path_fingerprint);
 CREATE INDEX IF NOT EXISTS idx_books_path_fingerprint_no_ext ON books(path_fingerprint_no_ext);
-CREATE INDEX IF NOT EXISTS idx_books_series_sort ON books(series_id, volume, sort_number, name);
-CREATE INDEX IF NOT EXISTS idx_books_series_canonical ON books(series_id, canonical_order, id);
+CREATE INDEX IF NOT EXISTS idx_books_series_sort ON books(series_id, canonical_order, id);
 CREATE INDEX IF NOT EXISTS idx_books_series_read ON books(series_id, last_read_page);
 CREATE INDEX IF NOT EXISTS idx_books_read_progress_series ON books(last_read_page, series_id) WHERE last_read_page > 0;
-CREATE INDEX IF NOT EXISTS idx_books_cover_pick ON books(series_id, sort_number, name) WHERE cover_path IS NOT NULL AND cover_path != '';
+CREATE INDEX IF NOT EXISTS idx_books_cover_pick ON books(series_id, canonical_order, id) WHERE cover_path IS NOT NULL AND cover_path != '';
 CREATE INDEX IF NOT EXISTS idx_books_library_modified ON books(library_id, file_modified_at);
 CREATE INDEX IF NOT EXISTS idx_books_library_last_read ON books(library_id, last_read_at) WHERE last_read_at IS NOT NULL;
 

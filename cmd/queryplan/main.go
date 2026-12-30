@@ -124,13 +124,13 @@ func main() {
 		},
 		{
 			name:     "series-detail/books",
-			query:    `SELECT id, name FROM books WHERE series_id = ? ORDER BY volume ASC, sort_number ASC, name ASC`,
+			query:    `SELECT id, name FROM books WHERE series_id = ? ORDER BY canonical_order ASC, id ASC`,
 			args:     []any{*seriesID},
 			expected: []string{"idx_books_series_sort"},
 		},
 		{
 			name:     "books/series/cover-pick",
-			query:    `SELECT cover_path FROM books WHERE series_id = ? AND cover_path IS NOT NULL AND cover_path != '' ORDER BY sort_number ASC, name ASC LIMIT 1`,
+			query:    `SELECT cover_path FROM books WHERE series_id = ? AND cover_path IS NOT NULL AND cover_path != '' ORDER BY canonical_order ASC, id ASC LIMIT 1`,
 			args:     []any{*seriesID},
 			expected: []string{"idx_books_cover_pick"},
 		},

@@ -126,6 +126,10 @@ func Migrate(dbPath string) error {
 		return err
 	}
 
+	if err := dropStaleCanonicalOrderIndexes(db, userVersion); err != nil {
+		return err
+	}
+
 	if err := execMigrationStatements(db, []string{
 		// 移除 series 上的嵌套前缀冗余索引：(library_id, updated_at) 与 (library_id, updated_at, name)
 		// 都是 (library_id, updated_at, name, id) 的严格前缀，created_* 同理。按 B-tree 前缀性质，保留的
@@ -164,11 +168,11 @@ func Migrate(dbPath string) error {
 		`CREATE INDEX IF NOT EXISTS idx_series_library_volumes_desc ON series(library_id, volume_count DESC, name, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_series_library_pages_desc ON series(library_id, total_pages DESC, name, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_series_library_favorite_desc ON series(library_id, is_favorite DESC, name, id)`,
-		`CREATE INDEX IF NOT EXISTS idx_books_series_sort ON books(series_id, volume, sort_number, name)`,
-		`CREATE INDEX IF NOT EXISTS idx_books_series_canonical ON books(series_id, canonical_order, id)`,
+		`DROP INDEX IF EXISTS idx_books_series_canonical`,
+		`CREATE INDEX IF NOT EXISTS idx_books_series_sort ON books(series_id, canonical_order, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_books_series_read ON books(series_id, last_read_page)`,
 		`CREATE INDEX IF NOT EXISTS idx_books_read_progress_series ON books(last_read_page, series_id) WHERE last_read_page > 0`,
-		`CREATE INDEX IF NOT EXISTS idx_books_cover_pick ON books(series_id, sort_number, name) WHERE cover_path IS NOT NULL AND cover_path != ''`,
+		`CREATE INDEX IF NOT EXISTS idx_books_cover_pick ON books(series_id, canonical_order, id) WHERE cover_path IS NOT NULL AND cover_path != ''`,
 		`CREATE INDEX IF NOT EXISTS idx_books_library_modified ON books(library_id, file_modified_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_books_library_last_read ON books(library_id, last_read_at) WHERE last_read_at IS NOT NULL`,
 		// 健康报告的两个高频谓词都很稀疏（健康的库里绝大多数书不满足），用部分索引可以
@@ -419,6 +423,31 @@ func normalizeSchemaStatement(stmt string) string {
 	return strings.ToUpper(strings.TrimSpace(strings.Join(lines, "\n")))
 }
 
+// dropStaleCanonicalOrderIndexes drops old (sort_number, name) definitions of idx_books_series_sort
+// and idx_books_cover_pick so the subsequent CREATE INDEX IF NOT EXISTS recreates them on
+// (series_id, canonical_order, id).
+func dropStaleCanonicalOrderIndexes(db *sql.DB, userVersion int) error {
+	var stmts []string
+	for _, name := range []string{"idx_books_series_sort", "idx_books_cover_pick"} {
+		if userVersion < seriesBookOrderVersion {
+			stmts = append(stmts, "DROP INDEX IF EXISTS "+name)
+			continue
+		}
+		var defSQL sql.NullString
+		err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&defSQL)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(strings.ToLower(defSQL.String), "canonical_order") {
+			stmts = append(stmts, "DROP INDEX IF EXISTS "+name)
+		}
+	}
+	return execMigrationStatements(db, stmts)
+}
+
 func refreshSeriesStatsStatement(whereClause string) string {
 	if strings.TrimSpace(whereClause) == "" {
 		whereClause = "1 = 1"
@@ -443,14 +472,14 @@ func refreshSeriesStatsStatement(whereClause string) string {
 				SELECT b.cover_path
 				FROM books b
 				WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-				ORDER BY b.sort_number, b.name
+				ORDER BY b.canonical_order, b.id
 				LIMIT 1
 			), '') AS cover_path,
 			COALESCE((
 				SELECT b.id
 				FROM books b
 				WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-				ORDER BY b.sort_number, b.name
+				ORDER BY b.canonical_order, b.id
 				LIMIT 1
 			), 0) AS cover_book_id,
 			COALESCE((

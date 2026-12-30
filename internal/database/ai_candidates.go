@@ -25,7 +25,7 @@ const candidateSeriesSelect = `
 SELECT s.id, s.title, s.name, s.summary,
        (SELECT b.cover_path FROM books b
          WHERE b.series_id = s.id AND b.cover_path IS NOT NULL AND b.cover_path != ''
-         ORDER BY b.sort_number, b.name LIMIT 1) AS cover_path
+         ORDER BY b.canonical_order, b.id LIMIT 1) AS cover_path
 FROM series s
 WHERE s.summary IS NOT NULL AND s.summary != ''
   AND (

@@ -325,7 +325,7 @@ func (p *Prefetcher) libraryClues(ctx context.Context, seriesID int64) (Evidence
 	if err != nil {
 		return EvidenceLocalClues{}, nil, false, err
 	}
-	rows, err := p.db.QueryContext(ctx, `SELECT path FROM books WHERE series_id = ? ORDER BY volume, sort_number, name, id LIMIT ?`, seriesID, listedFiles)
+	rows, err := p.db.QueryContext(ctx, `SELECT path FROM books WHERE series_id = ? ORDER BY canonical_order, id LIMIT ?`, seriesID, listedFiles)
 	if err != nil {
 		return EvidenceLocalClues{}, nil, false, err
 	}

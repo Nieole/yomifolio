@@ -146,17 +146,23 @@ func TestReadingListProgressFollowsReaderFactsAndNeverCreatesActivity(t *testing
 	}
 }
 
-func TestReadingListTargetsKeepCatalogueOrderAndCompletedFallback(t *testing.T) {
+func TestReadingListTargetsFollowCanonicalSeriesBookOrderAcrossModes(t *testing.T) {
 	store, _ := newCollections(t)
 	ctx := context.Background()
-	if _, err := store.(*database.SqlStore).DB().Exec(`
+	db := store.(*database.SqlStore).DB()
+	if _, err := db.Exec(`
 INSERT INTO libraries(id,name,path) VALUES(1,'Library','library');
 INSERT INTO series(id,library_id,name,path) VALUES(1,1,'Series','series'),(2,1,'Empty','empty');
 INSERT INTO books(id,library_id,series_id,name,path,volume,sort_number,page_count,size,file_modified_at) VALUES
-(1,1,1,'02','one','1',2,10,1,CURRENT_TIMESTAMP),
-(2,1,1,'10','two','2',1,10,1,CURRENT_TIMESTAMP),
-(3,1,1,'03','three','3',1,10,1,CURRENT_TIMESTAMP),
-(4,1,1,'04','four','4',NULL,10,1,CURRENT_TIMESTAMP)`); err != nil {
+(1,1,1,'第160局 5决.cbz','160','第1卷',160,10,1,'2026-01-01 01:00:00'),
+(2,1,1,'第5局 惨败.cbz','5','第1卷',5,10,1,'2026-01-01 03:00:00'),
+(3,1,1,'第4局 愚弄.cbz','4','第1卷',4,10,1,'2026-01-01 02:00:00'),
+(4,1,1,'aaa 第999局.cbz','alpha','第1卷',999,10,1,'2026-01-01 04:00:00'),
+(5,1,1,'附录.cbz','extra','第1卷',NULL,10,1,'2026-01-01 05:00:00'),
+(6,1,1,'第1局.cbz','v2-1','第2卷',1,10,1,'2025-12-01 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSeriesBookOrder(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
 	lists := organize.NewReadingLists(store)
@@ -169,26 +175,76 @@ INSERT INTO books(id,library_id,series_id,name,path,volume,sort_number,page_coun
 			t.Fatal(err)
 		}
 	}
-	assertTarget := func(want int64) {
+	assertTarget := func(label string, want int64) {
 		t.Helper()
 		items, err := lists.Items(ctx, readerSubject(t, 0), list.ID)
 		if err != nil || len(items) != 2 || items[0].NextBookID != want || items[1].NextBookID != 0 {
-			t.Fatalf("items=%+v err=%v want target=%d and empty=0", items, err, want)
+			t.Fatalf("%s: items=%+v err=%v want target=%d and empty=0", label, items, err, want)
 		}
 		page, err := lists.Page(ctx, readerSubject(t, 0), list.ID, 10, 0)
 		if err != nil || len(page.Rows) != 2 || page.Rows[0].NextBookID != want || page.Rows[1].NextBookID != 0 {
-			t.Fatalf("page=%+v err=%v want target=%d and empty=0", page, err, want)
+			t.Fatalf("%s: page=%+v err=%v want target=%d and empty=0", label, page, err, want)
 		}
 	}
-	assertTarget(4) // NULL sort number precedes numbered books, independently of volume.
+
+	// auto: Vol 1 (4 -> 5 -> 160 -> 999 -> unnumbered 附录), then Vol 2 (1), then fallback to first (4).
+	assertTarget("auto initial", 3)
 	writes := reading.New(store, nil)
 	for _, step := range []struct {
 		ids  []int64
 		want int64
-	}{{[]int64{4}, 3}, {[]int64{3}, 2}, {[]int64{2}, 1}, {[]int64{1}, 4}} {
+	}{
+		{[]int64{3}, 2},
+		{[]int64{2}, 1},
+		{[]int64{1}, 4},
+		{[]int64{4}, 5},
+		{[]int64{5}, 6},
+		{[]int64{6}, 3},
+	} {
 		if _, err := writes.MarkBooks(ctx, reading.MarkBooksInput{BookIDs: step.ids, IsRead: true}); err != nil {
 			t.Fatal(err)
 		}
-		assertTarget(step.want)
+		assertTarget("auto progression", step.want)
 	}
+
+	// Reset read state to verify mode switches immediately redirect next_book_id.
+	if _, err := writes.MarkSeries(ctx, reading.MarkSeriesInput{SeriesIDs: []int64{1}, IsRead: false}); err != nil {
+		t.Fatal(err)
+	}
+
+	// natural: "aaa 第999局.cbz" (id=4) sorts first in Vol 1.
+	if _, err := db.Exec(`UPDATE series SET book_sort_mode = 'natural' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSeriesBookOrder(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	assertTarget("natural", 4)
+
+	// modified_at: oldest mtime inside Vol 1 is id=1 (Vol 2 stays after Vol 1 despite older mtime).
+	if _, err := db.Exec(`UPDATE series SET book_sort_mode = 'modified_at' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSeriesBookOrder(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	assertTarget("modified_at", 1)
+
+	// manual: id=2 pinned first; marking id=2 read moves to next canonical book (id=3);
+	// marking all read falls back to canonical first (id=2).
+	if _, err := db.Exec(`UPDATE series SET book_sort_mode = 'manual' WHERE id = 1; UPDATE books SET manual_order = 10 WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSeriesBookOrder(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	assertTarget("manual initial", 2)
+	if _, err := writes.MarkBooks(ctx, reading.MarkBooksInput{BookIDs: []int64{2}, IsRead: true}); err != nil {
+		t.Fatal(err)
+	}
+	assertTarget("manual second", 3)
+	if _, err := writes.MarkSeries(ctx, reading.MarkSeriesInput{SeriesIDs: []int64{1}, IsRead: true}); err != nil {
+		t.Fatal(err)
+	}
+	assertTarget("manual all-completed fallback", 2)
 }

@@ -1,11 +1,9 @@
 package organize
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"strings"
 
 	"yomifolio/internal/database"
@@ -231,28 +229,12 @@ func readingListTarget(view reading.BookSeriesView) int64 {
 	if len(view.Books) == 0 {
 		return 0
 	}
-	// Lists prefer unfinished books, then retain catalogue sort_number/name order,
-	// including the first-book fallback when every book is complete.
-	book := slices.MinFunc(view.Books, func(a, b reading.BookView) int {
-		aDone, bDone := a.Inspect().Completed, b.Inspect().Completed
-		if aDone != bDone {
-			if aDone {
-				return 1
-			}
-			return -1
+	// Lists follow canonical SeriesBooks order: pick the first unfinished book,
+	// falling back to the canonical first book when every book is complete.
+	for _, book := range view.Books {
+		if !book.Inspect().Completed {
+			return book.Facts.ID
 		}
-		if a.Facts.SortNumber.Valid != b.Facts.SortNumber.Valid {
-			if a.Facts.SortNumber.Valid {
-				return 1
-			}
-			return -1
-		}
-		if a.Facts.SortNumber.Valid {
-			if order := cmp.Compare(a.Facts.SortNumber.Float64, b.Facts.SortNumber.Float64); order != 0 {
-				return order
-			}
-		}
-		return strings.Compare(a.Facts.Name, b.Facts.Name)
-	})
-	return book.Facts.ID
+	}
+	return view.Books[0].Facts.ID
 }
