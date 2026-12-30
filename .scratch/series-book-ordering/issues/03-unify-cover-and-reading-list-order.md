@@ -4,10 +4,10 @@
 
 **Blocked by:** 02: 系列书序持久化模型、扫描保护与历史库迁移回填
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 封面挑选部分索引 `idx_books_cover_pick` 与系列书序索引统一调整为基于 `(series_id, canonical_order, id)`，并重新生成 `sqlc` 绑定
-- [ ] 所有 SQL 封面挑选与有序书查询——包括 `RefreshSeriesCover`、`RefreshSeriesStats`、迁移统计语句、各系列/合集/阅读列表/Mihon/待审/推荐的封面子查询、补充元数据与代理封面查询、`ListBooksBySeries`、外部传输书列表及识别证据预取——统一改为按 `canonical_order, id` 排序
-- [ ] 修复阅读列表 `readingListTarget` 分叉，改用 `SeriesBooks` 返回的规范书序挑选第一本未读及全读完后的兜底书，不再直接比较原始 `sort_number` 与字典序 `name`
-- [ ] 确认分页总序守卫测试全部通过，改动后的分页查询均保持唯一 `id` 决胜
-- [ ] 通过 HTTP 与编排测试验证：当系列书序切换为 `natural`、`modified_at` 或 `manual` 时，系列默认封面与阅读列表 `next_book_id` 同步切向新的首书/下一本未读，而 Mihon 话号与 `ComicInfo.xml` 导出仍只反映纯净 `sort_number`
+- [x] 封面挑选部分索引 `idx_books_cover_pick` 与系列书序索引统一调整为基于 `(series_id, canonical_order, id)`，并重新生成 `sqlc` 绑定
+- [x] 所有 SQL 封面挑选与有序书查询——包括 `RefreshSeriesCover`、`RefreshSeriesStats`、迁移统计语句、各系列/合集/阅读列表/Mihon/待审/推荐的封面子查询、补充元数据与代理封面查询、`ListBooksBySeries`、外部传输书列表及识别证据预取——统一改为按 `canonical_order, id` 排序
+- [x] 修复阅读列表 `readingListTarget` 分叉，改用 `SeriesBooks` 返回的规范书序挑选第一本未读及全读完后的兜底书，不再直接比较原始 `sort_number` 与字典序 `name`
+- [x] 确认分页总序守卫测试全部通过，改动后的分页查询均保持唯一 `id` 决胜
+- [x] 通过 HTTP 与编排测试验证：当系列书序切换为 `natural`、`modified_at` 或 `manual` 时，系列默认封面与阅读列表 `next_book_id` 同步切向新的首书/下一本未读，而 Mihon 话号与 `ComicInfo.xml` 导出仍只反映纯净 `sort_number`

@@ -1,6 +1,6 @@
 # Spec: 系列书序与系列页浏览排序
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 

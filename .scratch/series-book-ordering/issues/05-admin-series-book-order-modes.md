@@ -4,10 +4,10 @@
 
 **Blocked by:** 03: 全链路下游书序收口（系列封面、阅读列表与传输预取）, 04: 系列详情页「浏览排序」（本地维度切换、正/倒序与分卷同步）
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 遵循 `mm-adr-0019`，在 `SeriesView` / `SeriesContextResponse` 中暴露具名枚举字段 `book_sort_mode`，并注册类型化 `jsonBodyRoute` 路由用于更新系列书序模式（受 `authGate` 限制仅 `admin` + CSRF 可调用，非法模式与不存在的系列返回已注册的双语结构化拒绝码），同步运行 `cmd/tsgen` 更新前端生成类型
-- [ ] 切换 `book_sort_mode` 时在事务内更新系列模式、调用统一排序引擎重算 `books.canonical_order` 并刷新 `series_stats`；从 `manual` 切回自动策略时保留已有 `books.manual_order` 不清空；从自动策略切到 `manual` 且尚无 `manual_order` 时以当前生效顺序作为初始快照
-- [ ] 在系列详情页内容区工具栏中仅对 `admin` 展示「书序设置」入口，支持切换 `智能书序` / `文件名自然序` / `文件修改时间`（并预留进入自定义调序的菜单项）；当 `book_sort_mode !== 'auto'` 时显示清晰的模式徽章；普通读者（`regular`）不可见管理入口
-- [ ] 切换模式成功后自动刷新系列上下文，页面书序与徽章即时更新；失败时通过 Toast 展示后端双语错误提示
-- [ ] 补齐中英文文案、后端 HTTP 路由集成测试（覆盖管理员切换成功、普通用户 `admin_required`、缺 CSRF `csrf_invalid`、非法模式拒绝、以及系列上下文/阅读器上下本/继续阅读/阅读列表/默认封面联动变化）与前端系列详情页路由测试
+- [x] 遵循 `mm-adr-0019`，在 `SeriesView` / `SeriesContextResponse` 中暴露具名枚举字段 `book_sort_mode`，并注册类型化 `jsonBodyRoute` 路由用于更新系列书序模式（受 `authGate` 限制仅 `admin` + CSRF 可调用，非法模式与不存在的系列返回已注册的双语结构化拒绝码），同步运行 `cmd/tsgen` 更新前端生成类型
+- [x] 切换 `book_sort_mode` 时在事务内更新系列模式、调用统一排序引擎重算 `books.canonical_order` 并刷新 `series_stats`；从 `manual` 切回自动策略时保留已有 `books.manual_order` 不清空；从自动策略切到 `manual` 且尚无 `manual_order` 时以当前生效顺序作为初始快照
+- [x] 在系列详情页内容区工具栏中仅对 `admin` 展示「书序设置」入口，支持切换 `智能书序` / `文件名自然序` / `文件修改时间`（并预留进入自定义调序的菜单项）；当 `book_sort_mode !== 'auto'` 时显示清晰的模式徽章；普通读者（`regular`）不可见管理入口
+- [x] 切换模式成功后自动刷新系列上下文，页面书序与徽章即时更新；失败时通过 Toast 展示后端双语错误提示
+- [x] 补齐中英文文案、后端 HTTP 路由集成测试（覆盖管理员切换成功、普通用户 `admin_required`、缺 CSRF `csrf_invalid`、非法模式拒绝、以及系列上下文/阅读器上下本/继续阅读/阅读列表/默认封面联动变化）与前端系列详情页路由测试
