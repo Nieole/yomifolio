@@ -17,6 +17,7 @@ import { SeriesHeroBar } from './SeriesHeroBar';
 import { SeriesQuickActions } from './SeriesQuickActions';
 import { SeriesBrowseOrderControl } from './SeriesBrowseOrderControl';
 import { SeriesBookOrderControl } from './SeriesBookOrderControl';
+import { SeriesManualBookOrderModal, type SeriesManualBookOrderScope } from './SeriesManualBookOrderModal';
 import { SeriesVolumeAccordion } from './SeriesVolumeAccordion';
 import { SeriesVolumeGrid } from './SeriesVolumeGrid';
 import { SeriesBookGrid } from './SeriesBookGrid';
@@ -137,8 +138,26 @@ export default function SeriesDetailPage() {
   const failedTasks = useSeriesFailedTasks(ctx);
 
   const [showCollectionModal, setShowCollectionModal] = useState(false);
+  const [manualReorderOpen, setManualReorderOpen] = useState(false);
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   const [sidePanelTab, setSidePanelTab] = useState<SeriesSidePanelTab>('relations');
+
+  // 自定义调序弹窗始终直接读取服务端规范书序（volumes / standaloneBooks），不受本地浏览排序影响。
+  const manualReorderScopes = useMemo<SeriesManualBookOrderScope[]>(() => {
+    const scopes: SeriesManualBookOrderScope[] = volumes.map((volume) => ({
+      volume: volume.name,
+      label: volume.name,
+      books: volume.books,
+    }));
+    if (standaloneBooks.length > 0) {
+      scopes.push({
+        volume: '',
+        label: t('series.content.standalone'),
+        books: standaloneBooks,
+      });
+    }
+    return scopes;
+  }, [volumes, standaloneBooks, t]);
 
   const continueCta = useMemo(() => buildContinueCta(ctx.continueInfo, ctx.books), [ctx.continueInfo, ctx.books]);
 
@@ -338,6 +357,7 @@ export default function SeriesDetailPage() {
                       mode={ctx.series.book_sort_mode}
                       busy={bookOrder.isUpdating}
                       onChangeMode={bookOrder.setMode}
+                      onOpenManualReorder={() => setManualReorderOpen(true)}
                     />
                   </div>
                 </div>
@@ -371,6 +391,7 @@ export default function SeriesDetailPage() {
                           mode={ctx.series.book_sort_mode}
                           busy={bookOrder.isUpdating}
                           onChangeMode={bookOrder.setMode}
+                          onOpenManualReorder={() => setManualReorderOpen(true)}
                         />
                         <div className="flex items-center gap-1 bg-black/40 rounded-lg p-1 border border-white/5 shadow-inner">
                           <button
@@ -448,6 +469,7 @@ export default function SeriesDetailPage() {
                             mode={ctx.series.book_sort_mode}
                             busy={bookOrder.isUpdating}
                             onChangeMode={bookOrder.setMode}
+                            onOpenManualReorder={() => setManualReorderOpen(true)}
                           />
                         </div>
                       )}
@@ -532,6 +554,16 @@ export default function SeriesDetailPage() {
       <SeriesSearchModal
         session={manualSearch}
         providerLabel={scrapeProviders.find((p) => p.id === manualSearch.source)?.name ?? manualSearch.source}
+      />
+
+      <SeriesManualBookOrderModal
+        open={manualReorderOpen}
+        scopes={manualReorderScopes}
+        initialVolume={activeVolumeName}
+        busy={bookOrder.isUpdating}
+        onClose={() => setManualReorderOpen(false)}
+        onSave={bookOrder.saveManualOrder}
+        onReset={bookOrder.resetManualOrder}
       />
 
       {showCollectionModal && seriesId && (

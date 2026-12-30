@@ -144,6 +144,14 @@ func RefreshSeriesBookOrderTx(ctx context.Context, q *Queries, seriesID int64) e
 // ErrInvalidBookSortMode is returned when a series book sort mode is not one of the known modes.
 var ErrInvalidBookSortMode = errors.New("invalid series book sort mode")
 
+// Manual book-order validation errors returned by SaveSeriesManualBookOrder.
+var (
+	ErrManualOrderBooksRequired  = errors.New("manual book order requires at least one book")
+	ErrManualOrderDuplicateBook  = errors.New("manual book order contains duplicate book ids")
+	ErrManualOrderBookForeign    = errors.New("manual book order references a book outside the series")
+	ErrManualOrderVolumeMismatch = errors.New("manual book order references a book outside the volume")
+)
+
 // RefreshSeriesBookOrder recomputes books.canonical_order according to series.book_sort_mode
 // and refreshes series_stats atomically.
 func (s *SqlStore) RefreshSeriesBookOrder(ctx context.Context, seriesID int64) error {
@@ -183,6 +191,156 @@ func (s *SqlStore) UpdateSeriesBookSortMode(ctx context.Context, seriesID int64,
 			return err
 		}
 		series.BookSortMode = string(parsed)
+		updated = series
+		return nil
+	})
+	if err != nil {
+		return Series{}, err
+	}
+	return updated, nil
+}
+
+// SaveSeriesManualBookOrder validates that bookIDs is a non-empty duplicate-free list of books
+// belonging to seriesID and matching the trimmed volume (empty string for standalone), writes
+// step-10 manual_order values for them inside one transaction, leaves any other books in that
+// volume with manual_order NULL so concurrently scanned books trail in auto order, switches
+// series.book_sort_mode to manual, and refreshes canonical_order and series_stats.
+func (s *SqlStore) SaveSeriesManualBookOrder(ctx context.Context, seriesID int64, volume string, bookIDs []int64) (Series, error) {
+	if len(bookIDs) == 0 {
+		return Series{}, ErrManualOrderBooksRequired
+	}
+	seen := make(map[int64]struct{}, len(bookIDs))
+	for _, id := range bookIDs {
+		if id <= 0 {
+			return Series{}, ErrManualOrderBookForeign
+		}
+		if _, dup := seen[id]; dup {
+			return Series{}, ErrManualOrderDuplicateBook
+		}
+		seen[id] = struct{}{}
+	}
+
+	targetVol := strings.TrimSpace(volume)
+	var updated Series
+	err := s.ExecTx(ctx, func(q *Queries) error {
+		series, err := q.GetSeries(ctx, seriesID)
+		if err != nil {
+			return err
+		}
+		items, err := loadSeriesOrderBooks(ctx, q.db, seriesID)
+		if err != nil {
+			return err
+		}
+		byID := make(map[int64]seriesOrderBookRow, len(items))
+		for _, item := range items {
+			byID[item.id] = item
+		}
+		for _, id := range bookIDs {
+			item, ok := byID[id]
+			if !ok {
+				return ErrManualOrderBookForeign
+			}
+			if strings.TrimSpace(item.volume) != targetVol {
+				return ErrManualOrderVolumeMismatch
+			}
+		}
+
+		// Clear stale manual_order on books in the same volume that were not in the submitted list
+		// (newly scanned books already have NULL and stay NULL to trail in auto order).
+		for _, item := range items {
+			if strings.TrimSpace(item.volume) != targetVol {
+				continue
+			}
+			if _, included := seen[item.id]; !included && item.manualOrder.Valid {
+				if _, err := q.db.ExecContext(ctx, `UPDATE books SET manual_order = NULL WHERE id = ?`, item.id); err != nil {
+					return err
+				}
+			}
+		}
+		for i, id := range bookIDs {
+			nextManual := int64((i + 1) * 10)
+			if _, err := q.db.ExecContext(ctx, `UPDATE books SET manual_order = ? WHERE id = ?`, nextManual, id); err != nil {
+				return err
+			}
+		}
+		if _, err := q.db.ExecContext(ctx, `UPDATE series SET book_sort_mode = ? WHERE id = ?`, string(booksort.ModeManual), seriesID); err != nil {
+			return err
+		}
+		if err := RefreshSeriesBookOrderTx(ctx, q, seriesID); err != nil {
+			return err
+		}
+		series.BookSortMode = string(booksort.ModeManual)
+		updated = series
+		return nil
+	})
+	if err != nil {
+		return Series{}, err
+	}
+	return updated, nil
+}
+
+// ResetSeriesManualBookOrder clears books.manual_order to NULL for either one trimmed volume
+// (when volume != nil, empty string for standalone) or the entire series (when volume == nil),
+// updates series.book_sort_mode when requested or when no manual_order remains, and refreshes
+// canonical_order and series_stats inside one transaction.
+func (s *SqlStore) ResetSeriesManualBookOrder(ctx context.Context, seriesID int64, volume *string, mode *booksort.Mode) (Series, error) {
+	var parsedMode booksort.Mode
+	if mode != nil {
+		parsed, ok := booksort.ParseMode(strings.TrimSpace(string(*mode)))
+		if !ok {
+			return Series{}, ErrInvalidBookSortMode
+		}
+		parsedMode = parsed
+	}
+
+	var updated Series
+	err := s.ExecTx(ctx, func(q *Queries) error {
+		series, err := q.GetSeries(ctx, seriesID)
+		if err != nil {
+			return err
+		}
+		items, err := loadSeriesOrderBooks(ctx, q.db, seriesID)
+		if err != nil {
+			return err
+		}
+
+		remainingManual := false
+		if volume == nil {
+			if _, err := q.db.ExecContext(ctx, `UPDATE books SET manual_order = NULL WHERE series_id = ? AND manual_order IS NOT NULL`, seriesID); err != nil {
+				return err
+			}
+		} else {
+			targetVol := strings.TrimSpace(*volume)
+			for _, item := range items {
+				if !item.manualOrder.Valid {
+					continue
+				}
+				if strings.TrimSpace(item.volume) == targetVol {
+					if _, err := q.db.ExecContext(ctx, `UPDATE books SET manual_order = NULL WHERE id = ?`, item.id); err != nil {
+						return err
+					}
+				} else {
+					remainingManual = true
+				}
+			}
+		}
+
+		nextMode := booksort.NormalizeMode(series.BookSortMode)
+		switch {
+		case mode != nil:
+			nextMode = parsedMode
+		case volume == nil:
+			nextMode = booksort.ModeAuto
+		case nextMode == booksort.ModeManual && !remainingManual:
+			nextMode = booksort.ModeAuto
+		}
+		if _, err := q.db.ExecContext(ctx, `UPDATE series SET book_sort_mode = ? WHERE id = ?`, string(nextMode), seriesID); err != nil {
+			return err
+		}
+		if err := RefreshSeriesBookOrderTx(ctx, q, seriesID); err != nil {
+			return err
+		}
+		series.BookSortMode = string(nextMode)
 		updated = series
 		return nil
 	})

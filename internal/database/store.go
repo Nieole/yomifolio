@@ -154,6 +154,12 @@ type Store interface {
 	// UpdateSeriesBookSortMode persists a series' book_sort_mode, snapshots manual_order when
 	// first entering manual mode, and refreshes books.canonical_order and series_stats atomically.
 	UpdateSeriesBookSortMode(ctx context.Context, seriesID int64, mode booksort.Mode) (Series, error)
+	// SaveSeriesManualBookOrder saves a step-10 manual_order sequence for one trimmed volume of a
+	// series, switches series.book_sort_mode to manual, and refreshes canonical_order and series_stats.
+	SaveSeriesManualBookOrder(ctx context.Context, seriesID int64, volume string, bookIDs []int64) (Series, error)
+	// ResetSeriesManualBookOrder clears books.manual_order for one trimmed volume or the whole series
+	// and refreshes canonical_order and series_stats atomically.
+	ResetSeriesManualBookOrder(ctx context.Context, seriesID int64, volume *string, mode *booksort.Mode) (Series, error)
 	// RefreshSeriesDerivedData 重算系列的全部派生数据（冗余统计 + 规范位次 + series_stats + 每用户聚合），
 	// 供「系列组成发生变化」的调用方（删书、批量移除）统一收口。
 	RefreshSeriesDerivedData(ctx context.Context, seriesID int64) error

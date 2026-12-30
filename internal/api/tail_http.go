@@ -31,6 +31,8 @@ type CatalogueMaintenanceStore interface {
 	GetSeries(context.Context, int64) (database.Series, error)
 	UpdateSeriesFavorite(context.Context, database.UpdateSeriesFavoriteParams) error
 	UpdateSeriesBookSortMode(context.Context, int64, booksort.Mode) (database.Series, error)
+	SaveSeriesManualBookOrder(context.Context, int64, string, []int64) (database.Series, error)
+	ResetSeriesManualBookOrder(context.Context, int64, *string, *booksort.Mode) (database.Series, error)
 	ReplaceSeriesCustomFields(context.Context, int64, []database.SeriesCustomField) error
 	ListSeriesCustomFields(context.Context, int64) ([]database.SeriesCustomField, error)
 	RenameTag(context.Context, int64, string) error

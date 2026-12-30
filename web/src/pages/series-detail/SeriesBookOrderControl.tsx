@@ -1,6 +1,6 @@
 /**
  * 系列详情页内容区工具栏的管理员「书序设置」入口：
- * 仅对管理员展示，提供自动策略切换、非默认模式徽章以及预留的自定义调序菜单项。
+ * 仅对管理员展示，提供自动策略切换、非默认模式徽章以及自定义调序弹窗入口。
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -14,7 +14,6 @@ export interface SeriesBookOrderControlProps {
   mode: SeriesBookSortMode;
   busy?: boolean;
   onChangeMode: (mode: SeriesBookSortMode) => void;
-  /** 预留给自定义调序弹窗（Ticket 06 接入）。 */
   onOpenManualReorder?: () => void;
 }
 

@@ -20,11 +20,13 @@ const maxSeriesPageLimit = 200
 // getRecentReadSeries 返回该资源库下含有书籍最新阅读记录的系列
 
 // mountSeriesMaintenance serves opening a series' folder, saving its custom fields, and
-// changing its book ordering mode inside the shared /api/series subrouter.
+// managing its book ordering inside the shared /api/series subrouter.
 func (c *catalogMaintenanceHTTP) mountSeriesMaintenance(r chi.Router) {
 	jsonRoute(r, http.MethodPost, "/{seriesId}/open-dir", http.StatusOK, seriesEditRefusals, c.openSeriesDirectory)
 	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/custom-fields", http.StatusOK, seriesEditRefusals, c.replaceSeriesCustomFields)
 	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/book-order/mode", http.StatusOK, seriesEditRefusals, c.updateSeriesBookSortMode)
+	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/book-order/manual", http.StatusOK, seriesEditRefusals, c.saveSeriesManualBookOrder)
+	jsonBodyRoute(r, http.MethodPost, "/{seriesId}/book-order/reset", http.StatusOK, seriesEditRefusals, c.resetSeriesManualBookOrder, optionalBody)
 }
 
 // SeriesDirectory names the series whose folder the server opened.
@@ -40,6 +42,21 @@ type SeriesCustomFieldsRequest struct {
 // SeriesBookSortModeRequest switches the persistent book ordering strategy of a series.
 type SeriesBookSortModeRequest struct {
 	Mode SeriesBookSortMode `json:"mode"`
+}
+
+// SeriesManualBookOrderRequest saves an explicit book sequence within one volume (or standalone
+// when volume is empty) and activates manual book ordering on the series.
+type SeriesManualBookOrderRequest struct {
+	Volume  string  `json:"volume"`
+	BookIDs []int64 `json:"book_ids"`
+}
+
+// SeriesBookOrderResetRequest clears saved manual book ordering for either one volume (when
+// volume is provided; empty string targets standalone books) or the entire series (when volume is
+// omitted), optionally switching to a target mode.
+type SeriesBookOrderResetRequest struct {
+	Volume *string             `json:"volume,omitempty"`
+	Mode   *SeriesBookSortMode `json:"mode,omitempty"`
 }
 
 // SeriesBookOrderState reports a series' active book ordering mode after an order update.
@@ -131,6 +148,57 @@ func (c *catalogMaintenanceHTTP) updateSeriesBookSortMode(r *http.Request, req S
 	return SeriesBookOrderState{
 		SeriesID:     seriesID,
 		BookSortMode: SeriesBookSortMode(mode),
+	}, nil
+}
+
+// saveSeriesManualBookOrder saves a manual book ordering sequence for one volume (or standalone)
+// of a series, switches the series to manual mode, and refreshes canonical_order and series_stats.
+func (c *catalogMaintenanceHTTP) saveSeriesManualBookOrder(r *http.Request, req SeriesManualBookOrderRequest) (SeriesBookOrderState, error) {
+	seriesID, err := parseID(r, "seriesId")
+	if err != nil {
+		return SeriesBookOrderState{}, err
+	}
+	series, err := seriesFound(c.store.SaveSeriesManualBookOrder(r.Context(), seriesID, req.Volume, req.BookIDs))
+	if err != nil {
+		return SeriesBookOrderState{}, err
+	}
+	if c.publish != nil {
+		c.publish(application.Refresh{LibraryID: series.LibraryID, SeriesID: seriesID, Areas: catalogueChanged})
+	}
+	return SeriesBookOrderState{
+		SeriesID:     seriesID,
+		BookSortMode: SeriesBookSortMode(booksort.NormalizeMode(series.BookSortMode)),
+	}, nil
+}
+
+// resetSeriesManualBookOrder clears saved manual book ordering for one volume or the whole series,
+// optionally switching the series mode, and refreshes canonical_order and series_stats.
+func (c *catalogMaintenanceHTTP) resetSeriesManualBookOrder(r *http.Request, req SeriesBookOrderResetRequest) (SeriesBookOrderState, error) {
+	seriesID, err := parseID(r, "seriesId")
+	if err != nil {
+		return SeriesBookOrderState{}, err
+	}
+	var modePtr *booksort.Mode
+	if req.Mode != nil {
+		parsed, ok := booksort.ParseMode(strings.TrimSpace(string(*req.Mode)))
+		if !ok {
+			return SeriesBookOrderState{}, errInvalidBookSortMode
+		}
+		modePtr = &parsed
+	}
+	series, err := seriesFound(c.store.ResetSeriesManualBookOrder(r.Context(), seriesID, req.Volume, modePtr))
+	if err != nil {
+		if errors.Is(err, database.ErrInvalidBookSortMode) {
+			return SeriesBookOrderState{}, errInvalidBookSortMode
+		}
+		return SeriesBookOrderState{}, err
+	}
+	if c.publish != nil {
+		c.publish(application.Refresh{LibraryID: series.LibraryID, SeriesID: seriesID, Areas: catalogueChanged})
+	}
+	return SeriesBookOrderState{
+		SeriesID:     seriesID,
+		BookSortMode: SeriesBookSortMode(booksort.NormalizeMode(series.BookSortMode)),
 	}, nil
 }
 
