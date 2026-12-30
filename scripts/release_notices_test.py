@@ -52,8 +52,8 @@ def make_release(root, *, residual_risks=(), gaps=(), missing_evidence=(), revie
         data = {
             'version': 'v1.10.0', 'target': target,
             'binary_sha256': notices.digest(b'binary fixture'),
-            'go_env': {'GOVERSION': 'go1.27.4', 'CGO_ENABLED': '1'},
-            'go_version_m': 'go1.27.4\n\tbuild\t-buildmode=exe\n\tbuild\tCGO_ENABLED=1\n'
+            'go_env': {'GOVERSION': 'go1.27.5', 'CGO_ENABLED': '1'},
+            'go_version_m': 'go1.27.5\n\tbuild\t-buildmode=exe\n\tbuild\tCGO_ENABLED=1\n'
                             '\tbuild\tGOARCH=' + target.split('-')[1] +
                             '\n\tbuild\tGOOS=' + target.split('-')[0] + '\n',
             'avif_inputs': {'lib/avif.wasm.gz': '92ffd604d276359c2df829effc615cd9f286c36ece5761644929e4396eb97360'},
@@ -213,7 +213,7 @@ class GateTests(unittest.TestCase):
 
     def test_binary_build_settings_must_come_from_the_binary(self):
         make_release(self.root, metadata_overrides={
-            'go_version_m': 'go1.27.4\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOOS=linux\n'
+            'go_version_m': 'go1.27.5\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOOS=linux\n'
                             '\tbuild\tGOARCH=amd64\n'})
         report = notices.evaluate(self.root, self.root, 'v1.10.0')
         self.assertTrue(any('Binary build settings lack CGO_ENABLED=1' in item

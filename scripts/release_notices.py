@@ -112,8 +112,8 @@ def check_artifact(artifacts, manifest, version, target, commit):
         assert metadata['commit'] == commit, 'Build metadata is for a different source commit'
     assert binary.is_file(), 'Missing release binary'
     assert metadata['binary_sha256'] == digest(binary.read_bytes()), 'Binary metadata mismatch'
-    assert metadata['go_env']['GOVERSION'] == 'go1.27.4', 'Unexpected release Go runtime'
-    assert 'go1.27.4' in metadata['go_version_m'], 'Binary runtime differs from metadata'
+    assert metadata['go_env']['GOVERSION'] == 'go1.27.5', 'Unexpected release Go runtime'
+    assert 'go1.27.5' in metadata['go_version_m'], 'Binary runtime differs from metadata'
     assert metadata['avif_inputs']['lib/avif.wasm.gz'] == \
         '92ffd604d276359c2df829effc615cd9f286c36ece5761644929e4396eb97360', 'Unexpected AVIF payload'
     # Read the binary's own build settings: `go env` on the runner is not what built the artifact.

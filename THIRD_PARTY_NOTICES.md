@@ -13,7 +13,7 @@ Distribute this file, `DEPENDENCY_MANIFEST.md`, root `LICENSE`, root `NOTICE`, a
 - `LICENSES/go/`: original legal files from available modules, including nested legal files outside tests/fixtures.
 - `LICENSES/npm/`: installed packages' root legal files/legal directories, plus version-pinned upstream texts for locations whose locked tarball carries no legal file. Four packages' legal-only README excerpts preserve the original bytes and two more are unmodified comment ranges from a shipped bundle; the inventory identifies exact source byte ranges and gitHead/tag refs. No application/library source is reproduced here.
 - `LICENSES/codec-upstream/`: additional codec legal texts retrieved directly from upstream; libyuv's current branch texts are explicitly **not** proven to match the embedded binary.
-- `LICENSES/go-runtime/`: Go runtime LICENSE/PATENTS for the configured CI/package Go 1.27.4 (not proof of the local toolchain). Superseded Go 1.26.10 texts have been removed. Use the actual release toolchain's texts when rebuilding.
+- `LICENSES/go-runtime/`: Go runtime LICENSE/PATENTS for the configured CI/package Go 1.27.5 (not proof of the local toolchain). Superseded Go 1.26.10 texts have been removed. Use the actual release toolchain's texts when rebuilding.
 
 This deliberately conservative collection includes build/test/optional dependencies that may not be shipped in the production Web bundle. Presence here does not establish runtime linkage; absence of a lockfile license marker does not establish absence of licensing obligations.
 

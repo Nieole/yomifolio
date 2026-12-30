@@ -4560,11 +4560,11 @@
     {
       "ecosystem": "Go runtime",
       "name": "Go",
-      "version": "go1.27.4",
+      "version": "go1.27.5",
       "scope": "use actual release toolchain; platform runtime/C toolchain review separate",
       "files": [
-        "LICENSES/go-runtime/go1.27.4/LICENSE",
-        "LICENSES/go-runtime/go1.27.4/PATENTS"
+        "LICENSES/go-runtime/go1.27.5/LICENSE",
+        "LICENSES/go-runtime/go1.27.5/PATENTS"
       ]
     },
     {
@@ -6989,17 +6989,17 @@
       "collected": "2026-11-26"
     },
     {
-      "file": "LICENSES/go-runtime/go1.27.4/LICENSE",
+      "file": "LICENSES/go-runtime/go1.27.5/LICENSE",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "https://go.googlesource.com/go/+/refs/tags/go1.27.4/LICENSE",
+      "source": "https://go.googlesource.com/go/+/refs/tags/go1.27.5/LICENSE",
       "collected": "2026-11-16"
     },
     {
-      "file": "LICENSES/go-runtime/go1.27.4/PATENTS",
+      "file": "LICENSES/go-runtime/go1.27.5/PATENTS",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "https://go.googlesource.com/go/+/refs/tags/go1.27.4/PATENTS",
+      "source": "https://go.googlesource.com/go/+/refs/tags/go1.27.5/PATENTS",
       "collected": "2026-11-16"
     },
     {
