@@ -6,7 +6,7 @@ import type { LibraryConflict, LibraryDeletion, LibraryView, RefusalCode, Refusa
 export function libraryView(overrides: Partial<LibraryView> = {}): LibraryView {
   return {
     id: 1, name: 'Comics', path: '/comics', scan_mode: 'none', koreader_sync_enabled: true,
-    scan_interval: 60, scan_formats: 'cbz', created_at: null, relocation_protected: false,
+    scan_interval: 60, scan_formats: 'cbz', created_at: null, relocation_protected: false, pinned: false,
     ...overrides,
   };
 }

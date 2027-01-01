@@ -578,3 +578,25 @@ it('读者从系列定位到分页中的散书，阅读与查看所属系列各�
   await screen.findByText('所在资料库');
   expect(requests.some(url => url.endsWith('/open-dir'))).toBe(false);
 });
+
+it('library preferences reorder directory and sidebar together and keep an unpinned library accessible', async () => {
+  const a = { id: 1, name: 'Forest', pinned: false };
+  const b = { id: 2, name: 'Valley', pinned: false };
+  let list = [a, b];
+  const saves = [[{ ...b, pinned: true }, a], [b, a], [a, b]];
+  renderApp('/libraries', [], url => {
+    if (url === '/api/libraries') return list;
+    if (url === '/api/preferences/libraries') {
+      list = saves.shift()!;
+      return { order: list.map(item => item.id), pinned_count: list[0].pinned ? 1 : 0 };
+    }
+    return commonReply(url);
+  });
+  const order = () => screen.getAllByRole('link', { name: /Forest|Valley/ }).map(link => link.getAttribute('href'));
+  fireEvent.click(await screen.findByRole('button', { name: '置顶 Valley' }));
+  await waitFor(() => expect(order()).toEqual(['/library/2', '/library/1', '/library/2', '/library/1']));
+  fireEvent.click(await screen.findByRole('button', { name: '取消置顶 Valley' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '上移 Forest' }).getAttribute('aria-disabled')).toBe('false'));
+  fireEvent.click(screen.getByRole('button', { name: '上移 Forest' }));
+  await waitFor(() => expect(order()).toEqual(['/library/1', '/library/2', '/library/1', '/library/2']));
+});

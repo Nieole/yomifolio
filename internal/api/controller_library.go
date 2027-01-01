@@ -16,6 +16,7 @@ import (
 // administrator's saves, deletions, scans and cleanups.
 func (c *libraryHTTP) mountLibraries(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/libraries", http.StatusOK, libraryRefusals, c.listLibraries)
+	jsonBodyRoute(r, http.MethodPut, "/preferences/libraries", http.StatusOK, libraryRefusals, c.saveLibraryOrder)
 	jsonBodyRoute(r, http.MethodPost, "/libraries", http.StatusCreated, libraryRefusals, c.createLibrary)
 	jsonBodyRoute(r, http.MethodPut, "/libraries/{libraryId}", http.StatusOK, libraryRefusals, c.updateLibrary)
 	jsonRoute(r, http.MethodDelete, "/libraries/{libraryId}", http.StatusOK, libraryDeleteRefusals, c.deleteLibrary)
@@ -43,8 +44,9 @@ func librarySettings(lib database.Library) LibrarySettings {
 	return settings
 }
 
-// LibraryView is a listed library: its settings, and whether relocation protection holds it.
+// LibraryView is a listed library: its settings, personal pin and relocation protection.
 type LibraryView struct {
+	Pinned bool `json:"pinned"`
 	LibrarySettings
 	RelocationProtected bool `json:"relocation_protected"`
 }
@@ -55,13 +57,17 @@ func (c *libraryHTTP) listLibraries(r *http.Request) ([]LibraryView, error) {
 	if err != nil {
 		return nil, err
 	}
+	ranks, err := c.orderLibraries(r, libs)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]LibraryView, 0, len(libs))
 	for _, lib := range libs {
 		protection, err := c.store.LibraryRelocationProtection(ctx, lib.ID)
 		if err != nil {
 			return nil, err
 		}
-		views = append(views, LibraryView{LibrarySettings: librarySettings(lib), RelocationProtected: protection != nil})
+		views = append(views, LibraryView{Pinned: ranks[lib.ID].Pinned, LibrarySettings: librarySettings(lib), RelocationProtected: protection != nil})
 	}
 	return views, nil
 }
