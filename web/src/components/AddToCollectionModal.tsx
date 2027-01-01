@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import type { AddSeriesToCollectionRequest, CollectionSummary } from '../api/generated';
+import type { AddSeriesToCollectionRequest, CollectionMembersAdded, CollectionSelectionRequest, CollectionSelectionResult, CollectionSummary } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { FolderHeart, Loader2 } from 'lucide-react';
 import { useLatestRequest } from '../hooks/useLatestRequest';
@@ -12,11 +12,12 @@ import { COLLECTIONS_CHANGED } from '../session/refreshHits';
 interface Props {
     seriesIds: number[];
     onClose: () => void;
+    scope?: string;
     /** 加入成功后调用；合集的失效由弹窗自己声明，调用方只管提示与收尾。 */
-    onSuccess: () => void;
+    onSuccess: (result: CollectionSelectionResult) => void;
 }
 
-export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: Props) {
+export default function AddToCollectionModal({ seriesIds, scope, onClose, onSuccess }: Props) {
     const { t } = useI18n();
     const { showToast } = useToast();
     const [collections, setCollections] = useState<CollectionSummary[]>([]);
@@ -35,14 +36,25 @@ export default function AddToCollectionModal({ seriesIds, onClose, onSuccess }: 
 
     const handleAddToCollection = (collectionId: number) => {
         setAddingTo(collectionId);
-        void list.write(signal => sendJSON('POST', `/api/collections/${collectionId}/series`, {
-            body: { series_ids: seriesIds } satisfies AddSeriesToCollectionRequest,
-            signal,
-        }), {
+        const url = `/api/collections/${collectionId}`;
+        void list.write(async signal => {
+            if (scope !== undefined) {
+                return sendJSON<CollectionSelectionResult>('POST', `${url}/selection`, {
+                    query: { libraryId: scope },
+                    body: { series_ids: seriesIds } satisfies CollectionSelectionRequest,
+                    signal,
+                });
+            }
+            const { added } = await sendJSON<CollectionMembersAdded>('POST', `${url}/series`, {
+                body: { series_ids: seriesIds } satisfies AddSeriesToCollectionRequest,
+                signal,
+            });
+            return { added, existing: new Set(seriesIds).size - added, unavailable: 0 };
+        }, {
             invalidates: COLLECTIONS_CHANGED,
-            onSuccess: () => {
-                onSuccess();
-                setTimeout(() => onClose(), 500); // 稍微延迟关闭以显示反馈
+            onSuccess: result => {
+                onSuccess(result);
+                onClose();
             },
             onError: err => showToast(getApiErrorMessage(err, t('addToCollection.failed')), 'error'),
             onSettled: () => setAddingTo(null),

@@ -232,3 +232,32 @@ func addCollectionMember(ctx context.Context, q database.CollectionCreateWrite, 
 	}
 	return count, err
 }
+
+// AddSelection rechecks the destination and library scope without replacing missing targets.
+func (s *Collections) AddSelection(ctx context.Context, id, libraryID int64, ids []int64) (added, existing, unavailable int, err error) {
+	if len(ids) == 0 {
+		return 0, 0, 0, ErrCollectionMembersRequired
+	}
+	seen := make(map[int64]struct{}, len(ids))
+	for _, sid := range ids {
+		seen[sid] = struct{}{}
+	}
+	err = s.store.WithCollectionWrite(ctx, func(q database.CollectionWrite) error {
+		if _, err := writable(ctx, q, id); err != nil {
+			return err
+		}
+		eligible, n, err := q.AddSelectedSeries(ctx, id, libraryID, ids)
+		if err != nil {
+			return err
+		}
+		added, existing, unavailable = n, eligible-n, len(seen)-eligible
+		if n == 0 {
+			return nil
+		}
+		return q.TouchCollection(ctx, id)
+	})
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	return added, existing, unavailable, nil
+}

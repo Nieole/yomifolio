@@ -26,6 +26,7 @@ import { useLibraryViewMode } from './hooks/useLibraryViewMode';
 import { hasAdvancedFilters, viewOf } from './hooks/libraryQuery';
 import { useLibraryBrowseQuery } from './hooks/useLibraryBrowseQuery';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
+import { searchConditions } from './hooks/useLibrarySeries';
 import { useLibrarySelection } from './hooks/useLibrarySelection';
 import { useLibraryKeyboard } from './hooks/useLibraryKeyboard';
 import { useExternalLibrary } from '../../features/external-library/useExternalLibrary';
@@ -61,6 +62,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
     ? new Map(layout?.libraries.map(lib => [lib.id, lib.name]))
     : undefined, [allManga, layout?.libraries]);
   function selectLibrary(value: string) {
+    if (!changeConditions()) return;
     const next = new URLSearchParams(params);
     if (value === '0') next.delete('libraryId');
     else next.set('libraryId', value);
@@ -75,7 +77,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
 
   // 浏览查询持有筛选、排序、分页、关键词与它们在 URL 和本地存档里的样子，连同取回来的列表；页面只负责编排。
   const browse = useLibraryBrowseQuery({ libId, allManga, canFilterIdentification: isAdmin });
-  const { query, update, reset, applyView, goToPage } = browse;
+  const { query, goToPage } = browse;
   const { activeTag, activeAuthor, activeStatus, activeIdentification, activeLetter, advanced, sortByField, sortDir, keyword, page, pageSize, paginationMode } = query;
   const scrapeProviders = useScrapeProviders();
 
@@ -102,6 +104,17 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
     onError: showError,
   });
 
+  function changeConditions() {
+    if (selection.selectedSeries.length && !window.confirm(t('home.selection.discard', { count: selection.selectedSeries.length }))) return false;
+    selection.clearSelection();
+    return true;
+  }
+
+  function update(patch: Parameters<typeof browse.update>[0]) {
+    if (Object.keys(patch).some(key => !['pageSize', 'paginationMode', 'sortDir', 'sortByField'].includes(key)) && !changeConditions()) return;
+    browse.update(patch);
+  }
+
   // ===== 外部库 =====
   const allSeriesIds = useMemo(() => allSeries.map((s) => s.id), [allSeries]);
   const externalLib = useExternalLibrary({ libId: allManga ? undefined : libId, allSeriesIds, onError: showError });
@@ -113,7 +126,8 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
     onSaved: () => showToast(t('home.smartFilters.saved'), 'success'),
     onError: showError,
     onApplied: (filter) => {
-      applyView(smartFilterView(filter));
+      if (!changeConditions()) return;
+      browse.applyView(smartFilterView(filter));
       if (filter.id !== 'reset') {
         showToast(t('home.smartFilters.applied', { name: filter.name }), 'success');
       }
@@ -235,7 +249,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
   const hasMore = paginationMode === 'infinite' && !seriesError && allSeries.length < totalSeries;
 
   return (
-    <div className="px-4 sm:px-6 py-6">
+    <div className={`px-4 sm:px-6 pt-6 ${selection.selectedSeries.length ? 'pb-96 sm:pb-64' : 'pb-6'}`}>
       {query.recent && <div className="mb-3 flex items-center gap-3">
         <h2 className="font-semibold">{t(`arrival.${query.recent}`)}</h2>
         <button className="p-2 text-sm text-komgaPrimary" onClick={() => update({ recent: undefined })}>{t('common.clear')}</button>
@@ -248,6 +262,10 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
         isSelectionMode={selection.isSelectionMode}
         allCurrentPageSelected={selection.allCurrentPageSelected}
         selectedCount={selection.selectedSeries.length}
+        loadedCount={allSeries.length}
+        infinite={paginationMode === 'infinite'}
+        selecting={selection.selecting}
+        onSelectMatching={isAdmin ? () => selection.selectMatching(searchConditions(libId, { ...query, keyword: keyword.trim() })) : undefined}
         sortByField={sortByField}
         sortDir={sortDir}
         searchValue={keyword}
@@ -292,7 +310,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
         onAuthorChange={(value) => update({ activeAuthor: value })}
         onLetterChange={(value) => update({ activeLetter: value })}
         onAdvancedChange={(patch) => update({ advanced: patch })}
-        onResetFilters={reset}
+        onResetFilters={() => { if (changeConditions()) browse.reset(); }}
         onFiltersOpen={loadFilterOptions}
         onTagSearch={searchTagOptions}
         onAuthorSearch={searchAuthorOptions}
@@ -381,7 +399,8 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
       )}
 
       <LibrarySelectionBar
-        visible={selection.isSelectionMode}
+        visible={selection.isSelectionMode && !selection.selecting}
+        infinite={paginationMode === 'infinite'}
         count={selection.selectedSeries.length}
         currentPageSelectedCount={selection.currentPageSelectedCount}
         bulkProgressUpdating={selection.bulkProgressUpdating}
@@ -425,9 +444,10 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
       {showCollectionModal && selection.selectedSeries.length > 0 && (
         <AddToCollectionModal
           seriesIds={selection.selectedSeries}
+          scope={libId}
           onClose={() => setShowCollectionModal(false)}
-          onSuccess={() => {
-            showToast(t('home.selection.addToCollectionSuccess', { count: selection.selectedSeries.length }), 'success');
+          onSuccess={({ added, existing, unavailable }) => {
+            showToast(t('home.selection.collectionResult', { added, existing, unavailable }), unavailable ? 'error' : 'success');
             selection.clearSelection();
           }}
         />

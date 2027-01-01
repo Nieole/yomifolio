@@ -43,6 +43,7 @@ func (c *ReaderHTTP) mountSeriesViews(r chi.Router) {
 	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/personal-favorite", http.StatusOK, readerRefusals, c.setPersonalFavorite)
 	jsonRoute(r, http.MethodGet, "/{seriesId}/context", http.StatusOK, readerRefusals, c.getSeriesContext)
 	jsonRoute(r, http.MethodGet, "/search", http.StatusOK, readerRefusals, c.searchSeriesPaged)
+	jsonRoute(r, http.MethodGet, "/matching-ids", http.StatusOK, readerRefusals, c.matchingSeriesIDs)
 	jsonRoute(r, http.MethodGet, "/recent-read", http.StatusOK, readerRefusals, c.getRecentReadSeries)
 	jsonRoute(r, http.MethodGet, "/info/{seriesId}", http.StatusOK, readerRefusals, c.getSeriesInfo)
 	jsonRoute(r, http.MethodGet, "/{seriesId}/tags", http.StatusOK, readerRefusals, c.getSeriesTags)
