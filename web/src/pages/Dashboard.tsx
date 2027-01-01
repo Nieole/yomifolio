@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
+import { LibraryDirectory } from './LibraryDirectory';
 import { useInsightPanel } from './insights/useInsightPanel';
 import { InsightNotice } from './insights/InsightNotice';
 import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon, ClipboardCheck, ArrowRight } from 'lucide-react';
@@ -79,16 +80,18 @@ function DashboardContent() {
 
     if (libraries?.length === 0) {
         return (
-            <div className="p-4 sm:p-8 max-w-5xl mx-auto">
+            <div className="p-4 sm:p-8 max-w-5xl mx-auto space-y-6">
+                <h1 className="text-2xl font-bold text-white tracking-tight">{t('dashboard.title')}</h1>
+                <LibraryDirectory libraries={libraries} />
                 <InsightNotice panel={librariesPanel} label={t('insights.libraries')} />
-                <div className="rounded-[28px] border border-gray-800 bg-linear-to-br from-komgaSurface to-gray-950 p-8 sm:p-10 shadow-2xl">
+                {isAdmin && <div className="rounded-[28px] border border-gray-800 bg-linear-to-br from-komgaSurface to-gray-950 p-8 sm:p-10 shadow-2xl">
                     <div className="max-w-3xl space-y-6">
                         <div className="inline-flex items-center gap-2 rounded-full border border-komgaPrimary/30 bg-komgaPrimary/10 px-3 py-1 text-sm text-komgaPrimary">
                             <Sparkles className="w-4 h-4" />
                             {t('dashboard.onboarding.badge')}
                         </div>
                         <div>
-                            <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">{t('dashboard.onboarding.title')}</h1>
+                            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">{t('dashboard.onboarding.title')}</h2>
                             <p className="mt-3 text-gray-400 leading-7">
                                 {t('dashboard.onboarding.description')}
                             </p>
@@ -99,8 +102,7 @@ function DashboardContent() {
                                 title={t('dashboard.onboarding.step1.title')}
                                 description={t('dashboard.onboarding.step1.description')}
                                 actionLabel={t('dashboard.onboarding.step1.action')}
-                                // 建库是管理员动作；普通用户点了只会吃 403。
-                                onClick={isAdmin ? () => window.dispatchEvent(new Event('yomifolio:open-add-library')) : undefined}
+                                onClick={() => window.dispatchEvent(new Event('yomifolio:open-add-library'))}
                                 icon={<FolderPlus className="w-5 h-5 text-komgaPrimary" />}
                             />
                             <OnboardingCard
@@ -119,7 +121,7 @@ function DashboardContent() {
                             />
                         </div>
                     </div>
-                </div>
+                </div>}
             </div>
         );
     }
@@ -239,6 +241,8 @@ function DashboardContent() {
                     </div>
                 </div>
             )}
+
+            {libraries && <LibraryDirectory libraries={libraries} />}
 
             {/* 统计卡片网格 */}
             {stats && (
@@ -723,15 +727,15 @@ function StoragePieChart({ librarySizes }: { librarySizes: LibrarySize[] }) {
                         <div key={segment.library_id} className="flex items-center justify-between group">
                             <div className="flex items-center gap-2.5 min-w-0">
                                 <div className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs" style={{ backgroundColor: segment.color }} />
-                                <span className="text-xs text-gray-300 truncate group-hover:text-white transition-colors">{segment.library_name}</span>
+                                <Link to={`/library/${segment.library_id}`} className="text-xs text-gray-300 wrap-anywhere hover:underline group-hover:text-white">{segment.library_name}</Link>
                             </div>
                             <span className="text-xs font-medium text-gray-400 shrink-0 ml-3 group-hover:text-white transition-colors">{formatBytes(segment.total_size)}</span>
                         </div>
                     ))}
                     {segments.length > 5 && (
-                        <div className="text-xs text-gray-500 mt-2 italic">
+                        <Link to="/libraries" className="inline-block text-sm text-komgaPrimary hover:underline">
                             + {t('dashboard.storage.others', { count: segments.length - 5 })} {t('dashboard.storage.more')}
-                        </div>
+                        </Link>
                     )}
                 </div>
             </div>
