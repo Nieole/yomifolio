@@ -13,6 +13,8 @@ Prefer a [prebuilt release](https://github.com/Nieole/yomifolio/releases/latest)
 
 The binary embeds the web UI. End users do not need Node, Go, a cloud database, or an LLM for basic reading. Optional scrapers, remote models, and remotely hosted cover images require network access.
 
+On **Home**, select a name under **My libraries** to browse its series. For larger collections, search by part of a library name or choose **Show all**. **View all** and **more...** in the storage chart open the complete library list. Only administrators can add a library using **+**.
+
 ## Series and volume folders
 
 Choose the folder **directly above your series folders** as the library root. Each first-level folder defines one series. Its books share series metadata such as the title, authors, tags, and cover. The second folder level defines the volume. Deeper folders stay in that series and volume.
