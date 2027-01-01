@@ -766,3 +766,22 @@ func TestServePageImageSingleFlightConcurrentSamePage(t *testing.T) {
 		}
 	}
 }
+
+func TestPageCacheClearRefusesLinkedArchiveDirectory(t *testing.T) {
+	controller, _, _, root := newTestController(t)
+	cfg := controller.currentConfig()
+	cfg.Cache.Dir = root
+	controller.config.Replace(&cfg)
+	archives := t.TempDir()
+	book := filepath.Join(archives, "original.cbz")
+	if err := writeTestCBZ(book, map[string][]byte{"001.png": png1x1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(archives, controller.media.processedImageCacheDir()); err != nil {
+		t.Skip(err)
+	}
+	adminRoutesOf(t, controller).call(http.MethodDelete, "/api/system/page-cache", http.StatusInternalServerError, nil)
+	if _, err := os.Stat(book); err != nil {
+		t.Fatal(err)
+	}
+}

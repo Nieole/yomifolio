@@ -17,7 +17,6 @@ const INVARIANT_NOUN_KEYS = [
   'home.pagination.totalSeries',
   'bulkEdit.description',
   'bulkEdit.success',
-  'home.selection.addToCollectionSuccess',
   'home.transfer.summary',
   'settingsTags.deleteDescription',
   'addToCollection.description',
@@ -37,6 +36,11 @@ const NO_INFLECTION_KEYS = [
   'home.filters.expandMore',
   'home.selection.selectedCount',
   'home.selection.currentPageCount',
+  'home.selection.loadedCount',
+  'home.selection.discard',
+  'home.toolbar.selectLoaded',
+  'home.toolbar.unselectLoaded',
+  'home.toolbar.selectMatching',
   'series.selection.selectedCount',
   'series.sidePanel.badge.metadata',
   'series.metadataReview.pendingCount',
@@ -225,4 +229,10 @@ describe('en-US 词条在 n=1 时的渲染', () => {
     expect(enUS[key], `${key} 已不在词条表里，请从登记清单删掉`).toBeTruthy();
     expect(pluralAfterCount(renderWithOnes(key)), `${key} 不再命中，请从登记清单删掉`).not.toBeNull();
   });
+});
+
+it.each([0, 1, 3])('page cache confirmation reports %i files in both languages', async (count) => {
+  await Promise.all([loadLocaleMessages('zh-CN'), loadLocaleMessages('en-US')]);
+  expect(translateInLocale('zh-CN', 'settings.maintenance.confirmPageCache', { count })).toContain(`${count} 个磁盘文件`);
+  expect(translateInLocale('en-US', 'settings.maintenance.confirmPageCache', { count })).toContain(`${count} ${count === 1 ? 'file' : 'files'} on disk`);
 });

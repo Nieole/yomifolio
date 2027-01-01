@@ -23,6 +23,7 @@ type CollectionsCapability interface {
 	Update(ctx context.Context, id int64, name, desc string) error
 	Delete(ctx context.Context, id int64) error
 	AddMembers(ctx context.Context, id int64, ids []int64) (int, error)
+	AddSelection(ctx context.Context, id, libraryID int64, ids []int64) (added, existing, unavailable int, err error)
 	RemoveMember(ctx context.Context, id, sid int64) error
 }
 

@@ -47,6 +47,7 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
 - **Search across libraries** by series or book name and title; narrow the library view with author, tag, rating, publication status, and reading-progress filters.
 - **My favorites** syncs across libraries and devices for your account. Select the heart on a card or series page to add or remove a favorite. Open My favorites from Saved on phones or from My reading on larger screens.
 - **Staff picks** appear under Collections across libraries. Administrators use the star on series cards to update the list for everyone. Existing site-wide favorites and smart shelf ordering carry over.
+- **Batch actions** keep selected series across pages. Select a page or the loaded series in infinite scroll. Administrators can select all matches, review the count and choose **Add to collection**. Later matches stay out. The result separates additions, existing members and skipped series. Cancel a filter change to keep your selection.
 - **Smart shelves** share one public rule between a library and **Collections → Smart shelves**. Readers can filter temporarily or apply a shelf. Administrators can save filters in a library, replace a rule by saving under the same name, or edit it in Collections. Matches update with the library and use each reader’s own status and progress. Manual collections and existing snapshots keep their members.
 - **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list. After an upgrade, previously applied AI groupings appear as manual collections. Their links and member order stay the same. AI grouping is retired. Pending suggestions remain in the database and grouping runs stay in task history without a retry option.
 - **Keep a series together:** view books, authors, tags, descriptions, and progress in one place. Link prequels, sequels, and spinoffs, then explore relationships in a graph.
@@ -81,6 +82,10 @@ Offline reading requires Service Worker / Cache Storage support, normally HTTPS 
 Connect optional sources such as Bangumi, AniList, MangaDex, MyAnimeList, and Comic Vine. Compare suggested fields with current values, inspect sources and confidence, then apply or reject proposals individually or in batches. Lock fields you want to preserve.
 
 Optional LLM assistance can suggest metadata and recommendations based on reading preferences. Suggestions remain subject to review; basic library use needs no AI service. Embedded `ComicInfo.xml` can be imported, and edited metadata can be written back to **ZIP/CBZ** archives; RAR/CBR write-back is not supported.
+
+Back up your archives before writing. Check the list of books and volumes in the confirmation dialog. Writes replace the original archives without keeping backups. Cancelling a running job leaves completed writes in place. Check the task center for the result.
+
+Removing a series from a collection or favorites only removes that association. Duplicate removal permanently drops the selected books’ records and reading history. Source files stay in place unless you choose to move them to the trash folder beside the database. Clearing the server page cache leaves original archives, thumbnails and offline copies intact.
 
 ### Share the library, keep personal reading records
 

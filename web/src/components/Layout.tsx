@@ -680,7 +680,7 @@ export default function Layout() {
                     })}
                     cleanup={() => openConfirmDialog({
                         title: t('layout.libraryActions.confirmCleanupTitle') + ' · ' + lib.name,
-                        description: t('layout.libraryActions.confirmCleanupDescription'),
+                        description: t('layout.libraryActions.confirmCleanupDescription', { name: lib.name }),
                         confirmLabel: t('layout.libraryActions.confirmCleanup'),
                         tone: 'danger',
                         onConfirm: () => handleCleanupLibrary(lib.id),

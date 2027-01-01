@@ -157,16 +157,28 @@ func (c *removalHTTP) removeBooks(r *http.Request, req BookRemovalRequest) (Book
 // moveFileToTrash 把文件移入回收站目录（文件名前缀 book ID 避免碰撞）；跨盘 rename 失败时回退复制+删除。
 func moveFileToTrash(srcPath, trashDir string, bookID int64) error {
 	dest := filepath.Join(trashDir, strconv.FormatInt(bookID, 10)+"-"+filepath.Base(srcPath))
+	// Reserve a new name before rename or copy. A prior trash entry can outlive its book ID.
+	reservation, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if err := reservation.Close(); err != nil {
+		_ = os.Remove(dest)
+		return err
+	}
 	if err := os.Rename(srcPath, dest); err == nil {
 		return nil
 	}
 	// 跨设备等 rename 失败：复制后删除源。
+	if err := os.Remove(dest); err != nil {
+		return err
+	}
 	in, err := os.Open(srcPath)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.Create(dest)
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}

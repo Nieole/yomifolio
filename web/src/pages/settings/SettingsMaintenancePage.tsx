@@ -82,7 +82,7 @@ export function SettingsMaintenancePage() {
       },
     });
     // 清空之后重读统计，读完才算清空结束。
-    if (cleared.status === 'done') await fetchPageCacheStats();
+    if (cleared.status !== 'void') await fetchPageCacheStats();
     setClearingPageCache(false);
   }, [pageCache, fetchPageCacheStats, showToast, t]);
 
@@ -264,7 +264,11 @@ export function SettingsMaintenancePage() {
           </div>
           <button
             type="button"
-            onClick={handleClearPageCache}
+            onClick={() => setConfirmDialogState({
+              open: true, url: '', successMessage: '', errorMessage: '',
+              message: t('settings.maintenance.confirmPageCache', { count: pageCacheStats?.file_count ?? 0 }),
+              run: handleClearPageCache,
+            })}
             disabled={clearingPageCache || (pageCacheStats?.file_count ?? 0) === 0}
             className="inline-flex min-h-[82px] items-center justify-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-200 hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-50 md:min-w-44"
           >
@@ -281,7 +285,10 @@ export function SettingsMaintenancePage() {
         open={confirmDialogState !== null && confirmDialogState.open}
         title={t('modal.confirm')}
         description={confirmDialogState?.message}
-        onClose={() => setConfirmDialogState(null)}
+        onClose={() => {
+          if (confirmDialogState?.run === handleClearPageCache) showToast(t('settings.maintenance.cancelPageCache'), 'success');
+          setConfirmDialogState(null);
+        }}
         onConfirm={() => {
           if (confirmDialogState?.run) {
             confirmDialogState.run();

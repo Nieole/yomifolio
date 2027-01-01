@@ -102,7 +102,7 @@ function awaitInflight(cache: Map<string, InflightSearch>, search: string, entry
 
 // searchConditions 是 /api/series/search 除页码与游标外的整套条件：翻页与刷新必须带同一套，
 // 各拼各的就会出现「刷新回来的那一页不属于当前筛选」。
-function searchConditions(libId: string, query: LibraryQuery): SearchParams {
+export function searchConditions(libId: string, query: LibraryQuery): SearchParams {
   const { advanced } = query;
   return {
     libraryId: libId,

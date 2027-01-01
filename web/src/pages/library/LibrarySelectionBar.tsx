@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 interface LibrarySelectionBarProps {
   visible: boolean;
   count: number;
+  infinite: boolean;
   currentPageSelectedCount: number;
   bulkProgressUpdating: 'read' | 'unread' | null;
   externalReady: boolean;
@@ -24,6 +25,7 @@ interface LibrarySelectionBarProps {
 export function LibrarySelectionBar({
   visible,
   count,
+  infinite,
   currentPageSelectedCount,
   bulkProgressUpdating,
   externalReady,
@@ -42,7 +44,7 @@ export function LibrarySelectionBar({
     <>
       {t('home.selection.selectedCount', { count })}
       {currentPageSelectedCount > 0
-        ? ` · ${t('home.selection.currentPageCount', { count: currentPageSelectedCount })}`
+        ? ` · ${t(infinite ? 'home.selection.loadedCount' : 'home.selection.currentPageCount', { count: currentPageSelectedCount })}`
         : ''}
     </>
   );

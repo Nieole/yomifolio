@@ -85,6 +85,7 @@ it('retains manual edit and member removal without opening the removed series', 
   const edit = screen.getByRole('button', { name: messages['common.edit'] });
   expect(edit.classList.contains('shrink-0')).toBe(true);
   fireEvent.click(edit);
+  expect(screen.getByText(/移出合集只解除关联/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: messages['common.remove'] }));
   expect(props.onEditCollection).toHaveBeenCalledTimes(1);
   expect(props.onRemoveSeries).toHaveBeenCalledWith(201);

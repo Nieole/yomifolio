@@ -15,6 +15,10 @@ interface LibraryHeaderProps {
   isSelectionMode: boolean;
   allCurrentPageSelected: boolean;
   selectedCount: number;
+  infinite: boolean;
+  loadedCount: number;
+  onSelectMatching?: () => void;
+  selecting: boolean;
   sortByField: string;
   sortDir: string;
   searchValue: string;
@@ -40,6 +44,10 @@ export function LibraryHeader({
   isSelectionMode,
   allCurrentPageSelected,
   selectedCount,
+  infinite,
+  loadedCount,
+  onSelectMatching,
+  selecting,
   sortByField,
   sortDir,
   searchValue,
@@ -119,7 +127,7 @@ export function LibraryHeader({
               <span className="hidden sm:inline">{t('library.franchise.title')}</span>
             </button>
           )}
-          {hasSeries && (
+          {(hasSeries || isSelectionMode) && (
             <button
               onClick={onToggleSelectionMode}
               className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors border shrink-0 ${
@@ -136,10 +144,21 @@ export function LibraryHeader({
               onClick={onToggleSelectCurrentPage}
               className="px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors border border-white/10 text-gray-300 hover:border-white/20 hover:text-white bg-transparent"
             >
-              {allCurrentPageSelected ? t('home.toolbar.unselectPage') : t('home.toolbar.selectPage')}
+              {infinite
+                ? t(allCurrentPageSelected ? 'home.toolbar.unselectLoaded' : 'home.toolbar.selectLoaded', { count: loadedCount })
+                : t(allCurrentPageSelected ? 'home.toolbar.unselectPage' : 'home.toolbar.selectPage')}
             </button>
           )}
-          {isSelectionMode && selectedCount > 0 && (
+          {isSelectionMode && hasSeries && onSelectMatching && (
+            <button
+              disabled={selecting}
+              onClick={onSelectMatching}
+              className="rounded-lg border border-komgaPrimary/40 px-3 py-1.5 text-xs font-medium text-komgaPrimary hover:bg-komgaPrimary/10 disabled:opacity-60 sm:text-sm"
+            >
+              {selecting ? t('common.loading') : t('home.toolbar.selectMatching', { count: totalSeries })}
+            </button>
+          )}
+          {isSelectionMode && (
             <span className="text-xs sm:text-sm text-komgaPrimary font-medium px-2">
               {t('home.toolbar.selectedCount', { count: selectedCount })}
             </span>

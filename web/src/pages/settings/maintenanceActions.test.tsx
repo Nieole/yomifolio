@@ -30,6 +30,15 @@ function setup() {
   );
 }
 
+async function confirmClear() {
+  fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.textContent).toContain('5 files');
+  expect(dialog.textContent).toContain('offline');
+  expect(stub.requests('DELETE', '/api/system/page-cache')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: messages['modal.confirm'] }));
+}
+
 it('shows the page cache and storage diagnostics, then clears the cache and reloads its stats', async () => {
   stub.on('DELETE', '/api/system/page-cache', { status: 'ok' });
   setup();
@@ -37,7 +46,7 @@ it('shows the page cache and storage diagnostics, then clears the cache and relo
   expect(screen.getByText('ssd-1')).toBeTruthy();
   stub.on('GET', '/api/system/page-cache', { path: '/cache/pages', file_size: 0, file_count: 0 });
 
-  fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+  await confirmClear();
 
   expect(await screen.findByText(messages['settings.maintenance.pageCacheClearSuccess'])).toBeTruthy();
   expect(stub.requests('DELETE', '/api/system/page-cache')).toHaveLength(1);
@@ -68,7 +77,7 @@ describe.each(reasons)('a failure with $name', ({ reply, shown }) => {
     setup();
     await screen.findByText('/cache/pages');
 
-    fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+    await confirmClear();
 
     expect(await screen.findByText(shown(messages['settings.maintenance.pageCacheClearFailed']))).toBeTruthy();
   });
@@ -98,7 +107,7 @@ it('does not report a cache clear that finishes after the page is left', async (
   );
   const view = render(page(true));
   await screen.findByText('/cache/pages');
-  fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
+  await confirmClear();
   await waitFor(() => expect(stub.requests('DELETE', '/api/system/page-cache')).toHaveLength(1));
 
   view.rerender(page(false));

@@ -79,6 +79,7 @@ type Store interface {
 	ExecTx(ctx context.Context, fn func(*Queries) error) error
 	BrowseFolder(context.Context, int64, string, int, int) ([]FolderEntry, int, error)
 	SearchBooksPaged(context.Context, BookFilters, int, int) ([]CatalogueBook, int, error)
+	MatchingSeriesIDs(context.Context, int64, SeriesListFilters) ([]int64, error)
 	SearchSeriesPaged(ctx context.Context, libraryID int64, f SeriesListFilters, limit, offset int32, sortBy string) ([]SearchSeriesPagedRow, int, error)
 	SearchSeriesCursor(ctx context.Context, libraryID int64, f SeriesListFilters, limit int32, sortBy, cursor string) ([]SearchSeriesPagedRow, string, bool, error)
 	SearchGlobalSeries(ctx context.Context, keyword string, limit int32) ([]SeriesSearchHit, error)

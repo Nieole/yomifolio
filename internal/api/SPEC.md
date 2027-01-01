@@ -57,6 +57,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 按书目录 `GET /api/books/search` 返回 `BookCataloguePage`，每本书保留独立身份、分卷、系列与资料库。`libraryId=0` 覆盖首页总册数范围，指定资料库和书名或系列关键词 `q` 后再计数和分页。按书名与书 ID 同向排序（`dir=asc|desc`），`page` 从 1 开始，`limit` 沿用系列分页上限。
 
+管理员用 `GET /api/series/matching-ids` 按书架分页的资料库和筛选条件一次取回全部系列 ID，不受分页与游标影响。`POST /api/collections/{collectionId}/selection?libraryId=…` 仅接受确认后的 `series_ids`，按 `CollectionSelectionResult` 返回实际结果。两端均要求显式传入 `libraryId`（0 表示全站）。
+
 读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度、`file_modified_at`（供系列页本地按修改时间浏览排序）与代替封面路径的 `has_cover`；书信息与上一本、下一本（`book-info`、`book-prev`、`book-next`）都答它，方向上没有书时分别是 404 `no_previous_book`、`no_next_book`。页清单 `GET /api/pages/{bookId}` 只列页号（`PageView`），归档打得开却一页都没有时答 `[]`，由阅读器说「没有页」（核对入口 `book_views_routes_test.go`）。系列视图 `SeriesView` 携带当前生效的规范排序模式 `book_sort_mode`（`SeriesBookSortMode`：`auto` / `natural` / `modified_at` / `manual`）；系列上下文 `SeriesContextResponse` 的书按服务端**系列书序**（`booksort` 与物化的 `canonical_order`），每卷的 `book_ids` 按同一书序列出这一卷的书。阅读器与继续阅读始终严格遵循服务端**系列书序**；系列页可在浏览器本地做展示层的**浏览排序**（按系列书序/名称/修改时间与正倒序），不重新分卷、不改动服务端顺序或阅读导航（核对入口 `series_context_routes_test.go`）。管理员在 `/api/series/{seriesId}/book-order/` 下经 `jsonBodyRoute` 管理**系列书序**（受 `admin` + CSRF 保护，答 `SeriesBookOrderState` 并发布目录刷新）：`PUT /mode` 切换排序策略（首次切入 `manual` 且无手工顺序时按当前有效序步进快照，切回自动策略保留已有 `manual_order`）；`PUT /manual` 接受 `{volume, book_ids}`（空串为独立区），校验非空、无重复、同系列与同分卷（拒绝码 `manual_order_books_required`、`manual_order_duplicate_book`、`manual_order_book_foreign`、`manual_order_volume_mismatch`），按步进写入 `manual_order` 并将并发新扫入未提交的书留空落在卷末按 `auto` 排，同时切至 `manual`；`POST /reset`（可选体 `{volume?, mode?}`）清空指定分卷或全系列 `manual_order` 并按需切回自动策略；三者均在事务内重算 `canonical_order` 与 `series_stats`（核对入口 `series_book_order_routes_test.go`）。书架分页（`GET /api/series/search`）按 `author`、`tag` 匹配完整名称，含逗号的名称也作为单值。缺省时分别兼容逗号分隔的 `authors`、`tags`。每一项是 `SeriesListItem`：系列视图加封面、去重的作者筛选名（`author_names`）与这位读者的进度，不是查询行，SQL 列别名不进契约（核对入口 `catalogue_routes_test.go`）。智能书架的成员页与快照预览（`/api/collection-views/smart/{id}/…`）的每一项也是 `SeriesListItem`，未展开的 `author_names` 为 `null`；往合集加系列、保存智能书架（同名即覆盖）与固化快照都算创建，回 201；合集、合集视图与智能书架的拒绝在 `collection_refusals.go`（核对入口 `collection_routes_test.go`、`collection_view_controller_test.go`、`smart_filter_controller_test.go`）。
 
 浏览器的阅读进度上报答 `ProgressReportResult`，`outcome` 是 `updated`（成为这位读者的位置）或 `unchanged`（重放、陈旧或同页），离线补传逐条答 `reading.SyncStatus`；Mihon 的同名进度路由不经 adapter，照旧答它协议里的 `status` 与 `outcome`。标记阅读状态按批原子提交，后面的批次失败时前面的已经写进去：答 500 `read_marks_incomplete`，详情 `committed_book_ids` 列出写进去的书，页面据此重读而不当作一本没标。核对入口 `progress_routes_test.go`、`read_marks_routes_test.go`。
@@ -79,6 +81,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 - 拒绝写进家庭的表，文案进家庭的消息表。
 
 核对入口：`route_contract_test.go` 的 `TestEveryBrowserJSONRouteIsTyped`、`TestContractDeclaresTheTypedRoutesTheServerMounts`、`TestEachRefusalCodeMeansOneThing`、`TestEveryMessageKeyHasBothLanguagesInOneTable`；`authGate` 的拒绝见 `TestSessionGateRefusalsCarryACode`，查询参数见 `query_params_routes_test.go`；adapter 自身的保证见 `typed_route_test.go`，协议路由的 ID 答复见 `TestProtocolAndBinaryRoutesAnswerMalformedIDsAsBefore`；`cmd/tsgen` 的 `main_test.go`。
+
+管理员通过 `POST /api/series/{seriesId}/comicinfo` 提交确认时的完整书目 `ComicInfoWriteRequest`。按书 ID、文件名与分卷核对，空清单、重复项或与当前系列不一致时返回 409 `comicinfo_targets_changed`，不启动写入。成功答复是运行准入，完成、部分失败和取消后的文件结果以该运行为准。
 
 ## 藏书名称搜索
 
