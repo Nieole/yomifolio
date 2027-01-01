@@ -3,6 +3,8 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 
 interface Entry {
   scroll: number;
+  storageOpen?: boolean;
+  review?: { year: number; month: number };
   collection?: { id: string; tab: 'all' | 'smart' | 'manual'; count: number };
   readingList?: number;
   key: string;

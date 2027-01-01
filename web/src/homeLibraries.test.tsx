@@ -35,17 +35,23 @@ async function home(names: string[], role = 'regular') {
   return within(screen.getByRole('main'));
 }
 
-it('首页的库卡片与存储图例都按资料库身份直达系列网格', async () => {
+it('读者首页仅通过库卡片进库，不展示存储诊断', async () => {
   const page = await home(['日漫', '日漫典藏版']);
   expect(await page.findByRole('heading', { name: '首页', level: 1 })).toBeTruthy();
   const links = page.getAllByRole('link', { name: '日漫典藏版' }).filter(link => !link.closest('aside'));
-  expect(links.map(link => link.getAttribute('href'))).toEqual(['/library/11', '/library/11']);
+  expect(links.map(link => link.getAttribute('href'))).toEqual(['/library/11']);
+  expect(page.queryByText('资料库物理存储占用')).toBeNull();
   expect(page.queryByRole('button', { name: '添加新资料库' })).toBeNull();
 });
 
 it('查看全部和图例的更多打开完整列表，可展开并按长名称末尾查找、清除', async () => {
   const names = Array.from({ length: 24 }, (_, i) => '同前缀'.repeat(12) + (i + 1));
-  const page = await home(names);
+  const page = await home(names, 'admin');
+  const storage = await page.findByText('资料库物理存储占用');
+  expect(storage.closest('details')?.open).toBe(false);
+  fireEvent.click(storage);
+  const legend = within(storage.closest('details')!);
+  expect(legend.getByRole('link', { name: names[1] }).getAttribute('href')).toBe('/library/11');
   const cards = within(await page.findByRole('region', { name: '我的资料库' }));
   const target = { name: names[23] };
   expect(cards.queryByRole('link', target)).toBeNull();

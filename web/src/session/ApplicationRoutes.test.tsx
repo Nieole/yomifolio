@@ -23,7 +23,7 @@ class Source {
 // 用例走过的懒加载路由，渲染前先把模块载好：等待期限只该覆盖会话与请求，不该替测试环境等 Vite
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
-  await Promise.all([import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
+  await Promise.all([import('../pages/Stats'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
     import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
@@ -222,6 +222,11 @@ function renderReading(path: string) {
   // jsdom 没有 Object URL；页图换成一张空图，不走接口桩。
   vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:page'; } static revokeObjectURL() {} });
   renderApp(path, ['/reader/2'], url => {
+    if (url === '/api/stats/streak') return { current: 1, longest: 1 };
+    if (url.startsWith('/api/stats/period')) return { pages: 0, read_seconds: 0, active_days: 0, books_completed: 0, books_touched: 0, top_series: [] };
+    if (url.startsWith('/api/stats/reading-time')) return { total_seconds: 600, top: [
+      { series_id: 7, series_name: '书的系列', book_id: 2, book_title: '', book_name: 'Book 2', total_seconds: 600 },
+    ] };
     const info = /^\/api\/book-info\/(\d+)$/.exec(url);
     if (info) return bookView(Number(info[1]), { series_id: 7, title: `Book ${info[1]}`, page_count: 1 });
     if (/^\/api\/pages\/\d+$/.test(url)) return [{ number: 1 }];
@@ -258,4 +263,39 @@ it('断网后阅读器返回离线书架，不提供在线系列入口', async (
   expect(screen.queryByTitle('查看系列')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(await screen.findByRole('heading', { name: '离线书架' })).toBeTruthy();
+});
+
+it('月榜按身份打开同名系列，返回仍是所选年月，页数只展示', async () => {
+  const year = String(new Date().getFullYear() - 1);
+  renderApp('/stats', [], url => {
+    if (url === '/api/stats/streak') return { current: 0, longest: 1 };
+    if (url.startsWith('/api/stats/reading-time')) return { total_seconds: 0, top: [] };
+    if (url.startsWith('/api/stats/period')) {
+      const selected = url === `/api/stats/period?year=${year}&month=3`;
+      return { pages: selected ? 33 : 0, read_seconds: 0, active_days: selected ? 1 : 0, books_completed: 0, books_touched: selected ? 2 : 0,
+        top_series: selected ? [{ series_id: 7, series_name: '同名', pages: 22 }, { series_id: 9, series_name: '同名', pages: 11 }] : [] };
+    }
+    if (url === '/api/series/9/context') return seriesContext(9, { series: { name: '同名' }, books: [bookView(99, { series_id: 9 })] });
+    return commonReply(url);
+  });
+  const [years, months] = await screen.findAllByRole('combobox');
+  fireEvent.change(years, { target: { value: year } });
+  fireEvent.change(months, { target: { value: '3' } });
+  const links = await screen.findAllByRole('link', { name: /同名/ });
+  expect(links.map(link => link.getAttribute('href'))).toEqual(['/series/7', '/series/9']);
+  expect(screen.getByText('11 页').closest('a, button')).toBeNull();
+  fireEvent.click(links[1]);
+  fireEvent.click(await screen.findByRole('button', { name: '返回' }));
+  expect(await screen.findByText('11 页')).toBeTruthy();
+  expect(screen.getAllByRole('combobox').map(el => (el as HTMLSelectElement).value)).toEqual([year, '3']);
+});
+
+it('累计时长榜区分系列和书，书名缺标题时仍可进入阅读器并返回', async () => {
+  renderReading('/stats');
+  const book = await screen.findByRole('link', { name: '阅读 Book 2' });
+  expect(screen.getByRole('link', { name: '书的系列' }).getAttribute('href')).toBe('/series/7');
+  fireEvent.click(book);
+  expect(await screen.findByText('Book 2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  expect(await screen.findByText('每本累计阅读时长排行')).toBeTruthy();
 });
