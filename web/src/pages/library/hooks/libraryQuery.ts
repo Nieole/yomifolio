@@ -222,3 +222,7 @@ export function writeStoredQuery(libId: string, { sortByField, sortDir, pageSize
     // 存不进去不影响浏览
   }
 }
+
+export function mangaFilterTo(key: 'author' | 'tag', name: string) {
+  return `/manga?${new URLSearchParams({ [key]: name })}`;
+}

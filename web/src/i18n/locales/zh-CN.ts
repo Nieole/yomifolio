@@ -493,7 +493,7 @@ export const messages: MessageCatalog = {
     'searchModal.type.series': '系列',
     'searchModal.type.book': '单册',
     'searchModal.seriesAction': '浏览整个系列内容',
-    'searchModal.bookAction': '进入详情页阅读',
+    'searchModal.bookAction': '打开阅读器',
     'searchModal.unknownSeries': '未知系列',
     'searchModal.waiting': '等待搜索…',
     'searchModal.loading': '正在搜索…',

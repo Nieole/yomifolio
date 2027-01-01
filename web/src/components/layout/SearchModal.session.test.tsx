@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
+import { BrowseHistory } from '../../session/BrowseHistoryProvider';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { fetchStub, jsonResponse } from '../../test/fetchStub';
 import { SearchModal } from './SearchModal';
@@ -12,7 +13,7 @@ import { useGlobalSearch } from './useGlobalSearch';
 
 // 真实的客户端组合：搜索会话 + 弹窗 + 应用会话作用域，不挂 Layout。会话自己响应 Ctrl+K，选中后自己导航。
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-function Path() { return <output data-testid="path">{useLocation().pathname}</output>; }
+function Path() { const navigate = useNavigate(); return <><button onClick={() => navigate(-1)}>Back</button><button onClick={() => navigate(1)}>Forward</button><output data-testid="path">{useLocation().pathname}</output></>; }
 function GlobalSearch() { return <SearchModal session={useGlobalSearch()} />; }
 async function mount() {
   vi.stubGlobal('EventSource', class { close() {} });
@@ -28,7 +29,7 @@ async function mount() {
   // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进 open 的等待。
   await act(async () => { render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
     <ApplicationSessionProvider identity="reader-1" isAdmin={false}>
-      <Path /><GlobalSearch />
+      <BrowseHistory><Path /><GlobalSearch /></BrowseHistory>
     </ApplicationSessionProvider>
   </LocaleProvider></MemoryRouter>); });
   return pending;
@@ -92,7 +93,7 @@ it('only opens current hits, highlights by pointer and keeps series/book destina
   await waitFor(() => expect(pending).toHaveLength(4));
   await act(async () => pending[3].finish([hit('s_5', 'Clicked series'), hit('b_4', 'Current book')]));
   const option = (title: string) => screen.getByText(title).closest('[role=option]')!;
-  fireEvent.mouseEnter(option('Current book'));
+  fireEvent.mouseMove(option('Current book'));
   expect(option('Current book').getAttribute('aria-selected')).toBe('true');
   expect(option('Clicked series').getAttribute('aria-selected')).toBe('false');
   key(input, 'Enter');
@@ -219,3 +220,30 @@ for (const action of ['query', 'target', 'close', 'reset'] as const) {
     }
   });
 }
+
+it('rebuilds all browsed batches with fresh cursors and selection on return until dismissed', async () => {
+  const pending = await mount();
+  const input = await open();
+  fireEvent.click(screen.getByText('仅系列'));
+  change(input, 'needle');
+  await waitFor(() => expect(pending[0]).toBeDefined());
+  await act(async () => pending[0].finish([hit('s_1', 'First')], true, 'old'));
+  fireEvent.click(screen.getByText('继续加载'));
+  await act(async () => pending[1].finish([hit('s_2', 'Second')]));
+  key(input, 'ArrowDown');
+  key(input, 'Enter');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByTestId('path').textContent).toBe('/series/2');
+  fireEvent.click(screen.getByText('Back'));
+  expect((await screen.findByRole<HTMLInputElement>('textbox')).value).toBe('needle');
+  expect(screen.queryByText('Second')).toBeNull();
+  await waitFor(() => expect(pending[2]?.url).toContain('target=series'));
+  await act(async () => pending[2].finish([hit('s_3', 'Added'), hit('s_1', 'First')], true, 'fresh'));
+  await waitFor(() => expect(pending[3]?.url).toContain('cursor=fresh'));
+  await act(async () => pending[3].finish([hit('s_2', 'Updated')]));
+  expect(screen.getByRole('option', { selected: true }).textContent).toContain('Updated');
+  key(screen.getByRole('textbox'), 'Escape');
+  fireEvent.click(screen.getByText('Forward'));
+  fireEvent.click(screen.getByText('Back'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

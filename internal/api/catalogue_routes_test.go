@@ -494,3 +494,35 @@ func TestBookCatalogueScope(t *testing.T) {
 	}
 	reader.refused(http.MethodGet, "/api/books/search?libraryId=0&dir=bad", nil, http.StatusBadRequest, "invalid_query")
 }
+
+func TestShelfExactAuthorAndTag(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	north, first, _ := seedBookFixture(t, store, root, "North", "Prism", "01.cbz", 10)
+	_, second, _ := seedBookFixture(t, store, root, "South", "Prism", "01.cbz", 10)
+	_, other, _ := seedBookFixture(t, store, root, "Third", "Other", "01.cbz", 10)
+	server := newRouteServer(t, c)
+	mkTestUser(t, store, "owner", database.RoleAdmin)
+	owner := server.signIn("owner")
+	reader, _ := readerAt(t, server, store, "alice")
+	for _, id := range []int64{first.ID, second.ID, other.ID} {
+		author, tag := "Lin, A & B", "C++, #1"
+		if id == other.ID {
+			author, tag = "Lin", "C++"
+		}
+		owner.call(http.MethodPut, "/api/series/info/"+strconv.FormatInt(id, 10), map[string]any{
+			"authors": []map[string]string{{"name": author, "role": "story"}},
+			"tags":    []string{tag, "Action"},
+		}, http.StatusOK, nil)
+	}
+	for query, want := range map[string]int{
+		"libraryId=0&author=Lin%2C+A+%26+B": 2, "libraryId=0&tag=C%2B%2B%2C+%231": 2,
+		"libraryId=" + strconv.FormatInt(north.ID, 10) + "&tag=C%2B%2B%2C+%231": 1,
+		"libraryId=0&tags=Action,Mystery":                                       3,
+	} {
+		var page SeriesPage
+		reader.call(http.MethodGet, "/api/series/search?"+query, nil, http.StatusOK, &page)
+		if page.Total != want || len(page.Items) != want {
+			t.Errorf("%s total %d items %d want %d", query, page.Total, len(page.Items), want)
+		}
+	}
+}

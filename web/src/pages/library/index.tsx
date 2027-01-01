@@ -75,7 +75,6 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
   const browse = useLibraryBrowseQuery({ libId, allManga, canFilterIdentification: isAdmin });
   const { query, update, reset, applyView, goToPage } = browse;
   const { activeTag, activeAuthor, activeStatus, activeIdentification, activeLetter, advanced, sortByField, sortDir, keyword, page, pageSize, paginationMode } = query;
-  const filterByAuthor = useCallback((activeAuthor: string) => update({ activeAuthor }), [update]);
   const scrapeProviders = useScrapeProviders();
 
   // 视图密度是纯前端体验偏好，只影响渲染布局，不改后端契约。
@@ -337,7 +336,6 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
         paginationMode={paginationMode}
         viewMode={viewMode}
         onRead={openReader}
-        onAuthor={filterByAuthor}
         onCardClick={handleCardClick}
         onToggleFavorite={handleToggleFavorite}
         onRescan={handleRescanSeries}

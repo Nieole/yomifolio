@@ -493,7 +493,7 @@ export const messages: MessageCatalog = {
     'searchModal.type.series': 'Series',
     'searchModal.type.book': 'Book',
     'searchModal.seriesAction': 'Browse the full series',
-    'searchModal.bookAction': 'Open details and read',
+    'searchModal.bookAction': 'Open reader',
     'searchModal.unknownSeries': 'Unknown series',
     'searchModal.waiting': 'Waiting to search…',
     'searchModal.loading': 'Searching…',

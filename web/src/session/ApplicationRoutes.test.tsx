@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, useNavigate } from 'react-router-dom';
 import App from '../App';
-import { AuthProvider } from '../auth/AuthProvider';
+import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
@@ -42,7 +42,7 @@ function commonReply(url: string): unknown {
 }
 // renderApp 从 path 起渲染整个应用，页面上方摆几个跳到 targets 的按钮；requests 按到达顺序记下每个接口地址。
 // 路由与 main.tsx 同形：数据路由的一条通配路由包住 App，路由契约在线上的接法下守。
-function renderApp(path: string, targets: string[], reply: (url: string) => unknown = commonReply) {
+function renderApp(path: string, targets: string[], reply: (url: string) => unknown = commonReply, controls?: React.ReactNode) {
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   const requests: string[] = [];
@@ -55,7 +55,7 @@ function renderApp(path: string, targets: string[], reply: (url: string) => unkn
     });
   }
   // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进随后的等待。
-  const router = createMemoryRouter([{ path: '*', element: <AuthProvider>{targets.map(to => <Go key={to} to={to} />)}<App /></AuthProvider> }], { initialEntries: [path] });
+  const router = createMemoryRouter([{ path: '*', element: <AuthProvider>{controls}{targets.map(to => <Go key={to} to={to} />)}<App /></AuthProvider> }], { initialEntries: [path] });
   render(<LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><RouterProvider router={router} /></ToastProvider></LocaleProvider>);
   return requests;
 }
@@ -201,7 +201,7 @@ it('切换浏览密度保留搜索与阅读进度，点作者可以筛选', asyn
     if (!url.startsWith('/api/series/search?')) return commonReply(url);
     const filter = new URL(url, 'http://localhost').searchParams;
     return seriesPage([seriesListItem(1, {
-      name: filter.get('authors') === 'Lin' ? 'Moon by Lin' : 'Moon',
+      name: filter.get('author') === 'Lin' && filter.get('libraryId') === '0' && !filter.has('q') ? 'Moon by Lin' : 'Moon',
       author_names: ['Lin'], book_count: 3, total_pages: 100, read_pages: 40, publisher: 'Green Press',
     })]);
   });
@@ -391,6 +391,56 @@ it('累计时长榜区分系列和书，书名缺标题时仍可进入阅读器�
   expect(await screen.findByText('Book 2')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(await screen.findByText('每本累计阅读时长排行')).toBeTruthy();
+});
+
+it('详情作者和标签链接保留特殊字符并打开全部漫画', async () => {
+  renderApp('/series/7', [], url => {
+    if (url === '/api/series/7/context') return seriesContext(7, {
+      authors: [{ id: 1, name: 'A & B', role: 'story' }],
+      tags: [{ id: 2, name: 'C++ #1' }],
+    });
+    if (url.startsWith('/api/series/search?')) {
+      const query = new URL(url, 'http://localhost').searchParams;
+      return seriesPage(query.get('libraryId') === '0' && query.get('tag') === 'C++ #1'
+        ? [seriesListItem(8, { name: '同标签系列' })] : []);
+    }
+    return commonReply(url);
+  });
+  fireEvent.click(await screen.findByText('详细信息'));
+  const tag = await screen.findByText('C++ #1');
+  const links = screen.getAllByRole('link', { name: 'A & B' });
+  for (const link of links) expect(link.getAttribute('href')).toBe('/manga?author=A+%26+B');
+  fireEvent.click(tag);
+  await screen.findByText('同标签系列');
+});
+
+it('drops the search return when the same reader changes role', async () => {
+  function SessionControls() {
+    const { refreshAccount, isAdmin } = useAuth();
+    const navigate = useNavigate();
+    return <>
+      <button onClick={() => void refreshAccount()}>{isAdmin ? 'Admin' : 'Refresh account'}</button>
+      <button onClick={() => navigate(-1)}>Previous entry</button>
+    </>;
+  }
+  let role = 'regular';
+  renderApp('/libraries', [], url => {
+    if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role, must_change_password: false } };
+    if (url.startsWith('/api/search?')) return { hits: [{ id: 's_1', fields: { type: 'series', title: 'Private hit' } }], has_more: false, next_cursor: '' };
+    if (url === '/api/series/1/context') return seriesContext(1, { series: { name: 'Private series' } });
+    return commonReply(url);
+  }, <SessionControls />);
+  await screen.findByRole('searchbox');
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  fireEvent.change(await screen.findByPlaceholderText(zhCN['searchModal.placeholder']), { target: { value: 'private' } });
+  fireEvent.click(await screen.findByText('Private hit'));
+  await screen.findByText('Private series');
+  role = 'admin';
+  fireEvent.click(screen.getByText('Refresh account'));
+  await screen.findByText('Admin');
+  fireEvent.click(screen.getByText('Previous entry'));
+  await screen.findByRole('searchbox');
+  expect(screen.queryByDisplayValue('private')).toBeNull();
 });
 
 it('统计明细按所选月份列出读完的书，零页标记仍有活动，返回保留月份', async () => {

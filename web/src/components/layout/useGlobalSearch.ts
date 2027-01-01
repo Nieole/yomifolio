@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errorCode, sendJSON } from '../../api/http';
 import type { SearchResult } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useBrowseEntry } from '../../session/BrowseHistoryProvider';
 import { useSessionQueryScope } from '../../session/ApplicationSessionProvider';
 import { isImeComposing } from '../../utils/keyboard';
 import { isAnyModalOpen } from '../ui/openModals';
@@ -20,6 +21,14 @@ function hitDestination(hit: SearchHit): string {
   return isSeriesHit(hit) ? `/series/${hit.id.replace('s_', '')}` : `/reader/${hit.id.replace('b_', '')}`;
 }
 
+function startSearch(entry: ReturnType<typeof useBrowseEntry>) {
+  const restore = entry?.quickSearch;
+  return {
+    entry, restore, query: restore?.query ?? '', target: restore?.target ?? 'all',
+    open: !!restore, immediate: !!restore,
+  };
+}
+
 /** GlobalSearchSession 是一次全局搜索会话：Layout 只用它开关弹窗，SearchModal 拿整个对象渲染与交互。 */
 export type GlobalSearchSession = ReturnType<typeof useGlobalSearch>;
 
@@ -28,10 +37,13 @@ export type GlobalSearchSession = ReturnType<typeof useGlobalSearch>;
  * 须挂在 Router 之内。
  */
 export function useGlobalSearch() {
-  const [session, setSession] = useState({ query: '', target: 'all', open: false, immediate: false });
-  type Response = { owner: typeof session; scope: object; hits: SearchHit[]; status: SearchStatus; appendStatus: AppendStatus; hasMore: boolean; cursor: string };
+  const entry = useBrowseEntry();
+  const [session, setSession] = useState(() => startSearch(entry));
+  if (session.entry !== entry) setSession(startSearch(entry));
+  type Response = { owner: typeof session; scope: object; batches: number; hits: SearchHit[]; status: SearchStatus; appendStatus: AppendStatus; hasMore: boolean; cursor: string };
   const [response, setResponse] = useState<Response>();
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const resultsPane = useRef<HTMLDivElement>(null);
   const scope = useSessionQueryScope();
   const request = useLatestRequest();
   const navigate = useNavigate();
@@ -47,8 +59,9 @@ export function useGlobalSearch() {
   useEffect(() => {
     const query = session.query.trim();
     if (!session.open || !query) return;
+    let disposed = false;
     let pending = false;
-    let state: Response = { owner: session, scope, hits: [], status: 'loading', appendStatus: 'idle', hasMore: false, cursor: '' };
+    let state: Response = { owner: session, scope, batches: 0, hits: [], status: 'loading', appendStatus: 'idle', hasMore: false, cursor: '' };
     const publish = () => setResponse({ ...state });
     const load = (append: boolean) => {
       if (pending) return;
@@ -64,32 +77,50 @@ export function useGlobalSearch() {
           for (const hit of data.hits) {
             if (!seen.has(hit.id)) { seen.add(hit.id); hits.push(hit); }
           }
-          state = { ...state, hits, status: 'success', appendStatus: 'idle', hasMore: data.has_more, cursor: data.next_cursor };
+          state = { ...state, batches: state.batches + 1, hits, status: 'success', appendStatus: 'idle', hasMore: data.has_more, cursor: data.next_cursor };
           publish();
-          if (!append) setSelectedIndex(0);
+          if (session.restore && state.batches <= session.restore.batches) {
+            setSelectedIndex(Math.max(0, hits.findIndex(hit => hit.id === session.restore?.hit)));
+          } else if (!append) setSelectedIndex(0);
         },
         onError: (error) => {
           if (append) state.appendStatus = errorCode(error) === 'invalid_search_cursor' ? 'invalid' : 'error';
           else state.status = 'error';
           publish(); // append failures retain the accepted hits and unconsumed cursor
         },
-      }).finally(() => { pending = false; });
+      }).then(outcome => {
+        pending = false;
+        if (!disposed && outcome.status === 'landed' && outcome.own && state.hasMore && state.cursor
+          && state.batches < (session.restore?.batches ?? 0)) load(true);
+      });
     };
     continuation.current = { owner: session, scope, load: () => {
       if (state.status === 'success' && state.hasMore && state.cursor && state.appendStatus !== 'invalid') load(true);
     } };
     const timer = session.immediate ? undefined : setTimeout(() => load(false), 300);
     if (session.immediate) load(false);
-    return () => { request.invalidate(); clearTimeout(timer); };
+    return () => { disposed = true; continuation.current = undefined; request.invalidate(); clearTimeout(timer); };
   }, [session, scope, request]);
+
+  const restored = owned && session.restore && response.status === 'success'
+    && (!response.hasMore || response.batches >= session.restore.batches) ? session.restore : undefined;
+  useLayoutEffect(() => {
+    const pane = resultsPane.current;
+    if (!pane || !restored) return;
+    pane.scrollTop = restored.scroll;
+    pane.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [restored]);
 
   const loadMore = () => {
     const next = continuation.current;
     if (session.open && next?.owner === session && next.scope === scope) next.load();
   };
-  const setSearchQuery = (query: string) => { setSession(value => ({ ...value, query, immediate: false })); setSelectedIndex(0); };
-  const setSearchTarget = (target: string) => { setSession(value => ({ ...value, target, immediate: false })); setSelectedIndex(0); };
-  const setIsSearchModalOpen = (open: boolean) => setSession(value => value.open === open ? value : { ...value, open, immediate: false });
+  const setSearchQuery = (query: string) => { setSession(value => ({ ...value, restore: undefined, query, immediate: false })); setSelectedIndex(0); };
+  const setSearchTarget = (target: string) => { setSession(value => ({ ...value, restore: undefined, target, immediate: false })); setSelectedIndex(0); };
+  const setIsSearchModalOpen = (open: boolean) => {
+    if (!open && entry) delete entry.quickSearch;
+    setSession(value => value.open === open ? value : { ...value, open, restore: undefined, immediate: false });
+  };
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // 和其它全局快捷键一样，有弹窗打开时让位，不再叠一个搜索弹窗。
@@ -103,7 +134,7 @@ export function useGlobalSearch() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const resetSearch = () => { setSession(value => ({ ...value, query: '' })); setSelectedIndex(0); };
+  const resetSearch = () => { setSession(value => ({ ...value, restore: undefined, query: '' })); setSelectedIndex(0); };
   const retrySearch = () => {
     if (searchStatus === 'error' || appendStatus === 'invalid') {
       setSession(value => ({ ...value, immediate: true }));
@@ -112,19 +143,22 @@ export function useGlobalSearch() {
   };
   // 只有当前成功结果里的命中可以打开；选中即关闭并清空会话，再进入目的地。
   const selectResult = (hit: SearchHit) => {
-    if (!searchResults.includes(hit)) return;
-    setIsSearchModalOpen(false);
-    resetSearch();
+    if (!owned || !searchResults.includes(hit)) return;
+    if (entry) entry.quickSearch = { query: session.query, target: session.target, batches: response.batches, hit: hit.id, scroll: resultsPane.current?.scrollTop ?? 0 };
+    setSession({ ...session, open: false, query: '', target: 'all', restore: undefined });
+    setResponse(undefined);
+    setSelectedIndex(0);
     navigate(hitDestination(hit));
   };
   const handleSearchKeyDown = (e: KeyboardEvent | ReactKeyboardEvent) => {
     if (isImeComposing(e)) return;
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, searchResults.length - 1)));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setSelectedIndex(prev => Math.max(prev - 1, 0));
+      const next = selectedIndex + (e.key === 'ArrowDown' ? 1 : -1);
+      if (searchResults[next]) {
+        setSelectedIndex(next);
+        resultsPane.current?.querySelectorAll('[role=option]')[next]?.scrollIntoView?.({ block: 'nearest' });
+      }
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const hit = searchResults[selectedIndex];
@@ -136,7 +170,7 @@ export function useGlobalSearch() {
     }
   };
   return {
-    searchStatus, retrySearch, hasMore, appendStatus, loadMore,
+    resultsPane, searchStatus, retrySearch, hasMore, appendStatus, loadMore,
     searchQuery: session.query, setSearchQuery, searchResults,
     isSearchModalOpen: session.open, setIsSearchModalOpen,
     selectedIndex, setSelectedIndex, searchTarget: session.target, setSearchTarget, resetSearch,

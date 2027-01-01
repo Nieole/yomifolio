@@ -107,8 +107,8 @@ function searchConditions(libId: string, query: LibraryQuery): SearchParams {
   return {
     libraryId: libId,
     limit: query.pageSize,
-    tags: query.activeTag || undefined,
-    authors: query.activeAuthor || undefined,
+    tag: query.activeTag || undefined,
+    author: query.activeAuthor || undefined,
     status: query.activeStatus || undefined,
     identification: query.activeIdentification || undefined,
     letter: query.activeLetter || undefined,

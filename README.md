@@ -37,6 +37,8 @@ The default `config.yaml` is created in the **working directory**, not inside `d
 
 Click a library name to browse all its series with your preferred sort order and layout. From a series, **Back** returns to the list you were browsing. **Open library** opens the full library. Copy the filtered library URL to share the current search and page.
 
+Press Ctrl+K or ⌘K to search. Choose a series to see its details or a book to start reading. Back restores your query, scope and position in the results, even after you switch books. Press Esc to dismiss the search and keep it closed when navigating through history.
+
 Search across volumes by book title, volume or chapter number. In long lists, choose a range of 50 books. **Last read** and **First unread** clear the search and reveal the book in your current sort order. Browsing leaves the reading order unchanged.
 
 - **Search across libraries** by series or book name and title; narrow the library view with author, tag, rating, publication status, and reading-progress filters.
@@ -49,6 +51,7 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
 
 - On Home, open a series from its cover or title. Use the reading button to resume or open the next book in series order. After you finish the series, look for sequels under You may like.
 - Choose All manga or the Series count on Home to browse across libraries. Each series shows its library, even when titles match. Narrow the list by library and copy the URL to share your filters, sort order and page.
+- Select an author on a card or an author or tag in series details to find related series across all accessible libraries. For results in one library, use its filter panel.
 - Choose Books in All manga or select the Books count on Home. Search by book or series, sort by title, then select a book to read or a series to see details. Switching between Books and Series keeps the library and search term and resets other filters, sorting and pagination.
 - On Home, open Books started (including partial progress and manual read marks) or Unread. In a year or month in review, Books with activity lists each book once. Books completed lists finished books by the date you last read them or marked them read. Rereading can move a book to a later month.
 - In Reading statistics, open a series from your year or month in review, or choose Read on the all-time book ranking. Back restores your selected period and position. Administrators can expand Library Storage Usage at the bottom of Home and select a library.
