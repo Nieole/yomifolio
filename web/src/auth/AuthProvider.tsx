@@ -20,6 +20,8 @@ export type AuthUser = Account;
 interface AuthContextValue {
   passwordLoginRequired?: boolean;
   setupNotice?: 'session' | 'claims' | null;
+  offerFirstLibrary?: boolean;
+  dismissFirstLibrary?: () => void;
   loading: boolean;
   setupRequired: boolean;
   user: AuthUser | null;
@@ -45,6 +47,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
+  const [offerFirstLibrary, setOfferFirstLibrary] = useState(false);
   const [setupNotice, setSetupNotice] = useState<'session' | 'claims' | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -118,6 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: { username, password, display_name: displayName },
       });
       applySession(data);
+      setOfferFirstLibrary(true);
       setSetupNotice(data.warnings.length ? 'claims' : null);
     } catch (error) {
       // 管理员已建好、只是没能登录：回登录页，不再给出第二次建站。
@@ -140,6 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await endOfflineSession(() => sendJSON('POST', '/api/auth/logout'));
+    setOfferFirstLibrary(false);
     setCsrfToken('');
     setUser(null);
   }, []);
@@ -165,6 +170,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(() => ({
     passwordLoginRequired,
     setupNotice,
+    offerFirstLibrary,
+    dismissFirstLibrary: () => setOfferFirstLibrary(false),
     loading,
     setupRequired,
     user,
@@ -176,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     logout,
     changePassword,
-  }), [passwordLoginRequired, setupNotice, loading, setupRequired, user, backendUnreachable, refresh, readStatus, setup, login, logout, changePassword]);
+  }), [offerFirstLibrary, passwordLoginRequired, setupNotice, loading, setupRequired, user, backendUnreachable, refresh, readStatus, setup, login, logout, changePassword]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

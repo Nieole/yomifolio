@@ -42,15 +42,16 @@ const (
 
 // SeriesView is a series' own fields.
 type SeriesView struct {
-	ID        int64    `json:"id"`
-	LibraryID int64    `json:"library_id"`
-	Name      string   `json:"name"`
-	Title     *string  `json:"title"`
-	Summary   *string  `json:"summary"`
-	Publisher *string  `json:"publisher"`
-	Status    *string  `json:"status"`
-	Rating    *float64 `json:"rating"`
-	Language  *string  `json:"language"`
+	PersonalFavorite bool     `json:"personal_favorite,omitempty"`
+	ID               int64    `json:"id"`
+	LibraryID        int64    `json:"library_id"`
+	Name             string   `json:"name"`
+	Title            *string  `json:"title"`
+	Summary          *string  `json:"summary"`
+	Publisher        *string  `json:"publisher"`
+	Status           *string  `json:"status"`
+	Rating           *float64 `json:"rating"`
+	Language         *string  `json:"language"`
 	// LockedFields names the fields metadata writes leave alone, comma separated.
 	LockedFields *string            `json:"locked_fields"`
 	NameInitial  string             `json:"name_initial"`

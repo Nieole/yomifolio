@@ -87,7 +87,7 @@ export function LibraryFormModal({
       open={open}
       onClose={onClose}
       title={title}
-      description={t('libraryForm.description')}
+      description={t(creating ? 'dashboard.onboarding.description' : 'libraryForm.description')}
       size="compact"
       bodyClassName="pt-5"
       footer={

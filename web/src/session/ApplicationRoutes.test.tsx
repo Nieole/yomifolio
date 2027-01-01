@@ -25,8 +25,8 @@ class Source {
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
   await Promise.all([import('../pages/OfflineShelf'), import('../pages/Stats'), import('../pages/ReviewCenter'), import('../pages/identification-pending'),
-    import('../pages/SearchResults'), import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
-    import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/ReadingLists')]);
+    import('../pages/SearchResults'), import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../features/libraries/LibraryFormModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
+    import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/collections/FavoriteShelf'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
 function Go({ to }: { to: string }) {
@@ -531,7 +531,7 @@ it('文件夹按库记忆模式，主动重进从根开始，筛选链接打开�
 
 it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操作', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-  renderApp('/library/1', []);
+  renderApp('/library/1', [], url => url.includes('personalFavorites=true') ? seriesPage([]) : commonReply(url));
   await screen.findByRole('navigation', { name: '主导航' });
   const bar = () => within(screen.getByRole('navigation', { name: '主导航' }));
   expect(bar().getByRole('link', { name: '首页' }).getAttribute('href')).toBe('/');
@@ -540,8 +540,12 @@ it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操�
   expect(manga.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/manga', '/libraries', '/collections']);
   fireEvent.click(manga.getByRole('link', { name: '资料库' }));
   await screen.findByRole('region', { name: '全部资料库' });
-  fireEvent.click(bar().getByRole('link', { name: '收藏' }));
-  await bar().findByRole('link', { name: '收藏', current: 'page' });
+  fireEvent.click(bar().getByRole('button', { name: '收藏' }));
+  const saved = within(screen.getByRole('dialog'));
+  expect(saved.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/favorites', '/reading-lists']);
+  fireEvent.click(saved.getByRole('link', { name: '我的收藏' }));
+  expect((await screen.findByText('去浏览漫画')).closest('a')?.getAttribute('href')).toBe('/manga');
+  await bar().findByRole('button', { name: '收藏', current: 'page' });
   fireEvent.click(bar().getByRole('button', { name: '我的' }));
   const me = within(screen.getByRole('dialog'));
   expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/history', '/offline', '/stats', '/preferences']);
@@ -619,4 +623,54 @@ it('library preferences reorder directory and sidebar together and keep an unpin
   await waitFor(() => expect(screen.getByRole('button', { name: '上移 Forest' }).getAttribute('aria-disabled')).toBe('false'));
   fireEvent.click(screen.getByRole('button', { name: '上移 Forest' }));
   await waitFor(() => expect(order()).toEqual(['/library/1', '/library/2', '/library/1', '/library/2']));
+});
+
+it('个人收藏失败保留心形状态，成功后详情页同时展示爱心和精选', async () => {
+  let saved = false;
+  let refuse = true;
+  renderApp('/library/1', ['/series/7'], url => {
+    const fields = { name: '春', is_favorite: true, personal_favorite: saved };
+    if (url.startsWith('/api/series/search?')) return seriesPage([seriesListItem(7, fields)]);
+    if (url === '/api/series/7/context') return seriesContext(7, { series: fields });
+    if (url === '/api/series/7/personal-favorite') {
+      if (refuse) return jsonResponse({ code: 'internal' }, { status: 500 });
+      saved = true;
+      return { favorite: true };
+    }
+    return commonReply(url);
+  });
+  fireEvent.click(await screen.findByTitle('加入我的收藏'));
+  await screen.findByText('更新个人收藏失败');
+  refuse = false;
+  fireEvent.click(screen.getByTitle('加入我的收藏'));
+  await screen.findByTitle('取消个人收藏');
+  fireEvent.click(screen.getByText('go /series/7'));
+  await screen.findByText('全站精选');
+  expect(screen.getByTitle('取消个人收藏').getAttribute('aria-pressed')).toBe('true');
+});
+
+it('我的收藏换账号后丢弃旧账号迟到的结果', async () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  function Switch() {
+    const { refreshAccount } = useAuth();
+    return <button onClick={() => void refreshAccount()}>切换用户</button>;
+  }
+  let id = 1;
+  let finish!: (page: ReturnType<typeof seriesPage>) => void;
+  const late = new Promise(resolve => { finish = resolve; });
+  renderApp('/libraries', [], url => {
+    if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id, username: 'reader' + id, role: 'regular', must_change_password: false } };
+    if (url.includes('personalFavorites=true')) return id === 1 ? late : seriesPage([seriesListItem(2, { name: '乙的收藏', personal_favorite: true })]);
+    return commonReply(url);
+  }, <Switch />);
+  fireEvent.click(await screen.findByRole('link', { name: '我的收藏' }));
+  await screen.findByRole('heading', { name: '我的收藏' });
+  id = 2;
+  fireEvent.click(screen.getByText('切换用户'));
+  await waitFor(() => expect(screen.queryByRole('heading', { name: '我的收藏' })).toBeNull());
+  fireEvent.click(await screen.findByRole('link', { name: '我的收藏' }));
+  await screen.findByText('乙的收藏');
+  await act(async () => finish(seriesPage([seriesListItem(1, { name: '甲的收藏', personal_favorite: true })])));
+  expect(screen.queryByText('甲的收藏')).toBeNull();
+  expect(screen.getByText('乙的收藏')).toBeTruthy();
 });

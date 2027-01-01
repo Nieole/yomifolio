@@ -21,6 +21,7 @@ const Organize = lazy(() => import('./pages/Organize'));
 const Ops = lazy(() => import('./pages/Ops'));
 const ReviewCenter = lazy(() => import('./pages/ReviewCenter'));
 const ReadingHistory = lazy(() => import('./pages/ReadingHistory'));
+const Favorites = lazy(() => import('./pages/collections/FavoriteShelf'));
 const ReadingLists = lazy(() => import('./pages/ReadingLists'));
 const OfflineShelf = lazy(() => import('./pages/OfflineShelf'));
 const SeriesDetail = lazy(() => import('./pages/series-detail'));
@@ -166,6 +167,7 @@ function App() {
           <Route path="ai-grouping-reviews" element={<Navigate to="/reviews?tab=ai-grouping" replace />} />
           {/* 有序阅读清单 */}
           <Route path="history" element={withRouteFallback(<ReadingHistory />)} />
+          <Route path="favorites" element={withRouteFallback(<Favorites />)} />
           <Route path="reading-lists" element={withRouteFallback(<ReadingLists />)} />
           {/* 离线书架 */}
           <Route path="offline" element={withRouteFallback(<OfflineShelf unreachable={backendUnreachable} authenticated={!!user} />)} />

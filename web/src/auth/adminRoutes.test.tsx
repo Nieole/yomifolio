@@ -18,7 +18,7 @@ import { AuthProvider } from './AuthProvider';
 import { loadLocaleMessages } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
-import { fetchStub, type FetchStub } from '../test/fetchStub';
+import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 
 // 页面本身只用来认「进没进去」，替成标记避免为它们搭各自的数据依赖。
 vi.mock('../pages/Dashboard', () => ({ default: () => <div>home-page</div> }));
@@ -252,4 +252,48 @@ it('阅读分组的折叠选择在同账号重载后保留', async () => {
   cleanup();
   await renderApp('/');
   expect(screen.getByRole('button', { name: '我的阅读' }).getAttribute('aria-expanded')).toBe('false');
+});
+
+it.each([
+  [1, 1, '首扫 · 失败 · 1 / 4'],
+  [1, 4, '首扫部分失败 · 4 / 4'],
+  [4, 4, '首扫 · 失败 · 4 / 4'],
+  [0, 4, '首扫 · 完成 · 4 / 4'],
+] as const)('首个管理员自动进入建库预览，导航刷新失败后仅重试首扫，失败数 %i，处理数 %i', async (failures, processed, expected) => {
+  mockApi('admin');
+  stub.on('GET', '/api/auth/status', { setup_required: true, authenticated: false });
+  stub.on('POST', '/api/auth/setup', { ...statusOf('admin'), account_committed: true, warnings: [] });
+  await renderApp('/');
+  await waitFor(() => expect(document.getElementById('setup-username')).toBeTruthy());
+  for (const [id, value] of [['setup-username', 'admin'], ['setup-password', 'password1'], ['setup-confirm', 'password1']]) {
+    fireEvent.change(document.getElementById(id)!, { target: { value } });
+  }
+  await act(async () => { fireEvent.submit(document.querySelector('form')!); });
+  await screen.findByText('home-page');
+  await screen.findByText('预览系列与分卷');
+  stub.on('POST', '/api/libraries', {
+    ...libraryView({ id: 4, name: 'Forest' }), saved: true,
+    initial_scan: { admitted: false }, warnings: ['initial_scan_not_admitted'],
+  });
+  stub.on('GET', '/api/libraries', jsonResponse({}, { status: 500 }));
+  stub.on('POST', '/api/libraries/4/scan', { run_id: 42, outcome: 'started' });
+  stub.on('GET', '/api/system/runs/42', {
+    run_id: 42, task_id: 3, type: 'scan_library', scope: 'library', scope_id: 4,
+    status: failures ? 'failed' : 'completed', current: processed, total: 4, metrics: { discovered_archives: 4, processed_archives: processed, failed_archives: failures },
+  });
+  await act(async () => { fireEvent.submit(document.getElementById('library-form-modal')!); });
+  await screen.findByText('首扫未启动');
+  await act(async () => { fireEvent.click(screen.getByText('启动首扫')); });
+  await screen.findByText(expected);
+  expect(screen.getByText('查看本次运行').getAttribute('href')).toBe('/ops?tab=tasks&run_id=42');
+  expect(stub.requests('POST', '/api/libraries')).toHaveLength(1);
+  expect(stub.requests('POST', '/api/libraries/4/scan')).toHaveLength(1);
+});
+
+it('普通用户不能通过建库事件进入首个管理员的建库引导', async () => {
+  mockApi('regular');
+  await renderApp('/');
+  await screen.findByText('home-page');
+  await act(async () => { window.dispatchEvent(new Event('yomifolio:open-add-library')); });
+  expect(screen.queryByText('预览系列与分卷')).toBeNull();
 });
