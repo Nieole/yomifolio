@@ -709,6 +709,32 @@ it.each(['/library/1?view=folders&page=-1', '/manga?view=books&size=foo&dir=bad'
   },
 );
 
+it.each(['root', 'bookmark'])('opens a UTF-8 folder with a colon from the %s', async source => {
+  const name = '漫:典藏';
+  const root = '/library/1?view=folders';
+  const path = source === 'root' ? root : root + '&folder=' + encodeURIComponent(name);
+  const folders: string[] = [];
+  await renderApp(path, [], url => {
+    if (!url.startsWith('/api/books/folder')) return commonReply(url);
+    const folder = new URL(url, location.origin).searchParams.get('folder') ?? '';
+    folders.push(folder);
+    const item = folder === name ? { name: '01.cbz', directory: false, book_id: 7, series_id: 2 } : { name, directory: true };
+    return { folder, items: [item], total: 1 };
+  });
+  if (source === 'root') await click(screen.getByText(name));
+  expect(folders).toEqual(source === 'root' ? ['', name] : [name]);
+  expect(screen.getByRole('link', { name: '01.cbz' }).getAttribute('href')).toBe('/reader/7');
+});
+
+it.each(['C:/private', '\n:private', '\r:private', 'A/../B', '../escape', 'A\\B', '/root'])(
+  'rejects unsafe folder %j before requesting it',
+  async folder => {
+    const requests = await renderApp('/library/1?view=folders&folder=' + encodeURIComponent(folder), []);
+    screen.getByText(zhCN['navigation.unknown']);
+    expect(requests.filter(url => url.startsWith('/api/books/folder'))).toEqual([]);
+  },
+);
+
 it.each(['unscanned', 'empty'] as const)('folder root distinguishes %s', async state => {
   await renderApp('/library/1?view=folders', [], url =>
     url.startsWith('/api/books/folder') ? { total: 0, items: [], empty_library: state } : commonReply(url),

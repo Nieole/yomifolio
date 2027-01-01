@@ -9,7 +9,9 @@ export function validCatalogueLink(params: URLSearchParams, folders: boolean) {
   if (!number('page', 1, 100000)) return false;
   if (folders) {
     const path = params.get('folder');
-    if (path && (/^.:|[\\\0]/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..'))) return false;
+    // ValidFolder rejects a colon at UTF-8 byte index 1, so the first character must be ASCII.
+    if (path && path.charCodeAt(0) < 128 && path[1] === ':') return false;
+    if (path && (/[\\\0]/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..'))) return false;
     return !params.has('locateSeries') || (!path && number('page', 1, 1) && number('locateSeries', 1, Number.MAX_SAFE_INTEGER));
   }
   if (!number('size', 1, 200) || !['asc', 'desc'].includes(params.get('dir') ?? 'asc')) return false;
