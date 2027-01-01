@@ -13,6 +13,7 @@
 - Optional recursive `fsnotify` watching per library (`watch` scan mode), debounced incremental scanning, and missing-record cleanup. Cleanup aborts when the root is unavailable or more than 50% of series appear missing. These guards do not replace backups.
 - Duplicate removal can remove index records alone or move originals to a trash directory beside the active database (default `data/trash`), rather than permanently deleting source files. Review selections first; trash is not an automatic backup policy.
 - Library path relocation preserves identities for supported moves. Prepare the target files yourself: this does not move source files or infer arbitrary within-library rearrangements.
+- **Remove library** shows the indexed records affected across all readers. Files stay on disk. Rescanning cannot restore site-only metadata, reading history, progress or bookmarks. Even if storage is offline, confirming removal deletes the index. For a disconnected drive, cancel and reconnect it. Resolve relocation protection before removal. Cancelled runs do not restart automatically if removal fails.
 
 ## Search and organization
 

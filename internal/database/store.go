@@ -52,6 +52,7 @@ type Store interface {
 	WithScanIngestion(context.Context, func(ScanIngestionWrite) error) error
 	WithAccountInitialization(context.Context, func(AccountInitializationWrite) error) error
 	LibraryHasRecords(context.Context, int64) (bool, error)
+	LibraryRemovalImpact(context.Context, int64) (LibraryImpact, error)
 	WithCollectionWrite(context.Context, func(CollectionWrite) error) error
 	WithReadingListWrite(context.Context, func(ReadingListWrite) error) error
 	WithSmartSnapshot(context.Context, func(SmartSnapshotWrite) error) error

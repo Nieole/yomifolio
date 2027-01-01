@@ -116,14 +116,16 @@ it('reports an unexpected cleanup failure generically', async () => {
 it('drops a deleted library from the sidebar after confirmation', async () => {
   let libraries = LIBRARIES;
   stub.on('GET', '/api/libraries', () => libraries);
+  stub.on('GET', '/api/libraries/1/removal-impact', { library_id: 1, name: 'Comics', path: '/comics', series: 0, books: 0, custom_fields: 0, progress: 0, relocation_protected: false });
   stub.on('DELETE', '/api/libraries/1', () => {
     libraries = [];
     return libraryDeletion({ deleted: true, library_id: 1 });
   });
   mount();
   await chooseAction('移除资料库');
-  await confirm('确认删除');
-  expect(await screen.findByText('资料库「Comics」已删除')).toBeTruthy();
+  await screen.findByText('/comics');
+  await confirm('确认移除');
+  expect(await screen.findByText('资料库「Comics」已移除')).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Comics: 详情' })).toBeNull());
   expect(stub.requests('DELETE', '/api/libraries/1')).toHaveLength(1);
 });
@@ -196,4 +198,38 @@ it('stops when the scan profile is unavailable', async () => {
   await chooseAction('全量重新扫描');
   expect(await screen.findByText('无法确认当前扫描等级，未提交扫描。')).toBeTruthy();
   expect(stub.requests('POST', /\/scan$/)).toEqual([]);
+});
+
+it('shows the scope and permanent consequences before removing a library', async () => {
+  stub.on('GET', '/api/libraries/1/removal-impact', { library_id: 1, name: 'Comics', path: '/comics', series: 2, books: 13, custom_fields: 0, progress: 1, relocation_protected: false });
+  mount();
+  await chooseAction('移除资料库');
+  expect(await screen.findByText('/comics')).toBeTruthy();
+  const dialog = screen.getByRole('dialog').textContent;
+  for (const fact of ['系列 2', '书籍 13', '系列自定义字段 0', '阅读进度 1', '原文件保留在磁盘', '重新扫描无法恢复']) expect(dialog).toContain(fact);
+  await confirm('取消');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('blocks incomplete impact and offers a fresh check', async () => {
+  stub.on('GET', '/api/libraries/1/removal-impact', { library_id: 1, name: 'Comics', path: '/comics', series: 2, books: 13, relocation_protected: false });
+  mount();
+  await chooseAction('移除资料库');
+  expect(await screen.findByText(/无法确认移除范围/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '确认移除' }).disabled).toBe(true);
+  stub.on('GET', '/api/libraries/1/removal-impact', { library_id: 1, name: 'Comics', path: '/comics', series: 2, books: 13, custom_fields: 0, progress: 1, relocation_protected: false });
+  await confirm('重试');
+  expect(await screen.findByText('/comics')).toBeTruthy();
+});
+
+it('routes a newly protected library to restoration even after confirmation', async () => {
+  stub.on('GET', '/api/libraries/1/removal-impact', { library_id: 1, name: 'Comics', path: '/comics', series: 2, books: 13, custom_fields: 0, progress: 1, relocation_protected: false });
+  stub.on('DELETE', '/api/libraries/1', jsonResponse(refusal('relocation_protected', '迁移保护中'), { status: 409 }));
+  mount();
+  await chooseAction('移除资料库');
+  await screen.findByText('/comics');
+  await confirm('确认移除');
+  const recovery = await screen.findByRole('link', { name: zhCN['restoration.open'] });
+  expect(recovery.getAttribute('href')).toBe('/library/1?restoration=1');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '确认移除' }).disabled).toBe(true);
 });

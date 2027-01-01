@@ -18,6 +18,7 @@ import (
 
 // LibraryQueries is the library administration projection, not a write store.
 type LibraryQueries interface {
+	LibraryRemovalImpact(context.Context, int64) (database.LibraryImpact, error)
 	GetLibrary(context.Context, int64) (database.Library, error)
 	ListLibraries(context.Context) ([]database.Library, error)
 	LibraryRelocationProtection(context.Context, int64) (*database.LibraryRelocationProtection, error)

@@ -16,6 +16,7 @@ export function LibraryConflictList({ conflicts, use, libraryId }: { conflicts: 
     if (use === 'save') return t(conflict.status === 'queued' ? 'libraryConflict.queuedRun' : 'libraryConflict.activeRun', { id });
     if (conflict.library_ids?.some(other => other !== libraryId)) return t('libraryDelete.sharedWork', { id });
     if (conflict.scope === 'system') return t('libraryDelete.systemWork', { id });
+    if (conflict.reason === 'wait_for_completion') return t('libraryDelete.uncancellable', { id });
     return t(conflict.status === 'queued' ? 'libraryDelete.queuedWork' : 'libraryDelete.localWork', { id });
   };
   return <ul className="mt-2 list-disc pl-4">

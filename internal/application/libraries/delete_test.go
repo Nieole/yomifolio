@@ -164,10 +164,10 @@ func TestDeleteFailureRestoresWatchingAndAdmission(t *testing.T) {
 				t.Fatalf("fault delete=%+v %v", result, err)
 			}
 			if restoreFails {
-				if len(result.Warnings) != 1 || watcher.active {
+				if len(result.Warnings) != 1 || watcher.active || result.WatcherRestored {
 					t.Fatalf("restore failure concealed: %+v", result)
 				}
-			} else if !watcher.active {
+			} else if !watcher.active || !result.WatcherRestored {
 				t.Fatal("existing watch not restored")
 			}
 			release, err := engine.AcquireLibraryRead(lib.ID)

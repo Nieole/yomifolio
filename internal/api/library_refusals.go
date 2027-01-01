@@ -25,10 +25,11 @@ var libraryPreviewRefusals = append(refusalTable{
 	{err: context.DeadlineExceeded, status: http.StatusRequestTimeout, code: "library_preview_cancelled", message: "library.preview_cancelled"},
 }, libraryRefusals...)
 
-// libraryDeleteRefusals answers a library deletion that did not delete. Each refusal but not found
+// libraryDeleteRefusals answers a library deletion that did not delete. Each refusal after admission
 // carries the deletion's facts (mm-adr-0013): what was cancelled, what exited, and what still holds the
 // library. A deletion fails as library_delete_failed rather than internal so those facts reach the page.
 var libraryDeleteRefusals = refusalTable{
+	{err: libraries.ErrRelocationProtected, status: http.StatusConflict, code: "relocation_protected", message: "relocation.protected"},
 	{err: task.ErrLibraryUnavailable, status: http.StatusConflict, code: "library_busy", message: "library.busy", detail: detailOf(deletionFacts)},
 	{err: context.Canceled, status: http.StatusRequestTimeout, code: "library_delete_cancelled", message: "library.delete_cancelled", detail: detailOf(deletionFacts)},
 	{err: context.DeadlineExceeded, status: http.StatusRequestTimeout, code: "library_delete_cancelled", message: "library.delete_cancelled", detail: detailOf(deletionFacts)},

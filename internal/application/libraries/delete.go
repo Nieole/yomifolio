@@ -38,10 +38,11 @@ type Effects struct {
 // DeleteResult keeps occupied, uncommitted and committed outcomes distinguishable.
 type DeleteResult struct {
 	task.LibraryDrainResult
-	Deleted       bool     `json:"deleted"`
-	LibraryID     int64    `json:"library_id"`
-	Warnings      []string `json:"warnings,omitempty"`
-	DrainTimedOut bool     `json:"drain_timed_out,omitempty"`
+	Deleted         bool     `json:"deleted"`
+	LibraryID       int64    `json:"library_id"`
+	Warnings        []string `json:"warnings,omitempty"`
+	DrainTimedOut   bool     `json:"drain_timed_out,omitempty"`
+	WatcherRestored bool     `json:"watcher_restored,omitempty"`
 }
 
 type Service struct {
@@ -71,12 +72,21 @@ func (s *Service) Delete(ctx context.Context, id int64) (result DeleteResult, er
 	if err != nil {
 		return result, err
 	}
+	protection, err := s.store.LibraryRelocationProtection(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	if protection != nil {
+		return result, ErrRelocationProtected
+	}
 	if s.effects.Watcher != nil {
 		s.effects.Watcher.UnwatchLibrary(library.Path)
 	}
 	defer func() {
 		if !result.Deleted {
-			if restoreErr := s.restoreWatcher(ctx, id); restoreErr != nil {
+			restored, restoreErr := s.restoreWatcher(ctx, id)
+			result.WatcherRestored = restored
+			if restoreErr != nil {
 				result.Warnings = append(result.Warnings, "watcher_restore_failed")
 			}
 		}
@@ -118,25 +128,26 @@ func deleteConflict(result DeleteResult, err error) (DeleteResult, error) {
 	return result, err
 }
 
-func (s *Service) restoreWatcher(ctx context.Context, id int64) error {
+func (s *Service) restoreWatcher(ctx context.Context, id int64) (bool, error) {
 	if s.effects.Watcher == nil {
-		return nil
+		return false, nil
 	}
 	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	current, err := s.store.GetLibrary(restoreCtx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if current.ScanMode != "watch" {
-		return nil
+		return false, nil
 	}
 	protection, err := s.store.LibraryRelocationProtection(restoreCtx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if protection != nil {
-		return nil
+		return false, nil
 	}
-	return s.effects.Watcher.WatchLibrary(current.ID, current.Path, current.ScanFormats)
+	err = s.effects.Watcher.WatchLibrary(current.ID, current.Path, current.ScanFormats)
+	return err == nil, err
 }
