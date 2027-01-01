@@ -3,9 +3,12 @@ package database
 import "context"
 
 type BookFilters struct {
-	LibraryID  int64
-	Keyword    string
-	Descending bool
+	LibraryID   int64
+	UserID      int64
+	Metric      string
+	Year, Month int
+	Keyword     string
+	Descending  bool
 }
 
 type CatalogueBook struct {
@@ -19,6 +22,26 @@ func (q *Queries) SearchBooksPaged(ctx context.Context, f BookFilters, limit, of
 	if f.LibraryID != 0 {
 		from += " AND b.library_id=?"
 		args = append(args, f.LibraryID)
+	}
+	switch f.Metric {
+	case "started", "unread":
+		started := "coalesce(b.is_read OR b.last_read_page > 0,0)"
+		if f.UserID != 0 {
+			started = "b.id IN (SELECT book_id" + startedFrom + ")"
+			args = append(args, f.UserID)
+		}
+		if f.Metric == "unread" {
+			started = "NOT (" + started + ")"
+		}
+		from += " AND " + started
+	case "touched", "completed":
+		lower, upper := PeriodDayKeys(f.Year, f.Month)
+		if f.Metric == "completed" {
+			from += " AND b.id IN (SELECT ubp.book_id" + completedFrom + ")"
+		} else {
+			from += " AND b.id IN (SELECT book_id" + touchedFrom + ")"
+		}
+		args = append(args, f.UserID, lower, upper)
 	}
 	if f.Keyword != "" {
 		keyword := NormalizeSearchText(f.Keyword)

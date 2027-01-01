@@ -287,7 +287,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
 
       {/* 底部浮动控制 Dock (选定项数 > 0 时呼出) */}
       {markedCount > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900/90 backdrop-blur-xl border border-white/10 rounded-2xl px-6 py-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex flex-col sm:flex-row items-center gap-4 animate-in slide-in-from-bottom duration-300 select-none">
+        <div className="fixed bottom-[calc(var(--mobile-nav,0px)+1.5rem)] left-1/2 -translate-x-1/2 z-50 bg-gray-900/90 backdrop-blur-xl border border-white/10 rounded-2xl px-6 py-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex flex-col sm:flex-row items-center gap-4 animate-in slide-in-from-bottom duration-300 select-none">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-white">
               {t('reviewInbox.markedSummary', { apply: marked.apply, reject: marked.reject })}

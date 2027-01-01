@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { isEditable, isImeComposing } from '../../utils/keyboard';
 import { isAnyModalOpen } from '../ui/openModals';
@@ -18,7 +18,8 @@ export function useLayoutShortcuts(handlers: LayoutShortcutHandlers) {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
-  useEffect(() => {
+  // 搜索框一挂载就能接收斜杠，首帧与监听器安装之间不能留空档。
+  useLayoutEffect(() => {
     let pendingPrefix: string | null = null;
     let pendingTimer: number | null = null;
     const clearPrefix = () => {

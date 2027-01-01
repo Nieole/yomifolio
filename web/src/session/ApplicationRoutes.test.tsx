@@ -462,3 +462,80 @@ it('opens full results in the quick scope and links author names without splitti
   fireEvent.click(screen.getByRole('button', { name: '作者' }));
   expect((await screen.findByRole('link', { name: /Lin, A & B/ })).getAttribute('href')).toBe('/manga?author=Lin%2C+A+%26+B');
 });
+
+it('统计明细按所选月份列出读完的书，零页标记仍有活动，返回保留月份', async () => {
+  const year = new Date().getFullYear();
+  renderApp('/stats', [], url => {
+    if (url === '/api/stats/streak') return { current: 0, longest: 1 };
+    if (url.startsWith('/api/stats/reading-time')) return { total_seconds: 0, top: [] };
+    const query = new URLSearchParams(url.split('?')[1]);
+    const selected = query.get('year') === String(year) && query.get('month') === '3';
+    if (url.startsWith('/api/stats/period')) {
+      const count = selected ? 1 : 0;
+      return { pages: 0, read_seconds: 0, active_days: count, books_completed: count, books_touched: count, top_series: [] };
+    }
+    if (url.startsWith('/api/books/search')) {
+      const items = selected && query.get('metric') === 'completed' && query.get('libraryId') === '0'
+        ? [{ id: 8, name: 'Manual', title: '', series_id: 7, series_name: 'Prism', library_name: 'North', library_id: 1, volume: '' }] : [];
+      return { items, total: items.length };
+    }
+    return commonReply(url);
+  });
+  const [, months] = await screen.findAllByRole('combobox');
+  fireEvent.change(months, { target: { value: '3' } });
+  const link = await screen.findByRole('link', { name: /读完本数.*1/ });
+  expect(screen.queryByText(zhCN['stats.review.empty'])).toBeNull();
+  expect(screen.getByRole('link', { name: /涉及本数/ }).getAttribute('href')).toContain('metric=touched');
+  fireEvent.click(link);
+  expect((await screen.findByRole('link', { name: 'Manual' })).getAttribute('href')).toBe('/reader/8');
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  await screen.findByRole('link', { name: /读完本数.*1/ });
+  expect((screen.getAllByRole('combobox')[1] as HTMLSelectElement).value).toBe('3');
+});
+
+it('library search accepts slash as soon as the field appears', async () => {
+  const focused = new Promise<boolean>(resolve => {
+    const observer = new MutationObserver(() => {
+      const field = screen.queryByPlaceholderText(zhCN['library.search.placeholder']);
+      if (!field) return;
+      observer.disconnect();
+      const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      resolve(document.activeElement === field && event.defaultPrevented);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  renderApp('/library/1', []);
+  await expect(focused).resolves.toBe(true);
+});
+
+it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操作', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  renderApp('/library/1', []);
+  await screen.findByRole('navigation', { name: '主导航' });
+  const bar = () => within(screen.getByRole('navigation', { name: '主导航' }));
+  expect(bar().getByRole('link', { name: '首页' }).getAttribute('href')).toBe('/');
+  fireEvent.click(bar().getByRole('button', { name: '漫画', current: 'page' }));
+  const manga = within(screen.getByRole('dialog'));
+  expect(manga.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/manga', '/libraries', '/collections']);
+  fireEvent.click(manga.getByRole('link', { name: '资料库' }));
+  await screen.findByRole('region', { name: '全部资料库' });
+  fireEvent.click(bar().getByRole('link', { name: '收藏' }));
+  await bar().findByRole('link', { name: '收藏', current: 'page' });
+  fireEvent.click(bar().getByRole('button', { name: '我的' }));
+  const me = within(screen.getByRole('dialog'));
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats']);
+  expect(me.getByRole('button', { name: zhCN['auth.changePassword'] })).toBeTruthy();
+});
+
+it('手机管理员从我的展开管理入口', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  renderApp('/libraries', [], url => url === '/api/auth/status'
+    ? { authenticated: true, setup_required: false, user: { id: 1, username: 'owner', role: 'admin', must_change_password: false } }
+    : commonReply(url));
+  fireEvent.click(await screen.findByRole('button', { name: '我的' }));
+  const me = within(screen.getByRole('dialog'));
+  expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
+  fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings']);
+});

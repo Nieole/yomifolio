@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
 	"testing"
+	"time"
 
 	"yomifolio/internal/database"
+	"yomifolio/internal/reading"
 	"yomifolio/internal/recommendation"
 )
 
@@ -318,5 +321,69 @@ func TestRecommendationsAnswerTheReadersPicks(t *testing.T) {
 	other, _ := readerAt(t, server, store, "other")
 	if data := other.call(http.MethodGet, "/api/stats/recommendations", nil, http.StatusOK, nil); string(data) != "[]\n" {
 		t.Fatalf("a reader with nothing to pick from is recommended %s, want []", data)
+	}
+}
+
+func TestReadingDrilldown(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	lib, s, a := seedBookFixture(t, store, t.TempDir(), "Lib", "Series", "a.cbz", 10)
+	b := seedBookInSeries(t, store, s, lib.ID, "c.cbz", 0)
+	d := seedBookInSeries(t, store, s, lib.ID, "d.cbz", 10)
+	_, _, e := seedBookFixture(t, store, t.TempDir(), "Other", "Series", "e.cbz", 10)
+	server := newRouteServer(t, c)
+	alice, u := readerAt(t, server, store, "alice")
+	bob, _ := readerAt(t, server, store, "bob")
+	svc := reading.New(store, nil)
+	ctx := context.Background()
+	march := time.Date(2025, 3, 31, 12, 0, 0, 0, time.Local)
+	april := march.AddDate(0, 0, 1)
+	for _, p := range []reading.Position{
+		{UserID: u.ID, BookID: a.ID, Page: 10, OccurredAt: &march},
+		{UserID: u.ID, BookID: a.ID, Page: 10, OccurredAt: &april},
+		{UserID: u.ID, BookID: d.ID, Page: 2, OccurredAt: &march},
+	} {
+		if _, err := svc.RecordPosition(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.MarkBooks(ctx, reading.MarkBooksInput{UserID: u.ID, BookIDs: []int64{b.ID}, IsRead: true, OccurredAt: &march, OperationID: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	readPage(t, bob, e.ID, 1)
+	check := func(session *routeSession, query string, count int, want ...int64) {
+		t.Helper()
+		if len(want) != count {
+			t.Fatalf("%s source count %d want %v", query, count, want)
+		}
+		for i := 0; i <= count; i++ {
+			var result BookCataloguePage
+			session.call(http.MethodGet, fmt.Sprintf("/api/books/search?libraryId=0&limit=1&page=%d&userId=%d&metric=%s", i+1, u.ID, query), nil, http.StatusOK, &result)
+			if result.Total != count || (i == count && len(result.Items) != 0) || (i < count && (len(result.Items) != 1 || result.Items[0].ID != want[i])) {
+				t.Fatalf("%s page %d got %+v want %v", query, i+1, result, want)
+			}
+		}
+	}
+	home := dashboardOf(t, alice)
+	check(alice, "started", home.ReadBooks, a.ID, b.ID, d.ID)
+	check(alice, "unread", home.TotalBooks-home.ReadBooks, e.ID)
+	check(bob, "started", dashboardOf(t, bob).ReadBooks, e.ID)
+	for _, tc := range []struct {
+		session            *routeSession
+		month              int
+		touched, completed []int64
+	}{
+		{alice, 3, []int64{a.ID, b.ID, d.ID}, []int64{b.ID}},
+		{alice, 4, []int64{a.ID}, []int64{a.ID}},
+		{alice, 0, []int64{a.ID, b.ID, d.ID}, []int64{a.ID, b.ID}},
+		{alice, 5, nil, nil}, {bob, 3, nil, nil},
+	} {
+		var stats PeriodStats
+		period := fmt.Sprintf("year=2025&month=%d", tc.month)
+		tc.session.call(http.MethodGet, "/api/stats/period?"+period, nil, http.StatusOK, &stats)
+		check(tc.session, "completed&"+period, int(stats.BooksCompleted), tc.completed...)
+		check(tc.session, "touched&"+period, int(stats.BooksTouched), tc.touched...)
+	}
+	for _, bad := range []string{"invalid", "completed", "touched&year=2025&month=13", "unread&year=2025"} {
+		alice.call(http.MethodGet, "/api/books/search?libraryId=0&metric="+bad, nil, http.StatusBadRequest, nil)
 	}
 }

@@ -239,15 +239,17 @@ function DashboardContent() {
                             iconColor="text-blue-400"
                         />
                     </Link>
-                    <StatCard
-                        icon={<Eye className="w-5 h-5" />}
-                        label={t('dashboard.stats.read')}
-                        value={t('dashboard.stats.booksReadValue', { count: stats.read_books })}
-                        subtitle={t('dashboard.stats.readRate', { percent: readPercent })}
-                        color="from-emerald-500/20 to-emerald-600/5"
-                        borderColor="border-emerald-500/30"
-                        iconColor="text-emerald-400"
-                    />
+                    <Link to="/manga?view=books&metric=started" className="rounded-xl hover:brightness-125">
+                        <StatCard
+                            icon={<Eye className="w-5 h-5" />}
+                            label={t('dashboard.stats.read')}
+                            value={t('dashboard.stats.booksReadValue', { count: stats.read_books })}
+                            subtitle={t('dashboard.stats.readRate', { percent: readPercent })}
+                            color="from-emerald-500/20 to-emerald-600/5"
+                            borderColor="border-emerald-500/30"
+                            iconColor="text-emerald-400"
+                        />
+                    </Link>
                     <StatCard
                         icon={<FileText className="w-5 h-5" />}
                         label={t('dashboard.stats.pages')}
@@ -265,7 +267,7 @@ function DashboardContent() {
             {/* 阅读进度与热力图 */}
             {stats && (
                 <>
-                    {/* 完读进度环 */}
+                    {/* 已开始阅读占比 */}
                     <div className="bg-komgaSurface border border-gray-800 rounded-2xl p-6 flex items-center gap-6 h-full">
                         <div className="relative w-28 h-28 shrink-0">
                             <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90 drop-shadow-xl">
@@ -285,6 +287,9 @@ function DashboardContent() {
                             <p className="text-sm text-gray-400">
                                 {t('dashboard.readingProgress.summary', { read: stats.read_books, total: stats.total_books })}
                             </p>
+                            <Link to="/manga?view=books&metric=unread" className="inline-flex min-h-11 items-center text-sm text-sky-300 underline underline-offset-4 hover:text-white">
+                                {t('dashboard.stats.unread')} · {t('dashboard.stats.booksReadValue', { count: stats.total_books - stats.read_books })}
+                            </Link>
                             <p className="text-xs text-gray-500 mt-2">
                                 {t('dashboard.readingProgress.pages', { pages: formatNumber(stats.total_pages) })}
                             </p>

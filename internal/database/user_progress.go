@@ -234,11 +234,13 @@ func (s *SqlStore) GetUserRecentReadSeries(ctx context.Context, userID, libraryI
 	return items, rows.Err()
 }
 
+const startedFrom = ` FROM user_book_progress WHERE user_id = ? AND (is_read OR last_read_page > 0)`
+
 // GetUserReadBooksCount 返回某用户已开始阅读的书本数（看板统计的每用户版）。
 func (s *SqlStore) GetUserReadBooksCount(ctx context.Context, userID int64) (int64, error) {
 	var n int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM user_book_progress WHERE user_id = ? AND (is_read OR last_read_page > 0)`,
+		`SELECT COUNT(*)`+startedFrom,
 		userID).Scan(&n)
 	return n, err
 }

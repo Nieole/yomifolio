@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom';
 import { useLayoutEffect, useState, useSyncExternalStore, type SyntheticEvent } from 'react';
 
-// 窄屏抽屉始终显示完整文字，桌面偏好只在 md 以上生效。
-const desktop = '(min-width: 48rem)';
+// 窄屏抽屉始终显示完整文字，短边很窄的触屏横置时仍用手机底栏。
+const desktop = '(min-width: 48rem) and (min-height: 32rem), (min-width: 48rem) and (pointer: fine)';
 function subscribeDesktop(notify: () => void) {
   const query = window.matchMedia?.(desktop);
   query?.addEventListener('change', notify);

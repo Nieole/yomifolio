@@ -32,7 +32,7 @@ const VARIANT_CLASS: Record<NonNullable<SelectionBarAction['variant']>, string> 
 export function SelectionBar({ visible, count, countLabel, actions }: SelectionBarProps) {
   if (!visible || count === 0) return null;
   return (
-    <div className="fixed bottom-8 left-1/2 -translate-x-1/2 w-max max-w-[95vw] bg-gray-900 border border-gray-700 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.8)] rounded-2xl px-4 sm:px-6 py-4 flex flex-wrap justify-center items-center gap-4 sm:gap-6 z-50 animate-in slide-in-from-bottom-5">
+    <div className="fixed bottom-[calc(var(--mobile-nav,0px)+2rem)] left-1/2 -translate-x-1/2 w-max max-w-[95vw] bg-gray-900 border border-gray-700 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.8)] rounded-2xl px-4 sm:px-6 py-4 flex flex-wrap justify-center items-center gap-4 sm:gap-6 z-50 animate-in slide-in-from-bottom-5">
       <span className="text-white font-medium text-sm whitespace-nowrap shrink-0">{countLabel}</span>
       <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
         {actions.map((action) => (
