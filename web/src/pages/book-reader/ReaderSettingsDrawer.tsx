@@ -1,3 +1,4 @@
+import { useDevicePreferences } from '../../session/devicePreferences';
 import { useEffect, useMemo, useState } from 'react';
 import { BookmarkPanel } from './BookmarkPanel';
 import { OfflineReadingPanel } from './OfflineReadingPanel';
@@ -75,23 +76,24 @@ export function ReaderSettingsDrawer({
     readerImageQuality, setReaderImageQuality, eyeProtection, setEyeProtection,
     w2xScale, setW2xScale, w2xNoise, setW2xNoise, w2xFormat, setW2xFormat,
   } = preferences;
+  const { readPreference, writePreference } = useDevicePreferences();
   const [mode, setMode] = useState<ReaderSettingsMode>(() => {
     if (typeof window === 'undefined') return 'global';
-    const stored = window.localStorage.getItem(SETTINGS_MODE_STORAGE_KEY);
+    const stored = readPreference(SETTINGS_MODE_STORAGE_KEY);
     return stored === 'book' ? 'book' : 'global';
   });
   const [activeTab, setActiveTab] = useState<ReaderSettingsTab>(() => (mode === 'book' ? 'cache' : 'reading'));
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    window.localStorage.setItem(SETTINGS_MODE_STORAGE_KEY, mode);
+    writePreference(SETTINGS_MODE_STORAGE_KEY, mode);
     if (mode === 'global' && !GLOBAL_TABS.includes(activeTab)) {
        
       setActiveTab('reading');
     } else if (mode === 'book' && !BOOK_TABS.includes(activeTab)) {
       setActiveTab('cache');
     }
-  }, [mode, activeTab]);
+  }, [mode, activeTab, writePreference]);
 
   const tabs = useMemo<Array<{ id: ReaderSettingsTab; label: string }>>(() => {
     if (mode === 'global') {

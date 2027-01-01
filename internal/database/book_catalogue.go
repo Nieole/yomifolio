@@ -1,6 +1,9 @@
 package database
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 type BookFilters struct {
 	LibraryID   int64
@@ -56,12 +59,9 @@ func (q *Queries) SearchBooksPaged(ctx context.Context, f BookFilters, limit, of
 	if err := q.db.QueryRowContext(ctx, "SELECT COUNT(*)"+from, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	order := ` ORDER BY coalesce(nullif(trim(b.title),''),b.name) COLLATE NOCASE, b.id`
-	if f.Descending {
-		order = ` ORDER BY coalesce(nullif(trim(b.title),''),b.name) COLLATE NOCASE DESC, b.id DESC`
-	}
 	const fields = `SELECT b.id,s.id,l.id,b.name,coalesce(b.title,''),s.name,l.name,b.volume`
-	rows, err := q.db.QueryContext(ctx, fields+from+order+" LIMIT ? OFFSET ?", append(args, limit, offset)...)
+	query := fields + from + fmt.Sprintf(" ORDER BY %s LIMIT ? OFFSET ?", bookCatalogueOrderClause(f.Descending))
+	rows, err := q.db.QueryContext(ctx, query, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -75,4 +75,12 @@ func (q *Queries) SearchBooksPaged(ctx context.Context, f BookFilters, limit, of
 		books = append(books, b)
 	}
 	return books, total, rows.Err()
+}
+
+func bookCatalogueOrderClause(descending bool) string {
+	const title = `coalesce(nullif(trim(b.title),''),b.name) COLLATE NOCASE`
+	if descending {
+		return title + " DESC, b.id DESC"
+	}
+	return title + " ASC, b.id ASC"
 }
