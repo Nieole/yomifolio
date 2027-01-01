@@ -1,3 +1,4 @@
+import { bookCountKey } from './bookCountKey';
 import { bookReadingState } from '../../reading/bookState';
 import { CheckCircle2, FolderOpen } from 'lucide-react';
 import type { SeriesVolume } from '../../features/series-workspace/volumes';
@@ -102,7 +103,7 @@ export function SeriesVolumeGrid({
               
               <div className="mt-auto pt-3 flex items-center justify-between">
                 <div className="text-[10px] sm:text-xs font-medium text-gray-400">
-                  {t('series.content.bookCount', { count: volume.books.length })}
+                  {t(bookCountKey(volume.books), { count: volume.books.length })}
                 </div>
                 
                 {volume.total_pages > 0 && (

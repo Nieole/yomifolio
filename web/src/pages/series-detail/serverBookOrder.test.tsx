@@ -97,3 +97,18 @@ describe('系列页的书序与分卷', () => {
     expect(screen.getByRole('link', { name: /第3话/ }).getAttribute('href')).toBe('/reader/42');
   });
 });
+
+it('混合目录按本计数，明确的分卷内容按话计数，保留原文件名', async () => {
+  mockApi();
+  await renderPage();
+  expect(screen.getByText('7 本')).toBeTruthy();
+  expect(screen.getByText('2 话')).toBeTruthy();
+  expect(screen.getByText('extra.cbz')).toBeTruthy();
+});
+
+it('目录直接提供可分享的分卷地址', async () => {
+  mockApi();
+  await renderPage();
+  expect(screen.getByRole('link', { name: '打开分卷 第二巻' }).getAttribute('href'))
+    .toBe('/series/1?volume=' + encodeURIComponent('第二巻'));
+});

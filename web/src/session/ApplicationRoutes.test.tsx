@@ -406,14 +406,14 @@ it('drops the search return when the same reader changes role', async () => {
   renderApp('/libraries', [], url => {
     if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'reader', role, must_change_password: false } };
     if (url.startsWith('/api/search?')) return { hits: [{ id: 's_1', fields: { type: 'series', title: 'Private hit' } }], has_more: false, next_cursor: '' };
-    if (url === '/api/series/1/context') return seriesContext(1);
+    if (url === '/api/series/1/context') return seriesContext(1, { series: { name: 'Private series' } });
     return commonReply(url);
   }, <SessionControls />);
   await screen.findByRole('searchbox');
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
   fireEvent.change(await screen.findByPlaceholderText(zhCN['searchModal.placeholder']), { target: { value: 'private' } });
   fireEvent.click(await screen.findByText('Private hit'));
-  await screen.findByText('进入批量选择');
+  await screen.findByText('Private series');
   role = 'admin';
   fireEvent.click(screen.getByText('Refresh account'));
   await screen.findByText('Admin');

@@ -70,6 +70,7 @@ type Store interface {
 	ListExternalLibraryBooksByLibrary(ctx context.Context, libraryID int64) ([]ExternalLibraryBookRow, error)
 	UpdateSeriesMetadata(ctx context.Context, arg UpdateSeriesMetadataParams) (Series, error)
 	ExecTx(ctx context.Context, fn func(*Queries) error) error
+	SearchBooksPaged(context.Context, BookFilters, int, int) ([]CatalogueBook, int, error)
 	SearchSeriesPaged(ctx context.Context, libraryID int64, f SeriesListFilters, limit, offset int32, sortBy string) ([]SearchSeriesPagedRow, int, error)
 	SearchSeriesCursor(ctx context.Context, libraryID int64, f SeriesListFilters, limit int32, sortBy, cursor string) ([]SearchSeriesPagedRow, string, bool, error)
 	SearchGlobalSeries(ctx context.Context, keyword string, limit int32) ([]SeriesSearchHit, error)

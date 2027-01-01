@@ -47,6 +47,7 @@ function mockApi() {
     .on('GET', '/api/auth/status', admin)
     .on('GET', '/api/metadata/providers', [])
     .on('GET', '/api/series/search', search)
+    .on('GET', '/api/identification/series/1', { series_id: 1, library_id: 1, status: 'unprocessed', conclusions: [], excluded_candidates: [] })
     .on('GET', `/api/series/${SERIES_ID}/context`, CONTEXT)
     .on('GET', `/api/series/${SERIES_ID}/franchise`, []);
 }

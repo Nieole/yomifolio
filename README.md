@@ -51,6 +51,7 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
 
 - On Home, open a series from its cover or title. Use the reading button to resume or open the next book in series order. After you finish the series, look for sequels under You may like.
 - Choose All manga or the Series count on Home to browse across libraries. Each series shows its library, even when titles match. Narrow the list by library and copy the URL to share your filters, sort order and page.
+- Choose Books in All manga or select the Books count on Home. Search by book or series, sort by title, then select a book to read or a series to see details. Switching between Books and Series keeps the library and search term and resets other filters, sorting and pagination.
 - In Reading statistics, open a series from your year or month in review, or choose Read on the all-time book ranking. Back restores your selected period and position. Administrators can expand Library Storage Usage at the bottom of Home and select a library.
 - **Choose your rhythm:** page turns, double-page spreads, or continuous Webtoon scrolling; left-to-right or right-to-left in paged mode.
 - **Make the page fit:** width/height/screen fitting, paged zoom and pan, themes, warm eye-comfort overlay, automatic border cropping, and image resampling.

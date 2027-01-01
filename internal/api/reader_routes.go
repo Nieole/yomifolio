@@ -57,6 +57,7 @@ func (c *ReaderHTTP) mountSeriesViews(r chi.Router) {
 
 // mountBookViews serves the reader family's typed routes under /api/books.
 func (c *ReaderHTTP) mountBookViews(r chi.Router) {
+	jsonRoute(r, http.MethodGet, "/search", http.StatusOK, readerRefusals, c.searchBooksPaged)
 	jsonBodyRoute(r, http.MethodPost, "/{bookId}/progress", http.StatusOK, readerRefusals, c.updateBookProgress)
 	jsonBodyRoute(r, http.MethodPost, "/bulk-progress", http.StatusOK, readerRefusals, c.bulkUpdateBookProgress)
 	jsonBodyRoute(r, http.MethodPost, "/bulk-progress/sync", http.StatusOK, readerRefusals, c.bulkSyncBookProgress)

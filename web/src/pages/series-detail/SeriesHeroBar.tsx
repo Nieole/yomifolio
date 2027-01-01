@@ -1,3 +1,4 @@
+import { bookCountKey } from './bookCountKey';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -14,24 +15,22 @@ import {
   Star,
   Tag,
 } from 'lucide-react';
-import type { AuthorView, SeriesContinue, SeriesLinkView, SeriesView, TagView } from '../../api/generated';
+import type { AuthorView, BookView, SeriesContinue, SeriesLinkView, SeriesView, TagView } from '../../api/generated';
 import type { ContinueCta } from './hooks/useSeriesContinue';
 import { normalizeSeriesStatus } from '../../i18n/status';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface SeriesHeroBarProps {
   series: SeriesView | null;
-  tags: TagView[];
   authors: AuthorView[];
-  links: SeriesLinkView[];
   continueInfo: SeriesContinue | null;
   continueCta: ContinueCta | null;
-  bookCount: number;
+  books: BookView[];
   volumeCount: number;
   standaloneCount: number;
   coverUrl: string | null;
   onBack: () => void;
-  selectionToggle: { isSelectionMode: boolean; toggle: () => void };
+  selectionToggle?: { isSelectionMode: boolean; toggle: () => void };
   rightSlot?: React.ReactNode;
   badgeSlot?: React.ReactNode;
 }
@@ -54,12 +53,10 @@ function statusDotColor(status: string) {
 
 export function SeriesHeroBar({
   series,
-  tags,
   authors,
-  links,
   continueInfo,
   continueCta,
-  bookCount,
+  books,
   volumeCount,
   standaloneCount,
   coverUrl,
@@ -70,7 +67,7 @@ export function SeriesHeroBar({
 }: SeriesHeroBarProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [tagsExpanded, setTagsExpanded] = useState(false);
+
 
   const title = series?.title || series?.name || t('series.header.seriesOverview');
   const status = series?.status ?? '';
@@ -114,7 +111,7 @@ export function SeriesHeroBar({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {badgeSlot}
-          <button
+          {selectionToggle && <button
             onClick={selectionToggle.toggle}
             className={`px-3.5 py-2 text-xs font-semibold rounded-full border transition-all ${
               selectionToggle.isSelectionMode
@@ -123,7 +120,7 @@ export function SeriesHeroBar({
             }`}
           >
             {selectionToggle.isSelectionMode ? t('series.header.exitSelection') : t('series.header.enterSelection')}
-          </button>
+          </button>}
           {rightSlot}
         </div>
       </div>
@@ -142,7 +139,7 @@ export function SeriesHeroBar({
           />
         )}
 
-        <div className="relative grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-8 lg:gap-12 items-end sm:items-start pt-8 sm:pt-12">
+        <div className="relative grid grid-cols-1 sm:grid-cols-[auto_minmax(0,1fr)] gap-8 lg:gap-12 items-end sm:items-start pt-8 sm:pt-12">
           {/* Cover Art */}
           <div className="relative mx-auto sm:mx-0 shrink-0">
             <div className="relative w-40 sm:w-56 lg:w-64 transition-transform duration-500 hover:scale-[1.02]">
@@ -190,27 +187,20 @@ export function SeriesHeroBar({
                 )}
               </div>
 
-              <h1 className="font-black tracking-tight text-white leading-[1.1] text-4xl sm:text-5xl lg:text-7xl drop-shadow-2xl">{title}</h1>{series?.name && series.name !== title && (<p className="text-sm font-medium text-white/30 truncate mt-2" title={series.name}>{series.name}</p>)}
+              <h1 className="[overflow-wrap:anywhere] font-black tracking-tight text-white leading-[1.1] text-4xl sm:text-5xl lg:text-7xl drop-shadow-2xl">{title}</h1>{series?.name && series.name !== title && (<p className="text-sm font-medium text-gray-300 [overflow-wrap:anywhere] mt-2" title={series.name}>{series.name}</p>)}
             </div>
-
-            {/* Description */}
-            {series?.summary && (
-              <p className="text-sm sm:text-base text-gray-200 leading-relaxed line-clamp-3 hover:line-clamp-none transition-all cursor-pointer max-w-4xl mb-8 text-center sm:text-left drop-shadow-lg">
-                {series.summary}
-              </p>
-            )}
 
             {/* Primary Action & Progress */}
             <div className="flex flex-wrap items-center gap-4 mb-8 justify-center sm:justify-start">
               {continueCta && (
                 <Link
                   to={`/reader/${continueCta.bookId}`}
-                  className="group relative inline-flex items-center justify-center gap-4 pl-2 pr-6 py-2 rounded-full bg-white text-gray-950 font-bold shadow-xl shadow-white/20 hover:shadow-2xl hover:scale-105 transition-all overflow-hidden shrink-0"
+                  className="group relative inline-flex items-center justify-center gap-4 pl-2 pr-6 py-2 rounded-full bg-white text-gray-950 font-bold shadow-xl shadow-white/20 hover:shadow-2xl hover:scale-105 transition-all max-w-full"
                 >
                   <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-gray-950/10 shrink-0">
                     <Play className="w-5 h-5 fill-current translate-x-0.5" />
                   </span>
-                  <span className="relative text-base uppercase tracking-wide whitespace-nowrap">{ctaLabel}</span>
+                  <span className="relative text-base uppercase tracking-wide [overflow-wrap:anywhere]">{ctaLabel}</span>
                 </Link>
               )}
               {totalPages > 0 && (
@@ -239,7 +229,7 @@ export function SeriesHeroBar({
               )}
               <StatCard
                 icon={<BookOpen className="w-4 h-4 text-indigo-400" />}
-                label={t('series.stats.books', { count: bookCount })}
+                label={t(bookCountKey(books), { count: books.length })}
               />
               {volumeCount > 0 && (
                 <StatCard
@@ -267,62 +257,7 @@ export function SeriesHeroBar({
               )}
             </div>
 
-            {/* 标签区 */}
-            {tags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 mb-3 justify-center sm:justify-start">
-                {(tagsExpanded ? tags : tags.slice(0, 10)).map((tag) => (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() => navigate(libraryFilterTo(series?.library_id, 'tag', tag.name))}
-                    className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-komgaSecondary/10 text-komgaSecondary border border-komgaSecondary/30 hover:bg-komgaSecondary/20 hover:border-komgaSecondary/50 transition-colors max-w-full shrink-0"
-                    title={tag.name}
-                  >
-                    <Tag className="w-3 h-3 shrink-0" />
-                    <span className="truncate max-w-56">{tag.name}</span>
-                  </button>
-                ))}
-                {tags.length > 10 && (
-                  <button
-                    type="button"
-                    onClick={() => setTagsExpanded((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-white/5 text-gray-200 border border-white/15 hover:bg-white/15 hover:border-white/25 transition-colors shrink-0"
-                    aria-expanded={tagsExpanded}
-                  >
-                    {tagsExpanded ? (
-                      <>
-                        <ChevronUp className="w-3 h-3" />
-                        {t('series.tags.collapse')}
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="w-3 h-3" />
-                        {t('series.tags.showAll', { count: tags.length - 10 })}
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            )}
 
-            {/* 外链区 */}
-            {links.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 justify-center sm:justify-start">
-                {links.map((link) => (
-                  <a
-                    key={link.id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-400 hover:text-komgaPrimary transition-colors"
-                    title={link.url}
-                  >
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                    <span className="truncate max-w-56 underline-offset-4 hover:underline">{link.name || link.url}</span>
-                  </a>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -353,7 +288,7 @@ function StatCard({
           <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">{label}</span>
         </span>
       ) : (
-        <span className="text-xs font-bold leading-none text-gray-300 truncate max-w-56 tracking-wide whitespace-nowrap">{label}</span>
+        <span className="text-xs font-bold leading-none text-gray-300 truncate max-w-56 tracking-wide [overflow-wrap:anywhere]">{label}</span>
       )}
     </div>
   );
@@ -385,3 +320,81 @@ function ProgressRing({ pct, finished }: { pct: number; finished: boolean }) {
   );
 }
 
+
+export function SeriesDetails({ series, tags, links, authors }: {
+  series: SeriesView;
+  tags: TagView[];
+  links: SeriesLinkView[];
+  authors: AuthorView[];
+}) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [tagsExpanded, setTagsExpanded] = useState(false);
+  return (
+    <section className="space-y-4 rounded-2xl bg-gray-950/50 p-5 text-gray-200 [overflow-wrap:anywhere]">
+      <h2 className="font-bold text-white">{series.name}</h2>
+      {authors.map(author => (
+        <Link key={author.id} className="mr-3 text-komgaPrimary hover:underline" to={libraryFilterTo(series.library_id, 'author', author.name)}>
+          {author.name}
+        </Link>
+      ))}
+      {series.summary && <p className="whitespace-pre-wrap">{series.summary}</p>}
+      {/* 标签区 */}
+      {tags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 mb-3 justify-center sm:justify-start">
+          {(tagsExpanded ? tags : tags.slice(0, 10)).map((tag) => (
+            <button
+              key={tag.id}
+              type="button"
+              onClick={() => navigate(libraryFilterTo(series?.library_id, 'tag', tag.name))}
+              className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-komgaSecondary/10 text-komgaSecondary border border-komgaSecondary/30 hover:bg-komgaSecondary/20 hover:border-komgaSecondary/50 transition-colors max-w-full shrink-0"
+              title={tag.name}
+            >
+              <Tag className="w-3 h-3 shrink-0" />
+              <span className="truncate max-w-56">{tag.name}</span>
+            </button>
+          ))}
+          {tags.length > 10 && (
+            <button
+              type="button"
+              onClick={() => setTagsExpanded((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-white/5 text-gray-200 border border-white/15 hover:bg-white/15 hover:border-white/25 transition-colors shrink-0"
+              aria-expanded={tagsExpanded}
+            >
+              {tagsExpanded ? (
+                <>
+                  <ChevronUp className="w-3 h-3" />
+                  {t('series.tags.collapse')}
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3 h-3" />
+                  {t('series.tags.showAll', { count: tags.length - 10 })}
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 外链区 */}
+      {links.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 justify-center sm:justify-start">
+          {links.map((link) => (
+            <a
+              key={link.id}
+              href={link.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-400 hover:text-komgaPrimary transition-colors"
+              title={link.url}
+            >
+              <ExternalLink className="w-3 h-3 shrink-0" />
+              <span className="truncate max-w-56 underline-offset-4 hover:underline">{link.name || link.url}</span>
+            </a>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
