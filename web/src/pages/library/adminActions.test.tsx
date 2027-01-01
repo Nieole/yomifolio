@@ -93,7 +93,7 @@ describe('资料库页的管理员动作', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     expect(action('加入精选')).toBeNull();
-    expect(action('刮削元数据')).toBeNull();
+    expect(action('搜索元数据')).toBeNull();
     expect(action('重新扫描该系列')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     // 反向判据：系列本身照旧列得出来，进得去。
@@ -119,7 +119,7 @@ describe('资料库页的管理员动作', () => {
     fireEvent.click(screen.getByRole('button', { name: '加入精选' }));
     await screen.findByTitle('移出精选');
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
-    expect(screen.getByText('刮削元数据')).toBeTruthy();
+    expect(screen.getByText('搜索元数据')).toBeTruthy();
     expect(action('重新扫描该系列')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 

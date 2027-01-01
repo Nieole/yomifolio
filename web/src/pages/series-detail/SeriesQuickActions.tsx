@@ -81,13 +81,14 @@ export function SeriesQuickActions({
               </button>
               {scrapeMenuOpen && !isScraping && (
                 <div className="flex basis-full flex-wrap items-center border-t border-white/10 p-2 text-sm text-gray-400">
+                  <p className="mb-2 basis-full leading-relaxed">{t('series.searchModal.sourceHint')}</p>
                   {t('series.header.pickSource')}
                   {(providers.length ? providers : [
                     { id: 'bangumi', name: 'Bangumi', description: '' },
                     { id: 'llm', name: t('series.header.ollama'), description: '' },
                   ]).map(p => (
-                    <button key={p.id} onClick={() => onScrape(p.id)} title={p.description} className={btn}>
-                      {p.name}
+                    <button key={p.id} onClick={() => onScrape(p.id)} title={p.id === 'llm' ? undefined : p.description} className={btn}>
+                      {p.id === 'llm' ? t('series.header.ollama') : p.name}
                     </button>
                   ))}
                 </div>

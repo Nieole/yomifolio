@@ -88,6 +88,7 @@ it('submits apply and reject marks to their bulk endpoints with the chosen mode,
     .on('POST', '/api/metadata/reviews/bulk-reject', (req) => metadataReviewBatch({ mode: 'all', rejected: (req.body as { review_ids: number[] }).review_ids }));
   renderPage();
   await screen.findByText('已加载 3 / 3');
+  expect(screen.getByText(/应用.*数据库.*锁定.*模型.*原文件/)).toBeTruthy();
   const applyMarks = screen.getAllByTitle(messages['reviewInbox.markApply']);
   fireEvent.click(applyMarks[0]);
   fireEvent.click(applyMarks[1]);
