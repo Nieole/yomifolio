@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"yomifolio/internal/catalogsearch"
+	"yomifolio/internal/database"
 	"yomifolio/internal/reading"
 	"yomifolio/internal/seriescontext"
 	"yomifolio/internal/seriesreview"
@@ -16,6 +17,7 @@ var errBookNotFound = reading.ErrBookNotFound
 // readerRefusals answers the reader family's use case refusals. A mark that fails part way names the
 // books it did commit, so the page shows those as marked and retries the rest.
 var readerRefusals = refusalTable{
+	{err: database.ErrLibraryNotFound, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
 	{err: seriescontext.ErrMissing, status: http.StatusNotFound, code: "series_not_found", message: "series.not_found"},
 	{err: errSeriesNotFound, status: http.StatusNotFound, code: "series_not_found", message: "series.not_found"},
 	{err: errIdentificationFilterDenied, status: http.StatusForbidden, code: "admin_required", message: "auth.admin_required"},
