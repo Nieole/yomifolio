@@ -31,6 +31,7 @@ type ReaderQueryStore interface {
 	GetUserPeriodStats(ctx context.Context, userID int64, year, month int) (database.UserPeriodStats, error)
 	GetUserReadingStreak(ctx context.Context, userID int64) (current, longest int, err error)
 	GetUserTotalReadingTime(ctx context.Context, userID int64) (int64, error)
+	ListAuthorsBySeriesIDs(ctx context.Context, seriesIDs []int64) ([]database.ListAuthorsBySeriesIDsRow, error)
 	ListLibraries(ctx context.Context) ([]database.Library, error)
 	ListOPDSLibrarySeriesPaged(ctx context.Context, arg database.ListOPDSLibrarySeriesPagedParams) ([]database.ListOPDSLibrarySeriesPagedRow, error)
 	ListRecentAddedSeries(ctx context.Context, arg database.ListRecentAddedSeriesParams) ([]database.ListRecentAddedSeriesRow, error)

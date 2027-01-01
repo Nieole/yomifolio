@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * 书架卡片照书架分页的视图显示：有显示名用显示名，有评分、简介、封面就摆出来，
- * 这位读者读到一半的系列挂续读角标；视图里的 null 就是没有，卡片不摆。
+ * 这位读者读到一半的系列显示上次阅读页码；视图里的 null 就是没有，卡片不摆。
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -28,12 +28,11 @@ function renderCard(series: SeriesListItem) {
           isSelected={false}
           rescanning={false}
           scrapingActive={false}
-          scrapeMenuOpen={false}
+          onRead={noop}
+          onAuthor={noop}
           onCardClick={noop}
           onToggleFavorite={noop}
           onRescan={noop}
-          onOpenScrapeMenu={noop}
-          onCloseScrapeMenu={noop}
           onChooseScrapeProvider={noop}
           externalSessionActive={false}
           canManage={false}
@@ -65,9 +64,9 @@ describe('LibraryCard', () => {
     expect(screen.getByText('★ 4.5')).toBeTruthy();
     expect(screen.getByText('一段简介')).toBeTruthy();
     expect(screen.getByAltText('封面').getAttribute('src')).toBe('/api/thumbnails/ab/cover.webp');
-    expect(screen.getByText('2卷 · 12话')).toBeTruthy();
-    expect(screen.getByText('240 P')).toBeTruthy();
-    expect(screen.getByText('续读 · 18 / 240')).toBeTruthy();
+    expect(screen.getByText('2卷 · 12本')).toBeTruthy();
+    expect(screen.getByText('240 页')).toBeTruthy();
+    expect(screen.getByText('阅读至 18 页')).toBeTruthy();
   });
 
   it('shows the folder name and no rating, summary, cover or badge where the view has none', () => {
@@ -76,7 +75,7 @@ describe('LibraryCard', () => {
     expect(screen.getByText('bare-series')).toBeTruthy();
     expect(screen.queryByText(/★/)).toBeNull();
     expect(screen.queryByAltText('封面')).toBeNull();
-    expect(screen.getByText('3话')).toBeTruthy();
+    expect(screen.getByText('3本')).toBeTruthy();
     expect(screen.queryByText(/续读/)).toBeNull();
   });
 });

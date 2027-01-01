@@ -1986,6 +1986,7 @@ export interface SeriesListItem {
   book_count: number;
   total_pages: number;
   book_sort_mode: SeriesBookSortMode;
+  author_names: string[] | null;
   cover_path: string | null;
   read_pages: number;
   last_read_at: string | null;

@@ -30,7 +30,7 @@ const CARD = seriesListItem(1, { name: 'monster', title: 'Monster', summary: '�
 const CANDIDATE = seriesMetadata('怪物', 7, { Summary: '来源给的简介', Publisher: '小学馆', Tags: ['悬疑'] });
 
 const LIST = '/api/series/search';
-const SCRAPE_ACTION = zhCN['series.scrape.action'];
+const MORE_ACTIONS = zhCN['series.book.moreActions'];
 
 // 这个系列身上的请求：系列详情、标签、候选、提案都在里面。
 const ABOUT_THE_SERIES = /^\/api\/series\/(info\/)?1(\/|$)/;
@@ -69,8 +69,8 @@ async function renderLibrary(configure: (stub: FetchStub) => void) {
 // 在整页上等按钮按 title 或文本找：按角色找要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
 // findBy 的期限。按钮的角色由随后的 getByRole 同步再认一次。
 async function chooseScrapeProvider(provider: string) {
-  await screen.findByTitle(SCRAPE_ACTION);
-  fireEvent.click(screen.getByRole('button', { name: SCRAPE_ACTION }));
+  await screen.findByTitle(MORE_ACTIONS);
+  fireEvent.click(screen.getByRole('button', { name: MORE_ACTIONS }));
   await screen.findByText(provider);
   fireEvent.click(screen.getByRole('button', { name: provider }));
 }
@@ -114,8 +114,10 @@ it('makes the LLM proposal without opening the dialog, then reloads the loaded s
 
   await chooseScrapeProvider('LLM');
 
-  // 提案在飞时，发起它的那张卡片不能再点。
-  await waitFor(() => expect(screen.getByTitle(SCRAPE_ACTION).hasAttribute('disabled')).toBe(true));
+  // 提案在飞时，发起它的那张卡片不能重复提交。
+  fireEvent.click(screen.getByTitle(MORE_ACTIONS));
+  await waitFor(() => expect(screen.getByText('LLM').hasAttribute('disabled')).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }));
   const listReads = stub.requests('GET', LIST).length;
   proposal.resolve(jsonResponse(scrapeResult('queued', { field_count: 2 })));
 
@@ -124,5 +126,6 @@ it('makes the LLM proposal without opening the dialog, then reloads the loaded s
   expect(stub.requests('POST', '/api/series/1/scrape').map((req) => req.body)).toEqual([{ provider: 'llm' }]);
   await waitFor(() => expect(stub.requests('GET', LIST).length).toBeGreaterThan(listReads));
   expect(screen.queryByText(zhCN['series.searchModal.title'])).toBeNull();
-  expect(screen.getByRole('button', { name: SCRAPE_ACTION }).hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByTitle(MORE_ACTIONS));
+  expect(screen.getByText('LLM').hasAttribute('disabled')).toBe(false);
 });

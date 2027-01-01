@@ -94,6 +94,7 @@ export function seriesView(id: number, fields: Partial<SeriesView> = {}): Series
 export function seriesListItem(id: number, fields: Partial<SeriesListItem> = {}): SeriesListItem {
   return {
     ...seriesView(id),
+    author_names: [],
     cover_path: null,
     read_pages: 0,
     last_read_at: null,

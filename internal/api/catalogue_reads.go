@@ -66,8 +66,27 @@ func (c *ReaderHTTP) searchSeriesPaged(r *http.Request) (SeriesPage, error) {
 		return SeriesPage{}, err
 	}
 	out := SeriesPage{Items: make([]SeriesListItem, len(view.Items)), Total: view.Total, Page: page, Limit: limit, NextCursor: view.NextCursor, HasMore: view.HasMore}
+	if len(view.Items) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, len(view.Items))
+	for i, row := range view.Items {
+		ids[i] = row.Series.ID
+	}
+	authors, err := c.store.ListAuthorsBySeriesIDs(ctx, ids)
+	if err != nil {
+		return SeriesPage{}, err
+	}
+	names := make(map[int64][]string)
+	for _, author := range authors {
+		if !slices.Contains(names[author.SeriesID], author.Name) {
+			names[author.SeriesID] = append(names[author.SeriesID], author.Name)
+		}
+	}
 	for i, row := range view.Items {
 		out.Items[i] = seriesListItemOf(row)
+		values := append([]string{}, names[row.Series.ID]...)
+		out.Items[i].AuthorNames = &values
 	}
 	return out, nil
 }

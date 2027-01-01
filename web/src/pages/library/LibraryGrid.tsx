@@ -12,7 +12,6 @@ interface LibraryGridProps {
   selectedSeriesIds: Set<number>;
   rescanningId: number | null;
   scrapingSeriesId: number | null;
-  scrapeMenuOpenId: number | null;
   externalSeriesMap: Record<number, ExternalSeriesCoverage>;
   externalSessionActive: boolean;
   // 透传给卡片：刮削、重扫与收藏在后端都是管理员专属。
@@ -20,11 +19,11 @@ interface LibraryGridProps {
   hasMore: boolean;
   paginationMode: 'paged' | 'infinite';
   viewMode: ViewMode;
+  onRead: (series: SeriesListItem) => void;
+  onAuthor: (name: string) => void;
   onCardClick: (series: SeriesListItem) => void;
   onToggleFavorite: (event: React.MouseEvent, series: SeriesListItem) => void;
   onRescan: (event: React.MouseEvent, series: SeriesListItem) => void;
-  onOpenScrapeMenu: (series: SeriesListItem) => void;
-  onCloseScrapeMenu: () => void;
   onChooseScrapeProvider: (series: SeriesListItem, provider: string) => void;
   scrapeProviders: ScrapeProvider[];
   onLoadMore: () => void;
@@ -37,18 +36,17 @@ export function LibraryGrid({
   selectedSeriesIds,
   rescanningId,
   scrapingSeriesId,
-  scrapeMenuOpenId,
   externalSeriesMap,
   externalSessionActive,
   canManage,
   hasMore,
   paginationMode,
   viewMode,
+  onRead,
+  onAuthor,
   onCardClick,
   onToggleFavorite,
   onRescan,
-  onOpenScrapeMenu,
-  onCloseScrapeMenu,
   onChooseScrapeProvider,
   scrapeProviders,
   onLoadMore,
@@ -108,16 +106,15 @@ export function LibraryGrid({
             isSelected={selectedSeriesIds.has(s.id)}
             rescanning={rescanningId === s.id}
             scrapingActive={scrapingSeriesId === s.id}
-            scrapeMenuOpen={scrapeMenuOpenId === s.id}
             viewMode={viewMode}
             externalStatus={externalSeriesMap[s.id]}
             externalSessionActive={externalSessionActive}
             canManage={canManage}
+            onRead={onRead}
+            onAuthor={onAuthor}
             onCardClick={onCardClick}
             onToggleFavorite={onToggleFavorite}
             onRescan={onRescan}
-            onOpenScrapeMenu={onOpenScrapeMenu}
-            onCloseScrapeMenu={onCloseScrapeMenu}
             onChooseScrapeProvider={onChooseScrapeProvider}
             scrapeProviders={scrapeProviders}
           />
