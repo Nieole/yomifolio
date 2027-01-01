@@ -103,8 +103,10 @@ func seriesListItemOf(row database.SearchSeriesPagedRow) SeriesListItem {
 	series.IsFavorite = row.IsFavorite
 	series.VolumeCount = int64(row.VolumeCount)
 	series.TotalPages = int64(row.TotalPages.Float64)
+	view := seriesViewOf(series)
+	view.PersonalFavorite = row.PersonalFavorite
 	return SeriesListItem{
-		ArrivalCount: row.ArrivalCount, ArrivalUnit: row.ArrivalUnit, SeriesView: seriesViewOf(series), CoverPath: nonEmptyString(row.CoverPath), ReadPages: int64(row.ReadCount),
+		ArrivalCount: row.ArrivalCount, ArrivalUnit: row.ArrivalUnit, SeriesView: view, CoverPath: nonEmptyString(row.CoverPath), ReadPages: int64(row.ReadCount),
 		LastReadAt: nullableTime(row.LastReadAt), LastReadBookID: nullableInt(row.LastReadBookID), LastReadPage: nullableInt(row.LastReadPage),
 	}
 }

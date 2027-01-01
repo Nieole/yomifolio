@@ -259,3 +259,10 @@ CREATE TABLE IF NOT EXISTS user_home_layout (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     modules TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_series_favorites (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    PRIMARY KEY(user_id, series_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_series_favorites_series ON user_series_favorites(series_id);

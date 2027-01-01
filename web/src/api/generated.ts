@@ -1412,6 +1412,10 @@ export interface PeriodTopSeries {
   pages: number;
 }
 
+export interface PersonalFavoriteRequest {
+  favorite: boolean | null;
+}
+
 export interface Placement {
   path: string;
   series: string;
@@ -1532,6 +1536,7 @@ export interface ReadingTimeStats {
 }
 
 export interface RecentSeries {
+  personal_favorite?: boolean;
   id: number;
   library_id: number;
   name: string;
@@ -2059,6 +2064,7 @@ export interface SeriesLinkView {
 export interface SeriesListItem {
   arrival_count?: number;
   arrival_unit?: string;
+  personal_favorite?: boolean;
   id: number;
   library_id: number;
   name: string;
@@ -2169,11 +2175,12 @@ export interface SeriesSelectionEdit {
   refresh_failed_series_ids: number[];
 }
 
-export type SeriesSortField = "name" | "created" | "content" | "lastread" | "updated" | "rating" | "volumes" | "books" | "pages" | "read" | "favorite";
+export type SeriesSortField = "name" | "created" | "content" | "lastread" | "updated" | "rating" | "volumes" | "books" | "pages" | "read" | "personal" | "favorite";
 
-export const SeriesSortFieldValues: readonly SeriesSortField[] = ["name", "created", "content", "lastread", "updated", "rating", "volumes", "books", "pages", "read", "favorite"];
+export const SeriesSortFieldValues: readonly SeriesSortField[] = ["name", "created", "content", "lastread", "updated", "rating", "volumes", "books", "pages", "read", "personal", "favorite"];
 
 export interface SeriesView {
+  personal_favorite?: boolean;
   id: number;
   library_id: number;
   name: string;

@@ -4,6 +4,7 @@
  * 维护风险：编辑态与展示态如果不同步，会导致用户保存后仍看到旧标签、旧封面或旧关系。
  */
 
+import { PersonalFavorite } from '../../components/PersonalFavorite';
 import { useCallback, useMemo, useState } from 'react';
 import { useBrowseBack } from '../../session/BrowseHistoryProvider';
 import { useSeriesDirectory } from './hooks/useSeriesDirectory';
@@ -331,6 +332,7 @@ export default function SeriesDetailPage() {
           }
           badgeSlot={
             <>
+              <PersonalFavorite series={ctx.series} labeled />
               {!isAdmin && ctx.series.is_favorite && <span className="text-sm text-amber-400">{t('series.header.siteFavorite')}</span>}
               {isAdmin && (
                 <>

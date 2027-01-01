@@ -1,3 +1,4 @@
+import { PersonalFavorite } from '../../components/PersonalFavorite';
 import { ArrivalCount } from '../RecentShelf';
 import { mangaFilterTo } from './hooks/libraryQuery';
 import { memo, useState } from 'react';
@@ -171,11 +172,12 @@ export const LibraryCard = memo(function LibraryCard({
           </div>
         )}
       </div>
-      <div className={list ? 'flex w-full items-center gap-1 sm:w-auto' : 'flex items-center justify-between p-1'}>
+      <div className={list ? 'flex w-full items-center gap-1 sm:w-auto' : 'flex flex-wrap items-center justify-between p-1'}>
         <label className={`flex size-10 cursor-pointer items-center justify-center rounded-full ${list ? '' : 'absolute left-1 top-1 bg-black/65'}`}>
           <input type="checkbox" aria-label={t('library.card.select', { name: displayName })} checked={isSelected}
             onChange={() => onCardClick(s)} className="size-5 cursor-pointer accent-komgaPrimary" />
         </label>
+        {!isSelectionMode && <PersonalFavorite series={s} />}
         {!isSelectionMode && (canManage || s.is_favorite) && (
           <div className={list ? '' : 'absolute right-1 top-1 rounded-full bg-black/65'}>
             {canManage ? (
