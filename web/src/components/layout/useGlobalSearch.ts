@@ -93,8 +93,8 @@ export function useGlobalSearch() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // 和其它全局快捷键一样，有弹窗打开时让位，不再叠一个搜索弹窗。
-      if (isAnyModalOpen()) return;
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if (e.defaultPrevented || isImeComposing(e) || isAnyModalOpen() || e.altKey || e.repeat) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSession(value => value.open ? value : { ...value, open: true, immediate: false });
       }
@@ -130,6 +130,8 @@ export function useGlobalSearch() {
       const hit = searchResults[selectedIndex];
       if (hit) selectResult(hit);
     } else if (e.key === 'Escape') {
+      // 原生按键冒泡到页面前 React 可能已经卸载弹窗，标记 Esc 已消费。
+      e.preventDefault();
       setIsSearchModalOpen(false);
     }
   };

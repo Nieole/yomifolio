@@ -321,19 +321,27 @@ it('跨卷搜索卷名、标题与话数，找不到时给出反馈', async () =
   expect(screen.getByText('没有匹配的书')).toBeTruthy();
 });
 
-it('倒序千话目录按展示分段，清除筛选后定位服务端书序中的第一个未读及上次阅读', async () => {
+async function renderDescendingSeries(length: number) {
   const context = seriesContext(1, {
-    books: Array.from({ length: 1000 }, (_, i) => bookView(i + 1, { is_read: i < 2 })),
+    books: Array.from({ length }, (_, i) => bookView(i + 1, { is_read: i < 2 })),
   });
   context.continue.last_read_book_id = 2;
   context.continue.next_unread_book_id = 3;
   mockSeriesApi(1, context);
   await renderSeriesPage('/series/1');
-  fireEvent.click(screen.getByRole('button', { name: '切换为倒序' }));
+  fireEvent.click(screen.getByLabelText('切换为倒序'));
+}
+
+it('倒序千话目录按展示顺序分段', async () => {
+  await renderDescendingSeries(1000);
   const range = screen.getByLabelText('跳至分段');
   expect(bookCardHrefs()[1]).toBe('/reader/1000');
   fireEvent.change(range, { target: { value: '1' } });
   expect(bookCardHrefs()[1]).toBe('/reader/950');
+});
+
+it('倒序千话目录清除筛选后定位末段的第一个未读及上次阅读', async () => {
+  await renderDescendingSeries(1003);
   fireEvent.change(screen.getByLabelText('搜索书名、卷名或话数'), { target: { value: '999' } });
   fireEvent.click(screen.getByText('第一个未读'));
   expect(document.activeElement?.getAttribute('href')).toBe('/reader/3');

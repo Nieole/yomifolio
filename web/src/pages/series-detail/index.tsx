@@ -80,7 +80,7 @@ export default function SeriesDetailPage() {
 
   const directory = useSeriesDirectory(orderedVolumes, orderedStandalone);
   const { term, activeVolumeName } = directory;
-  const displayedVolumes = term ? [] : orderedVolumes;
+  const displayedVolumes = useMemo(() => term ? [] : orderedVolumes, [term, orderedVolumes]);
   const displayedStandaloneBooks = directory.books;
 
   const [volumeViewMode, setVolumeViewMode] = useState<'accordion' | 'grid'>(() => {
@@ -339,6 +339,7 @@ export default function SeriesDetailPage() {
           <div className="space-y-8 pb-20">
             <fieldset disabled={selection.isSelectionMode} className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-gray-200 disabled:opacity-60">
               <input
+                data-page-search
                 type="search"
                 className="min-w-0 grow basis-full sm:basis-64 rounded-xl border border-white/10 bg-gray-950/50 px-4 py-2 text-white"
                 aria-label={t('series.directory.search')}

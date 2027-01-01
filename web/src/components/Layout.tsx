@@ -54,7 +54,8 @@ export default function Layout() {
             return readPreference(PREFERENCE_KEYS.sidebarCollapsed) === 'true';
         } catch { return false; }
     });
-    const isDesktopSidebarCollapsed = useDesktopSidebar() && preferCollapsed;
+    const desktop = useDesktopSidebar();
+    const isDesktopSidebarCollapsed = desktop && preferCollapsed;
     const sidebarLabel = isDesktopSidebarCollapsed ? t('layout.sidebar.expand') : t('layout.sidebar.collapse');
     const sidebarHint = useIconLabel(sidebarLabel, isDesktopSidebarCollapsed);
     const [openLibraryMenu, setOpenLibraryMenu] = useState<{ library: Library; anchor: HTMLButtonElement } | null>(null);
@@ -145,9 +146,11 @@ export default function Layout() {
     }, [openEditLibraryModal]);
 
     useLayoutShortcuts({
+        isAdmin,
         onOpenSearch: () => search.setIsSearchModalOpen(true),
         onOpenShortcuts: () => setShortcutsOpen(true),
-        onToggleSidebar: toggleDesktopSidebar,
+        onToggleSidebar: desktop ? toggleDesktopSidebar : () => setIsSidebarOpen(open => !open),
+        onCloseDrawer: !desktop && isSidebarOpen && !openLibraryMenu ? () => setIsSidebarOpen(false) : undefined,
         onNavigate: navigate,
     });
 
@@ -182,6 +185,7 @@ export default function Layout() {
                         onClick={() => setIsSidebarOpen(true)}
                         className="md:hidden p-2 -ml-2 mr-2 text-gray-400 hover:text-white transition-colors"
                         title={t('layout.openMenu')}
+                        aria-expanded={isSidebarOpen}
                     >
                         <Menu className="w-6 h-6" />
                     </button>
@@ -630,7 +634,7 @@ export default function Layout() {
 
             <RelocationEntry libraries={libraries} isAdmin={isAdmin} selectedID={relocationLibraryID} initialTarget={relocationTarget} onCompleted={fetchLibraries} onClose={() => { setRelocationLibraryID(null); setRelocationTarget(undefined); }} />
 
-            <ShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+            <ShortcutsPanel isAdmin={isAdmin} open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
             {(showAddModal || showEditModal || search.isSearchModalOpen) ? (
                 <Suspense fallback={modalFallback}>

@@ -16,6 +16,8 @@
 
 ## Search and organization
 
+Press `?` to see the shortcuts available to your account. Use `/` to focus page search or open global search when the page has no search field. `Ctrl+K` or `⌘K` opens global search directly. `[` toggles the sidebar. `Home` and `End` go to the first and last pages of a paged list. Press `g` then `h` for Home, `c` for collections or `l` for reading lists. `Esc` closes the top dialog before leaving selection mode.
+
 Search covers **series/book names and titles**, across libraries. SQLite FTS5 trigram indexing accelerates longer queries; short-query gram indexing and substring fallbacks handle cases where trigram is unsuitable/unavailable. Results include covers and normalized relevance scores; OpenSearch is exposed through OPDS. Authors/tags are structured filters, not full-text targets.
 
 Use manual collections, ordered reading lists with item progress, or smart filters based on rating, read progress/status, days since addition, tags, author, publication status, or initial. Smart-filter conditions are single-valued and combined with AND; freeze current matches into a static collection snapshot when needed.

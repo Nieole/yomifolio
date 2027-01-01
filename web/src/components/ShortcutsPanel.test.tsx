@@ -72,6 +72,7 @@ function Shell({ onOpenSearch = () => {}, onToggleSidebar = () => {}, onNavigate
 }) {
   const [open, setOpen] = useState(true);
   useLayoutShortcuts({
+    isAdmin: true,
     onOpenSearch,
     onOpenShortcuts: () => setOpen(true),
     onToggleSidebar,

@@ -8,6 +8,7 @@ import { Loader2 } from 'lucide-react';
 import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { AwaitingPage } from '../../api/generated';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { usePageKeys } from '../../hooks/usePageKeys';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { PendingSeriesCard } from './PendingSeriesCard';
 import { categoryLabel } from './labels';
@@ -30,6 +31,12 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
   const [error, setError] = useState<string | null>(null);
   // 筛选条上的计数取整张列表，不随所选分类变；每次决定落下之后重取。
   const [counts, setCounts] = useState<AwaitingPage | null>(null);
+
+  const canPage = !loading && !error && page && page.total > PAGE_SIZE;
+  usePageKeys(
+    canPage ? () => setOffset(0) : undefined,
+    canPage ? () => setOffset(Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE) : undefined,
+  );
 
   const load = useCallback(() => {
     setLoading(true);
