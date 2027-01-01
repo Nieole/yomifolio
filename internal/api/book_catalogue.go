@@ -42,6 +42,24 @@ func (c *ReaderHTTP) searchBooksPaged(r *http.Request) (BookCataloguePage, error
 		return out, err
 	}
 	filters := database.BookFilters{LibraryID: libID, Keyword: strings.TrimSpace(r.URL.Query().Get("q")), Descending: dir == "desc"}
+	filters.Metric, err = parseQueryChoice(r, "metric", "started", "unread", "touched", "completed")
+	if err != nil {
+		return out, err
+	}
+	filters.UserID = c.currentUserID(r)
+	if filters.Metric == "touched" || filters.Metric == "completed" {
+		year, err := requiredQueryInt(r, "year", 1, 9999)
+		if err != nil {
+			return out, err
+		}
+		filters.Year = int(year)
+		filters.Month, err = parseQueryInt(r, "month", 0, 0, 12)
+		if err != nil {
+			return out, err
+		}
+	} else if r.URL.Query().Has("year") || r.URL.Query().Has("month") {
+		return out, errInvalidQuery
+	}
 	rows, total, err := c.store.SearchBooksPaged(r.Context(), filters, int(limit), int(pageOffset(page, limit)))
 	if err != nil {
 		return out, err

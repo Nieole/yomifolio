@@ -36,6 +36,7 @@ async function home(names: string[], role = 'regular', path = '/', state?: Empty
     })
     .on('POST', '/api/libraries/10/scan', { run_id: 1, outcome: 'started' })
     .on('GET', '/api/stats/dashboard', dashboardStats({
+      total_books: 3, read_books: 1,
       library_sizes: libraries.map(({ id, name }) => ({ library_id: id, library_name: name, total_size: 100 })),
     }));
   await act(async () => {
@@ -158,4 +159,14 @@ it('切换展示对象保留库和关键词，移除系列条件、排序和页�
   expect(await page.findByRole('link', { name: /晨光/ })).toBeTruthy();
   fireEvent.change(page.getByRole('searchbox'), { target: { value: '不存在' } });
   expect(await page.findByText('无匹配的书籍')).toBeTruthy();
+});
+
+it('首页统计明细分别打开已开始和未读的书', async () => {
+  const page = await home(['北', '南']);
+  const started = await page.findByRole('link', { name: /1 册.*已开始/ });
+  expect(started.getAttribute('href')).toBe('/manga?view=books&metric=started');
+  const unread = page.getByRole('link', { name: /未读.*2 册/ });
+  fireEvent.click(unread);
+  await page.findByRole('link', { name: /晨光/ });
+  expect(page.getByText('未读')).toBeTruthy();
 });
