@@ -74,9 +74,9 @@ func TestSmartFilterRefusals(t *testing.T) {
 
 	const (
 		invalidZH  = "智能书架的条件不对：名称 1 到 80 个字；评分在 0 到 10 之间、进度在 0 到 100 之间，下限不能高于上限；新增天数在 1 到 3650 之间；每页 30、50 或 100 条；阅读状态与排序只能选界面给出的选项。"
-		invalidEN  = "The smart collection's conditions are invalid: a name of 1 to 80 characters; ratings within 0 to 10 and progress within 0 to 100, the lower bound not above the upper; added within 1 to 3650 days; 30, 50 or 100 per page; a read state and an order the interface offers."
+		invalidEN  = "The smart shelf's conditions are invalid: a name of 1 to 80 characters; ratings within 0 to 10 and progress within 0 to 100, the lower bound not above the upper; added within 1 to 3650 days; 30, 50 or 100 per page; a read state and an order the interface offers."
 		notFoundZH = "智能书架不存在，可能已被删除。"
-		notFoundEN = "The smart collection does not exist; it may have been deleted."
+		notFoundEN = "The smart shelf does not exist; it may have been deleted."
 	)
 	type refusalCase struct {
 		name, method, path string
@@ -89,7 +89,7 @@ func TestSmartFilterRefusals(t *testing.T) {
 		{"save into a missing library", http.MethodPost, smartFiltersPath(999999), map[string]any{"name": "x"}, http.StatusNotFound, "library_not_found", "资料库不存在。", "Library not found."},
 		{"edit a missing filter", http.MethodPut, smartFilterPath(999999), map[string]any{"name": "x"}, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
 		{"delete a missing filter", http.MethodDelete, smartFilterPath(999999), nil, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
-		{"rename onto a taken name", http.MethodPut, smartFilterPath(second.ID), map[string]any{"name": "First"}, http.StatusConflict, "smart_filter_name_taken", "这个资料库里已有同名的智能书架，请换一个名字。", "This library already has a smart collection with this name; choose another name."},
+		{"rename onto a taken name", http.MethodPut, smartFilterPath(second.ID), map[string]any{"name": "First"}, http.StatusConflict, "smart_filter_name_taken", "这个资料库里已有同名的智能书架，请换一个名字。", "This library already has a smart shelf with this name; choose another name."},
 		{"library ids are validated", http.MethodGet, "/api/libraries/bad/smart-filters/", nil, http.StatusBadRequest, "invalid_id", "参数无效：ID 不是有效的编号。", "Invalid parameter: the ID is not a valid number."},
 		{"bodies are validated", http.MethodPost, smartFiltersPath(lib.ID), "{", http.StatusBadRequest, "invalid_body", "参数无效：请求内容的格式不对。", "Invalid parameter: the request body is malformed."},
 	}
