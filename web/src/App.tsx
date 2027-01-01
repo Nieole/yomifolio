@@ -23,7 +23,11 @@ const ReadingLists = lazy(() => import('./pages/ReadingLists'));
 const OfflineShelf = lazy(() => import('./pages/OfflineShelf'));
 const SeriesDetail = lazy(() => import('./pages/series-detail'));
 const FranchiseGraphPage = lazy(() => import('./pages/franchise-graph').then(m => ({ default: m.FranchiseGraphPage })));
-const BookReader = lazy(() => import('./pages/BookReader'));
+// 离线时即使还没访问过书架，也要能从阅读器返回。
+const BookReader = lazy(async () => {
+  const [reader] = await Promise.all([import('./pages/BookReader'), import('./pages/OfflineShelf')]);
+  return reader;
+});
 const Settings = lazy(() => import('./pages/Settings'));
 const SettingsOverviewPage = lazy(() => import('./pages/settings/SettingsOverviewPage').then((module) => ({ default: module.SettingsOverviewPage })));
 const SettingsAppearancePage = lazy(() => import('./pages/settings/SettingsAppearancePage').then((module) => ({ default: module.SettingsAppearancePage })));

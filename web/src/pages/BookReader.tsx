@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { WebtoonReader, type WebtoonReaderHandle } from './book-reader/WebtoonReader';
 import { PagedReader } from './book-reader/PagedReader';
 import { ReaderHelpPanel } from './book-reader/ReaderHelpPanel';
@@ -21,7 +21,9 @@ import { useReaderPointerDrag } from './book-reader/useReaderPointerDrag';
 import { useReaderPreferences } from './book-reader/useReaderPreferences';
 import { useReaderReadingTime } from './book-reader/useReaderReadingTime';
 import { useReadingSession } from './book-reader/useReadingSession';
-import { computeReaderBack } from './book-reader/readerNavigation';
+import { useAuth } from '../auth/AuthProvider';
+import { useBrowseEntry } from '../session/BrowseHistoryProvider';
+import { computeReaderBack, readerSeriesUrl } from './book-reader/readerNavigation';
 import { pageIndexToNumber } from './book-reader/readerPageNavigation';
 import { useI18n } from '../i18n/LocaleProvider';
 
@@ -29,10 +31,6 @@ export default function BookReader() {
     const { t } = useI18n();
     const { bookId = '' } = useParams();
     const navigate = useNavigate();
-    const location = useLocation();
-    // 进入阅读器时历史栈里是否还有站内来源页。location.key === 'default' 表示这是会话首个路由（深链/新标签直达）。
-    // 在挂载时定格：阅读器内「打开下一本」用的是 replace（会换 location.key），不应改变此判断。
-    const hadInAppHistoryRef = useRef(location.key !== 'default');
 
     // 阅读器偏好是跨书籍保留的设备配置，整份交给阅读会话与设置抽屉。
     const preferences = useReaderPreferences();
@@ -92,22 +90,17 @@ export default function BookReader() {
         handleMouseMove,
     } = useReaderPointerDrag();
 
-    const handleBackToSeries = useCallback(() => {
-        const action = computeReaderBack({
-            seriesId: destinations.seriesId,
-            bookVolume: volume,
-            hasInAppHistory: hadInAppHistoryRef.current,
-        });
-        if (action.kind === 'history') {
-            navigate(-1); // 浏览器回退，弹出阅读器这一条历史（修复「再返回又回到阅读器」）
-        } else if (action.kind === 'series') {
-            // 无站内历史（深链/刷新页）：用 replace 覆盖阅读器这一条，确保系列页后面不再残留阅读器，
-            // 否则刷新后再返回又会退回阅读器。
-            navigate(action.url, { replace: true });
-        } else {
-            navigate('/', { replace: true });
-        }
-    }, [navigate, destinations.seriesId, volume]);
+    const { backendUnreachable } = useAuth();
+    const offline = !progress.online || backendUnreachable;
+    const hasInAppHistory = !!useBrowseEntry()?.hasSource;
+    const seriesUrl = offline ? null : readerSeriesUrl(destinations.seriesId, volume);
+    const viewSeries = seriesUrl ? () => navigate(seriesUrl, { replace: true }) : undefined;
+    const handleBack = () => {
+        if (offline) return navigate('/offline', { replace: true });
+        const action = computeReaderBack({ seriesId: destinations.seriesId, bookVolume: volume, hasInAppHistory });
+        if (action.kind === 'history') return navigate(-1);
+        navigate(action.kind === 'series' ? action.url : '/', { replace: true });
+    };
     const toggleHelp = useCallback(() => {
         setShowHelp((value) => !value);
     }, []);
@@ -159,7 +152,7 @@ export default function BookReader() {
                         t={t}
                         message={error}
                         onRetry={() => window.location.reload()}
-                        onBackToSeries={handleBackToSeries}
+                        onBack={handleBack}
                     />
                 ) : readMode === 'webtoon' ? (
                     <WebtoonReader
@@ -219,7 +212,8 @@ export default function BookReader() {
                                 currentBookId={Number(bookId)}
                                 currentPageNumber={currentPageNumber}
                                 onOpenBook={destinations.open}
-                                onBack={handleBackToSeries}
+                                onBack={handleBack}
+                                onViewSeries={viewSeries}
                                 onSaveBookmark={handleSaveBookmark}
                                 onToggleHelp={toggleHelp}
                                 onToggleSettings={() => setShowSettings((value) => !value)}

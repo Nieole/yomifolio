@@ -26,6 +26,8 @@ Series relationships appear in series/library force-directed graphs; connected c
 
 Administrators manage the shared library/system; regular users browse and maintain their own reading data. Per-user progress, bookmarks with notes, series comments, and reading statistics include streaks, time, and period breakdowns. Initial administrator setup can adopt legacy global reading/activity data and orphaned KOReader accounts. User roles do not imply private per-user library partitions.
 
+Back returns to the page where you started reading, even after switching books. A direct link or reload starts a fresh reading session, so Back opens the current series. Choose **View series** from the toolbar (under **More actions** on phones) to open it directly. Offline, Back opens the offline shelf.
+
 The web reader supports:
 
 - Virtualized vertical Webtoon scrolling and paged reading, including double-page spreads. LTR/RTL affects paged mode; vertical mode remains vertical.

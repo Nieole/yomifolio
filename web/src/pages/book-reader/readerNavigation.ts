@@ -12,7 +12,7 @@ export type ReaderBackAction =
 export interface ReaderBackParams {
   seriesId: string | number | null | undefined;
   bookVolume?: string | null;
-  // hasInAppHistory：进入阅读器时历史栈里是否还有站内来源页（react-router location.key !== 'default'）。
+  // hasInAppHistory：进入阅读器时历史栈里是否还有站内来源页。
   hasInAppHistory: boolean;
 }
 
@@ -21,13 +21,13 @@ export function computeReaderBack({ seriesId, bookVolume, hasInAppHistory }: Rea
   if (hasInAppHistory) {
     return { kind: 'history' };
   }
-  // 直达阅读器且无所属系列：回首页。
-  if (seriesId === null || seriesId === undefined || seriesId === '') {
-    return { kind: 'home' };
-  }
-  // 直达阅读器：导航到系列页（若知道卷号则带上高亮锚点）。
-  const url = bookVolume
+  const url = readerSeriesUrl(seriesId, bookVolume);
+  return url ? { kind: 'series', url } : { kind: 'home' };
+}
+
+export function readerSeriesUrl(seriesId: ReaderBackParams['seriesId'], bookVolume?: string | null) {
+  if (seriesId === null || seriesId === undefined || seriesId === '') return null;
+  return bookVolume
     ? `/series/${seriesId}?volume=${encodeURIComponent(bookVolume)}`
     : `/series/${seriesId}`;
-  return { kind: 'series', url };
 }

@@ -1481,7 +1481,7 @@ export const messages: MessageCatalog = {
     'storage.error.pathUnreadable': '这本书的文件读不出来（权限或磁盘错误）：{{path}}。请检查服务进程对该路径的访问权限。',
     'storage.error.archiveUnreadable': '这本书的归档打不开，可能已损坏、被加密或里面没有页：{{path}}。',
     'reader.retry': '重试加载',
-    'reader.backToSeries': '返回系列',
+    'reader.viewSeries': '查看系列',
     'reader.nextBook': '▶ 继续阅读下一本',
     'reader.nextBookNamed': '▶ 继续阅读：{{name}}',
     'reader.pagePreview': '第 {{page}} 页',
