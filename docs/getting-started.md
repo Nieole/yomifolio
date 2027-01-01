@@ -9,7 +9,9 @@ Prefer a [prebuilt release](https://github.com/Nieole/yomifolio/releases/latest)
 1. Create a writable working directory owned by the service account. Put the binary there. The service account needs read access to archives; metadata write-back and moving files to trash also need write access.
 2. Linux/macOS: `chmod +x ./ACTUAL_FILENAME`, then `./ACTUAL_FILENAME`. PowerShell: `.\ACTUAL_DOWNLOADED_FILENAME`. Use the actual downloaded filename, including `.exe` on Windows; do not append another extension.
 3. Open `http://localhost:8080` on the server and create the administrator **before public exposure**. For a headless host use a trusted LAN or SSH tunnel; your browser's `localhost` otherwise points to your own computer.
-4. Choose a library root using the folder rules below. Click **+** beside **Libraries** in the sidebar, enter the absolute path to the directory containing ZIP/CBZ or RAR/CBR archives, then scan. EPUB/PDF are not supported archive formats. The English/Simplified Chinese UI follows supported browser language preferences and can be switched in the UI.
+4. Choose a library root using the folder rules below. In the form that opens after setup, enter the absolute path to the directory containing ZIP/CBZ or RAR/CBR archives, preview the layout, then choose **Save and scan**. EPUB/PDF are not supported archive formats. The English/Simplified Chinese UI follows supported browser language preferences and can be switched in the UI.
+
+If navigation fails to refresh after saving, retry the library list. If the initial scan did not start, choose **Start initial scan**. Neither action creates another library. Open the library while the scan runs to read imported books. Check **View this run** for failures or choose **Add another library** to continue.
 
 The binary embeds the web UI. End users do not need Node, Go, a cloud database, or an LLM for basic reading. Optional scrapers, remote models, and remotely hosted cover images require network access.
 

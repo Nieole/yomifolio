@@ -38,6 +38,7 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loading, setLoading] = useState(true);
   const [librariesError, setLibrariesError] = useState(false);
+  const [created, setCreated] = useState<LibrarySaveResult | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editLibId, setEditLibId] = useState<number | null>(null);
@@ -99,13 +100,15 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
     const refreshed = await fetchLibraries();
     if (refreshed.status === 'void') return;
     if (refreshed.status === 'failed') showToast(t('librarySave.refreshFailed'), 'error');
-    else if (result.warnings?.length) showToast(t('librarySave.savedWarning'), 'error');
+    else if (result.warnings?.some(warning => warning !== 'initial_scan_not_admitted')) showToast(t('librarySave.savedWarning'), 'error');
   };
   const handleAddLibrary = async (event: React.FormEvent) => {
-    event.preventDefault(); addForm.setSubmitting(true); addForm.setFailure(null);
+    event.preventDefault();
+    if (addForm.submitting) return;
+    addForm.setSubmitting(true); addForm.setFailure(null);
     const values = addForm.values;
     const saved = await saveLibrary('POST', '/api/libraries', values, {
-      onSuccess: () => { setShowAddModal(false); addForm.reset(EMPTY); },
+      onSuccess: result => { setCreated(result); setShowAddModal(false); addForm.reset({ ...EMPTY, scanFormats: supportedScanFormats }); },
       onError: (error) => addForm.setFailure(saveFailure(error, t('layout.toast.addLibraryFailed'))),
       onSettled: () => addForm.setSubmitting(false),
     });
@@ -126,5 +129,5 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
     });
     if (saved.status === 'done') await afterSave(saved.value, values.path);
   };
-  return { libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, ...directory };
+  return { created, setCreated, libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, ...directory };
 }
