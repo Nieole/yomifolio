@@ -8,10 +8,11 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { mcpDocsPlugin } from './vite-plugins/mcpDocs'
+import { offlineShellPlugin } from './vite-plugins/offlineShell'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [tailwindcss(), react(), mcpDocsPlugin()],
+  plugins: [tailwindcss(), react(), mcpDocsPlugin(), offlineShellPlugin()],
   build: {
     // 浏览器兼容下限，见 mm-adr-0018（docs/adr/0018-browser-support-floor.md）。写死而不用 Vite
     // 的默认值：默认值会随 Vite 升级抬高。CSS 的 cssTarget 未单列，跟随这里。

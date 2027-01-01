@@ -11,6 +11,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '../i18n/LocaleProvider';
+import { messages } from '../i18n/locales/zh-CN';
 import { AuthGate } from './AuthGate';
 import { AuthProvider } from './AuthProvider';
 import { reconcileOfflineOwner } from '../features/offline/offlineReader';
@@ -39,17 +41,19 @@ function answerStatus(reply: StubReply) {
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <AuthProvider>
-        <AuthGate>
-          <Routes>
-            <Route path="/" element={<div>home</div>} />
-            <Route path="/offline" element={<div>offline-shelf</div>} />
-            <Route path="/reader/:bookId" element={<div>reader</div>} />
-          </Routes>
-        </AuthGate>
-      </AuthProvider>
-    </MemoryRouter>,
+    <LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      <MemoryRouter initialEntries={[path]}>
+        <AuthProvider>
+          <AuthGate>
+            <Routes>
+              <Route path="/" element={<div>home</div>} />
+              <Route path="/offline" element={<div>offline-shelf</div>} />
+              <Route path="/reader/:bookId" element={<div>reader</div>} />
+            </Routes>
+          </AuthGate>
+        </AuthProvider>
+      </MemoryRouter>
+    </LocaleProvider>,
   );
 }
 
@@ -92,14 +96,14 @@ describe('断网冷启动的离线放行', () => {
     expect(await screen.findByText('reader')).toBeTruthy();
   });
 
-  it('断网也只放行离线书架与阅读器，别的页面仍去登录页', async () => {
+  it('断网也只放行离线书架与阅读器，别的页面提供书架入口', async () => {
     // 放行的是本机已有的字节，不是一张通行证：其余页面没有后端就没有内容可看。
     seedDownloadedBook('1');
     answerStatus(networkError());
 
     renderAt('/');
 
-    expect(await screen.findByText('login-page')).toBeTruthy();
+    expect(await screen.findByText('无法连接服务器')).toBeTruthy();
     expect(screen.queryByText('home')).toBeNull();
   });
 
@@ -110,7 +114,7 @@ describe('断网冷启动的离线放行', () => {
 
     renderAt('/reader/99');
 
-    expect(await screen.findByText('login-page')).toBeTruthy();
+    expect(await screen.findByText('无法连接服务器')).toBeTruthy();
   });
 
   it('状态探测超时同样算连不上后端', async () => {
@@ -127,7 +131,7 @@ describe('断网冷启动的离线放行', () => {
 
     renderAt('/offline');
 
-    expect(await screen.findByText('login-page')).toBeTruthy();
+    expect(await screen.findByText('无法连接服务器')).toBeTruthy();
   });
 });
 
@@ -180,7 +184,7 @@ describe('换用户之后的离线隔离', () => {
 
     renderAt('/reader/42');
 
-    expect(await screen.findByText('login-page')).toBeTruthy();
+    expect(await screen.findByText('无法连接服务器')).toBeTruthy();
     expect(screen.queryByText('reader')).toBeNull();
   });
 
@@ -195,4 +199,37 @@ describe('换用户之后的离线隔离', () => {
     expect(await screen.findByText('offline-shelf')).toBeTruthy();
     expect(JSON.parse(localStorage.getItem(BOOKS_KEY) || '{}')).toEqual({});
   });
+});
+
+it.each(['', '0', 'NaN'])('无效归属 %s 不能打开离线书架', async owner => {
+  seedDownloadedBook(owner);
+  answerStatus(networkError());
+  renderAt('/offline');
+  expect(await screen.findByText('无法连接服务器')).toBeTruthy();
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('已收到 403 时不能放行', async () => {
+  seedDownloadedBook('1');
+  answerStatus(jsonResponse({}, { status: 403 }));
+  renderAt('/offline');
+  expect(await screen.findByText('login-page')).toBeTruthy();
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('服务已答复但状态报文损坏时不能放行', async () => {
+  seedDownloadedBook('1');
+  answerStatus(new Response('not json'));
+  renderAt('/offline');
+  expect(await screen.findByText('login-page')).toBeTruthy();
+});
+
+it('下载未完成的索引不能打开阅读器', async () => {
+  seedDownloadedBook('1');
+  const books = JSON.parse(localStorage.getItem(BOOKS_KEY)!);
+  books['42'].cachedPages = 0;
+  localStorage.setItem(BOOKS_KEY, JSON.stringify(books));
+  answerStatus(networkError());
+  renderAt('/reader/42');
+  expect(await screen.findByText('本机没有这本书的完整下载。')).toBeTruthy();
 });

@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import type { BookView } from '../../api/generated';
 import { getApiErrorMessage, HttpError, sendJSON } from '../../api/http';
 import { storageFailureMessageFromError } from '../../api/storageFailure';
+import { getQueuedOfflineProgress } from '../../features/offline/offlineReader';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { readerBookOf, type BookInfoBody, type ReaderBook } from './readerBook';
@@ -24,6 +25,7 @@ export interface UseReadingSessionOptions {
   /** bookId 是这次挂载打开的书，挂载期间不变。 */
   bookId: string;
   preferences: ReaderPreferences;
+  unreachable?: boolean;
 }
 
 /**
@@ -132,7 +134,7 @@ function logImageFailure(message: string) {
   };
 }
 
-export function useReadingSession({ bookId, preferences }: UseReadingSessionOptions): ReadingSession {
+export function useReadingSession({ bookId, preferences, unreachable }: UseReadingSessionOptions): ReadingSession {
   const { t } = useI18n();
   const { readMode, doublePage, scaleMode, preloadCount } = preferences;
   const [book, setBook] = useState<OpenedBook | null>(null);
@@ -163,7 +165,7 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
   const spread = readMode === 'paged' && doublePage;
   const title = book ? book.info.title ?? book.info.name : '';
   const seriesId = book?.info.series_id || null;
-  const { report, ...progress } = useReadingProgress(bookId, title);
+  const { report, ...progress } = useReadingProgress(bookId, title, unreachable);
   const { prev: prevBook, allInVolume } = useReaderSiblings({ bookId, seriesId, loading: !book });
 
   useEffect(() => {
@@ -174,7 +176,8 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
           return;
         }
         setBook({ pageCount: loadedCount, info });
-        setPageIndex(pageNumberToIndex(info.last_read_page ?? 1, loadedCount));
+        const pendingPage = unreachable ? getQueuedOfflineProgress(bookId)?.page : undefined;
+        setPageIndex(pageNumberToIndex(pendingPage ?? info.last_read_page ?? 1, loadedCount));
         void request.follow((signal) => loadNextBook(bookId, signal), {
           onSuccess: (next) => {
             setNextBook(next && siblingOf(next));
@@ -187,7 +190,7 @@ export function useReadingSession({ bookId, preferences }: UseReadingSessionOpti
         setFailure({ kind: 'failed', error });
       },
     });
-  }, [bookId, request]);
+  }, [bookId, request, unreachable]);
 
   // 先画上缓存里已有的页图：上一个阅读器实例预取过的下一本，打开时不再转圈。
   useEffect(() => {

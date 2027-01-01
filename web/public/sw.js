@@ -8,6 +8,8 @@ const STATIC_ASSETS = [
     '/',
     '/offline',
     '/manifest.json',
+    '/register-sw.js',
+    /* offline-assets */
 ];
 
 // 安装时预缓存核心资源
@@ -70,6 +72,12 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname.startsWith('/api/events')) return;
     if (url.pathname.startsWith('/api/') && !isReaderOfflineRequest(url)) return;
 
+    // 未缓存的深链接也必须先启动应用，由认证闸门决定能否阅读。
+    if (request.mode === 'navigate' && !url.pathname.startsWith('/api/')) {
+        event.respondWith(fetch(request).catch(() => caches.match(new URL('/', url).href)));
+        return;
+    }
+
     if (isReaderOfflineRequest(url)) {
         event.respondWith(
             fetch(request).catch(() => offlineFallback(request))
@@ -88,6 +96,6 @@ self.addEventListener('fetch', (event) => {
                 }
                 return response;
             })
-            .catch(() => caches.match(request))
+            .catch(() => caches.match(request, { ignoreVary: url.pathname.startsWith('/assets/') }))
     );
 });

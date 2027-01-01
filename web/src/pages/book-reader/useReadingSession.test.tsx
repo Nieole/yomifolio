@@ -14,7 +14,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { RefusalCode, StorageFailure } from '../../api/generated';
 import { loadLocaleMessages, LocaleProvider, translateInLocale } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
-import { getQueuedOfflineProgress } from '../../features/offline/offlineReader';
+import { getQueuedOfflineProgress, queueOfflineProgress } from '../../features/offline/offlineReader';
 import { ApplicationSessionProvider } from '../../session/ApplicationSessionProvider';
 import { stubCacheStorage } from '../../test/fakeCacheStorage';
 import { fetchStub, jsonResponse, networkError, responseHandled, timeoutError, type FetchStub, type StubReply } from '../../test/fetchStub';
@@ -505,4 +505,15 @@ describe('打不开书', () => {
     await waitFor(() => expect(result.current.error).toBe(expected()));
     expect(result.current.loading).toBe(false);
   });
+});
+
+it('断网刷新时从待同步页继续，不用下载时的旧页覆盖进度', async () => {
+  queueOfflineProgress('42', 4);
+  const stub = stubBook(42, { pages: pages(5), info: bookView(42, { last_read_page: 1 }) });
+  const { result } = renderHook(() => useReadingSession({
+    bookId: '42', preferences: useReaderPreferences(), unreachable: true,
+  }), { wrapper: Providers });
+  await waitFor(() => expect(result.current.pageCount).toBe(5));
+  expect(result.current.pageIndex).toBe(3);
+  expect(stub.requests('POST', /./)).toEqual([]);
 });

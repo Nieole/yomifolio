@@ -1,6 +1,8 @@
+import { Reconnect } from '../auth/AuthGate';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, BookOpen, CheckCircle2, Clock3, Database, HardDriveDownload, Loader2, RefreshCw, Send, Trash2, WifiOff, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
+import { isOfflineBookDownloaded } from '../features/offline/offlineReader';
 import { useOfflineShelf } from '../features/offline/useOfflineShelf';
 
 function formatBytes(value: number | undefined) {
@@ -22,7 +24,7 @@ function formatDateTime(value: string) {
   return parsed.toLocaleString();
 }
 
-export default function OfflineShelf() {
+export default function OfflineShelf({ unreachable = false, authenticated = false }: { unreachable?: boolean; authenticated?: boolean }) {
   const { t } = useI18n();
   const {
     books,
@@ -43,7 +45,7 @@ export default function OfflineShelf() {
     handleSyncProgress,
     handleDeleteQueuedProgress,
     handleClearQueuedProgress,
-  } = useOfflineShelf();
+  } = useOfflineShelf(unreachable, authenticated);
 
   const quotaPercent = stats?.storageQuota && stats.storageQuota > 0
     ? Math.min(100, Math.round(((stats.storageUsage ?? 0) / stats.storageQuota) * 100))
@@ -65,6 +67,7 @@ export default function OfflineShelf() {
           <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-500">{t('offlineShelf.description')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {unreachable && <Reconnect />}
           <span className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${isOnline ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500' : 'border-amber-500/30 bg-amber-500/10 text-amber-500'}`}>
             {isOnline ? <CheckCircle2 className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
             {isOnline ? t('offlineShelf.online') : t('offlineShelf.offline')}
@@ -192,13 +195,13 @@ export default function OfflineShelf() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Link
+                  {(!unreachable || isOfflineBookDownloaded(item.bookId)) && <Link
                     to={`/reader/${item.bookId}`}
                     className="inline-flex items-center gap-2 rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-gray-400 hover:bg-gray-800 hover:text-white transition-colors"
                   >
                     <BookOpen className="h-4 w-4" />
                     {t('offlineShelf.openReader')}
-                  </Link>
+                  </Link>}
                   <button
                     type="button"
                     onClick={() => handleDeleteQueuedProgress(item.bookId)}
@@ -261,13 +264,13 @@ export default function OfflineShelf() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link
+                    {(!unreachable || (percent === 100 && isOfflineBookDownloaded(book.bookId))) && <Link
                       to={`/reader/${book.bookId}`}
                       className="inline-flex items-center gap-2 rounded-lg border border-komgaPrimary/25 bg-komgaPrimary/10 px-3 py-2 text-sm text-komgaPrimary hover:bg-komgaPrimary/20"
                     >
                       <BookOpen className="h-4 w-4" />
                       {t('offlineShelf.openReader')}
-                    </Link>
+                    </Link>}
                     <button
                       type="button"
                       onClick={() => handleDeleteBook(book.bookId)}
