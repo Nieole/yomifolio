@@ -32,6 +32,8 @@ Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群�
 
 未知地址保留原链接并提供资料库入口。资料库和系列读取失败时可重试，资料库不存在时返回完整列表。空库按扫描记录区分未扫描、进行中、未完成与无内容，管理员可发起扫描，读者可刷新或联系管理员。筛选无匹配时可清空条件。
 
+个人收藏页 `/favorites` 用 `libraryId=0&personalFavorites=true` 查询当前账号的系列。卡片和详情页爱心通过 `PUT /api/series/{seriesId}/personal-favorite` 更新个人关系。目录和智能书架的 `personal` 排序按查看者的收藏状态排列，同值按系列名、ID 升序。
+
 合集页按全部、精选、人工合集和智能书架浏览。精选调用 `/api/series/search`，以 `libraryId=0&staffPicks=true` 跨库分页，保留同名系列并标注所属库。星标、`is_favorite` 和智能书架的 `favorite` 排序均指管理员维护的公共精选。
 
 资料库和 `/collections?tab=smart` 使用同一组智能书架。管理员按库和名称保存，按书架 ID 编辑与删除。成功写入通知 `collections` 区域，资料库重新读取公开规则，合集页按选中 ID 更新详情或清空已删除项。读态与进度按当前账号计算，快照保留固化时的成员。旧设备未迁移的筛选仅供管理员手动套用，展开面板不会发布规则。

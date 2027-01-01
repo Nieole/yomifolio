@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/bookcontent"
 	"yomifolio/internal/catalogsearch"
 	"yomifolio/internal/config"
@@ -20,6 +21,7 @@ import (
 // ReaderStore is the assembly input for reader use cases, not a handler dependency.
 // It cannot access accounts, configuration, library writes or the database handle.
 type ReaderStore interface {
+	PersonalFavorites
 	ReaderQueryStore
 	reading.Store
 	reading.BookmarkStore
@@ -30,6 +32,7 @@ type ReaderStore interface {
 
 // ReaderCapabilities joins established reader commands and query owners.
 type ReaderCapabilities struct {
+	favorites PersonalFavorites
 	runs      seriescontext.Runs
 	queries   ReaderQueryStore
 	books     *reading.Queries
@@ -42,12 +45,13 @@ type ReaderCapabilities struct {
 }
 
 func NewReaderCapabilities(store ReaderStore, relations seriescontext.Relations, proposals seriescontext.Proposals, runs seriescontext.Runs, invalidate func()) *ReaderCapabilities {
-	return &ReaderCapabilities{runs: runs, queries: store, books: reading.NewQueries(store), catalogue: reading.NewCatalogueQueries(store), bookmarks: reading.NewBookmarks(store), positions: reading.New(store, invalidate), reviews: seriesreview.New(store), search: catalogsearch.New(store), context: seriescontext.New(store, relations, proposals, runs)}
+	return &ReaderCapabilities{favorites: store, runs: runs, queries: store, books: reading.NewQueries(store), catalogue: reading.NewCatalogueQueries(store), bookmarks: reading.NewBookmarks(store), positions: reading.New(store, invalidate), reviews: seriesreview.New(store), search: catalogsearch.New(store), context: seriescontext.New(store, relations, proposals, runs)}
 }
 
 // ReaderHTTP owns reader and catalogue protocol parsing. Leaf transport effects
 // share the host's authentication, content access and organization query adapters.
 type ReaderHTTP struct {
+	publish    func(application.Refresh)
 	sources    ExternalSources
 	mihonClock func() time.Time
 	*ReaderCapabilities

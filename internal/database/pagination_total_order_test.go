@@ -169,7 +169,7 @@ func TestSmartCollectionPagingSurvivesFullTies(t *testing.T) {
 		}
 	}
 
-	for _, field := range []SeriesSortField{SortByName, SortByRating, SortByBooks, SortByFavorite} {
+	for _, field := range []SeriesSortField{SortByName, SortByRating, SortByBooks, SortByFavorite, SortByPersonal} {
 		for _, dir := range []string{"asc", "desc"} {
 			filter := SmartCollectionFilter{LibraryID: lib.ID, SortByField: field, SortDir: dir}
 

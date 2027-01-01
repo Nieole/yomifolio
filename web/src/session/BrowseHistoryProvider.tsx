@@ -9,6 +9,7 @@ interface Entry {
   storageOpen?: boolean;
   readingHistory?: { q: string; status: string; page: number; limit: number; expanded?: number };
   review?: { year: number; month: number };
+  favoritesPage?: number;
   staffPicksPage?: number;
   collection?: { id: string; tab: 'all' | 'smart' | 'manual'; count: number };
   readingList?: number;

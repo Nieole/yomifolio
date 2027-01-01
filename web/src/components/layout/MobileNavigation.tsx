@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { BarChart3, BookOpen, FolderHeart, FolderOpen, HardDriveDownload, History, Heart, House, LibraryBig, UserRound } from 'lucide-react';
+import { BarChart3, BookOpen, FolderHeart, FolderOpen, HardDriveDownload, History, Heart, ListOrdered, House, LibraryBig, UserRound } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { ModalShell } from '../ui/ModalShell';
 import { UserMenu } from './UserMenu';
@@ -8,7 +8,7 @@ import { UserMenu } from './UserMenu';
 export function MobileNavigation({ management }: { management: ReactNode }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
-  const [menu, setMenu] = useState<'manga' | 'me'>();
+  const [menu, setMenu] = useState<'manga' | 'saved' | 'me'>();
   const close = () => setMenu(undefined);
   const section = pathname.split('/')[1];
   const manga = ['library', 'libraries', 'series', 'manga', 'collections'].includes(section);
@@ -18,6 +18,9 @@ export function MobileNavigation({ management }: { management: ReactNode }) {
     { to: '/manga', label: t('layout.sidebar.allManga'), Icon: LibraryBig },
     { to: '/libraries', label: t('layout.sidebar.libraries'), Icon: FolderOpen },
     { to: '/collections', label: t('layout.sidebar.collections'), Icon: FolderHeart },
+  ] : menu === 'saved' ? [
+    { to: '/favorites', label: t('favorites.title'), Icon: Heart },
+    { to: '/reading-lists', label: t('layout.sidebar.readingLists'), Icon: ListOrdered },
   ] : [
     { to: '/history', label: t('history.title'), Icon: History },
     { to: '/offline', label: t('layout.sidebar.offlineShelf'), Icon: HardDriveDownload },
@@ -32,13 +35,13 @@ export function MobileNavigation({ management }: { management: ReactNode }) {
       <button className={tab} aria-haspopup="dialog" aria-current={manga ? 'page' : undefined} onClick={() => setMenu('manga')}>
         <BookOpen className="size-5" />{t('layout.mobile.manga')}
       </button>
-      <Link className={tab} to="/reading-lists" aria-current={section === 'reading-lists' ? 'page' : undefined}>
+      <button className={tab} aria-haspopup="dialog" onClick={() => setMenu('saved')} aria-current={['favorites', 'reading-lists'].includes(section) ? 'page' : undefined}>
         <Heart className="size-5" />{t('layout.mobile.saved')}
-      </Link>
+      </button>
       <button className={tab} aria-haspopup="dialog" aria-current={me ? 'page' : undefined} onClick={() => setMenu('me')}>
         <UserRound className="size-5" />{t('layout.mobile.me')}
       </button>
-      <ModalShell open={!!menu} onClose={close} title={t(menu === 'manga' ? 'layout.mobile.manga' : 'layout.mobile.me')} size="compact">
+      <ModalShell open={!!menu} onClose={close} title={t(menu === 'manga' ? 'layout.mobile.manga' : menu === 'saved' ? 'layout.mobile.saved' : 'layout.mobile.me')} size="compact">
         {destinations.map(({ to, label, Icon }) => (
           <Link key={to} to={to} onClick={close} aria-current={pathname === to ? 'page' : undefined}
             className="flex min-h-12 items-center gap-3 rounded-lg px-4 text-sm text-gray-200 hover:bg-gray-800 aria-[current=page]:text-komgaPrimary">

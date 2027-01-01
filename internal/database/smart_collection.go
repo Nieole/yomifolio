@@ -35,13 +35,13 @@ func (s *Queries) SearchSmartCollectionSeries(ctx context.Context, filter SmartC
 	}
 
 	selectQuery := `
-		SELECT
+ SELECT ` + personalFavoriteColumn + `,
 			s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages, s.book_sort_mode,
 			sc.cover_path,
 			COALESCE(sc.tag_names_cache, '') as tags_string,
 			COALESCE(ss.read_pages, 0) as read_count
 	` + baseQuery + fmt.Sprintf(` ORDER BY %s LIMIT ? OFFSET ?`, smartCollectionOrderClause(filter))
-	queryArgs := append([]any{}, args...)
+	queryArgs := append([]any{filter.UserID}, args...)
 	queryArgs = append(queryArgs, limit, offset)
 
 	rows, err := s.db.QueryContext(ctx, selectQuery, queryArgs...)
@@ -54,6 +54,7 @@ func (s *Queries) SearchSmartCollectionSeries(ctx context.Context, filter SmartC
 	for rows.Next() {
 		var item SearchSeriesPagedRow
 		if err := rows.Scan(
+			&item.PersonalFavorite,
 			&item.ID,
 			&item.LibraryID,
 			&item.Name,
@@ -175,7 +176,7 @@ func smartCollectionOrderClause(filter SmartCollectionFilter) string {
 	// 行序不再由查询计划决定，页与页之间不会重复或漏掉条目。与主列表
 	// seriesSearchOffsetOrderClause 同一惯例——tie-break 跟随最后一个内容键的方向。
 	switch field {
-	case SortByLastRead, SortByContent:
+	case SortByPersonal, SortByLastRead, SortByContent:
 		return seriesSearchOffsetOrderClause(parseSeriesSearchSort(string(field) + "_" + dir))
 	case SortByRating:
 		return fmt.Sprintf("s.rating %s, s.name ASC, s.id ASC", dir)

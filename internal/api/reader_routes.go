@@ -40,6 +40,7 @@ func (c *ReaderHTTP) mountSearch(r chi.Router) {
 
 // mountSeriesViews serves the reader family's typed routes under /api/series.
 func (c *ReaderHTTP) mountSeriesViews(r chi.Router) {
+	jsonBodyRoute(r, http.MethodPut, "/{seriesId}/personal-favorite", http.StatusOK, readerRefusals, c.setPersonalFavorite)
 	jsonRoute(r, http.MethodGet, "/{seriesId}/context", http.StatusOK, readerRefusals, c.getSeriesContext)
 	jsonRoute(r, http.MethodGet, "/search", http.StatusOK, readerRefusals, c.searchSeriesPaged)
 	jsonRoute(r, http.MethodGet, "/recent-read", http.StatusOK, readerRefusals, c.getRecentReadSeries)

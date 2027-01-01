@@ -200,7 +200,7 @@ func (t *Transport) Bind(d HostDependencies) *Host {
 	admin.sources = t.clients.sources
 	organization := newOrganizationHTTP(d.Organization)
 	media := t.media
-	reader := &ReaderHTTP{sources: t.clients.sources, ReaderCapabilities: d.Reading.Capabilities, store: d.Reading.Capabilities.queries,
+	reader := &ReaderHTTP{publish: t.events.publishRefresh, sources: t.clients.sources, ReaderCapabilities: d.Reading.Capabilities, store: d.Reading.Capabilities.queries,
 		stats: d.Reading.Statistics, recommendations: d.Reading.Recommendations, content: d.Reading.Content,
 		currentConfig: snapshot, failedRuns: e.statusesFrom,
 		requireProtocolEnabled: admin.requireProtocolEnabled, requireBasicAuth: admin.requireBasicAuth,

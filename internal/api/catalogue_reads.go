@@ -114,6 +114,9 @@ func shelfFilters(r *http.Request) (reading.CatalogueFilters, error) {
 		filters.Authors = strings.Split(authors, ",")
 	}
 	var err error
+	if filters.PersonalFavorites, err = parseQueryBool(r, "personalFavorites"); err != nil {
+		return filters, err
+	}
 	if filters.StaffPicks, err = parseQueryBool(r, "staffPicks"); err != nil {
 		return filters, err
 	}
