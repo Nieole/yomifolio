@@ -26,19 +26,6 @@ type aiRecommendationResult struct {
 	Recommendations []AIRecommendation `json:"recommendations"`
 }
 
-// AIGroupingResult LLM返回的分组列表格式
-type AIGroupingResult struct {
-	Collections []AIGroupCollection `json:"collections"`
-	Groups      []AIGroupCollection `json:"groups"`
-}
-
-func (r AIGroupingResult) NormalizedCollections() []AIGroupCollection {
-	if len(r.Collections) > 0 {
-		return r.Collections
-	}
-	return r.Groups
-}
-
 // ============================================================================
 // 统一提示词管理
 // 所有 LLM Provider (Ollama, OpenAI 等) 共享相同的提示词模板，
@@ -136,48 +123,6 @@ Return strict JSON only, with no extra text:
     }
   ]
 }`, tagsStr, limit, candidatesText)
-}
-
-// BuildGroupingPrompt 构建分组提示词
-func BuildGroupingPrompt(ctx context.Context, seriesList []CandidateSeries) string {
-	candidatesText := buildCandidatesText(ctx, seriesList)
-
-	if LocaleFromContext(ctx) == "en-US" {
-		return fmt.Sprintf(`You are a professional librarian and manga curator.
-Read the full candidate list below and organize the works into 3 to 5 themed collections based on genre, setting, or narrative affinity.
-Write collection names and descriptions in English.
-
-Candidate works:
-%s
-
-Return strict JSON only in this format:
-{
-  "collections": [
-    {
-      "name": "Cyberpunk and Speculative Futures",
-      "description": "A set of works exploring future technology, urban alienation, and identity.",
-      "series_ids": [12, 45, 89]
-    }
-  ]
-}`, candidatesText)
-	}
-
-	return fmt.Sprintf(`你是一个专业的图书管理员和漫画策展人。
-请仔细阅读以下给定的所有漫画作品清单，分析它们的类型、背景设定或关联性，将它们逻辑分组成 3 到 5 个不同的主题合集(Collections)。
-
-漫画作品清单：
-%s
-
-请严格以 JSON 格式回复，不要包含任何其他文字。必须输出以下格式:
-{
-  "collections": [
-    {
-      "name": "赛博朋克与科幻",
-      "description": "探讨未来科技与人性的硬核科幻作品集",
-      "series_ids": [12, 45, 89]
-    }
-  ]
-}`, candidatesText)
 }
 
 // buildCandidatesText 构建候选作品列表文本（内部辅助函数）

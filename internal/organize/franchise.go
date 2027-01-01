@@ -158,8 +158,8 @@ func (s *Relations) Rebuild(ctx context.Context) error {
 					}
 					membersChanged = true
 				}
-				// 成员真的变了才顶 updated_at，与站内其他三处成员变动的写法一致
-				// （合集详情、合集视图、AI 分组落地都在写完成员后 TouchCollection）。
+				// 成员真的变了才顶 updated_at，与站内其他成员变动的写法一致
+				// （合集详情、合集视图都在写完成员后 TouchCollection）。
 				// 成员差集发生变化时需要同步更新时间；
 				// 若不补这一下，franchise 合集就能增删成员而 updated_at 原地不动
 				// ——而它是对外可见的（OPDS 的 <updated> 与 Mihon 的 updated_at 都读它）。

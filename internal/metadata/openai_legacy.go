@@ -182,24 +182,6 @@ func (o *OpenAILegacyProvider) GenerateRecommendations(ctx context.Context, user
 	return response.Recommendations, nil
 }
 
-func (o *OpenAILegacyProvider) GenerateGrouping(ctx context.Context, seriesList []CandidateSeries) ([]AIGroupCollection, error) {
-	prompt := BuildGroupingPrompt(ctx, seriesList)
-
-	content, err := o.sendRequest(ctx, prompt, true)
-	if err != nil {
-		return nil, err
-	}
-
-	content = extractJSONString(content)
-
-	var response AIGroupingResult
-	if err := json.Unmarshal([]byte(content), &response); err != nil {
-		return nil, fmt.Errorf("openai-legacy: failed to parse grouping response: %w\nOutput: %s", err, content)
-	}
-
-	return response.NormalizedCollections(), nil
-}
-
 func (o *OpenAILegacyProvider) TestLLM(ctx context.Context, prompt string) (string, error) {
 	return o.sendRequest(ctx, prompt, false)
 }

@@ -842,3 +842,17 @@ it.each(['relocation_check', 'relocation_commit'])('routes a restoration %s resu
   renderCenter({ tasks: [makeSummary({ task_id: 1, last_run: older })], history: { taskId: 1, runs: [older] } });
   expect(screen.getByRole('link', { name: 'relocation.viewResult' }).getAttribute('href')).toBe('/library/4?restoration_plan=12');
 });
+
+it('shows retired grouping history without launch controls or retry advice', () => {
+  const run = makeRun({ type: 'ai_grouping', status: 'interrupted', retryable: false, message_code: 'task.msg.control.interrupted' });
+  renderCenter({
+    tasks: [makeSummary({ type: run.type, last_run: run })],
+    history: { taskId: 1, runs: [run] },
+    onToggleTaskAuto: vi.fn(),
+  });
+  expect(screen.queryByText('common.retry')).toBeNull();
+  expect(screen.queryByText('logs.taskCenter.disableAuto')).toBeNull();
+  expect(screen.queryByText('logs.task.interruptedHint')).toBeNull();
+  expect(screen.queryByText('task.hint.default')).toBeNull();
+  expect(screen.getByText('task.hint.ai_grouping')).toBeTruthy();
+});

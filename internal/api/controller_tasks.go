@@ -201,7 +201,7 @@ func (c *runsHTTP) retryTask(r *http.Request) (TaskRetry, error) {
 	if !run.Retryable || !ok {
 		return TaskRetry{}, errTaskNotRetryable
 	}
-	// 用本次重试请求自身的 Accept-Language 构造 ctx，供 relauncher（如 AI 分组）在无持久化
+	// 用本次重试请求自身的 Accept-Language 构造 ctx，供 relauncher在无持久化
 	// locale 时恢复语言。**发起方是手动**：重试是用户按下的那一下，重启之后的续跑另有一条路。
 	if err := relaunch(requestContextWithLocale(r), run, task.TriggerManual); err != nil {
 		return TaskRetry{}, fmt.Errorf("retry task %d from run %d (%s): %w", taskID, run.RunID, run.Type, err)

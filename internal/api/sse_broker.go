@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"yomifolio/internal/application"
-	"yomifolio/internal/organize"
 )
 
 // ServerEventName starts every named frame on /api/events: the frame is the name, a colon and
@@ -126,22 +125,6 @@ var (
 	proposalsDecided  = []application.RefreshArea{application.RefreshCatalog, application.RefreshReviews}
 	proposalsRejected = []application.RefreshArea{application.RefreshReviews}
 )
-
-// GroupingRefresh is the refresh an AI grouping decision announces, if any. An application names
-// the collection pages, and the review pages when it applied the whole review or the review left
-// the queue. A rejection creates no collection: it names the review pages of the review's library,
-// and only once the review left the queue. Deciding one candidate of a review that stays pending
-// leaves the review pages alone, and with them the reader's place in the queue.
-func GroupingRefresh(decided organize.AIGroupingDecided) (application.Refresh, bool) {
-	if !decided.Applied {
-		return application.Refresh{LibraryID: decided.LibraryID, Areas: []application.RefreshArea{application.RefreshReviews}}, decided.Settled
-	}
-	areas := []application.RefreshArea{application.RefreshCollections}
-	if decided.Whole || decided.Settled {
-		areas = append(areas, application.RefreshReviews)
-	}
-	return application.Refresh{Areas: areas}, true
-}
 
 // refreshLibraries publishes one refresh of areas for each library in libraryIDs, once each, in the
 // order they first appear. Callers pass the library of every written row, repeats included.

@@ -34,13 +34,9 @@ func newAPIFixture(store database.Store, scan *scanner.Scanner, cfg *config.Mana
 		Catalogue: store, CoverQueries: store,
 		Reading: ReadingDependencies{Capabilities: NewReaderCapabilities(store, app.Relations, app.Proposals, app.Engine, func() { stats.InvalidateVolatile("reading") }), Content: content, ImageCache: cache, Statistics: stats, StatisticsQueries: store, ContentQueries: store, Recommendations: recommendation.New(24 * time.Hour)},
 		Organization: OrganizationDependencies{Relations: app.Relations, Proposals: app.Proposals, ProposalQueue: app.Proposals,
-			Collections: organize.NewCollections(store), Shelves: organize.NewSmartCollections(store), ReadingLists: organize.NewReadingLists(store), Grouping: organize.NewAIGrouping(store, func(decided organize.AIGroupingDecided) {
-				if refresh, ok := GroupingRefresh(decided); ok {
-					effects.Publish(refresh)
-				}
-			}), GroupingQueries: store, Series: store, StaticCollections: store,
+			Collections: organize.NewCollections(store), Shelves: organize.NewSmartCollections(store), ReadingLists: organize.NewReadingLists(store), Series: store, StaticCollections: store,
 			Metadata: seriesediting.New(seriesediting.NewSQLStore(store)), Selection: seriesediting.NewSelection(seriesediting.NewSQLStore(store), func() { effects.InvalidateStats("bulk_edit") }), UnmatchedCount: store.CountUnmatchedKOReaderProgress, KOReaderEnabled: func() bool { return cfg.Snapshot().KOReader.Enabled }, Publish: effects.Publish},
-		Libraries:      LibraryDependencies{Removal: store, Initials: store, Queries: store, ComicInfo: store, Management: app.LibraryManagement, Scans: app.Scans, Maintenance: app.Maintenance, Moves: app.Moves, Disk: app.Disk, Intelligence: app.Intelligence, External: app.External, Relocation: app.Relocation, Scanner: app.Scanner, Runs: RunDependencies{Engine: app.Engine, Runs: app.Runs, Store: app.Tasks, Registry: app.Registry}},
+		Libraries:      LibraryDependencies{Removal: store, Initials: store, Queries: store, ComicInfo: store, Management: app.LibraryManagement, Scans: app.Scans, Maintenance: app.Maintenance, Moves: app.Moves, Disk: app.Disk, External: app.External, Relocation: app.Relocation, Scanner: app.Scanner, Runs: RunDependencies{Engine: app.Engine, Runs: app.Runs, Store: app.Tasks, Registry: app.Registry}},
 		Administration: AdministrationDependencies{Configuration: app.Configuration, Store: store, Manager: cfg, KOReader: app.KOReader}, Lifecycle: app,
 	})
 	if err := app.Recover(context.Background()); err != nil {
@@ -51,7 +47,7 @@ func newAPIFixture(store database.Store, scan *scanner.Scanner, cfg *config.Mana
 		media: host.content,
 		store: store, config: cfg, configPath: cfgPath, scanner: app.Scanner, stats: stats, imageCache: cache, content: content,
 		recommendations: transport.effects.recommendations, taskEngine: transport.projection, sse: transport.events, auth: transport.auth,
-		runtime: app, process: app, configuration: app.Configuration, scans: app.Scans, maintenance: app.Maintenance, diskJobs: app.Disk, intelligence: app.Intelligence,
+		runtime: app, process: app, configuration: app.Configuration, scans: app.Scans, maintenance: app.Maintenance, diskJobs: app.Disk,
 		moves: app.Moves, external: app.External, koreader: app.KOReader, proposals: app.Proposals, relations: app.Relations, relocation: app.Relocation, libraryManagement: app.LibraryManagement, diskWork: app.DiskWork, watcher: app.Watcher, watcherInitErr: app.WatcherError}
 }
 

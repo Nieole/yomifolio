@@ -390,7 +390,7 @@ func TestSeededRunCarriesItsRunID(t *testing.T) {
 var launchedTaskIdentities sync.Map
 
 // 生产启动点自己拼的那几个**任务键**，作用域上没有 id 的一次登记齐（见各个 launch* 函数）。
-// 带作用域 id 的那些（封面、AI 分组、外部库、写回 ComicInfo）由各自的装置现登记：id 在用例里才知道。
+// 带作用域 id 的那些（封面、外部库、写回 ComicInfo）由各自的装置现登记：id 在用例里才知道。
 func init() {
 	rememberTaskKey("rebuild_index", systemTask("rebuild_index", variantSole))
 	rememberTaskKey("rebuild_thumbnails", systemTask("rebuild_thumbnails", variantSole))

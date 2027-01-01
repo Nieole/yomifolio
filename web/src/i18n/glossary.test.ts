@@ -49,10 +49,8 @@ describe('zh-CN 词条的用词', () => {
 });
 
 describe('提案与候选没有用反', () => {
-  // 提案是「某个系列的元数据该改成什么」；AI 分组说的是「合集该怎么分」，那是候选不是提案。
-  it('审核中心把元数据说成提案、把 AI 分组说成候选', () => {
+  it('审核中心把元数据说成提案', () => {
     expect(zhCN['reviewCenter.description']).toContain('元数据提案');
-    expect(zhCN['reviewCenter.description']).toContain('AI 分组候选');
   });
 
   it('元数据审核页与系列详情的对照列都用「提案」', () => {

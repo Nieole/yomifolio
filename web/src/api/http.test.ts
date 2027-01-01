@@ -277,11 +277,11 @@ describe('sendJSON', () => {
   });
 
   it('writes without a body when none is given, and declares no content type', async () => {
-    const stub = fetchStub().on('POST', '/api/ai-grouping/reviews/3/apply', {});
+    const stub = fetchStub().on('POST', '/api/metadata/reviews/3/apply', {});
 
-    await sendJSON('POST', '/api/ai-grouping/reviews/3/apply');
+    await sendJSON('POST', '/api/metadata/reviews/3/apply');
 
-    const [req] = stub.requests('POST', '/api/ai-grouping/reviews/3/apply');
+    const [req] = stub.requests('POST', '/api/metadata/reviews/3/apply');
     expect(req.headers.get('X-CSRF-Token')).toBe(STUB_CSRF_TOKEN);
     expect(req.headers.has('Content-Type')).toBe(false);
     expect(req.body).toBeUndefined();

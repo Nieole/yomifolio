@@ -39,7 +39,7 @@ var smartCollectionRefusals = refusalTable{
 }
 
 // collectionMessages are the texts of the collection and smart shelf refusals. A taken collection
-// name is in sharedRefusalMessages: AI grouping and snapshots create collections too.
+// name is in sharedRefusalMessages: snapshots create collections too.
 var collectionMessages = map[string]map[string]string{
 	"zh-CN": {
 		"collection.not_found":        "合集不存在，可能已被删除。",

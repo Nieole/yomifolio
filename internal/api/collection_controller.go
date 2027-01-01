@@ -108,7 +108,7 @@ func (c *organizationHTTP) listCollections(r *http.Request) ([]CollectionSummary
 }
 
 // createCollection creates a hand-made collection. The name is trimmed before it is checked and
-// stored, as renames, snapshots and AI grouping do, so "   " is refused and " Sci-Fi" collides with
+// stored, as renames and snapshots do, so "   " is refused and " Sci-Fi" collides with
 // "Sci-Fi".
 func (c *organizationHTTP) createCollection(r *http.Request, in CreateCollectionRequest) (CreatedCollection, error) {
 	id, err := c.collections.Create(r.Context(), in.Name, in.Description)

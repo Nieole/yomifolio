@@ -7,21 +7,14 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// mountReviews serves the review inbox outside /api/series: metadata proposals, AI grouping reviews
-// and the pending counts across them. authGate keeps the decisions to administrators.
+// mountReviews serves the review inbox outside /api/series: metadata proposals
+// and pending counts. authGate keeps the decisions to administrators.
 func (c *organizationHTTP) mountReviews(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/metadata/reviews", http.StatusOK, reviewRefusals, c.listMetadataReviewInbox)
 	jsonBodyRoute(r, http.MethodPost, "/metadata/reviews/bulk-apply", http.StatusOK, reviewRefusals, c.bulkApplyMetadataReviews)
 	jsonBodyRoute(r, http.MethodPost, "/metadata/reviews/bulk-reject", http.StatusOK, reviewRefusals, c.bulkRejectMetadataReviews)
 	jsonRoute(r, http.MethodPost, "/metadata/reviews/{reviewId}/apply", http.StatusOK, reviewRefusals, c.applyMetadataReview)
 	jsonRoute(r, http.MethodPost, "/metadata/reviews/{reviewId}/reject", http.StatusOK, reviewRefusals, c.rejectMetadataReview)
-
-	jsonRoute(r, http.MethodGet, "/ai-grouping/reviews", http.StatusOK, reviewRefusals, c.listAIGroupingReviews)
-	jsonRoute(r, http.MethodPost, "/ai-grouping/reviews/{reviewId}/apply", http.StatusOK, reviewRefusals, c.applyAIGroupingReview)
-	jsonRoute(r, http.MethodPost, "/ai-grouping/reviews/{reviewId}/reject", http.StatusOK, reviewRefusals, c.rejectAIGroupingReview)
-	jsonBodyRoute(r, http.MethodPut, "/ai-grouping/reviews/{reviewId}/collections/{collectionId}", http.StatusOK, reviewRefusals, c.updateAIGroupingReviewCollection)
-	jsonRoute(r, http.MethodPost, "/ai-grouping/reviews/{reviewId}/collections/{collectionId}/apply", http.StatusOK, reviewRefusals, c.applyAIGroupingReviewCollection)
-	jsonRoute(r, http.MethodPost, "/ai-grouping/reviews/{reviewId}/collections/{collectionId}/reject", http.StatusOK, reviewRefusals, c.rejectAIGroupingReviewCollection)
 
 	jsonRoute(r, http.MethodGet, "/reviews/inbox/summary", http.StatusOK, reviewRefusals, c.getReviewInboxSummary)
 }

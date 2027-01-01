@@ -8,7 +8,6 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { ApplicationSessionProvider } from './ApplicationSessionProvider';
-import AIGroupingReviews from '../pages/AIGroupingReviews';
 import MetadataReviews from '../pages/MetadataReviews';
 import { fetchStub } from '../test/fetchStub';
 import { LayoutOutlet } from '../test/layoutOutlet';
@@ -26,14 +25,13 @@ function push(frame: string) { act(() => Source.current.onmessage?.({ data: fram
 async function settle() { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); }
 
 // Frames of changes that leave the pending queues as they were: a library save or scan, a metadata
-// supplement or undo, an applied grouping's collections alone.
+// supplement or undo, a collection edit.
 const UNRELATED = ['refresh:{"areas":["catalog","stats"],"library_id":1}', 'refresh:{"library_id":1,"series_id":5}', 'refresh:{"areas":["collections"]}'];
 const IDENTIFIED = 'refresh:{"areas":["catalog","reviews"],"library_id":1,"series_id":5}';
 const LIBRARY_DELETED = 'refresh:{"areas":["catalog","stats","reviews"],"library_id":1}';
 
 it.each<[string, string, () => ReactElement]>([
   ['metadata review inbox', '/api/metadata/reviews', () => <LayoutOutlet><MetadataReviews /></LayoutOutlet>],
-  ['AI grouping inbox', '/api/ai-grouping/reviews', () => <LayoutOutlet><AIGroupingReviews /></LayoutOutlet>],
 ])('the %s refetches on refreshes that name the review queues and on no others', async (_inbox, path, Inbox) => {
   vi.stubGlobal('EventSource', Source);
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });

@@ -5,7 +5,7 @@ import { useLibraryManagement } from '../features/libraries/useLibraryManagement
 import type { LibraryRunStart } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
+import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
 import { useGlobalSearch } from './layout/useGlobalSearch';
@@ -164,16 +164,6 @@ export default function Layout() {
             onError: (error) => {
                 console.error("Trigger cleanup failed", error);
                 showToast(getApiErrorMessage(error, t('layout.toast.cleanupFailed')), 'error');
-            },
-        });
-    };
-
-    const handleAIGrouping = async (id: number) => {
-        await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/ai-grouping`, { signal }), {
-            onSuccess: () => showToast(t('layout.toast.aiGroupingQueued'), 'success'),
-            onError: (error) => {
-                console.error("Trigger AI grouping failed", error);
-                showToast(getApiErrorMessage(error, t('layout.toast.aiGroupingFailed')), 'error');
             },
         });
     };
@@ -619,24 +609,6 @@ export default function Layout() {
                                                 >
                                                     <Eraser className="w-4 h-4 mr-2" />
                                                     {t('layout.libraryActions.cleanup')}
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        openConfirmDialog({
-                                                            title: t('layout.libraryActions.confirmAiGroupingTitle'),
-                                                            description: t('layout.libraryActions.confirmAiGroupingDescription'),
-                                                            confirmLabel: t('layout.libraryActions.startCompute'),
-                                                            tone: 'warning',
-                                                            onConfirm: () => handleAIGrouping(lib.id),
-                                                        });
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-komgaPrimary hover:bg-komgaPrimary hover:text-white transition-colors"
-                                                >
-                                                    <Sparkles className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.aiGrouping')}
                                                 </button>
                                                 <div className="border-t border-gray-700"></div>
                                                 <button

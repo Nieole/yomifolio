@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"yomifolio/internal/application/diskjobs"
-	"yomifolio/internal/application/intelligence"
 	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/application/maintenance"
 	"yomifolio/internal/application/relocating"
@@ -39,9 +38,8 @@ type libraryHTTP struct {
 	scans             *scanning.Service
 }
 type maintenanceHTTP struct {
-	initials     interface{ BackfillSeriesInitials(context.Context) error }
-	maintenance  *maintenance.Service
-	intelligence *intelligence.Service
+	initials    interface{ BackfillSeriesInitials(context.Context) error }
+	maintenance *maintenance.Service
 }
 type diskHTTP struct {
 	store    ComicInfoQueries
@@ -120,7 +118,7 @@ func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snaps
 	return httpFamilies{
 		removal:     &removalHTTP{store: d.Removal, engine: d.Runs.Engine, databasePath: databasePath, invalidateDashboardStatsCache: invalidate},
 		library:     &libraryHTTP{store: d.Queries, libraryManagement: d.Management, scans: d.Scans},
-		maintenance: &maintenanceHTTP{initials: d.Initials, maintenance: d.Maintenance, intelligence: d.Intelligence},
+		maintenance: &maintenanceHTTP{initials: d.Initials, maintenance: d.Maintenance},
 		disk:        &diskHTTP{store: d.ComicInfo, diskJobs: d.Disk, external: d.External, content: content, engine: d.Runs.Engine},
 		relocation:  &relocationHTTP{store: d.Queries, moves: d.Moves, relocation: d.Relocation},
 		storage:     &storageHTTP{store: d.Queries, currentConfig: snapshot, taskEngine: projection},
