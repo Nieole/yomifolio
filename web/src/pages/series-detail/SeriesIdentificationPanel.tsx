@@ -149,6 +149,9 @@ export function SeriesIdentificationPanel({ seriesId, onReplace, replaceableSour
 
       <section className="space-y-3">
         <h4 className="text-sm font-semibold text-white">{t('series.identification.conclusions')}</h4>
+        {onReplace && identification.conclusions.length > 0 && (
+          <p className="text-xs text-gray-400">{t('series.identification.replaceHint')}</p>
+        )}
         {identification.conclusions.length === 0 ? (
           <p className="text-sm text-gray-500">{t('series.identification.noConclusions')}</p>
         ) : (

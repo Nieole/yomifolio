@@ -92,6 +92,7 @@ describe('系列详情的 ComicInfo 写回', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false);
 
     fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.writeComicInfo'] }));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/数据库.*模型.*ComicInfo.xml.*不可撤销/));
 
     expect(stub.requests('POST', /comicinfo$/)).toHaveLength(0);
   });

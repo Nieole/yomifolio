@@ -29,6 +29,7 @@ function setup() {
 }
 
 async function startFromMaintenance() {
+  expect(screen.getByText(/external sources.*evidence packet.*database.*model.*confirm.*metadata.*files/i)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: new RegExp(messages['settings.maintenance.prefetch']) }));
   expect(screen.getByText(messages['settings.maintenance.prefetchConfirm'])).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: messages['modal.confirm'] }));

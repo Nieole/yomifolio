@@ -79,6 +79,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
 
   return (
     <div>
+      <p className="mb-4 text-sm text-gray-400">{t('metadataReviews.description')}</p>
       <form onSubmit={submitSearch} className="mb-6 grid gap-3 rounded-2xl border border-white/10 bg-komgaSurface/70 p-4 backdrop-blur-sm md:grid-cols-[1fr_180px_180px_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />

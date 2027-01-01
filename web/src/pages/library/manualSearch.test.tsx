@@ -112,11 +112,11 @@ it('makes the LLM proposal without opening the dialog, then reloads the loaded s
   const proposal = Promise.withResolvers<Response>();
   const stub = await renderLibrary((s) => s.on('POST', '/api/series/1/scrape', () => proposal.promise));
 
-  await chooseScrapeProvider('LLM');
+  await chooseScrapeProvider(zhCN['series.header.ollama']);
 
   // 提案在飞时，发起它的那张卡片不能重复提交。
   fireEvent.click(screen.getByTitle(MORE_ACTIONS));
-  await waitFor(() => expect(screen.getByText('LLM').hasAttribute('disabled')).toBe(true));
+  await waitFor(() => expect(screen.getByText(zhCN['series.header.ollama']).hasAttribute('disabled')).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: '关闭' }));
   const listReads = stub.requests('GET', LIST).length;
   proposal.resolve(jsonResponse(scrapeResult('queued', { field_count: 2 })));
@@ -127,5 +127,5 @@ it('makes the LLM proposal without opening the dialog, then reloads the loaded s
   await waitFor(() => expect(stub.requests('GET', LIST).length).toBeGreaterThan(listReads));
   expect(screen.queryByText(zhCN['series.searchModal.title'])).toBeNull();
   fireEvent.click(screen.getByTitle(MORE_ACTIONS));
-  expect(screen.getByText('LLM').hasAttribute('disabled')).toBe(false);
+  expect(screen.getByText(zhCN['series.header.ollama']).hasAttribute('disabled')).toBe(false);
 });

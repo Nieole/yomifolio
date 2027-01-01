@@ -213,10 +213,11 @@ export const LibraryCard = memo(function LibraryCard({
                 <button className="rounded-lg bg-gray-800 p-3 disabled:opacity-50" disabled={rescanning}
                   onClick={e => { setMore(false); onRescan(e, s); }}>{t('home.seriesRescan')}</button>
                 <h4 className="mt-2 text-gray-400">{t('series.scrape.action')}</h4>
+                <p className="leading-relaxed text-gray-400">{t('series.searchModal.sourceHint')}</p>
                 {scrapeMenuProviders.map(provider => (
-                  <button key={provider.id} disabled={scrapingActive} title={provider.description}
+                  <button key={provider.id} disabled={scrapingActive} title={provider.id === 'llm' ? undefined : provider.description}
                     className="rounded-lg bg-gray-800 p-3 disabled:opacity-50"
-                    onClick={() => { setMore(false); onChooseScrapeProvider(s, provider.id); }}>{provider.name}</button>
+                    onClick={() => { setMore(false); onChooseScrapeProvider(s, provider.id); }}>{provider.id === 'llm' ? t('series.header.ollama') : provider.name}</button>
                 ))}
               </>
             )}
