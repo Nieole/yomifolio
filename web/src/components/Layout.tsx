@@ -6,7 +6,7 @@ import { useLibraryManagement } from '../features/libraries/useLibraryManagement
 import type { LibraryRunStart } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
+import { Activity, LibraryBig, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
 import { useGlobalSearch } from './layout/useGlobalSearch';
@@ -272,6 +272,14 @@ export default function Layout() {
                             to="/"
                             icon={<LayoutDashboard className="w-4 h-4 shrink-0" />}
                             label={t('layout.sidebar.overview')}
+                            collapsed={isDesktopSidebarCollapsed}
+                            pathname={location.pathname}
+                            onClick={() => setIsSidebarOpen(false)}
+                        />
+                        <SidebarLink
+                            to="/manga"
+                            icon={<LibraryBig className="size-5 shrink-0" />}
+                            label={t('layout.sidebar.allManga')}
                             collapsed={isDesktopSidebarCollapsed}
                             pathname={location.pathname}
                             onClick={() => setIsSidebarOpen(false)}

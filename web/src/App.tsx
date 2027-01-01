@@ -139,6 +139,7 @@ function App() {
           {/* 默认首页 - 仪表板 */}
           <Route index element={withRouteFallback(<Dashboard />)} />
           <Route path="libraries" element={withRouteFallback(<Libraries />)} />
+          <Route path="manga" element={withRouteFallback(<Home allManga />)} />
           {/* 选择具体 Library 后的系列浏览 */}
           <Route path="library/:libId" element={withPageInstance(<Home />)} />
           {/* 点击特定系列后展示其中的电子书/卷册 */}

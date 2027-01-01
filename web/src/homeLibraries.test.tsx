@@ -10,7 +10,7 @@ import { ToastProvider } from './components/ToastProvider';
 import { messages } from './i18n/locales/zh-CN';
 import { fetchStub, jsonResponse } from './test/fetchStub';
 import { libraryView, refusal } from './test/libraryFixtures';
-import { dashboardStats, seriesPage } from './test/fixtures';
+import { dashboardStats, seriesListItem, seriesPage } from './test/fixtures';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
@@ -26,7 +26,13 @@ async function home(names: string[], role = 'regular', path = '/', state?: Empty
     })
     .on('GET', '/api/libraries', libraries)
     .on('GET', '/api/series/99/context', jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }))
-    .on('GET', '/api/series/search', seriesPage([], { empty_library: state }))
+    .on('GET', '/api/series/search', ({ query }) => {
+      if (query.get('libraryId') === '0') return seriesPage([
+        seriesListItem(50, { library_id: 10, name: 'Prism' }),
+        seriesListItem(51, { library_id: 11, name: 'Prism' }),
+      ]);
+      return seriesPage([], { empty_library: state });
+    })
     .on('POST', '/api/libraries/10/scan', { run_id: 1, outcome: 'started' })
     .on('GET', '/api/stats/dashboard', dashboardStats({
       library_sizes: libraries.map(({ id, name }) => ({ library_id: id, library_name: name, total_size: 100 })),
@@ -113,4 +119,19 @@ it('系列不存在时保留原因和资料库入口', async () => {
   const page = await home(['North'], 'regular', '/series/99');
   expect(await page.findByText(/系列不存在/)).toBeTruthy();
   expect(page.getByRole('link', { name: '浏览资料库' }).getAttribute('href')).toBe('/libraries');
+});
+
+it('从系列总数进入全部漫画，区分同名系列并能缩小到一个库', async () => {
+  const page = await home(['北', '南']);
+  const count = await page.findByRole('link', { name: /漫画系列/ });
+  expect(count.getAttribute('href')).toBe('/manga');
+  expect(screen.getByRole('link', { name: '全部漫画' }).getAttribute('href')).toBe('/manga');
+  fireEvent.click(count);
+  const cards = await page.findAllByRole('article', { name: 'Prism' });
+  expect(page.queryByText('资料库返回 2 个结果')).toBeNull();
+  expect(cards.map(card => within(card).getByText(/北|南/).textContent)).toEqual(['北', '南']);
+  fireEvent.click(page.getByTitle('紧凑'));
+  expect(within(page.getAllByRole('article')[1]).getByText('南')).toBeTruthy();
+  fireEvent.change(page.getByRole('combobox', { name: '资料库' }), { target: { value: '11' } });
+  expect(await page.findByText(messages['home.noMatches'])).toBeTruthy();
 });
