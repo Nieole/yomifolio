@@ -1,0 +1,38 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import App from './App';
+import { LocaleProvider } from './i18n/LocaleProvider';
+import { ToastProvider } from './components/ToastProvider';
+import { messages } from './i18n/locales/zh-CN';
+import { fetchStub } from './test/fetchStub';
+import { AuthProvider } from './auth/AuthProvider';
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+it('阅读历史按系列展开，来源未知的书仍可直达阅读器', async () => {
+  vi.stubGlobal('EventSource', class { close() {} });
+  fetchStub()
+    .on('GET', /^\/api\//, [])
+    .on('GET', '/api/auth/status', {
+      setup_required: false, authenticated: true, csrf_token: 'csrf',
+      user: { id: 1, username: 'reader', role: 'regular', display_name: 'Reader', must_change_password: false },
+    })
+    .on('GET', '/api/history', ({ query }) => query.get('status') === 'completed'
+      ? { total: 0, items: [] }
+      : { total: 1, items: [{ id: 3, name: 'Prism', library: 'North', completed: false,
+        books: [{ id: 12, name: '01.cbz', at: '2026-10-20T12:00:00Z', read: null, marked: null }] }] });
+  await act(async () => {
+    render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
+      <ToastProvider><MemoryRouter initialEntries={['/history']}><AuthProvider><App /></AuthProvider></MemoryRouter></ToastProvider>
+    </LocaleProvider>);
+  });
+  const page = within(screen.getByRole('main'));
+  fireEvent.click(await page.findByRole('button', { name: /Prism/ }));
+  expect(page.getByRole('link', { name: '01.cbz' }).getAttribute('href')).toBe('/reader/12');
+  expect(page.getByText(/来源未知/)).toBeTruthy();
+  fireEvent.change(page.getByRole('combobox', { name: '阅读状态' }), { target: { value: 'completed' } });
+  expect(await page.findByText('没有匹配的阅读记录')).toBeTruthy();
+  expect(page.queryByText('01.cbz')).toBeNull();
+});
