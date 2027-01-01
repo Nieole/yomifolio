@@ -422,3 +422,19 @@ it('统计明细按所选月份列出读完的书，零页标记仍有活动，�
   await screen.findByRole('link', { name: /读完本数.*1/ });
   expect((screen.getAllByRole('combobox')[1] as HTMLSelectElement).value).toBe('3');
 });
+
+it('library search accepts slash as soon as the field appears', async () => {
+  const focused = new Promise<boolean>(resolve => {
+    const observer = new MutationObserver(() => {
+      const field = screen.queryByPlaceholderText(zhCN['library.search.placeholder']);
+      if (!field) return;
+      observer.disconnect();
+      const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      resolve(document.activeElement === field && event.defaultPrevented);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  renderApp('/library/1', []);
+  await expect(focused).resolves.toBe(true);
+});
