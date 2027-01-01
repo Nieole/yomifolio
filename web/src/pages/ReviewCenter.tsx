@@ -31,7 +31,7 @@ export default function ReviewCenter() {
   ];
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <PageHeader
         badge={{ icon: <ShieldCheck className="h-3.5 w-3.5" />, label: t('reviewCenter.badge') }}
         title={t('reviewCenter.title')}

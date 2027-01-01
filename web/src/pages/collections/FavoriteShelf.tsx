@@ -13,7 +13,7 @@ import type { LayoutOutletContext } from '../../components/layout/types';
 export default function Favorites() {
   const { t } = useI18n();
   return (
-    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+    <div className="page-content py-4 sm:py-8">
       <h1 className="mb-4 text-2xl font-bold text-white">{t('favorites.title')}</h1>
       <FavoriteShelf personal />
     </div>

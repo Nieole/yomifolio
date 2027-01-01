@@ -211,7 +211,7 @@ export default function Organize() {
     isAdmin && issue.series_id && ['missing_metadata', 'empty_pages', 'missing_cover'].includes(issue.type);
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-8 select-none">
+    <div className="page-content space-y-6 py-4 sm:py-8 select-none">
       {/* 顶栏 */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-gray-800/60 pb-6">
         <div>

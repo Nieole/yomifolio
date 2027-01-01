@@ -246,7 +246,7 @@ export default function ReadingLists() {
 
   if (listError !== null) {
     return (
-      <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-8">
+      <div className="page-content space-y-4 py-4 sm:py-8">
         <h1 className="text-2xl font-bold tracking-tight text-white">{t('readingLists.title')}</h1>
         {failure(listError, loadLists)}
       </div>
@@ -254,7 +254,7 @@ export default function ReadingLists() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+    <div className="page-content py-4 sm:py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <ListOrdered className="h-7 w-7 shrink-0 text-komgaPrimary" />

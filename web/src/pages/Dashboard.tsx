@@ -353,7 +353,7 @@ function DashboardContent() {
 
     if (layout.pending) return <InsightNotice panel={layout} label={t('dashboard.edit')} />;
     return (
-        <div className="p-4 sm:p-8 max-w-6xl mx-auto space-y-8">
+        <div className="page-content py-4 sm:py-8 space-y-8">
             <div className="flex flex-wrap items-center gap-3">
                 <TrendingUp className="w-7 h-7 text-komgaPrimary" />
                 <h1 className="text-2xl font-bold text-white tracking-tight">{t('dashboard.title')}</h1>

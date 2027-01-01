@@ -27,7 +27,7 @@ export default function Preferences() {
   const { readMode, setReadMode, readDirection, setReadDirection, eyeProtection, setEyeProtection } = useReaderPreferences();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:p-8">
+    <div className="page-content space-y-6 py-6 sm:py-8">
       <header>
         <h1 className="text-2xl font-semibold text-white">{t('preferences.title')}</h1>
         <p className="mt-2 text-sm text-gray-400">{t('preferences.scope')}</p>

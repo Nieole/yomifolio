@@ -18,7 +18,7 @@ export default function Libraries() {
   const { t } = useI18n();
   const panel = useLibraryPanel();
   return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-8 space-y-4">
+    <div className="page-content py-4 sm:py-8 space-y-4">
       <InsightNotice panel={panel} label={t('insights.libraries')} />
       {panel.data && <LibraryDirectory libraries={panel.data} request={panel.request} full refreshing={panel.pending || panel.failed} />}
     </div>

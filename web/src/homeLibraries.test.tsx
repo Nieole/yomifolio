@@ -166,6 +166,7 @@ it('首页书籍总册数进入逐本目录，可选择阅读或查看系列', a
   await click(page.getByRole('link', { name: /书籍总册数/ }));
   const book = page.getByRole('link', { name: /晨光/ });
   expect(book.getAttribute('href')).toBe('/reader/101');
+  expect(book.querySelector('img')?.getAttribute('src')).toBe('/api/covers/101');
   expect(page.getByRole('link', { name: 'Prism' }).getAttribute('href')).toBe('/series/51');
   const item = within(book.closest('article')!);
   expect(item.getByText('南')).toBeTruthy();

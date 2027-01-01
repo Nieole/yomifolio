@@ -272,7 +272,7 @@ export default function Collections() {
   }
 
   return (
-    <div className="p-4 sm:p-8 max-w-6xl mx-auto">
+    <div className="page-content py-4 sm:py-8">
       {/* 标题 + 新建按钮 */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">

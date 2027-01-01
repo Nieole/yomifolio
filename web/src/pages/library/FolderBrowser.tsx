@@ -81,7 +81,7 @@ export function FolderBrowser({ id }: { id: string }) {
   usePageKeys(pages > 1 ? () => navigate(folderURL(id, folder)) : undefined, pages > 1 ? () => navigate(folderURL(id, folder, pages)) : undefined);
   const link = 'inline-flex items-center gap-1 min-h-11 text-sky-300 hover:underline';
   return (
-    <div className="px-4 sm:px-6 py-6 [overflow-wrap:anywhere]">
+    <div className="page-content py-6 [overflow-wrap:anywhere]">
       <nav aria-label={t('library.breadcrumb')} className="flex flex-wrap items-center gap-2 text-sm text-gray-400">
         <Link to="/libraries" className="hover:underline">{t('layout.sidebar.libraries')}</Link> /
         <Link to={folderURL(id)} className="hover:underline">{t('folder.root')}</Link>

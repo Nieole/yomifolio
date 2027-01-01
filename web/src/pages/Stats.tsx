@@ -57,7 +57,7 @@ function StatsContent() {
   const maxTop = Math.max(1, ...(readingTime?.top ?? []).map((book) => book.total_seconds));
 
   return (
-    <div className="p-4 sm:p-8 max-w-5xl mx-auto space-y-8">
+    <div className="page-content py-4 sm:py-8 space-y-8">
       <div className="flex items-center gap-2">
         <BarChart3 className="h-6 w-6 text-komgaPrimary" />
         <h1 className="text-2xl font-bold text-white">{t('stats.title')}</h1>

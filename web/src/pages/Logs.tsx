@@ -94,7 +94,7 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
   };
 
   return (
-    <div className={embedded ? 'space-y-6' : 'p-6 max-w-[1600px] mx-auto space-y-6'}>
+    <div className={embedded ? 'space-y-6' : 'page-content py-6 space-y-6'}>
       {!embedded && (
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>

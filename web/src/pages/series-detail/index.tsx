@@ -308,7 +308,7 @@ export default function SeriesDetailPage() {
         </>
       )}
 
-      <div className="relative z-10 p-4 sm:p-6 lg:p-10">
+      <div className="page-content relative z-10 py-4 sm:py-6 lg:py-10">
         <SeriesHeroBar
           series={ctx.series}
           authors={ctx.authors}

@@ -134,7 +134,7 @@ export default function BackgroundTasks({ embedded = false, selectedID = null, o
   }
 
   return (
-    <div className={embedded ? 'space-y-6 select-none' : 'mx-auto max-w-[1600px] space-y-6 p-4 sm:p-8 select-none'}>
+    <div className={embedded ? 'space-y-6 select-none' : 'page-content space-y-6 py-4 sm:py-8 select-none'}>
       {!embedded && (
       <div className="flex flex-col gap-4 border-b border-gray-800/60 pb-6 sm:flex-row sm:items-center sm:justify-between">
         <div>

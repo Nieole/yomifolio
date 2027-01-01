@@ -71,7 +71,7 @@ function SettingsLayoutInner() {
   }
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-6 lg:flex-row p-4 sm:p-8">
+    <div className="page-content flex flex-col gap-6 lg:flex-row py-4 sm:py-8">
       <aside className="shrink-0 lg:w-72">
         <div className="space-y-4">
           <div className="hidden rounded-2xl border border-gray-800 bg-komgaSurface p-5 lg:block">

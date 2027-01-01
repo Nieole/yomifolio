@@ -273,7 +273,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
   const hasMore = paginationMode === 'infinite' && !seriesError && allSeries.length < totalSeries;
 
   return (
-    <div className={`px-4 sm:px-6 pt-6 ${selection.selectedSeries.length ? 'pb-96 sm:pb-64' : 'pb-6'}`}>
+    <div className={`page-content pt-6 ${selection.selectedSeries.length ? 'pb-96 sm:pb-64' : 'pb-6'}`}>
       {query.recent && <div className="mb-3 flex items-center gap-3">
         <h2 className="font-semibold">{t(`arrival.${query.recent}`)}</h2>
         <button className="p-2 text-sm text-komgaPrimary" onClick={() => update({ recent: undefined })}>{t('common.clear')}</button>

@@ -60,7 +60,7 @@ export default function ReadingHistory() {
   usePageKeys(lastPage && lastPage > 1 ? () => change({ page: 1 }) : undefined, lastPage && lastPage > 1 ? () => change({ page: lastPage }) : undefined);
   const clear = () => change({ q: '', status: '' });
   return (
-    <section className="mx-auto max-w-4xl space-y-5 p-4 sm:p-8">
+    <section className="page-content space-y-5 py-4 sm:py-8">
       <h1 ref={top} className="flex items-center gap-2 text-2xl font-bold text-white">
         <History className="size-6 text-komgaPrimary" />{t('history.title')}
       </h1>

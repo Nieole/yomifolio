@@ -37,7 +37,7 @@ export default function Ops() {
   ];
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <PageHeader
         badge={{ icon: <Activity className="h-3.5 w-3.5" />, label: t('ops.badge') }}
         title={t('ops.title')}

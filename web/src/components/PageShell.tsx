@@ -1,22 +1,7 @@
 import type { ReactNode } from 'react';
 
-interface PageShellProps {
-  children: ReactNode;
-  maxWidth?: '6xl' | '7xl' | 'full';
-}
-
-export function PageShell({ children, maxWidth = '7xl' }: PageShellProps) {
-  const maxWidthClass = {
-    '6xl': 'max-w-6xl',
-    '7xl': 'max-w-7xl',
-    full: 'max-w-[1600px]',
-  }[maxWidth];
-
-  return (
-    <div className={`mx-auto ${maxWidthClass} space-y-6 p-4 sm:p-6 lg:p-8`}>
-      {children}
-    </div>
-  );
+export function PageShell({ children }: { children: ReactNode }) {
+  return <div className="page-content space-y-6 py-4 sm:py-6 lg:py-8">{children}</div>;
 }
 
 interface PageHeaderProps {

@@ -37,7 +37,7 @@ function Results() {
   const invalid = appendStatus === 'invalid';
   const button = 'rounded-lg bg-komgaPrimary px-4 py-2 text-white disabled:opacity-50';
   return (
-    <section className="mx-auto max-w-4xl space-y-5 p-4 sm:p-8">
+    <section className="page-content space-y-5 py-4 sm:py-8">
       <button className="flex items-center text-sm text-gray-400 hover:text-white" onClick={back}>
         <ChevronLeft size={18} />{t('common.back')}
       </button>

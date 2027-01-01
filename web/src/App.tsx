@@ -174,7 +174,7 @@ function App() {
           {/* 系统配置中心 */}
           <Route path="preferences" element={withRouteFallback(<Preferences />)} />
           <Route path="settings/maintenance" element={<Navigate to="/maintenance" replace />} />
-          <Route path="maintenance" element={<RequireAdmin>{withRouteFallback(<div className="mx-auto max-w-7xl p-4 sm:p-8"><SettingsMaintenancePage /></div>)}</RequireAdmin>} />
+          <Route path="maintenance" element={<RequireAdmin>{withRouteFallback(<div className="page-content py-4 sm:py-8"><SettingsMaintenancePage /></div>)}</RequireAdmin>} />
           <Route path="settings" element={<RequireAdmin>{withRouteFallback(<Settings />)}</RequireAdmin>}>
             <Route index element={withRouteFallback(<SettingsOverviewPage />)} />
             <Route path="appearance" element={withRouteFallback(<SettingsAppearancePage />)} />

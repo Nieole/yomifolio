@@ -34,7 +34,7 @@ export function BookBrowser({ libId }: { libId: string }) {
   }
   const control = 'rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-white';
   return (
-    <div className="px-4 sm:px-6 py-6">
+    <div className="page-content py-6">
       {metric && <button onClick={back} className="min-h-11 mb-3 text-sky-300 hover:underline"><span aria-hidden="true">← </span>{t('common.back')}</button>}
       <h1 className="text-2xl sm:text-3xl font-bold text-white">{t('layout.sidebar.allManga')}</h1>
       {(metric === 'started' || metric === 'unread') && (
@@ -95,10 +95,12 @@ function BookResults({ libId, update }: { libId: string; update: (key: string, v
         <p role="status">{t('manga.none')}</p>
         {page > 1 && <button className="text-komgaPrimary" onClick={() => go(1)}>{t('navigation.firstPage')}</button>}
       </div>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {result.items.map(book => (
-          <article key={book.id} className="rounded-xl border border-gray-800 bg-gray-900 p-4 [overflow-wrap:anywhere]">
+          <article key={book.id} className="min-w-0 [overflow-wrap:anywhere]">
             <Link to={`/reader/${book.id}`} className="block font-semibold text-white hover:text-komgaPrimary">
+              <img loading="lazy" alt="" src={`/api/covers/${book.id}`}
+                className="mb-2 aspect-2/3 w-full rounded-xl bg-gray-900 object-cover" />
               {book.title.trim() || book.name}
               {book.title.trim() && book.title !== book.name && <span className="block text-xs text-gray-400">{book.name}</span>}
             </Link>
