@@ -51,6 +51,7 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
 ### Read comfortably on desktop or phone
 
 - On Home, open a series from its cover or title. Use the reading button to resume or open the next book in series order. After you finish the series, look for sequels under You may like.
+- Recently added shows each series’ first import. Recently updated shows the latest batch of new books in an existing series. Choose View all to filter by library. Covers, metadata edits and reconnected files do not count as new books. Earlier scans without reliable records are omitted.
 - Choose All manga or the Series count on Home to browse across libraries. Each series shows its library, even when titles match. Narrow the list by library and copy the URL to share your filters, sort order and page.
 - Select an author on a card or an author or tag in series details to find related series across all accessible libraries. For results in one library, use its filter panel.
 - Choose Books in All manga or select the Books count on Home. Search by book or series, sort by title, then select a book to read or a series to see details. Switching between Books and Series keeps the library and search term and resets other filters, sorting and pagination.

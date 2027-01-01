@@ -53,7 +53,7 @@ export default function LibraryPage({ allManga = false }: { allManga?: boolean }
   }
   if (!allManga && folders) return <FolderBrowser key={scope + params.toString()} id={scope} />;
   if (allManga && params.get('view') === 'books') return <BookBrowser libId={scope} />;
-  return <SeriesBrowser key={scope} libId={scope} allManga={allManga} />;
+  return <SeriesBrowser key={scope + ':' + (params.get('recent') ?? '')} libId={scope} allManga={allManga} />;
 }
 
 function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }) {
@@ -236,6 +236,10 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
 
   return (
     <div className="px-4 sm:px-6 py-6">
+      {query.recent && <div className="mb-3 flex items-center gap-3">
+        <h2 className="font-semibold">{t(`arrival.${query.recent}`)}</h2>
+        <button className="p-2 text-sm text-komgaPrimary" onClick={() => update({ recent: undefined })}>{t('common.clear')}</button>
+      </div>}
       <LibraryHeader
         libraryId={libId}
         onLibraryChange={allManga ? selectLibrary : undefined}

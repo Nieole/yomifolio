@@ -1,3 +1,4 @@
+import { ArrivalCount } from '../RecentShelf';
 import { mangaFilterTo } from './hooks/libraryQuery';
 import { memo, useState } from 'react';
 import { ModalShell } from '../../components/ui/ModalShell';
@@ -146,6 +147,7 @@ export const LibraryCard = memo(function LibraryCard({
         {source && <p className="text-xs text-gray-400 [overflow-wrap:anywhere]">
           <span>{source}</span>{s.name !== displayName && <> · {s.name}</>}{s.language && <> · {s.language}</>}
         </p>}
+        <ArrivalCount item={s} />
         {details}
         {externalSessionActive && (
           <div className="mt-3 rounded-lg border border-gray-800 bg-gray-950/70 px-1 py-2">

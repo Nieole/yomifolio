@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
+import { RecentShelf } from './RecentShelf';
 import { LibraryDirectory } from './LibraryDirectory';
 import { useInsightPanel } from './insights/useInsightPanel';
 import { InsightNotice } from './insights/InsightNotice';
@@ -214,7 +215,11 @@ function DashboardContent() {
                 </div>
             )}
 
-            {libraries && <LibraryDirectory libraries={libraries} />}
+            {libraries && <>
+                <LibraryDirectory libraries={libraries} />
+                <RecentShelf kind="updated" libraries={libraries} />
+                <RecentShelf kind="added" libraries={libraries} />
+            </>}
 
             {/* 统计卡片网格 */}
             {stats && (

@@ -1997,6 +1997,8 @@ export interface SeriesLinkView {
 }
 
 export interface SeriesListItem {
+  arrival_count?: number;
+  arrival_unit?: string;
   id: number;
   library_id: number;
   name: string;
@@ -2107,9 +2109,9 @@ export interface SeriesSelectionEdit {
   refresh_failed_series_ids: number[];
 }
 
-export type SeriesSortField = "name" | "created" | "updated" | "rating" | "volumes" | "books" | "pages" | "read" | "favorite";
+export type SeriesSortField = "name" | "created" | "content" | "lastread" | "updated" | "rating" | "volumes" | "books" | "pages" | "read" | "favorite";
 
-export const SeriesSortFieldValues: readonly SeriesSortField[] = ["name", "created", "updated", "rating", "volumes", "books", "pages", "read", "favorite"];
+export const SeriesSortFieldValues: readonly SeriesSortField[] = ["name", "created", "content", "lastread", "updated", "rating", "volumes", "books", "pages", "read", "favorite"];
 
 export interface SeriesView {
   id: number;

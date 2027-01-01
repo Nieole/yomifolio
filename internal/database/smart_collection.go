@@ -175,6 +175,8 @@ func smartCollectionOrderClause(filter SmartCollectionFilter) string {
 	// 行序不再由查询计划决定，页与页之间不会重复或漏掉条目。与主列表
 	// seriesSearchOffsetOrderClause 同一惯例——tie-break 跟随最后一个内容键的方向。
 	switch field {
+	case SortByLastRead, SortByContent:
+		return seriesSearchOffsetOrderClause(parseSeriesSearchSort(string(field) + "_" + dir))
 	case SortByRating:
 		return fmt.Sprintf("s.rating %s, s.name ASC, s.id ASC", dir)
 	case SortByBooks:
