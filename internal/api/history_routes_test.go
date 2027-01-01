@@ -1,8 +1,10 @@
 package api
 
 import (
+	"fmt"
 	"testing"
 	"time"
+	"yomifolio/internal/reading"
 )
 
 func TestHistoryByReaderAndOccurrence(t *testing.T) {
@@ -55,5 +57,55 @@ func TestHistoryByReaderAndOccurrence(t *testing.T) {
 	alice.call("POST", progressPath(d.ID), map[string]any{"page": 2, "updated_at": "2026-10-21T10:00:00Z"}, 200, nil)
 	if got := get(alice, "status=reading&q=prism"); got.Total != 2 || got.Items[0].Library != "South" || got.Items[0].Books[0].Marked == nil || got.Items[0].Books[0].Read == nil {
 		t.Fatalf("reread: %+v", got)
+	}
+}
+
+func TestHistoryRemovalKeepsReaderFacts(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, s, b := seedBookFixture(t, store, root, "North", "Prism", "target.cbz", 10)
+	other := seedBookInSeries(t, store, s, lib.ID, "other.cbz", 10)
+	server := newRouteServer(t, c)
+	alice, _ := readerAt(t, server, store, "alice")
+	bob, _ := readerAt(t, server, store, "bob")
+	at := time.Now().UTC().Add(-time.Minute)
+	mark := map[string]any{"book_ids": []int64{b.ID}, "is_read": true, "occurred_at": at}
+	for _, who := range []*routeSession{alice, bob} {
+		who.call("POST", progressPath(b.ID), map[string]any{"page": 4, "updated_at": at.Add(-time.Minute)}, 200, nil)
+		who.call("POST", "/api/books/bulk-progress", mark, 200, nil)
+		who.call("POST", readingTimePath(b.ID), map[string]int{"seconds": 120}, 200, nil)
+		who.call("POST", bookmarksPath(b.ID), map[string]int{"page": 3}, 201, nil)
+	}
+	readPage(t, alice, other.ID, 10)
+	history := func(q string) reading.HistoryPage {
+		var page reading.HistoryPage
+		alice.call("GET", "/api/history"+q, nil, 200, &page)
+		return page
+	}
+	facts := func() string {
+		var result string
+		for _, who := range []*routeSession{alice, bob} {
+			for _, url := range []string{fmt.Sprintf("/api/book-info/%d", b.ID), bookmarksPath(b.ID), "/api/stats/activity-heatmap", "/api/stats/reading-time", "/api/stats/dashboard"} {
+				result += string(who.call("GET", url, nil, 200, nil))
+			}
+		}
+		return result + string(bob.call("GET", "/api/history", nil, 200, nil))
+	}
+	before := facts()
+	alice.call("DELETE", fmt.Sprintf("/api/history/%d", b.ID), nil, 200, nil)
+	if got := facts(); got != before {
+		t.Fatalf("changed facts: %s vs %s", got, before)
+	}
+	if got := history(""); got.Total != 1 || !got.Items[0].Completed || len(got.Items[0].Books) != 1 || got.Items[0].Books[0].ID != other.ID {
+		t.Fatalf("remaining: %+v", got)
+	}
+	alice.call("POST", "/api/books/bulk-progress", mark, 200, nil)
+	alice.call("POST", progressPath(b.ID), map[string]any{"page": 3, "updated_at": at.Add(time.Second)}, 200, nil)
+	if got := history("?q=target"); got.Total != 0 {
+		t.Fatalf("replay: %+v", got)
+	}
+	readPage(t, alice, b.ID, 5)
+	got := history("?q=target")
+	if got.Total != 1 || len(got.Items[0].Books) != 2 || got.Items[0].Books[0].ID != b.ID || got.Items[0].Books[0].Read == nil || got.Items[0].Books[0].Marked != nil {
+		t.Fatalf("new reading: %+v", got)
 	}
 }
