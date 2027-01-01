@@ -11,6 +11,7 @@ import { useI18n } from './i18n/LocaleProvider';
 
 const Home = lazy(() => import('./pages/library'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Libraries = lazy(() => import('./pages/LibraryDirectory'));
 const Stats = lazy(() => import('./pages/Stats'));
 const Collections = lazy(() => import('./pages/collections'));
 const Organize = lazy(() => import('./pages/Organize'));
@@ -109,6 +110,7 @@ function App() {
         <Route path="/" element={<ApplicationSessionScope><Layout /></ApplicationSessionScope>}>
           {/* 默认首页 - 仪表板 */}
           <Route index element={withRouteFallback(<Dashboard />)} />
+          <Route path="libraries" element={withRouteFallback(<Libraries />)} />
           {/* 选择具体 Library 后的系列浏览 */}
           <Route path="library/:libId" element={withPageInstance(<Home />)} />
           {/* 点击特定系列后展示其中的电子书/卷册 */}
