@@ -93,6 +93,22 @@ export interface AwaitingSeries {
   identification: SeriesIdentification;
 }
 
+export interface BookCatalogueItem {
+  id: number;
+  series_id: number;
+  library_id: number;
+  library_name: string;
+  series_name: string;
+  name: string;
+  title: string;
+  volume: string;
+}
+
+export interface BookCataloguePage {
+  items: BookCatalogueItem[];
+  total: number;
+}
+
 export interface BookCover {
   cover_path: string;
 }

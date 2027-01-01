@@ -25,6 +25,7 @@ async function home(names: string[], role = 'regular', path = '/', state?: Empty
       user: { id: 1, username: role, role, display_name: role, must_change_password: false },
     })
     .on('GET', '/api/libraries', libraries)
+    .on('GET', '/api/books/search', ({ query }) => query.get('q') === '不存在' ? { items: [], total: 0 } : { total: 1, items: [{ id: 101, name: '01.cbz', title: '晨光', volume: '第二卷', series_id: 51, series_name: 'Prism', library_id: 11, library_name: '南' }] })
     .on('GET', '/api/series/99/context', jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }))
     .on('GET', '/api/series/search', ({ query }) => {
       if (query.get('libraryId') === '0') return seriesPage([
@@ -134,4 +135,27 @@ it('从系列总数进入全部漫画，区分同名系列并能缩小到一个�
   expect(within(page.getAllByRole('article')[1]).getByText('南')).toBeTruthy();
   fireEvent.change(page.getByRole('combobox', { name: '资料库' }), { target: { value: '11' } });
   expect(await page.findByText(messages['home.noMatches'])).toBeTruthy();
+});
+
+it('首页书籍总册数进入逐本目录，可选择阅读或查看系列', async () => {
+  const page = await home(['北', '南']);
+  fireEvent.click(await page.findByRole('link', { name: /书籍总册数/ }));
+  const book = await page.findByRole('link', { name: /晨光/ });
+  expect(book.getAttribute('href')).toBe('/reader/101');
+  expect(page.getByRole('link', { name: 'Prism' }).getAttribute('href')).toBe('/series/51');
+  const item = within(book.closest('article')!);
+  expect(item.getByText('南')).toBeTruthy();
+  expect(item.getByText('第二卷')).toBeTruthy();
+});
+
+it('切换展示对象保留库和关键词，移除系列条件、排序和页码', async () => {
+  const page = await home(['北', '南'], 'regular', '/manga?libraryId=11&q=Prism&author=Moon&read=completed&dir=desc&page=4');
+  const switcher = await page.findByRole('link', { name: '按书' });
+  expect(switcher.getAttribute('href')).toBe('/manga?view=books&libraryId=11&q=Prism');
+  fireEvent.click(switcher);
+  expect((await page.findByRole('searchbox')).getAttribute('value')).toBe('Prism');
+  expect(page.getByRole('link', { name: '按系列' }).getAttribute('href')).toBe('/manga?libraryId=11&q=Prism');
+  expect(await page.findByRole('link', { name: /晨光/ })).toBeTruthy();
+  fireEvent.change(page.getByRole('searchbox'), { target: { value: '不存在' } });
+  expect(await page.findByText('无匹配的书籍')).toBeTruthy();
 });

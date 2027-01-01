@@ -229,14 +229,16 @@ function DashboardContent() {
                             iconColor="text-purple-400"
                         />
                     </Link>
-                    <StatCard
-                        icon={<BookOpen className="w-5 h-5" />}
-                        label={t('dashboard.stats.books')}
-                        value={stats.total_books}
-                        color="from-blue-500/20 to-blue-600/5"
-                        borderColor="border-blue-500/30"
-                        iconColor="text-blue-400"
-                    />
+                    <Link to="/manga?view=books" className="rounded-xl hover:brightness-125">
+                        <StatCard
+                            icon={<BookOpen className="w-5 h-5" />}
+                            label={t('dashboard.stats.books')}
+                            value={stats.total_books}
+                            color="from-blue-500/20 to-blue-600/5"
+                            borderColor="border-blue-500/30"
+                            iconColor="text-blue-400"
+                        />
+                    </Link>
                     <StatCard
                         icon={<Eye className="w-5 h-5" />}
                         label={t('dashboard.stats.read')}

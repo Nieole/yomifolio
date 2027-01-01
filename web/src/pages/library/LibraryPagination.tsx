@@ -11,7 +11,8 @@ interface LibraryPaginationProps {
   pageSize: number;
   onChangePageSize: (size: number) => void;
   onChangePage: (page: number) => void;
-  onTogglePaginationMode: () => void;
+  books?: boolean;
+  onTogglePaginationMode?: () => void;
 }
 
 export function LibraryPagination({
@@ -21,6 +22,7 @@ export function LibraryPagination({
   pageSize,
   onChangePageSize,
   onChangePage,
+  books,
   onTogglePaginationMode,
 }: LibraryPaginationProps) {
   const { t } = useI18n();
@@ -30,7 +32,7 @@ export function LibraryPagination({
   return (
     <div className="mt-12 mb-8 flex flex-col xl:flex-row items-center justify-between gap-6 border-t border-gray-800 pt-8">
       <div className="flex flex-wrap justify-center items-center gap-4 text-sm">
-        <span className="text-gray-500">{t('home.pagination.totalSeries', { count: totalSeries })}</span>
+        <span className="text-gray-500">{t(books ? 'dashboard.stats.booksReadValue' : 'home.pagination.totalSeries', { count: totalSeries })}</span>
         <div className="h-4 w-px bg-gray-800" />
         <div className="flex items-center gap-2 text-gray-400">
           {t('home.pagination.pageSize')}
@@ -39,20 +41,21 @@ export function LibraryPagination({
             onChange={(e) => onChangePageSize(Number(e.target.value))}
             className="bg-transparent border border-gray-700 text-white rounded-sm focus:ring-komgaPrimary focus:border-komgaPrimary px-1 py-0.5 outline-hidden transition-colors"
           >
+            {![30, 50, 100].includes(pageSize) && <option value={pageSize}>{pageSize}</option>}
             <option value={30}>30</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
           </select>
         </div>
         <div className="h-4 w-px bg-gray-800" />
-        <button
+        {onTogglePaginationMode && <button
           onClick={onTogglePaginationMode}
           className="inline-flex items-center gap-1.5 rounded-md border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:border-komgaPrimary hover:text-komgaPrimary transition-colors"
           title={paginationMode === 'paged' ? t('library.pagination.switchToInfinite') : t('library.pagination.switchToPaged')}
         >
           {paginationMode === 'paged' ? <InfinityIcon className="w-3.5 h-3.5" /> : <ListOrdered className="w-3.5 h-3.5" />}
           {paginationMode === 'paged' ? t('library.pagination.infinite') : t('library.pagination.paged')}
-        </button>
+        </button>}
         {paginationMode === 'paged' && (
           <>
             <div className="h-4 w-px bg-gray-800" />
