@@ -61,10 +61,11 @@ export function LibraryGrid({
     const node = sentinelRef.current;
     if (!node) return;
     if (typeof IntersectionObserver === 'undefined') return;
+    let active = true;
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting && hasMore && !loading) {
+          if (active && entry.isIntersecting && hasMore && !loading) {
             onLoadMore();
             return;
           }
@@ -73,7 +74,7 @@ export function LibraryGrid({
       { rootMargin: '300px 0px' },
     );
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => { active = false; observer.disconnect(); };
   }, [paginationMode, hasMore, loading, onLoadMore]);
 
   if (loading && series.length === 0) {

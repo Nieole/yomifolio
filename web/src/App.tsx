@@ -1,4 +1,5 @@
-import { Fragment, Suspense, lazy, useEffect, useRef, type ReactNode } from 'react';
+import { BrowseHistory, useBrowseEntry } from './session/BrowseHistoryProvider';
+import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
@@ -72,7 +73,8 @@ function withRouteFallback(element: ReactNode) {
 // 选择、弹窗、草稿与在飞请求随它一起消失。带参数的页面因此只对应一个对象，不为路由参数写防御。
 function PageInstance({ children }: { children: ReactNode }) {
   const params = useParams();
-  return <Fragment key={JSON.stringify(params)}>{children}</Fragment>;
+  const entry = useBrowseEntry();
+  return <Fragment key={JSON.stringify([params, params.libId && entry?.key])}>{children}</Fragment>;
 }
 
 function withPageInstance(element: ReactNode) {
@@ -103,9 +105,19 @@ function RequireAdmin({ children }: { children: ReactNode }) {
 }
 
 function App() {
+  const { user } = useAuth();
+  // 登录闸门关闭时保留条目归属，换账号后不在旧地址上恢复上一个人的查询。
+  const owners = useRef(new Map<string, number>());
+  const { key } = useLocation();
+  const owner = owners.current.get(key);
+  const foreign = user && owner !== undefined && owner !== user.id;
+  useLayoutEffect(() => {
+    if (user && !foreign) owners.current.set(key, user.id);
+  }, [user, foreign, key]);
   return (
     <ErrorBoundary>
       <AuthGate>
+      {foreign ? <Navigate to="/" replace /> : <BrowseHistory key={user?.id}>
       <Routes>
         <Route path="/" element={<ApplicationSessionScope><Layout /></ApplicationSessionScope>}>
           {/* 默认首页 - 仪表板 */}
@@ -162,6 +174,7 @@ function App() {
         {/* 404 Catcher */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </BrowseHistory>}
       </AuthGate>
     </ErrorBoundary>
   );

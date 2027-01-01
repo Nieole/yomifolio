@@ -193,7 +193,7 @@ export default function LibraryPage() {
   }
 
   const totalPages = Math.max(1, Math.ceil(totalSeries / pageSize));
-  const hasMore = paginationMode === 'infinite' && allSeries.length < totalSeries;
+  const hasMore = paginationMode === 'infinite' && !seriesError && allSeries.length < totalSeries;
 
   return (
     <div className="px-4 sm:px-6 py-6">

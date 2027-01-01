@@ -8,7 +8,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { ToastProvider } from '../components/ToastProvider';
 import { fetchStub, jsonResponse } from '../test/fetchStub';
-import { bookView, seriesContext, seriesListItem, seriesPage } from '../test/fixtures';
+import { bookView, readingList, readingListItem, collectionView, collectionSeriesItem, seriesContext, seriesListItem, seriesPage } from '../test/fixtures';
 class Source {
   static CLOSED = 2;
   static instances: Source[] = [];
@@ -24,7 +24,7 @@ class Source {
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
   await Promise.all([import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
-    import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/ReadingLists')]);
+    import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
 function Go({ to }: { to: string }) {
@@ -164,4 +164,38 @@ it('settings: a sidebar link out of settings asks first while a draft is unsaved
   fireEvent.click(within(await screen.findByRole('dialog', { name: '离开设置' })).getByRole('button', { name: '仍然离开' }));
   expect(await screen.findByRole('heading', { name: '阅读清单' })).toBeTruthy();
   expect(screen.queryByDisplayValue('127.0.0.1')).toBeNull();
+});
+
+it('主动重进同一个库清除条件，分享链接仍可直接指定条件', async () => {
+  renderApp('/library/1?q=old&page=2', ['/library/1', '/library/1?q=shared'], url => {
+    if (!url.startsWith('/api/series/search?')) return commonReply(url);
+    const keyword = new URL(url, 'http://localhost').searchParams.get('q');
+    return seriesPage([seriesListItem(1, { name: keyword ? 'Only ' + keyword : 'Everything' })]);
+  });
+  await screen.findByText('Only old');
+  fireEvent.click(screen.getByText('go /library/1'));
+  await screen.findByText('Everything');
+  fireEvent.click(screen.getByText('go /library/1?q=shared'));
+  await screen.findByText('Only shared');
+});
+
+it.each([
+  ['/collections', '合集2'],
+  ['/reading-lists', '清单2'],
+])('从 %s 的非首项打开系列，返回后重取同一组成员', async (path, group) => {
+  let title = '第一版';
+  renderApp(path, [], url => {
+    if (url === '/api/collection-views') return [collectionView(1), collectionView(2, { series_count: 1 })];
+    if (url === '/api/collections/2/series') return [collectionSeriesItem(7, { series_name: title })];
+    if (url === '/api/reading-lists/') return [readingList(1), readingList(2)];
+    if (url === '/api/reading-lists/2/items') return [readingListItem(5, 7, { reading_list_id: 2, series_name: title })];
+    if (url === '/api/series/7/context') return seriesContext(7, { series: { name: '详情' } });
+    return commonReply(url);
+  });
+  fireEvent.click(await screen.findByText(group));
+  fireEvent.click(await screen.findByText(title));
+  await screen.findByText('详情');
+  title = '新版';
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  await screen.findByText(title);
 });

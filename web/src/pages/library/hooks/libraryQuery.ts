@@ -189,20 +189,7 @@ export function parseNumberParam(v: string | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-// 本地存档的形状。键名是已经落在用户浏览器里的数据，改名就读不回旧存档。
-interface StoredLibrarySettings {
-  activeTag?: string | null;
-  activeAuthor?: string | null;
-  activeStatus?: string | null;
-  activeIdentification?: string | null;
-  activeLetter?: string | null;
-  sortByField?: string;
-  sortDir?: string;
-  keyword?: string;
-  pageSize?: number;
-  page?: number;
-  advanced?: Partial<AdvancedFilters>;
-}
+type StoredLibrarySettings = Pick<LibraryView, 'sortByField' | 'sortDir' | 'pageSize'>;
 
 const settingsStorageKey = (libId: string) => `library:${libId}:settings`;
 
@@ -219,35 +206,16 @@ export function readStoredQuery(libId: string): PersistedQuery | null {
     return null;
   }
   return {
-    activeTag: stored.activeTag ?? null,
-    activeAuthor: stored.activeAuthor ?? null,
-    activeStatus: stored.activeStatus ?? null,
-    activeIdentification: parseIdentificationParam(stored.activeIdentification ?? null),
-    activeLetter: stored.activeLetter ?? null,
+    ...DEFAULT_PERSISTED_QUERY,
     sortByField: stored.sortByField || 'name',
     sortDir: stored.sortDir || 'asc',
-    keyword: stored.keyword || '',
-    advanced: { ...EMPTY_ADVANCED_FILTERS, ...(stored.advanced ?? {}) },
-    page: stored.page || 1,
     pageSize: stored.pageSize || DEFAULT_PAGE_SIZE,
   };
 }
 
-/** writeStoredQuery 把查询存进这个资料库的本地存档，关键词去掉首尾空白；存不进去（配额、隐私模式）时什么都不做。 */
-export function writeStoredQuery(libId: string, query: PersistedQuery): void {
-  const stored: StoredLibrarySettings = {
-    activeTag: query.activeTag,
-    activeAuthor: query.activeAuthor,
-    activeStatus: query.activeStatus,
-    activeIdentification: query.activeIdentification,
-    activeLetter: query.activeLetter,
-    sortByField: query.sortByField,
-    sortDir: query.sortDir,
-    keyword: query.keyword.trim(),
-    pageSize: query.pageSize,
-    page: query.page,
-    advanced: query.advanced,
-  };
+/** 设备只记显示偏好。临时条件随浏览器历史条目恢复。 */
+export function writeStoredQuery(libId: string, { sortByField, sortDir, pageSize }: PersistedQuery): void {
+  const stored: StoredLibrarySettings = { sortByField, sortDir, pageSize };
   try {
     window.localStorage.setItem(settingsStorageKey(libId), JSON.stringify(stored));
   } catch {

@@ -23,18 +23,16 @@ class Source {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 // 这几例不看登录态，状态探测答未登录。
 const SIGNED_OUT = { setup_required: false, authenticated: false };
-function wrapper({ children }: PropsWithChildren) { return <MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
+function wrapper({ children, path = '/' }: PropsWithChildren<{ path?: string }>) { return <MemoryRouter initialEntries={[path]}><LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><ToastProvider><AuthProvider><ApplicationSessionProvider identity="1:admin" isAdmin>{children}</ApplicationSessionProvider></AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>; }
 it('library query retries and projection patches preserve filters and selection without write effects', async () => {
   vi.stubGlobal('EventSource', Source);
   const page = seriesPage([seriesListItem(8, { name: 'Filtered series' })]);
   const stub = fetchStub().on('GET', '/api/series/search', page).on('GET', '/api/auth/status', SIGNED_OUT);
-  // 资料库 1 上次停在「chosen」标签上：浏览查询从本地存档恢复它。
-  localStorage.setItem('library:1:settings', JSON.stringify({ activeTag: 'chosen' }));
   const view = renderHook(() => {
     const list = useLibraryBrowseQuery({ libId: '1', canFilterIdentification: true }).result;
     const selection = useLibrarySelection({ allSeries: list.allSeries, onChanged: list.refreshLoadedSeries, onError: () => {} });
     return { list, selection, revision: useLibraryRefresh({ area: 'stats' }) };
-  }, { wrapper });
+  }, { wrapper: (props) => wrapper({ ...props, path: '/library/1?tag=chosen' }) });
   await waitFor(() => expect(view.result.current.list.allSeries[0]?.id).toBe(8));
   act(() => view.result.current.selection.toggleSelectSeries(8));
   act(() => view.result.current.list.refreshLoadedSeries());

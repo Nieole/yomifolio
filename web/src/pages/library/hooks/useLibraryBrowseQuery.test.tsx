@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守资料库浏览查询：查询从 URL 或本地存档恢复、写回两处，改了查询就回第 1 页，套用视图不带识别状态与关键词，
+ * 守资料库浏览查询：从 URL 恢复查询、本地只记显示偏好，改了查询就回第 1 页，套用视图不带识别状态与关键词，
  * 刷新覆盖屏幕上已有的范围。破了的话，分享出去的链接混进打开者本地的旧筛选，改排序后带着旧排序的游标翻页，
  * 或者批量操作之后前几屏停在旧数据上。
  */
@@ -57,7 +57,7 @@ function renderBrowseInSession(entry: string) {
   );
 }
 
-// 推进到关键词防抖（300ms）与本地存档落盘（400ms）都到点，请求与响应体也都读完。
+// 推进到关键词防抖（300ms）到点，请求与响应体也都读完。
 async function settle() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(500);
@@ -92,15 +92,15 @@ describe('查询从哪里恢复', () => {
     expect(lastSearch().get('sortBy')).toBe('name_asc');
   });
 
-  it('URL 没有筛选键时读本地存档，关键词、页码与识别状态也恢复，只把非默认值写回 URL', async () => {
-    storeSettings({ activeTag: 'stored', keyword: 'piece', page: 4, activeIdentification: 'not_found', sortByField: 'name', sortDir: 'asc', pageSize: 30 });
+  it('URL 没有筛选键时读本地存档，只恢复排序和每页数量', async () => {
+    storeSettings({ activeTag: 'stored', keyword: 'piece', page: 4, activeIdentification: 'not_found', sortByField: 'updated', sortDir: 'desc', pageSize: 50 });
 
     const { result } = renderBrowse('/library/7?from=search');
     await settle();
 
-    expect(result.current.search).toBe('?from=search&tag=stored&ident=not_found&q=piece&page=4');
+    expect(result.current.search).toBe('?from=search&sort=updated&dir=desc&size=50');
     expect(searches()).toHaveLength(1);
-    expect(Object.fromEntries(lastSearch())).toMatchObject({ tags: 'stored', q: 'piece', page: '4', identification: 'not_found' });
+    expect(Object.fromEntries(lastSearch())).toEqual({ libraryId: LIB, sortBy: 'updated_desc', limit: '50', page: '1' });
   });
 });
 
@@ -118,7 +118,7 @@ describe('改了查询就回第 1 页', () => {
     expect(result.current.browse.query.page).toBe(1);
     expect(Object.fromEntries(lastSearch())).toMatchObject({ status: 'completed', page: '1' });
     expect(result.current.search).toBe('?status=completed');
-    expect(storedSettings()).toMatchObject({ activeStatus: 'completed', page: 1 });
+    expect(storedSettings()).toEqual({ sortByField: 'name', sortDir: 'asc', pageSize: 30 });
   });
 
   it('改排序之后的整条请求序列里都没有旧排序的游标', async () => {
@@ -158,7 +158,7 @@ describe('改了查询就回第 1 页', () => {
     await settle();
     expect(searches().slice(before).map((query) => [query.get('q'), query.get('page')])).toEqual([['piece', '1']]);
     expect(result.current.search).toBe('?q=piece');
-    expect(storedSettings()).toMatchObject({ keyword: 'piece', page: 1 });
+    expect(storedSettings()).not.toHaveProperty('keyword');
   });
 });
 
@@ -179,6 +179,13 @@ function serveLibrary() {
 const idsOf = (list: SeriesListItem[]) => list.map((s) => s.id);
 
 describe('分页模式', () => {
+  it('无限滚动返回第三页时可浏览之前累积的系列', async () => {
+    serveLibrary();
+    window.localStorage.setItem('yomifolio_pagination_mode', 'infinite');
+    const { result } = renderBrowse('/library/7?size=3&page=3');
+    await settle();
+    expect(idsOf(result.current.browse.result.allSeries)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
   it('切换分页模式从第 1 页从头开始，选择记在设备偏好里', async () => {
     serveLibrary();
     const { result } = renderBrowse(`/library/7?size=${PAGE_SIZE}`);

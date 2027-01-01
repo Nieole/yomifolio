@@ -1,14 +1,12 @@
 /**
  * @vitest-environment jsdom
- *
- * 守「返回资料库」一步到位。两条前提缺一不可：一次卡片点击只压一条历史（卡片是 <Link>，
- * onClick 再 navigate 一次就得按两下），落点由 library_id 直接算出（回退一步在搜索、
- * 关系图等入口会去到别处）。用 BrowserRouter 而非 MemoryRouter——被守的正是历史条目数。
+ * 通过 BrowserRouter 验证点卡片与返回各走一步。
  */
 
 import { useCallback } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { BrowseHistory } from '../../session/BrowseHistoryProvider';
 import { BrowserRouter, Route, Routes, useParams } from 'react-router-dom';
 
 import { AuthProvider } from '../../auth/AuthProvider';
@@ -99,10 +97,10 @@ function renderApp(entry: string) {
       <ToastProvider>
         <BrowserRouter>
           <AuthProvider>
-            <Routes>
+            <BrowseHistory><Routes>
               <Route path="/library/:libId" element={<LibraryRoute />} />
               <Route path="/series/:seriesId" element={<SeriesDetailPage />} />
-            </Routes>
+            </Routes></BrowseHistory>
           </AuthProvider>
         </BrowserRouter>
       </ToastProvider>
@@ -115,7 +113,7 @@ const historyIndex = () => (window.history.state as { idx?: number } | null)?.id
 
 const clickCard = () => fireEvent.click(screen.getByRole('link', { name: new RegExp(SERIES_NAME) }));
 const clickBack = () =>
-  fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.backToLibrary'] }));
+  fireEvent.click(screen.getByRole('button', { name: zhCN['common.back'] }));
 
 // 详情页的书籍要等 /context 落地才渲染，用它当「已经站在详情页」的判据。
 const waitForDetailPage = () => screen.findByRole('button', { name: '进入批量选择' });
@@ -155,7 +153,17 @@ describe('系列详情的返回资料库', () => {
     clickBack();
 
     await waitForLibraryPage();
-    expect(screen.getByRole('link', { name: new RegExp(SERIES_NAME) })).toBeTruthy();
+    expect(historyIndex()).toBe(0);
+    expect(await screen.findByRole('link', { name: new RegExp(SERIES_NAME) })).toBeTruthy();
+  });
+
+  it('所在资料库单独进入全库', async () => {
+    renderApp('/library/1?q=old');
+    clickCard();
+    await waitForDetailPage();
+    fireEvent.click(screen.getByRole('link', { name: '所在资料库' }));
+    await waitForLibraryPage();
+    expect(window.location.search).toBe('');
   });
 
   it('深链直接打开详情页时，返回落到该系列所属的资料库', async () => {
@@ -170,8 +178,6 @@ describe('系列详情的返回资料库', () => {
   it('返回资料库后筛选与页码仍在', async () => {
     renderApp(`/library/${LIBRARY_ID}?status=ongoing&page=3`);
     await waitFor(() => expect(latestQuery?.page).toBe(3));
-    // 筛选落盘有节流，等它写进 localStorage 再离开，才是用户浏览一会儿再点进去的真实节奏。
-    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(`library:${LIBRARY_ID}:settings`) ?? '{}')).toMatchObject({ page: 3, activeStatus: 'ongoing' }), { timeout: 3000 });
 
     clickCard();
     await waitForDetailPage();

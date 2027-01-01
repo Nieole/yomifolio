@@ -1,3 +1,4 @@
+import { useBrowseEntry } from '../session/BrowseHistoryProvider';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getApiErrorMessage, sendJSON } from '../api/http';
@@ -22,8 +23,10 @@ export default function ReadingLists() {
   // 是读操作，普通用户照旧。
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
+  const entry = useBrowseEntry();
   const [lists, setLists] = useState<ReadingListSummary[]>([]);
   const [selected, setSelected] = useState<ReadingListView | null>(null);
+  useEffect(() => { if (entry && selected) entry.readingList = selected.id; }, [entry, selected]);
   const [items, setItems] = useState<ReadingListItemView[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -49,13 +52,13 @@ export default function ReadingLists() {
       {
         onSuccess: (next) => {
           setLists(next);
-          setSelected((current) => current ? next.find((item) => item.id === current.id) || next[0] || null : next[0] || null);
+          setSelected((current) => next.find((item) => item.id === (current?.id ?? entry?.readingList)) || next[0] || null);
         },
         onError: (error) => showToast(getApiErrorMessage(error, t('readingLists.toast.listFailed')), 'error'),
         onSettled: () => setLoading(false),
       },
     );
-  }, [listsRequest, showToast, t]);
+  }, [entry, listsRequest, showToast, t]);
 
   useEffect(() => {
     queueMicrotask(() => { void loadLists(); });
