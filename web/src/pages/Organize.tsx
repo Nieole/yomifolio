@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { LibraryView } from '../api/generated';
 import { getApiErrorMessage, sendJSON, type QueryValue } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, ShieldAlert, Tags } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, Tags } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useToast } from '../components/ToastProvider';
 import { useAuth } from '../auth/AuthProvider';
-import { DuplicatesPanel } from '../components/DuplicatesPanel';
+import { SiteChecks } from './SiteChecks';
 import type { HealthIssue, HealthIssueSummary, HealthReport } from '../api/generated';
 import type { LibraryChange } from '../session/refreshHits';
 
@@ -20,9 +20,6 @@ const ISSUE_TYPES = [
   'missing_cover',
   'missing_metadata',
   'missing_quick_hash',
-  'duplicate_file_hash',
-  'duplicate_quick_hash',
-  'unmatched_koreader',
 ];
 
 function issueIcon(type: string) {
@@ -35,9 +32,6 @@ function issueIcon(type: string) {
       return <Tags className="h-5 w-5" />;
     case 'missing_quick_hash':
       return <Fingerprint className="h-5 w-5" />;
-    case 'duplicate_file_hash':
-    case 'duplicate_quick_hash':
-      return <ShieldAlert className="h-5 w-5" />;
     default:
       return <BookOpen className="h-5 w-5" />;
   }
@@ -62,8 +56,10 @@ export default function Organize() {
   const { t, formatNumber } = useI18n();
   const navigate = useNavigate();
   const [libraries, setLibraries] = useState<LibraryView[]>([]);
-  const [report, setReport] = useState<HealthReport | null>(null);
-  const [libraryId, setLibraryId] = useState('ALL');
+  const [loaded, setLoaded] = useState<{ id: string; report: HealthReport } | null>(null);
+  const [params, setParams] = useSearchParams();
+  const libraryId = params.get('library_id') || 'ALL';
+  const report = loaded?.id === libraryId ? loaded.report : null;
   const [issueType, setIssueType] = useState('ALL');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -78,7 +74,7 @@ export default function Organize() {
     setLoading(true);
     const loadLibraries = (signal: AbortSignal) => sendJSON<LibraryView[]>('GET', '/api/libraries', { signal });
     const loadReport = (signal: AbortSignal) => sendJSON<HealthReport>('GET', '/api/health/report', {
-      query: { limit: 80, library_id: libraryId === 'ALL' ? undefined : libraryId },
+      query: { scope: isAdmin ? 'library' : undefined, limit: 80, library_id: libraryId === 'ALL' ? undefined : libraryId },
       signal,
     });
     await reportRequest.run(
@@ -87,7 +83,7 @@ export default function Organize() {
       {
         onSuccess: ([libraryList, healthReport]) => {
           setLibraries(libraryList);
-          setReport(healthReport);
+          setLoaded({ id: libraryId, report: healthReport });
         },
         onError: (error) => {
           console.error(error);
@@ -96,13 +92,14 @@ export default function Organize() {
         onSettled: () => setLoading(false),
       },
     );
-  }, [libraryId, reportRequest, showToast, t]);
+  }, [isAdmin, libraryId, reportRequest, showToast, t]);
 
   // 换库先把上一个库的报告丢掉，取回来的那一份只认最新一次：慢网下连切两个库，先发的响应后到
   // 会盖掉界面——下拉框写着甲库，列表列的是乙库的问题。失败不清空，可见性/聚焦触发的重取失败时
   // 当前库那份仍然是真的。
   useEffect(() => {
-    setReport(null);
+    setLoaded(null);
+    setActionKey(null);
     void fetchReport();
   }, [fetchReport]);
 
@@ -143,10 +140,6 @@ export default function Organize() {
   }, [query, report?.issues, issueType]);
 
   const totalIssueCount = report?.summary.reduce((sum, item) => sum + item.count, 0) ?? 0;
-  const missingQuickHashCount = summaryByType.get('missing_quick_hash')?.count ?? 0;
-  const duplicateQuickHashCount = summaryByType.get('duplicate_quick_hash')?.count ?? 0;
-  const duplicateFileHashCount = summaryByType.get('duplicate_file_hash')?.count ?? 0;
-
   const severityCounts = useMemo(() => {
     const out: Record<string, number> = { error: 0, warn: 0, info: 0 };
     report?.summary.forEach((item) => {
@@ -175,11 +168,6 @@ export default function Organize() {
       navigate(`/reader/${issue.book_id}`);
       return;
     }
-    if (issue.type === 'unmatched_koreader') {
-      navigate('/settings/koreader');
-      return;
-    }
-    navigate('/ops?tab=logs');
   };
 
   const reportActionFailure = (error: unknown) => {
@@ -188,24 +176,15 @@ export default function Organize() {
   };
 
   const runIssueAction = (issue: HealthIssue) => {
-    if (!issue.series_id && !issue.library_id && issue.type !== 'unmatched_koreader') return;
-    const key = issue.type === 'missing_quick_hash'
-      ? 'rebuild_file_identities'
-      : `${issue.type}-${issue.series_id || issue.library_id || issue.path}`;
+    if (!issue.series_id) return;
+    const key = `${issue.type}-${issue.series_id}`;
     let action: { path: string; query?: Record<string, QueryValue>; queued: string } | null = null;
     if (issue.type === 'missing_metadata' && issue.series_id) {
       action = { path: `/api/series/${issue.series_id}/scrape`, queued: 'organize.toast.scrapeQueued' };
     } else if ((issue.type === 'empty_pages' || issue.type === 'missing_cover') && issue.series_id) {
       action = { path: `/api/series/${issue.series_id}/rescan`, query: { force: true }, queued: 'organize.toast.rescanQueued' };
-    } else if (issue.type === 'missing_quick_hash') {
-      action = { path: '/api/system/rebuild-file-identities', queued: 'organize.toast.identityQueued' };
-    } else if (issue.type === 'unmatched_koreader') {
-      action = { path: '/api/system/koreader/reconcile', queued: 'organize.toast.koreaderQueued' };
     }
-    if (!action) {
-      void fetchReport();
-      return;
-    }
+    if (!action) return;
     const { path, query, queued } = action;
     setActionKey(key);
     void reportRequest.write((signal) => sendJSON('POST', path, { query, signal }), {
@@ -217,21 +196,7 @@ export default function Organize() {
   };
 
   const canRunAction = (issue: HealthIssue) =>
-    isAdmin &&
-    (issue.type === 'missing_metadata' ||
-      issue.type === 'empty_pages' ||
-      issue.type === 'missing_cover' ||
-      issue.type === 'missing_quick_hash' ||
-      issue.type === 'unmatched_koreader');
-
-  const rebuildFileIdentities = () => {
-    setActionKey('rebuild_file_identities');
-    void reportRequest.write((signal) => sendJSON('POST', '/api/system/rebuild-file-identities', { signal }), {
-      onSuccess: () => showToast(t('organize.toast.identityQueued')),
-      onError: reportActionFailure,
-      onSettled: () => setActionKey(null),
-    });
-  };
+    isAdmin && issue.series_id && ['missing_metadata', 'empty_pages', 'missing_cover'].includes(issue.type);
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-8 select-none">
@@ -255,8 +220,31 @@ export default function Organize() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
-        {/* 左侧：健康指标看板与全局哈希重建 */}
+      <label className="flex flex-wrap items-center gap-3 text-sm font-semibold text-gray-300">
+        {t('organize.metric.libraries')}
+        <select
+          aria-label={t('organize.metric.libraries')}
+          value={libraryId}
+          onChange={(e) => {
+            setLoaded(null);
+            setLoading(true);
+            setParams(e.target.value === 'ALL' ? {} : { library_id: e.target.value });
+            // 旧库上还没答复的动作不再调 handler，它们的转圈在这里一并收起。
+            setActionKey(null);
+          }}
+          className="max-w-full rounded-xl border border-gray-800 bg-gray-900 px-3 py-2 text-xs text-gray-300 focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary/40"
+        >
+          <option value="ALL">{t('organize.filters.allLibraries')}</option>
+          {libraryId !== 'ALL' && !libraries.some(library => String(library.id) === libraryId) &&
+            <option value={libraryId}>#{libraryId}</option>}
+          {libraries.map((library) => (
+            <option key={library.id} value={library.id}>{library.name}</option>
+          ))}
+        </select>
+      </label>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-6 items-start">
+        {/* 左侧：当前范围的指标 */}
         <div className="space-y-6">
           {/* 指标总览 */}
           <div className="rounded-2xl border border-gray-800/80 bg-gray-950/50 backdrop-blur-md p-4 space-y-3">
@@ -273,7 +261,7 @@ export default function Organize() {
             </div>
           </div>
 
-          {/* 7 大健康过滤卡片 */}
+          {/* 问题分类 */}
           <div className="space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-gray-500 px-1">{t('organize.metric.diagnostics')}</h3>
             <div className="rounded-xl border border-gray-800 bg-gray-950/50 px-2 py-2 grid grid-cols-3 gap-1 text-center">
@@ -339,59 +327,13 @@ export default function Organize() {
             })}
           </div>
 
-          {/* 哈希重建工具 */}
-          <section className="rounded-2xl border border-gray-800 bg-gray-900 p-4 space-y-4">
-            <div>
-              <p className="text-[10px] uppercase tracking-wide text-purple-400 font-bold">{t('organize.identity.badge')}</p>
-              <h2 className="mt-1 text-sm font-semibold text-white">{t('organize.identity.title')}</h2>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500">{t('organize.identity.description')}</p>
-            </div>
-            {isAdmin && (
-            <button
-              onClick={rebuildFileIdentities}
-              disabled={actionKey === 'rebuild_file_identities'}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-komgaPrimary/30 bg-komgaPrimary/10 px-4 py-2.5 text-xs text-komgaPrimary hover:bg-komgaPrimary/20 disabled:opacity-60 transition-all font-medium"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${actionKey === 'rebuild_file_identities' ? 'animate-spin' : ''}`} />
-              {t('organize.identity.rebuild')}
-            </button>
-            )}
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between rounded-lg border border-white/5 bg-white/1 px-3 py-2">
-                <span className="text-[11px] text-gray-500">{t('organize.identity.missingQuickHash')}</span>
-                <span className="text-xs font-semibold text-white">{formatNumber(missingQuickHashCount)}</span>
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-white/5 bg-white/1 px-3 py-2">
-                <span className="text-[11px] text-gray-500">{t('organize.identity.duplicateQuickHash')}</span>
-                <span className="text-xs font-semibold text-white">{formatNumber(duplicateQuickHashCount)}</span>
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-white/5 bg-white/1 px-3 py-2">
-                <span className="text-[11px] text-gray-500">{t('organize.identity.duplicateFileHash')}</span>
-                <span className="text-xs font-semibold text-white">{formatNumber(duplicateFileHashCount)}</span>
-              </div>
-            </div>
-          </section>
         </div>
 
         {/* 右侧：错误大列表与原地快捷修复台 */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className="rounded-2xl border border-gray-800 bg-gray-950/40 backdrop-blur-md overflow-hidden">
             {/* 顶栏过滤器 */}
-            <div className="grid gap-3 border-b border-gray-800/80 p-4 md:grid-cols-[200px_1fr]">
-              <select
-                value={libraryId}
-                onChange={(e) => {
-                  setLibraryId(e.target.value);
-                  // 旧库上还没答复的动作不再调 handler，它们的转圈在这里一并收起。
-                  setActionKey(null);
-                }}
-                className="rounded-xl border border-gray-800 bg-gray-900 px-3 py-2 text-xs text-gray-300 focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary/40"
-              >
-                <option value="ALL">{t('organize.filters.allLibraries')}</option>
-                {libraries.map((library) => (
-                  <option key={library.id} value={library.id}>{library.name}</option>
-                ))}
-              </select>
+            <div className="grid gap-3 border-b border-gray-800/80 p-4">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-500" />
                 <input
@@ -410,15 +352,15 @@ export default function Organize() {
                 <div className="flex h-64 items-center justify-center text-gray-500">
                   <RefreshCw className="h-6 w-6 animate-spin text-komgaPrimary" />
                 </div>
+              ) : !report ? (
+                <p role="alert" className="p-4">{t('organize.toast.loadFailed')}</p>
               ) : filteredIssues.length === 0 ? (
                 <div className="flex h-64 flex-col items-center justify-center gap-2 text-gray-600">
                   <Library className="h-8 w-8 opacity-40" />
                   <p className="text-sm">{t('organize.empty')}</p>
                 </div>
               ) : filteredIssues.map((issue, index) => {
-                const actionKeyForIssue = issue.type === 'missing_quick_hash'
-                  ? 'rebuild_file_identities'
-                  : `${issue.type}-${issue.series_id || issue.library_id || issue.path}`;
+                const actionKeyForIssue = `${issue.type}-${issue.series_id}`;
                 return (
                   <div key={`${issue.type}-${issue.book_id || issue.series_id || issue.path}-${index}`} className="p-4 hover:bg-white/1 transition-all group">
                     <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -443,13 +385,12 @@ export default function Organize() {
                         {issue.path && <p className="truncate text-[10px] text-gray-600">{issue.path}</p>}
                       </button>
 
-                      {/* 行尾悬浮动作组 */}
-                      <div className="flex shrink-0 flex-wrap gap-2 md:opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                      <div className="flex shrink-0 flex-wrap gap-2">
                         {/* 跳到**那一次运行**自己的日志：同一个库连着扫三次共用一个任务键，按键跳过去
-                            看到的是三次混在一起的日志，而用户点这个按钮是想看最近那一次出了什么事。 */}
+                            看到的是三次混在一起的日志。最近相关运行只说明同一系列或资料库的最近活动。 */}
                         {isAdmin && Boolean(issue.last_run_id) && (
                           <button
-                            onClick={() => navigate(`/ops?tab=logs&run_id=${issue.last_run_id}`)}
+                            onClick={() => navigate(`/ops?tab=tasks&run_id=${issue.last_run_id}`)}
                             className="rounded-lg border border-cyan-500/30 bg-cyan-500/5 px-3 py-1.5 text-xs text-cyan-200/90 hover:bg-cyan-500/15 transition-colors"
                             title={`run_id = ${issue.last_run_id}`}
                           >
@@ -471,11 +412,7 @@ export default function Organize() {
                             <RefreshCw className={`h-3 w-3 ${actionKey === actionKeyForIssue ? 'animate-spin' : ''}`} />
                             {issue.type === 'missing_metadata'
                               ? t('organize.action.scrape')
-                              : issue.type === 'unmatched_koreader'
-                                ? t('organize.action.reconcile')
-                                : issue.type === 'missing_quick_hash'
-                                  ? t('organize.action.rebuildIdentity')
-                                  : t('organize.action.rescan')}
+                              : t('organize.action.rescan')}
                           </button>
                         )}
                       </div>
@@ -489,7 +426,7 @@ export default function Organize() {
       </div>
 
       {/* 去重面板通篇是「挑出来删」：移除走 POST /api/books/remove，普通用户一律被拒。 */}
-      {isAdmin && <DuplicatesPanel />}
+      {isAdmin && <SiteChecks />}
     </div>
   );
 }

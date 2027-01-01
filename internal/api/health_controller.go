@@ -23,7 +23,7 @@ type HealthIssueSummary struct {
 }
 
 // HealthIssue is one issue: what it is about, and the run that last worked on its library or series
-// (null when none has), whose log the page opens. The ids are null when the issue is about no such
+// (null when none has), whose details the page opens. The ids are null when the issue is about no such
 // thing; the names are empty with them.
 type HealthIssue struct {
 	Type        string `json:"type"`
@@ -55,7 +55,24 @@ func (c *administrationHTTP) getHealthReport(r *http.Request) (HealthReport, err
 	if err != nil {
 		return HealthReport{}, err
 	}
+	selection, err := parseQueryChoice(r, "scope", "library", "site")
+	if err != nil {
+		return HealthReport{}, err
+	}
+	user, ok := userFromContext(r.Context())
+	admin := ok && user.IsAdmin()
+	scope := database.HealthAll
+	switch {
+	case selection == "site":
+		if !admin || libraryID != 0 {
+			return HealthReport{}, errInvalidQuery
+		}
+		scope = database.HealthSite
+	case !admin || libraryID != 0 || selection == "library":
+		scope = database.HealthLibrary
+	}
 	report, err := c.store.GetHealthReport(r.Context(), database.HealthIssueFilters{
+		Scope:        scope,
 		LibraryID:    libraryID,
 		Type:         issueType,
 		Limit:        limit,

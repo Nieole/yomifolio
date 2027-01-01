@@ -17,6 +17,7 @@ Your collection, with real covers and a place to continue reading. Screenshots f
 ## Why Yomifolio?
 
 - **Keep your collection local.** Scan ZIP/CBZ and RAR/CBR files into an embedded SQLite index. Basic library browsing and reading need no cloud database or LLM.
+- **Check a library.** Open More library options → Library checks to inspect books and series. Administrators can also review duplicates across libraries and unmatched KOReader records. Fingerprint rebuilds and progress reconciliation apply to all libraries.
 - **Find your next read.** Search series and books, build collections and reading lists, and review metadata suggestions before applying them.
 - **Read your way.** Switch between paged, double-page, and vertical reading on desktop or mobile. Download books into this browser for offline use, or enable a supported client integration.
 - **Share a server, not your reading history.** Each account has its own progress, bookmarks, comments, and reading statistics; administrators manage the shared library.
