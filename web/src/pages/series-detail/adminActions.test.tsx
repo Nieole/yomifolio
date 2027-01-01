@@ -92,7 +92,8 @@ async function renderPage(role: 'admin' | 'regular') {
     </LocaleProvider>,
   );
   await screen.findByText(role === 'admin' ? '管理员' : '普通用户');
-  await screen.findByRole('button', { name: '进入批量选择' });
+  await screen.findByText('进入批量选择');
+  screen.getByRole('button', { name: '进入批量选择' });
 }
 
 function action(name: string) {
@@ -224,7 +225,8 @@ describe('系列详情页的管理员动作', () => {
     panelTab('失败任务');
     expect(action('重试')).toBeTruthy();
     panelTab('识别');
-    expect(await screen.findByRole('button', { name: '设为已审定' })).toBeTruthy();
+    await screen.findByText('设为已审定');
+    expect(screen.getByRole('button', { name: '设为已审定' })).toBeTruthy();
     expect(screen.getByTestId('identification-status').textContent).toBe('未处理');
   });
 });
@@ -243,14 +245,17 @@ it('读者独立浏览关联和详情，返回目录仍能阅读', async () => {
 
 it('管理员可从识别提示直接检查结论', async () => {
   await renderPage('admin');
-  fireEvent.click(await screen.findByRole('button', { name: /识别状态.*未处理/ }));
-  expect(await screen.findByRole('button', { name: '设为已审定' })).toBeTruthy();
+  await screen.findByText(/识别状态/);
+  fireEvent.click(screen.getByRole('button', { name: /识别状态.*未处理/ }));
+  await screen.findByText('设为已审定');
+  expect(screen.getByRole('button', { name: '设为已审定' })).toBeTruthy();
 });
 
 it('管理员在系列页加入已有清单', async () => {
   await renderPage('admin');
   fireEvent.click(screen.getByRole('button', { name: '加入阅读清单' }));
-  fireEvent.click(await screen.findByRole('button', { name: '公共 · 暑假书单' }));
+  await screen.findByText('公共 · 暑假书单');
+  fireEvent.click(screen.getByRole('button', { name: '公共 · 暑假书单' }));
   expect(await screen.findByText('已加入阅读清单')).toBeTruthy();
 });
 
@@ -262,7 +267,8 @@ it('管理员能明确辨认全站精选', async () => {
 it('普通用户在系列页只能加入自己的私人清单', async () => {
   await renderPage('regular');
   fireEvent.click(screen.getByRole('button', { name: '加入阅读清单' }));
-  const option = await screen.findByRole('button', { name: /私人.*暑假书单/ });
+  await screen.findByText(/私人.*暑假书单/);
+  const option = screen.getByRole('button', { name: /私人.*暑假书单/ });
   expect(screen.queryByRole('button', { name: /公共书单/ })).toBeNull();
   fireEvent.click(option);
   expect(await screen.findByText('已加入阅读清单')).toBeTruthy();

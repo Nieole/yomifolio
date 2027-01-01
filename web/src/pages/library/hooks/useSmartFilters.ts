@@ -1,3 +1,4 @@
+import { COLLECTIONS_CHANGED } from '../../../session/refreshHits';
 import { useCallback, useState } from 'react';
 import type { SmartFilter } from '../../../api/generated';
 import { getApiErrorMessage, sendJSON } from '../../../api/http';
@@ -28,6 +29,7 @@ interface CurrentFilterState {
 }
 
 interface UseSmartFiltersResult {
+  listError: string;
   listState: 'loading' | 'ready' | 'error';
   legacy: SavedSmartFilter[];
   savedSmartFilters: SavedSmartFilter[];
@@ -79,6 +81,7 @@ export function useSmartFilters({
   onSaved,
   onApplied,
 }: UseSmartFiltersParams): UseSmartFiltersResult {
+  const [listError, setListError] = useState('');
   const [listState, setListState] = useState<UseSmartFiltersResult['listState']>('loading');
   const [legacy] = useState(() => libId ? readSavedSmartFilters(libId) : []);
   const [savedSmartFilters, setSavedSmartFilters] = useState<SavedSmartFilter[]>([]);
@@ -96,7 +99,8 @@ export function useSmartFilters({
           setSavedSmartFilters(items.map(normalizeRemoteSmartFilter));
           setListState('ready');
         },
-        onError: () => {
+        onError: err => {
+          setListError(getApiErrorMessage(err, ''));
           setSavedSmartFilters([]);
           setListState('error');
         },
@@ -126,6 +130,7 @@ export function useSmartFilters({
         [filter, ...prev.filter((item) => item.name !== name)],
       );
       await listRequest.write((signal) => createSmartFilter(libId, filter, signal), {
+        invalidates: COLLECTIONS_CHANGED,
         onSuccess: (stored) => {
           const saved = normalizeRemoteSmartFilter(stored);
           setSavedSmartFilters(current => [saved, ...current.filter(item => item.name !== saved.name)]);
@@ -149,6 +154,7 @@ export function useSmartFilters({
       const previous = savedSmartFilters;
       setSavedSmartFilters(prev => prev.filter(item => item.id !== id));
       await listRequest.write((signal) => sendJSON('DELETE', `/api/smart-filters/${id}`, { signal }), {
+        invalidates: COLLECTIONS_CHANGED,
         onError: (err) => {
           console.error('Failed to delete smart filter', err);
           setSavedSmartFilters(previous);
@@ -182,5 +188,5 @@ export function useSmartFilters({
     });
   }, [onApplied]);
 
-  return { listState, legacy, savedSmartFilters, saveSmartFilter, deleteSmartFilter, applySmartFilter, resetSmartFilters, ensureLoaded };
+  return { listError, listState, legacy, savedSmartFilters, saveSmartFilter, deleteSmartFilter, applySmartFilter, resetSmartFilters, ensureLoaded };
 }

@@ -14,7 +14,7 @@ export interface InsightPanelOptions {
 // the previous period's values; identity is owned by each page's keyed boundary.
 export function useInsightPanel<T>(url: string, { refresh, enabled = true }: InsightPanelOptions = {}) {
   const [result, setResult] = useState<{ url: string; data?: T; failed: boolean; pending: boolean }>({ url, failed: false, pending: true });
-  const request = useLatestRequest(refresh && { refresh, onRefresh: () => load() });
+  const request = useLatestRequest({ scope: [url, enabled], ...(refresh ? { refresh, onRefresh: () => load() } : {}) });
   const load = useCallback(() => {
     if (!enabled) {
       request.invalidate();
@@ -28,5 +28,5 @@ export function useInsightPanel<T>(url: string, { refresh, enabled = true }: Ins
   }, [request, url, enabled]);
   useEffect(() => { load(); }, [load]);
   const current = result.url === url ? result : { data: undefined, failed: false, pending: true };
-  return { ...current, enabled, retry: load };
+  return { ...current, enabled, request, retry: load };
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"yomifolio/internal/application"
 	"yomifolio/internal/reading"
 )
 
@@ -17,18 +18,19 @@ type BulkUpdateBookProgressRequest struct {
 }
 
 type BulkUpdateSeriesProgressRequest struct {
+	LibraryID   *int64     `json:"library_id,omitempty"`
 	SeriesIDs   []int64    `json:"series_ids"`
 	IsRead      bool       `json:"is_read"`
 	OccurredAt  *time.Time `json:"occurred_at,omitempty"`
 	OperationID string     `json:"operation_id,omitempty"`
 }
 
-// ReadMarkResult answers a read-state mark: the books it wrote (a replay or an empty selection
-// writes none), and how many reading activity records failed beside them.
+// ReadMarkResult gives committed books, activity warnings and, for confirmed series, outcomes by series ID.
 type ReadMarkResult struct {
-	Updated          int     `json:"updated"`
-	CommittedBookIDs []int64 `json:"committed_book_ids"`
-	Warnings         int     `json:"warnings"`
+	Selection        *application.SelectionResult `json:"selection,omitempty"`
+	Updated          int                          `json:"updated"`
+	CommittedBookIDs []int64                      `json:"committed_book_ids"`
+	Warnings         int                          `json:"warnings"`
 }
 
 // ReadMarksIncomplete is the detail of a mark that failed after committing some of its books.
@@ -51,7 +53,14 @@ func (c *ReaderHTTP) bulkUpdateBookProgress(r *http.Request, req BulkUpdateBookP
 }
 
 func (c *ReaderHTTP) bulkUpdateSeriesProgress(r *http.Request, req BulkUpdateSeriesProgressRequest) (ReadMarkResult, error) {
-	result, err := c.positions.MarkSeries(r.Context(), reading.MarkSeriesInput{UserID: c.currentUserID(r), SeriesIDs: req.SeriesIDs, IsRead: req.IsRead, OccurredAt: req.OccurredAt, OperationID: req.OperationID})
+	input := reading.MarkSeriesInput{UserID: c.currentUserID(r), SeriesIDs: req.SeriesIDs, IsRead: req.IsRead, OccurredAt: req.OccurredAt, OperationID: req.OperationID}
+	if req.LibraryID != nil {
+		selection, err := c.positions.MarkSelection(r.Context(), c.store, input, *req.LibraryID)
+		result, err := markResultOf(r, selection.MarkResult, err)
+		result.Selection = &application.SelectionResult{Succeeded: selection.Succeeded, Failed: selection.Failed, Skipped: selection.Skipped}
+		return result, err
+	}
+	result, err := c.positions.MarkSeries(r.Context(), input)
 	return markResultOf(r, result, err)
 }
 

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import App from './App';
 import { LocaleProvider } from './i18n/LocaleProvider';
 import { ToastProvider } from './components/ToastProvider';
@@ -9,6 +9,7 @@ import { messages } from './i18n/locales/zh-CN';
 import { fetchStub } from './test/fetchStub';
 import { AuthProvider } from './auth/AuthProvider';
 
+beforeAll(async () => { await import("./pages/ReadingHistory"); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 async function openHistory() {
@@ -31,7 +32,7 @@ async function openHistory() {
     })
     .on('GET', '/api/history', ({ query }) => removed || query.get('status') === 'completed'
       ? { total: 0, items: [] }
-      : { total: 1, items: [{ id: 3, name: 'Prism', library: 'North', completed: false,
+      : { total: 21, items: [{ id: 3, name: query.get("page")==="2"?"Last":"Prism", library: 'North', completed: false,
         books: [{ id: 12, name: '01.cbz', at: '2026-10-20T12:00:00Z', read: null, marked: null }] }] });
   await act(async () => {
     render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
@@ -39,7 +40,7 @@ async function openHistory() {
     </LocaleProvider>);
   });
   const page = within(screen.getByRole('main'));
-  fireEvent.click(await page.findByRole('button', { name: /Prism/ }));
+  fireEvent.click(page.getByRole('button', { name: /Prism/ }));
   return page;
 }
 
@@ -67,4 +68,18 @@ it('确认只移除自己的单本历史，失败后仍可打开并重试', asyn
   confirm();
   expect(await page.findByText('还没有阅读记录')).toBeTruthy();
   expect(page.queryByText('Prism')).toBeNull();
+});
+
+it('slash focuses history and page keys work outside the search field', async () => {
+  const page = await openHistory();
+  const field = page.getByRole('searchbox');
+  fireEvent.keyDown(window, { key: '/' });
+  expect(document.activeElement === field).toBe(true);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(fireEvent.keyDown(field, { key: 'End' })).toBe(true);
+  (field as HTMLInputElement).blur();
+  fireEvent.keyDown(window, { key: 'End' });
+  await page.findByText('Last');
+  fireEvent.keyDown(window, { key: 'Home' });
+  await page.findByText('Prism');
 });

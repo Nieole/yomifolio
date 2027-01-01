@@ -116,7 +116,10 @@ const clickBack = () =>
   fireEvent.click(screen.getByRole('button', { name: zhCN['common.back'] }));
 
 // 详情页的书籍要等 /context 落地才渲染，用它当「已经站在详情页」的判据。
-const waitForDetailPage = () => screen.findByRole('button', { name: '进入批量选择' });
+async function waitForDetailPage() {
+  await screen.findByText('进入批量选择');
+  return screen.getByRole('button', { name: '进入批量选择' });
+}
 const waitForLibraryPage = () =>
   waitFor(() => expect(window.location.pathname).toBe(`/library/${LIBRARY_ID}`));
 
@@ -154,7 +157,8 @@ describe('系列详情的返回资料库', () => {
 
     await waitForLibraryPage();
     expect(historyIndex()).toBe(0);
-    expect(await screen.findByRole('link', { name: new RegExp(SERIES_NAME) })).toBeTruthy();
+    await screen.findByText(SERIES_NAME, { selector: 'a' });
+    expect(screen.getByRole('link', { name: new RegExp(SERIES_NAME) })).toBeTruthy();
   });
 
   it('所在资料库单独进入全库', async () => {

@@ -4,7 +4,9 @@
  * 维护要点：密码明文只在提交时发送，不入任何本地状态之外的存储；下拉点击外部即关闭。
  */
 
-import { useState } from 'react';
+import { isImeComposing } from '../../utils/keyboard';
+import { isAnyModalOpen } from '../../components/ui/openModals';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Settings, SlidersHorizontal, LogOut, KeyRound, UserCircle2, ShieldCheck } from 'lucide-react';
 import { getApiErrorMessage } from '../../api/http';
@@ -22,6 +24,18 @@ export function UserMenu({ inline = false, onNavigate }: { onNavigate?: () => vo
   const { user, isAdmin, logout, changePassword } = useAuth();
 
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || isImeComposing(event) || isAnyModalOpen()) return;
+      event.preventDefault();
+      setOpen(false);
+    };
+    document.addEventListener('keydown', close, true);
+    return () => document.removeEventListener('keydown', close, true);
+  }, [open]);
+
+
   const [pwOpen, setPwOpen] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');

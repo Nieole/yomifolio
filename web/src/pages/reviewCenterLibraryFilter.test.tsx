@@ -11,7 +11,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
-import { fetchStub } from '../test/fetchStub';
+import { fetchStub, responseHandled } from '../test/fetchStub';
 import { metadataReviewInboxPage, reviewInboxSummary } from '../test/fixtures';
 import { libraryView } from '../test/libraryFixtures';
 import { LayoutOutlet } from '../test/layoutOutlet';
@@ -40,7 +40,7 @@ it.each([
     .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(0))
     .on('GET', '/api/identification/pending', { items: [], total: 0, categories: [] })
     .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
-  render(
+  await act(async () => { render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
         <MemoryRouter initialEntries={[`/reviews?tab=${tab}`]}>
@@ -50,7 +50,7 @@ it.each([
         </MemoryRouter>
       </ToastProvider>
     </LocaleProvider>,
-  );
+  ); });
 
   const select = await screen.findByDisplayValue(zhCN[allKey]);
   expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([zhCN[allKey], '漫画', '轻小说']);
@@ -63,7 +63,7 @@ it.each([
 it('keeps the library when changing queues and discards a late count from the previous library', async () => {
   let release!: () => void;
   const late = new Promise<void>(resolve => { release = resolve; });
-  fetchStub()
+  const stub = fetchStub()
     .on('GET', '/api/reviews/inbox/summary', async ({ query }) => {
       if (query.get('library_id') === '3') {
         await late;
@@ -75,7 +75,7 @@ it('keeps the library when changing queues and discards a late count from the pr
       items: [], total: query.get('library_id') === '8' ? 6 : 30, categories: [],
     }))
     .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
-  render(
+  await act(async () => { render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
         <MemoryRouter initialEntries={['/reviews?tab=metadata&library_id=3']}>
@@ -83,12 +83,14 @@ it('keeps the library when changing queues and discards a late count from the pr
         </MemoryRouter>
       </ToastProvider>
     </LocaleProvider>,
-  );
+  ); });
+  const old = stub.requests('GET', '/api/reviews/inbox/summary').find(req => req.query.get('library_id') === '3')!;
+  expect(old).toBeDefined();
   fireEvent.change(await screen.findByDisplayValue('漫画'), { target: { value: '8' } });
   await screen.findByText('6');
-  fireEvent.click(screen.getByRole('button', { name: /系列识别/ }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /系列识别/ })); });
   await screen.findByText(zhCN['identification.pending.intro']);
-  await act(async () => { release(); });
+  await act(async () => { release(); await responseHandled(old); });
   expect(screen.getByDisplayValue('轻小说')).toBeTruthy();
   expect(screen.getByRole('button', { name: /系列识别.*6/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: /元数据审核.*0/ })).toBeTruthy();

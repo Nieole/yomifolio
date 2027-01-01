@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, History } from 'lucide-react';
-import { sendJSON } from '../api/http';
-import { useLatestRequest } from '../hooks/useLatestRequest';
+import { sendJSON, getApiErrorMessage } from '../api/http';
+import { usePageKeys } from '../hooks/usePageKeys';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { HistoryPage, HistoryRemoved } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -24,10 +24,10 @@ export default function ReadingHistory() {
   const params = new URLSearchParams({ page: String(page), limit: String(limit), q, status });
   const panel = useInsightPanel<HistoryPage>(`/api/history?${params}`, { refresh: STATS_REFRESH });
   const result = panel.data;
-  const request = useLatestRequest();
+  const request = panel.request;
   const [target, setTarget] = useState<{ id: number; label: string }>();
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState('');
   const lastPage = result && Math.max(1, Math.ceil(result.total / limit));
   useEffect(() => {
     if (lastPage && page > lastPage) {
@@ -41,7 +41,7 @@ export default function ReadingHistory() {
     setSaving(true);
     void request.write(signal => sendJSON<HistoryRemoved>('DELETE', `/api/history/${target.id}`, { signal }), {
       invalidates: { areas: ['stats'] },
-      onError: () => setFailed(true),
+      onError: error => setFailed(getApiErrorMessage(error, t('history.removeFailed'))),
       onSettled: () => {
         setSaving(false);
         setTarget(undefined);
@@ -49,7 +49,7 @@ export default function ReadingHistory() {
     });
   }
   function update(next: typeof state) {
-    setFailed(false);
+    setFailed('');
     if (entry) entry.readingHistory = next;
     setState(next);
   }
@@ -57,6 +57,7 @@ export default function ReadingHistory() {
     update({ ...state, expanded: undefined, page: 1, ...filters });
     if (filters.page || filters.limit) top.current?.scrollIntoView?.();
   }
+  usePageKeys(lastPage && lastPage > 1 ? () => change({ page: 1 }) : undefined, lastPage && lastPage > 1 ? () => change({ page: lastPage }) : undefined);
   const clear = () => change({ q: '', status: '' });
   return (
     <section className="mx-auto max-w-4xl space-y-5 p-4 sm:p-8">
@@ -64,7 +65,7 @@ export default function ReadingHistory() {
         <History className="size-6 text-komgaPrimary" />{t('history.title')}
       </h1>
       <div className="flex flex-wrap gap-2">
-        <input type="search" className={`${control} min-w-0 grow basis-64`} aria-label={t('history.search')}
+        <input data-page-search type="search" className={`${control} min-w-0 grow basis-64`} aria-label={t('history.search')}
           placeholder={t('history.search')} value={q} onChange={event => change({ q: event.target.value })} />
         <select className={control} aria-label={t('history.status')} value={status} onChange={event => change({ status: event.target.value })}>
           <option value="">{t('history.all')}</option>
@@ -73,7 +74,7 @@ export default function ReadingHistory() {
         </select>
         {(q || status) && <button className={control} onClick={clear}>{t('common.clear')}</button>}
       </div>
-      {failed && <p role="alert" className="text-red-300">{t('history.removeFailed')}</p>}
+      {failed && <p role="alert" className="text-red-300">{failed}</p>}
       <InsightNotice panel={panel} label={t('history.title')} />
       {result?.total === 0 && <div className="py-10 text-center text-gray-400">
         <p>{t(q || status ? 'history.none' : 'history.empty')}</p>
@@ -101,7 +102,7 @@ export default function ReadingHistory() {
                 </div>
                 <button className={control} aria-label={t('history.removeBook', { name: book.name })}
                   onClick={() => {
-                    setFailed(false);
+                    setFailed('');
                     setTarget({ id: book.id, label: [series.library, series.name, book.name].join(' / ') });
                   }}>
                   {t('common.remove')}

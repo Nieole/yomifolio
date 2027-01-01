@@ -1,10 +1,10 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/en-US';
-import { fetchStub } from '../test/fetchStub';
+import { fetchStub, responseHandled } from '../test/fetchStub';
 import { seriesListItem, seriesPage, continueReading, dashboardStats, sequelSuggestion } from '../test/fixtures';
 import { libraryView } from '../test/libraryFixtures';
 import Dashboard from './Dashboard';
@@ -41,7 +41,8 @@ it('dashboard separates series links, resume and next book actions, and related 
   expect(screen.getByRole('link', { name: 'Read next book' }).getAttribute('href')).toBe('/reader/8');
   expect(screen.queryByText('0% read')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
-  expect((await screen.findByRole('link', { name: /The Sequel/ })).getAttribute('href')).toBe('/series/3');
+  await screen.findByText('The Sequel');
+  expect((screen.getByRole('link', { name: /The Sequel/ })).getAttribute('href')).toBe('/series/3');
   expect(screen.getByText('Sequel to Finished')).toBeTruthy();
 });
 
@@ -55,8 +56,10 @@ it('distinguishes additions from supplements and opens each complete shelf', asy
       : seriesListItem(9, { name: 'Debut', arrival_count: 1, arrival_unit: 'volume' })]));
   render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Dashboard /></MemoryRouter></LocaleProvider>);
 
-  expect((await screen.findByRole('link', { name: /Returning.*2 chapters/ })).getAttribute('href')).toBe('/series/7');
-  expect((await screen.findByRole('link', { name: /Debut.*1 volume/ })).getAttribute('href')).toBe('/series/9');
+  await screen.findByText('Returning');
+  expect((screen.getByRole('link', { name: /Returning.*2 chapters/ })).getAttribute('href')).toBe('/series/7');
+  await screen.findByText('Debut');
+  expect((screen.getByRole('link', { name: /Debut.*1 volume/ })).getAttribute('href')).toBe('/series/9');
   expect(screen.getByRole('link', { name: 'Recently updated' }).getAttribute('href')).toBe('/manga?recent=updated&sort=content&dir=desc');
   expect(screen.getByRole('link', { name: 'Recently added' }).getAttribute('href')).toBe('/manga?recent=added&sort=created&dir=desc');
 });
@@ -73,9 +76,11 @@ it('hides an empty recommendation shelf and keeps the rest of home usable', asyn
     .on('GET', '/api/preferences/home', { modules: ['recommendations', 'libraries'] })
     .on('GET', '/api/libraries', [libraryView({ name: 'North' })]);
   render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Dashboard /></MemoryRouter></LocaleProvider>);
-  expect(await screen.findByRole('link', { name: 'North' })).toBeTruthy();
+  await screen.findByText('North');
+  expect(screen.getByRole('link', { name: 'North' })).toBeTruthy();
   await vi.waitFor(() => {
     expect(stub.requests('GET', '/api/stats/recommendations').length).toBeGreaterThan(0);
-    expect(screen.queryByText('You may like')).toBeNull();
   });
+  await act(async () => { await responseHandled(stub.requests('GET', '/api/stats/recommendations')[0]); });
+  expect(screen.queryByText('You may like')).toBeNull();
 });

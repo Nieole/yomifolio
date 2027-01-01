@@ -5,6 +5,7 @@
  * 按系列存进浏览器 localStorage，并且绝不改变阅读器与继续阅读所依赖的服务端系列书序。
  */
 
+import { DevicePreferences, devicePreferences } from '../../session/devicePreferences';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -68,7 +69,7 @@ function mockSeriesApi(seriesId: number, context: ReturnType<typeof seriesContex
     .on('GET', `/api/series/${seriesId}/franchise`, []);
 }
 
-async function renderSeriesPage(initialEntry: string, role: 'regular' | 'admin' = 'regular') {
+async function renderSeriesPage(initialEntry: string, role: 'regular' | 'admin' = 'regular', owner = '1') {
   const rendered = render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
@@ -76,7 +77,7 @@ async function renderSeriesPage(initialEntry: string, role: 'regular' | 'admin' 
           <AuthProvider>
             <AuthAndLocationProbe />
             <Routes>
-              <Route path="/series/:seriesId" element={<SeriesDetailPage />} />
+              <Route path="/series/:seriesId" element={<DevicePreferences.Provider value={devicePreferences(owner)}><SeriesDetailPage /></DevicePreferences.Provider>} />
             </Routes>
           </AuthProvider>
         </MemoryRouter>
@@ -360,4 +361,27 @@ it('无历史和全部读完时说明原因', async () => {
   expect(screen.getByText('暂无阅读记录')).toBeTruthy();
   fireEvent.click(screen.getByText('第一个未读'));
   expect(screen.getByText('本系列已全部读完')).toBeTruthy();
+});
+
+it('only the first device owner inherits legacy open volumes and keeps grid and order', async () => {
+  localStorage.setItem('series_open_volumes_2', JSON.stringify(['第1卷']));
+  mockSeriesApi(2, MULTI_VOLUME_CONTEXT);
+  const a = await renderSeriesPage('/series/2');
+  expect(bookCardHrefs()).toContain('/reader/201');
+  fireEvent.click(screen.getByLabelText('切换为倒序'));
+  fireEvent.click(screen.getByRole('button', { name: '大图' }));
+  const gridLinks = bookCardHrefs();
+  a.unmount();
+  const b = await renderSeriesPage('/series/2', 'regular', '2');
+  screen.getByLabelText('切换为倒序');
+  expect(bookCardHrefs()).not.toContain('/reader/201');
+  fireEvent.click(screen.getByText('第1卷'));
+  expect(bookCardHrefs()).toContain('/reader/201');
+  expect(screen.queryByLabelText('返回系列目录')).toBeNull();
+  b.unmount();
+  await renderSeriesPage('/series/2');
+  screen.getByLabelText('切换为正序');
+  expect(bookCardHrefs()).toEqual(gridLinks);
+  fireEvent.click(screen.getByText('第1卷'));
+  await screen.findByLabelText('返回系列目录');
 });

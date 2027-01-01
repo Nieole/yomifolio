@@ -23,6 +23,7 @@ import (
 type ReaderStore interface {
 	PersonalFavorites
 	ReaderQueryStore
+	reading.HistoryWriter
 	reading.Store
 	reading.BookmarkStore
 	reading.SeriesCatalogueStore
@@ -32,20 +33,21 @@ type ReaderStore interface {
 
 // ReaderCapabilities joins established reader commands and query owners.
 type ReaderCapabilities struct {
-	favorites PersonalFavorites
-	runs      seriescontext.Runs
-	queries   ReaderQueryStore
-	books     *reading.Queries
-	catalogue *reading.CatalogueQueries
-	bookmarks *reading.Bookmarks
-	positions *reading.Service
-	reviews   *seriesreview.Service
-	search    *catalogsearch.Search
-	context   *seriescontext.Service
+	historyWriter reading.HistoryWriter
+	favorites     PersonalFavorites
+	runs          seriescontext.Runs
+	queries       ReaderQueryStore
+	books         *reading.Queries
+	catalogue     *reading.CatalogueQueries
+	bookmarks     *reading.Bookmarks
+	positions     *reading.Service
+	reviews       *seriesreview.Service
+	search        *catalogsearch.Search
+	context       *seriescontext.Service
 }
 
 func NewReaderCapabilities(store ReaderStore, relations seriescontext.Relations, proposals seriescontext.Proposals, runs seriescontext.Runs, invalidate func()) *ReaderCapabilities {
-	return &ReaderCapabilities{favorites: store, runs: runs, queries: store, books: reading.NewQueries(store), catalogue: reading.NewCatalogueQueries(store), bookmarks: reading.NewBookmarks(store), positions: reading.New(store, invalidate), reviews: seriesreview.New(store), search: catalogsearch.New(store), context: seriescontext.New(store, relations, proposals, runs)}
+	return &ReaderCapabilities{historyWriter: store, favorites: store, runs: runs, queries: store, books: reading.NewQueries(store), catalogue: reading.NewCatalogueQueries(store), bookmarks: reading.NewBookmarks(store), positions: reading.New(store, invalidate), reviews: seriesreview.New(store), search: catalogsearch.New(store), context: seriescontext.New(store, relations, proposals, runs)}
 }
 
 // ReaderHTTP owns reader and catalogue protocol parsing. Leaf transport effects

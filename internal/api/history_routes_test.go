@@ -14,6 +14,9 @@ func TestHistoryByReaderAndOccurrence(t *testing.T) {
 	_, _, d := seedBookFixture(t, store, root, "South", "Prism", "03.cbz", 10)
 	server := newRouteServer(t, c)
 	alice, _ := readerAt(t, server, store, "alice")
+	alice.call("GET", "/api/history?status=unknown", nil, 400, nil)
+	alice.call("GET", "/api/history?page=100000", nil, 200, nil)
+	alice.call("GET", "/api/history?page=100001", nil, 400, nil)
 	bob, _ := readerAt(t, server, store, "bob")
 	const at = "2026-10-20T12:00:00Z"
 	alice.call("POST", "/api/books/bulk-progress", map[string]any{"book_ids": []int64{b.ID, d.ID}, "is_read": true, "occurred_at": at}, 200, nil)

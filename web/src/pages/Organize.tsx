@@ -401,8 +401,7 @@ export default function Organize() {
                       </button>
 
                       <div className="flex shrink-0 flex-wrap gap-2">
-                        {/* 跳到**那一次运行**自己的日志：同一个库连着扫三次共用一个任务键，按键跳过去
-                            看到的是三次混在一起的日志。最近相关运行只说明同一系列或资料库的最近活动。 */}
+                        {/* 打开对应运行的详情。最近相关运行仅表明同一系列或资料库的最近活动。 */}
                         {isAdmin && Boolean(issue.last_run_id) && (
                           <button
                             onClick={() => navigate(`/ops?tab=tasks&run_id=${issue.last_run_id}`)}
@@ -440,7 +439,7 @@ export default function Organize() {
         </div>
       </div>
 
-      {/* 去重面板通篇是「挑出来删」：移除走 POST /api/books/remove，普通用户一律被拒。 */}
+      {/* 站点检查与重复文件管理仅向管理员开放。 */}
       {isAdmin && <SiteChecks />}
     </div>
   );

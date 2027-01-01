@@ -166,6 +166,7 @@ type Store interface {
 	RefreshSeriesBookOrder(ctx context.Context, seriesID int64) error
 	// UpdateSeriesBookSortMode persists a series' book_sort_mode, snapshots manual_order when
 	// first entering manual mode, and refreshes books.canonical_order and series_stats atomically.
+	SetStaffPick(context.Context, int64, int64, bool) (bool, error)
 	UpdateSeriesBookSortMode(ctx context.Context, seriesID int64, mode booksort.Mode) (Series, error)
 	// SaveSeriesManualBookOrder saves a step-10 manual_order sequence for one trimmed volume of a
 	// series, switches series.book_sort_mode to manual, and refreshes canonical_order and series_stats.

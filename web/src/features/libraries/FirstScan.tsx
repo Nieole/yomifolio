@@ -62,6 +62,7 @@ function Progress({ id }: { id: number }) {
   const { t } = useI18n();
   const request = useLatestRequest();
   const [run, setRun] = useState<RunSnapshot>();
+  const [reason, setReason] = useState('');
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -74,7 +75,7 @@ function Progress({ id }: { id: number }) {
           setRun(result);
           if (isLiveRunStatus(result.status)) timer = window.setTimeout(load, 2000);
         },
-        onError: () => setFailed(true),
+        onError: err => { setReason(getApiErrorMessage(err, '')); setFailed(true); },
       });
     }
     load();
@@ -87,7 +88,7 @@ function Progress({ id }: { id: number }) {
   const status = hasFailures ? 'failed' : run?.status;
   return (
     <>
-      {failed ? <p role="alert">{t('firstScan.unknown')} <button className={action} onClick={() => setFailed(false)}>{t('common.retry')}</button></p> :
+      {failed ? <p role="alert">{reason && <span>{reason} </span>}{t('firstScan.unknown')} <button className={action} onClick={() => { setReason(''); setFailed(false); }}>{t('common.retry')}</button></p> :
         <p role="status">
           {partial ? t('firstScan.partial') : status ? t('firstScan.status', { status: t(`logs.runStatus.${status}`) }) : t('common.loading')}
           {run && run.total > 0 && ` · ${run.current} / ${run.total}`}

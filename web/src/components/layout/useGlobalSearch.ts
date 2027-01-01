@@ -33,7 +33,7 @@ export function useSearchBatches(session: Query) {
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   const scope = useSessionQueryScope();
-  const request = useLatestRequest();
+  const request = useLatestRequest({ scope: [session, scope] });
 
   const continuation = useRef<{ owner: typeof session; scope: object; load: () => void } | undefined>(undefined);
   // Ownership is checked during render too: debounce must never leave old hits selectable.
@@ -47,7 +47,6 @@ export function useSearchBatches(session: Query) {
   useEffect(() => {
     const query = session.query.trim();
     if (!session.open || !query) return;
-    let disposed = false;
     let pending = false;
     let state: Response = { owner: session, scope, batches: 0, hits: [], status: 'loading', appendStatus: 'idle', hasMore: false, cursor: '' };
     const publish = () => setResponse({ ...state });
@@ -78,7 +77,7 @@ export function useSearchBatches(session: Query) {
         },
       }).then(outcome => {
         pending = false;
-        if (!disposed && outcome.status === 'landed' && outcome.own && state.hasMore && state.cursor
+        if (request.isCurrent() && outcome.status === 'landed' && outcome.own && state.hasMore && state.cursor
           && state.batches < (session.restore?.batches ?? 0)) load(true);
       });
     };
@@ -87,7 +86,7 @@ export function useSearchBatches(session: Query) {
     } };
     const timer = session.immediate ? undefined : setTimeout(() => load(false), 300);
     if (session.immediate) load(false);
-    return () => { disposed = true; continuation.current = undefined; request.invalidate(); clearTimeout(timer); };
+    return () => { continuation.current = undefined; clearTimeout(timer); };
   }, [session, scope, request]);
 
   const loadMore = () => {

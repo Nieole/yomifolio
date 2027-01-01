@@ -1,5 +1,8 @@
 // Ordinary device preferences only; offline books, queues, owners and caches are not migrated here.
 export const PREFERENCE_KEYS = {
+  readingExpanded: 'yomifolio_reading_expanded',
+  volumeViewMode: 'komga-volume-view-mode',
+  deviceOwner: 'yomifolio_device_preferences_owner',
   locale: 'yomifolio_locale',
   theme: 'yomifolio_theme',
   sidebarCollapsed: 'yomifolio_sidebar_collapsed',
@@ -53,3 +56,9 @@ export function readPreference(key: string): string | null {
     return null;
   }
 }
+
+export const userPrefix = (owner: string | null) => `yomifolio_user_${owner}:`;
+export const managementKeyFor = (id?: number) => `yomifolio_management_expanded_${id}`;
+export const libraryModeKey = (userId: number | undefined, id: string) => `yomifolio_library_mode_${userId}_${id}`;
+export const seriesOrderKey = (id: string) => `series_browse_order_${id}`;
+export const openVolumesKey = (id: string) => `series_open_volumes_${id}`;

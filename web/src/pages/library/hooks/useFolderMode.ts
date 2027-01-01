@@ -2,11 +2,11 @@ import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../auth/AuthProvider';
 import { useBrowseEntry } from '../../../session/BrowseHistoryProvider';
-import { readPreference } from '../../../utils/browserPreferences';
+import { readPreference, libraryModeKey } from '../../../utils/browserPreferences';
 
 export function useModeKey(id: string) {
   const { user } = useAuth();
-  return `yomifolio_library_mode_${user?.id}_${id}`;
+  return libraryModeKey(user?.id, id);
 }
 
 export function useFolderMode(id: string) {

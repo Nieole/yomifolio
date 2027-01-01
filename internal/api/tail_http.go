@@ -29,6 +29,7 @@ type contentHTTP struct {
 // CatalogueMaintenanceStore is the catalogue's retained maintenance boundary.
 type CatalogueMaintenanceStore interface {
 	GetSeries(context.Context, int64) (database.Series, error)
+	SetStaffPick(context.Context, int64, int64, bool) (bool, error)
 	UpdateSeriesFavorite(context.Context, database.UpdateSeriesFavoriteParams) error
 	UpdateSeriesBookSortMode(context.Context, int64, booksort.Mode) (database.Series, error)
 	SaveSeriesManualBookOrder(context.Context, int64, string, []int64) (database.Series, error)

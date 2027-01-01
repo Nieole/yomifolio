@@ -6,13 +6,14 @@ import { Fragment, useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { RecentShelf } from './RecentShelf';
+import { useLibraryPanel } from './useLibraryPanel';
 import { LibraryDirectory } from './LibraryDirectory';
 import { useInsightPanel } from './insights/useInsightPanel';
 import { InsightNotice } from './insights/InsightNotice';
 import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
-import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation } from '../api/generated';
+import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, Recommendation } from '../api/generated';
 import { useBrowseEntry } from '../session/BrowseHistoryProvider';
 import { STATS_REFRESH } from '../session/refreshScopes';
 
@@ -41,7 +42,7 @@ function DashboardContent() {
     const showRecs = !layout.pending && visible.includes('recommendations');
 
     const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', { refresh: STATS_REFRESH });
-    const librariesPanel = useInsightPanel<LibraryView[]>('/api/libraries', { refresh: STATS_REFRESH });
+    const librariesPanel = useLibraryPanel();
     const recentPanel = useInsightPanel<ContinueReadingItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
     const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, { refresh: STATS_REFRESH });
     // 推荐只在用户要时取，也只随「换一批」重取，不跟随统计刷新。
@@ -150,7 +151,7 @@ function DashboardContent() {
         </>,
         libraries: <>
             <InsightNotice panel={librariesPanel} label={t('insights.libraries')} />
-            {libraries && <LibraryDirectory libraries={libraries} />}
+            {libraries && <LibraryDirectory libraries={libraries} request={librariesPanel.request} />}
             {empty && isAdmin && <div className="rounded-[28px] border border-gray-800 bg-linear-to-br from-komgaSurface to-gray-950 p-8 sm:p-10 shadow-2xl">
                     <div className="max-w-3xl space-y-6">
                         <div className="inline-flex items-center gap-2 rounded-full border border-komgaPrimary/30 bg-komgaPrimary/10 px-3 py-1 text-sm text-komgaPrimary">

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { readPreference, writePreference } from '../utils/browserPreferences';
+import { PREFERENCE_KEYS, userPrefix, readPreference, writePreference } from '../utils/browserPreferences';
 
 export const DevicePreferences = createContext({ readPreference, writePreference });
 
@@ -10,8 +10,8 @@ export function useDevicePreferences() {
 // localStorage 按站点隔离。未登录时只用内存，避免登录页读写上一个账号的选择。
 export function devicePreferences(owner: string | null) {
   const pending = new Map<string, string>();
-  const prefix = `yomifolio_user_${owner}:`;
-  const legacyOwner = 'yomifolio_device_preferences_owner';
+  const prefix = userPrefix(owner);
+  const legacyOwner = PREFERENCE_KEYS.deviceOwner;
 
   function save(key: string, value: string) {
     if (owner) {

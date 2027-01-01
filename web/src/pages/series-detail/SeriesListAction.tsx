@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
-import type { ReadingListItemView, ReadingListSummary } from '../../api/generated';
+import type { ReadingListView, ReadingListItemView, ReadingListSummary } from '../../api/generated';
 import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -27,13 +27,22 @@ export function SeriesListAction({ seriesId }: { seriesId: number }) {
 
   function add(id?: number) {
     setBusy(true);
+    if (!id) {
+      void request.write(signal => sendJSON<ReadingListView>('POST', '/api/reading-lists/', { signal, body: { name, private: true } }), {
+        invalidates: { areas: ['reading-lists'] },
+        onSuccess: created => {
+          setLists(null);
+          setName('');
+          add(created.id);
+        },
+        onError: err => {
+          setBusy(false);
+          showToast(getApiErrorMessage(err, t('readingLists.toast.createFailed')), 'error');
+        },
+      });
+      return;
+    }
     void request.write(async signal => {
-      if (!id) {
-        const created = await sendJSON<{ id: number }>('POST', '/api/reading-lists/', { signal, body: { name, private: true } });
-        id = created.id;
-        setLists(null);
-        setName('');
-      }
       const url = `/api/reading-lists/${id}/items`;
       // 重复提交会覆盖已有备注。
       const items = await sendJSON<ReadingListItemView[]>('GET', url, { signal });

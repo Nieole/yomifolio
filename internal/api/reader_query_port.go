@@ -17,7 +17,7 @@ type ReaderQueryStore interface {
 	reading.BookQueryStore
 	reading.RecentStore
 	reading.ContinuationStore
-	reading.HistoryStore
+	reading.HistoryQuery
 	dashboard.Store
 	recommendation.Store
 	CountRecentAddedSeries(ctx context.Context, libraryID int64) (int64, error)

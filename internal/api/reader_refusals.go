@@ -17,6 +17,7 @@ var errBookNotFound = reading.ErrBookNotFound
 // readerRefusals answers the reader family's use case refusals. A mark that fails part way names the
 // books it did commit, so the page shows those as marked and retries the rest.
 var readerRefusals = refusalTable{
+	{err: reading.ErrFolderNotFound, status: http.StatusNotFound, code: "folder_not_found", message: "folder.not_found"},
 	{err: database.ErrLibraryNotFound, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
 	{err: seriescontext.ErrMissing, status: http.StatusNotFound, code: "series_not_found", message: "series.not_found"},
 	{err: errSeriesNotFound, status: http.StatusNotFound, code: "series_not_found", message: "series.not_found"},

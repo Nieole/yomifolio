@@ -64,12 +64,15 @@ it('searches with the saved locks and rereads the series after a pick is recorde
     </LocaleProvider>,
   );
 
-  fireEvent.click(await screen.findByRole('button', { name: '管理系列' }));
-  fireEvent.click(await screen.findByRole('button', { name: zhCN['series.header.scrape'] }));
+  await screen.findByText('管理系列');
+  fireEvent.click(screen.getByRole('button', { name: '管理系列' }));
+  fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.scrape'] }));
   expect(screen.getByText(/外部来源.*模型.*提案.*原文件/)).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: 'Bangumi' }));
+  await screen.findByText('Bangumi');
+  fireEvent.click(screen.getByRole('button', { name: 'Bangumi' }));
 
-  const apply = await screen.findByRole('button', { name: zhCN['series.searchModal.identifyApply'] });
+  await screen.findByText(zhCN['series.searchModal.identifyApply']);
+  const apply = screen.getByRole('button', { name: zhCN['series.searchModal.identifyApply'] });
   expect(stub.requests('GET', '/api/series/1/scrape-search')[0].query.get('q')).toBe('Monster');
   expect(screen.getByTestId('preview-summary').getAttribute('data-outcome')).toBe('locked');
   expect(screen.getByTestId('preview-publisher').getAttribute('data-outcome')).toBe('fill');

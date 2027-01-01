@@ -171,6 +171,10 @@ describe('复数模板：英文按 Intl.PluralRules 选形态', () => {
     expect(translateInLocale('en-US', 'dashboard.activity.summary', { count: 1 })).toBe('Active 1 day in the last 7');
     expect(translateInLocale('en-US', 'metadataReviews.fieldCount', { count: 1 })).toBe('1 field');
     expect(translateInLocale('en-US', 'home.toolbar.resultCount', { count: 1 })).toBe('1 result in this library');
+    expect(translateInLocale('en-US', 'taskBubble.summary.queued', { count: 0 })).toBe('0 queued runs');
+    expect(translateInLocale('en-US', 'taskBubble.summary.queued', { count: 1 })).toBe('1 queued run');
+    expect(translateInLocale('en-US', 'taskBubble.summary.queued', { count: 2 })).toBe('2 queued runs');
+    for (const count of [0, 1, 2]) expect(translateInLocale('zh-CN', 'taskBubble.summary.queued', { count })).toBe(count + ' 次运行排队中');
     expect(translateInLocale('en-US', 'taskBubble.summary.active', { count: 1 })).toBe('1 active task');
   });
 

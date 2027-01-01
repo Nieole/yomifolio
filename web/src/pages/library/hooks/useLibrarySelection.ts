@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { getApiErrorMessage, sendJSON } from '../../../api/http';
-import type { BulkUpdateSeriesRequest, SeriesListItem } from '../../../api/generated';
+import type { BulkUpdateSeriesRequest, SeriesFavoriteUpdate, SelectionResult, SeriesListItem } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
 import type { searchConditions } from './useLibrarySeries';
@@ -8,6 +8,7 @@ import { CATALOG_CHANGED } from '../../../session/refreshHits';
 
 interface UseLibrarySelectionParams {
   allSeries: SeriesListItem[];
+  libraryId?: number;
   /** 操作完成后请求重取列表：无限滚动下选中项可能在前几屏，刷新范围由 useLibrarySeries 决定。 */
   onChanged: () => void;
   /** onError 提示一次失败：拿到的是文案键，或服务端已按界面语言给出的原因。 */
@@ -30,16 +31,16 @@ interface UseLibrarySelectionResult {
   selecting: boolean;
   clearSelection: () => void;
   keepFailed: (ids: number[]) => void;
-  bulkFavorite: (isFav: boolean) => Promise<void>;
-  bulkProgress: (isRead: boolean) => Promise<void>;
+  report: SelectionResult | 'unknown' | null;
+  dismissReport: () => void;
+  bulkFavorite: (isFav: boolean, ids?: number[]) => Promise<void>;
+  bulkProgress: (isRead: boolean, ids?: number[]) => Promise<void>;
 }
 
-/**
- * useLibrarySelection：批量选择 + 批量动作（精选 / 已读 / 未读 / 加合集由调用方做）。
- * 加合集由 LibraryHeader 直接打开 modal，不进这里。
- */
+/** 批量选择与精选、读态写入。加入合集由选择栏打开对话框。 */
 export function useLibrarySelection({
   allSeries,
+  libraryId,
   onChanged,
   onError,
 }: UseLibrarySelectionParams): UseLibrarySelectionResult {
@@ -114,47 +115,53 @@ export function useLibrarySelection({
     setIsSelectionMode(false);
   }, [stopMatching]);
 
-  const bulkFavorite = useCallback(
-    async (isFav: boolean) => {
-      if (selectedSeries.length === 0) return;
-      await writes.write(
-        (signal) => sendJSON('POST', '/api/series/bulk-update', { body: { series_ids: selectedSeries, is_favorite: isFav } satisfies BulkUpdateSeriesRequest, signal }),
-        {
-          invalidates: CATALOG_CHANGED,
-          onSuccess: () => {
-            clearSelection();
-            onChanged();
-          },
-          onError: (err) => {
-            console.error('Bulk favorite failed', err);
-            onError(getApiErrorMessage(err, 'home.bulkFavoriteFailed'));
-          },
-        },
-      );
-    },
-    [selectedSeries, clearSelection, onChanged, onError, writes],
-  );
+  const [report, setReport] = useState<SelectionResult | 'unknown' | null>(null);
+  function finish(selection?: SelectionResult) {
+    if (selection) {
+      setReport(selection);
+      setSelectedSet(new Set(selection.failed));
+      setIsSelectionMode(selection.failed.length > 0);
+    } else if (libraryId === undefined) clearSelection();
+    else setReport('unknown');
+    onChanged();
+  }
+
+  function fail(err: unknown, fallback: string) {
+    if (libraryId !== undefined) setReport('unknown');
+    onError(getApiErrorMessage(err, fallback));
+  }
+
+  async function bulkFavorite(isFav: boolean, ids = selectedSeries) {
+    if (!ids.length) return;
+    await writes.write(
+      signal => sendJSON<SeriesFavoriteUpdate>('POST', '/api/series/bulk-update', {
+        body: { series_ids: ids, library_id: libraryId, is_favorite: isFav } satisfies BulkUpdateSeriesRequest, signal,
+      }),
+      {
+        invalidates: CATALOG_CHANGED,
+        onSuccess: result => finish(result.selection),
+        onError: err => fail(err, 'home.bulkFavoriteFailed'),
+      },
+    );
+  }
 
   const { markSeries } = useReadStateMutation(writes);
-  const bulkProgress = useCallback(
-    async (isRead: boolean) => {
-      if (selectedSeries.length === 0) return;
-      setBulkProgressUpdating(isRead ? 'read' : 'unread');
-      await markSeries(selectedSeries, isRead, {
-        onSuccess: (outcome) => {
-          if (outcome.committed || !outcome.incomplete) onChanged();
-          if (outcome.incomplete || outcome.warnings) onError('home.bulkProgressFailed');
-          if (!outcome.incomplete) clearSelection();
-        },
-        onError: (err) => {
-          console.error('Bulk progress failed', err);
-          onError(getApiErrorMessage(err, 'home.bulkProgressFailed'));
-        },
-        onSettled: () => setBulkProgressUpdating(null),
-      });
-    },
-    [selectedSeries, clearSelection, onChanged, onError, markSeries],
-  );
+  async function bulkProgress(isRead: boolean, ids = selectedSeries) {
+    if (!ids.length) return;
+    setBulkProgressUpdating(isRead ? 'read' : 'unread');
+    await markSeries(ids, isRead, {
+      onSuccess: outcome => {
+        if (!outcome.incomplete) finish(outcome.selection);
+        else {
+          if (libraryId !== undefined) setReport('unknown');
+          if (outcome.committed) onChanged();
+        }
+        if (outcome.incomplete || outcome.warnings) onError('home.bulkProgressFailed');
+      },
+      onError: err => fail(err, 'home.bulkProgressFailed'),
+      onSettled: () => setBulkProgressUpdating(null),
+    }, libraryId);
+  }
 
   return {
     isSelectionMode,
@@ -174,6 +181,8 @@ export function useLibrarySelection({
     },
     selecting,
     selectMatching,
+    report,
+    dismissReport: () => setReport(null),
     bulkFavorite,
     bulkProgress,
   };

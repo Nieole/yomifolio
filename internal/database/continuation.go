@@ -11,7 +11,7 @@ func (s *SqlStore) GetUserContinuations(ctx context.Context, userID, limit int64
 		JOIN books last ON last.id = sp.last_read_book_id AND last.series_id = s.id
 		JOIN user_book_progress lp ON lp.user_id = sp.user_id AND lp.book_id = last.id
 		JOIN books b ON b.id = CASE
-			WHEN lp.is_read OR (last.page_count > 0 AND lp.last_read_page >= last.page_count) THEN (
+			WHEN lp.is_read OR (last.page_count > 0 AND lp.last_read_page >= last.page_count) THEN COALESCE((
 				SELECT candidate.id FROM books candidate
 				LEFT JOIN user_book_progress cp ON cp.user_id = sp.user_id AND cp.book_id = candidate.id
 				WHERE candidate.series_id = s.id
@@ -19,7 +19,12 @@ func (s *SqlStore) GetUserContinuations(ctx context.Context, userID, limit int64
 				  AND NOT COALESCE(cp.is_read, 0)
 				  AND (candidate.page_count <= 0 OR COALESCE(cp.last_read_page, 0) < candidate.page_count)
 				ORDER BY candidate.canonical_order, candidate.id LIMIT 1
-			)
+			), (
+ SELECT partial.id FROM books partial JOIN user_book_progress pp ON pp.book_id=partial.id AND pp.user_id=sp.user_id
+ WHERE partial.series_id=s.id AND NOT pp.is_read AND pp.last_read_page>0
+ AND (partial.page_count<=0 OR pp.last_read_page<partial.page_count)
+ ORDER BY pp.last_read_at DESC,partial.id DESC LIMIT 1
+ ))
 			WHEN lp.last_read_page > 0 THEN last.id
 		END
 		LEFT JOIN user_book_progress p ON p.user_id = sp.user_id AND p.book_id = b.id

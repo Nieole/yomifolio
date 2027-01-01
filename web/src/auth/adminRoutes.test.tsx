@@ -9,7 +9,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { libraryView } from '../test/libraryFixtures';
 import App from '../App';
@@ -82,6 +82,9 @@ function sidebarLink(label: string) {
   return screen.queryAllByRole('link', { name: new RegExp(label) });
 }
 
+beforeAll(async () => {
+  await Promise.all([loadLocaleMessages('en-US'), import('../pages/LibraryDirectory'), import('../pages/Preferences')]);
+});
 beforeEach(() => {
   vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -200,17 +203,17 @@ it('未知地址保留提示并可打开资料库', async () => {
   mockApi('regular');
   await renderApp('/unknown/page');
   expect(screen.getByRole('alert').textContent).toContain('地址无效');
-  fireEvent.click(screen.getByRole('link', { name: '浏览资料库' }));
+  await act(async () => { fireEvent.click(screen.getByRole('link', { name: '浏览资料库' })); });
   expect(await screen.findByText('directory-page')).toBeTruthy();
 });
 
 it('普通用户从账户菜单调整浏览与阅读偏好，系统设置只给管理员', async () => {
   mockApi('regular');
   await renderApp('/');
-  fireEvent.click(await screen.findByRole('button', { name: '账户' }));
+  fireEvent.click(screen.getByRole('button', { name: '账户' }));
   expect(sidebarLink('系统设置')).toHaveLength(0);
   await act(async () => { fireEvent.click(screen.getByRole('link', { name: '个人偏好' })); });
-  expect(await screen.findByRole('heading', { name: '个人偏好' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '个人偏好' })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('资料库视图'), { target: { value: 'compact' } });
   fireEvent.change(screen.getByLabelText('阅读模式'), { target: { value: 'paged' } });
   cleanup();
@@ -235,7 +238,7 @@ it('旧设备偏好只随首次登录的用户恢复，换人后不会覆盖', a
   expect(await screen.findByDisplayValue('大图')).toBeTruthy();
   expect(screen.getByDisplayValue('瀑布流')).toBeTruthy();
   expect(screen.getByDisplayValue('Midnight')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('界面语言'), { target: { value: 'en-US' } });
+  await act(async () => { fireEvent.change(screen.getByLabelText('界面语言'), { target: { value: 'en-US' } }); });
   expect(await screen.findByText('Personal preferences')).toBeTruthy();
   cleanup();
 
@@ -249,7 +252,7 @@ it('旧设备偏好只随首次登录的用户恢复，换人后不会覆盖', a
 it('阅读分组的折叠选择在同账号重载后保留', async () => {
   mockApi('regular');
   await renderApp('/');
-  fireEvent.click(await screen.findByRole('button', { name: '我的阅读', expanded: true }));
+  fireEvent.click(screen.getByRole('button', { name: '我的阅读', expanded: true }));
   cleanup();
   await renderApp('/');
   expect(screen.getByRole('button', { name: '我的阅读' }).getAttribute('aria-expanded')).toBe('false');

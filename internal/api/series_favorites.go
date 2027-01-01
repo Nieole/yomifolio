@@ -22,21 +22,26 @@ func (c *catalogMaintenanceHTTP) mountSeriesFavorites(r chi.Router) {
 // BulkUpdateSeriesRequest sets the favorite flag of the series it names; without is_favorite it
 // changes nothing.
 type BulkUpdateSeriesRequest struct {
+	LibraryID  *int64  `json:"library_id,omitempty"`
 	SeriesIDs  []int64 `json:"series_ids"`
 	IsFavorite *bool   `json:"is_favorite"`
 }
 
 // SeriesFavoriteUpdate counts the series IDs a favorite change was written for.
 type SeriesFavoriteUpdate struct {
-	Updated int `json:"updated"`
+	Selection *application.SelectionResult `json:"selection,omitempty"`
+	Updated   int                          `json:"updated"`
 }
 
-// bulkUpdateSeries writes the favorite flag series by series and stops at the first failure, which
-// it answers: the shelf reloads either way, so the series written before it show as they are. The
-// catalogue of every library it wrote to is refreshed, failure or not.
+// Scoped selection reports per-series results. Single-card requests without a library stop on the first error.
 func (c *catalogMaintenanceHTTP) bulkUpdateSeries(r *http.Request, in BulkUpdateSeriesRequest) (SeriesFavoriteUpdate, error) {
 	if in.IsFavorite == nil {
 		return SeriesFavoriteUpdate{}, nil
+	}
+	if in.LibraryID != nil {
+		result := application.SetStaffPicks(r.Context(), c.store, in.SeriesIDs, *in.LibraryID, *in.IsFavorite)
+		c.refreshSeriesLibraries(r.Context(), result.Succeeded)
+		return SeriesFavoriteUpdate{Updated: len(result.Succeeded), Selection: &result}, nil
 	}
 	for written, id := range in.SeriesIDs {
 		if err := c.store.UpdateSeriesFavorite(r.Context(), database.UpdateSeriesFavoriteParams{IsFavorite: *in.IsFavorite, ID: id}); err != nil {

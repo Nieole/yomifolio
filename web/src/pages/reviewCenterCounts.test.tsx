@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -33,8 +33,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage(path = '/reviews') {
-  render(
+async function renderPage(path = '/reviews') {
+  await act(async () => { render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
         <MemoryRouter initialEntries={[path]}>
@@ -42,7 +42,7 @@ function renderPage(path = '/reviews') {
         </MemoryRouter>
       </ToastProvider>
     </LocaleProvider>,
-  );
+  ); });
 }
 
 function tab(key: string) {
@@ -53,7 +53,7 @@ it('shows the pending count of each tab', async () => {
   fetchStub()
     .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(3, 4))
     .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
-  renderPage();
+  await renderPage();
 
   // 等计数落地按文本找：tab() 按角色找，要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
   // 期限。计数落在哪个标签上由随后的 tab() 同步再认。
@@ -66,10 +66,11 @@ it('shows no made-up count when the counts cannot be read', async () => {
   const stub = fetchStub()
     .on('GET', '/api/reviews/inbox/summary', networkError())
     .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
-  renderPage();
+  await renderPage();
 
   await screen.findByText(zhCN['metadataReviews.empty']);
   expect(stub.requests('GET', '/api/reviews/inbox/summary')).toHaveLength(1);
+  await screen.findByText('重试');
   for (const key of ['reviewCenter.tab.metadata', 'reviewCenter.tab.identification']) {
     expect(tab(key).textContent).toBe(zhCN[key]);
   }
@@ -90,7 +91,7 @@ it('aborts the count reads still in flight when the review center is left', asyn
       </ToastProvider>
     </LocaleProvider>
   );
-  const view = render(page(true));
+  const view = await act(async () => render(page(true)));
   await waitFor(() => expect(stub.requests('GET', '/api/reviews/inbox/summary')).toHaveLength(1));
 
   view.rerender(page(false));
@@ -99,10 +100,10 @@ it('aborts the count reads still in flight when the review center is left', asyn
   expect(counts.map((req) => req.signal?.aborted)).toEqual([true]);
 });
 
-it('explains the retired tab and links to collections', () => {
+it('explains the retired tab and links to collections', async () => {
   fetchStub()
     .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(0));
-  renderPage('/reviews?tab=ai-grouping');
+  await renderPage('/reviews?tab=ai-grouping');
   expect(screen.getByText(/AI 智能分组已移除/)).toBeTruthy();
   expect(screen.getByRole('link', { name: '查看合集' }).getAttribute('href')).toBe('/collections');
 });

@@ -6,7 +6,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import type { CollectionSeriesItem, CollectionView, SeriesListItem, SmartCollectionSeriesResponse, SmartFilter } from '../../api/generated';
-import { sendJSON } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 
 // 智能书架没回显每页条数时的兜底，与后端 defaultSmartCollectionPageLimit 一致。
@@ -34,6 +34,7 @@ export interface UseCollectionSeriesResult {
   total: number;
   hasMore: boolean;
   loading: boolean;
+  error: string | null;
   open: (c: CollectionView) => void;
   loadMore: () => void;
   refresh: (c: CollectionView) => void;
@@ -48,6 +49,7 @@ export interface UseCollectionSeriesResult {
 export function useCollectionSeries(
   onSmartFilterLoaded: (viewID: string, filter: SmartFilter) => void,
 ): UseCollectionSeriesResult {
+  const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<CollectionMember[]>([]);
   const [total, setTotal] = useState(0);
   const [paged, setPaged] = useState(false);
@@ -65,6 +67,7 @@ export function useCollectionSeries(
 
   const requestSmartPage = useCallback((c: CollectionView, offset: number, pageSize: number, refreshLoaded = false) => {
     const continuationSize = cursorRef.current?.pageSize ?? FALLBACK_PAGE_SIZE;
+    setError(null);
     setLoading(true);
     // 第一页不指定 limit，交给后端用这个书架配置的每页大小；往后翻沿用它回显的值。
     const paging = offset > 0 || refreshLoaded ? { limit: pageSize, offset } : {};
@@ -81,7 +84,8 @@ export function useCollectionSeries(
           cursorRef.current = { collection: c, nextOffset: offset + page.length, pageSize: effectivePageSize };
           onSmartFilterLoaded(c.view_id, payload.filter);
         },
-        onError: () => {
+        onError: err => {
+          setError(getApiErrorMessage(err, ''));
           cursorRef.current = { collection: c, nextOffset: offset, pageSize };
         },
         onSettled: () => setLoading(false),
@@ -90,6 +94,7 @@ export function useCollectionSeries(
   }, [applyItems, onSmartFilterLoaded, request]);
 
   const requestManualSeries = useCallback((c: CollectionView) => {
+    setError(null);
     setLoading(true);
     void request.run(
       (signal) => sendJSON<CollectionSeriesItem[]>('GET', `/api/collections/${c.numeric_id}/series`, { signal }),
@@ -98,6 +103,7 @@ export function useCollectionSeries(
           applyItems(rows);
           setTotal(rows.length);
         },
+        onError: err => setError(getApiErrorMessage(err, '')),
         onSettled: () => setLoading(false),
       },
     );
@@ -134,6 +140,7 @@ export function useCollectionSeries(
     applyItems([]);
     setTotal(0);
     setPaged(false);
+    setError(null);
     setLoading(false);
   }, [applyItems, request]);
 
@@ -150,6 +157,7 @@ export function useCollectionSeries(
     // 取数期间不给「加载更多」，既避免与首页请求打架，也免得重复取同一页。
     hasMore: paged && !loading && items.length < total,
     loading,
+    error,
     open,
     loadMore,
     refresh,

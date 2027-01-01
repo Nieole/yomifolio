@@ -110,7 +110,8 @@ it('读者能区分精选、人工合集与智能书架，切换时不残留其�
   fireEvent.click(screen.getByText('手工精选'));
   await screen.findByText('手工系列 甲');
   fireEvent.click(screen.getByRole('button', { name: '精选' }));
-  expect((await screen.findByRole('link', { name: '跨库推荐' })).getAttribute('href')).toBe('/series/42');
+  await screen.findByText('跨库推荐');
+  expect((screen.getByRole('link', { name: '跨库推荐' })).getAttribute('href')).toBe('/series/42');
   expect(screen.queryByText('手工系列 甲')).toBeNull();
   expect(screen.queryByRole('button', { name: '移出精选' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /智能书架/ }));
