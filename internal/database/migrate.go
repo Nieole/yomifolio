@@ -210,8 +210,10 @@ func Migrate(dbPath string) error {
 		return err
 	}
 
-	// Preserve an existing projection as stale until its first successful verification.
 	if err := execMigrationStatements(db, []string{
+		// Recheck on every open for collections applied by another version. Preserve both review links and user edits.
+		`UPDATE collections SET source_type = 'manual' WHERE source_type = 'ai_grouping'`,
+		// Preserve an existing projection as stale until its first successful verification.
 		`INSERT OR IGNORE INTO franchise_rebuild_state (id, has_success)
 		 SELECT 1, EXISTS(SELECT 1 FROM collections WHERE source_type = 'system_franchise')`,
 		// First installation must also reconcile facts missed by the previous write coverage.
