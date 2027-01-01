@@ -25,7 +25,7 @@ class Source {
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
   await Promise.all([import('../pages/OfflineShelf'), import('../pages/Stats'), import('../pages/ReviewCenter'), import('../pages/identification-pending'),
-    import('../pages/SearchResults'), import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
+    import('../pages/SearchResults'), import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../features/libraries/LibraryFormModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
     import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/collections/FavoriteShelf'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
@@ -596,7 +596,7 @@ it('读者从系列定位到分页中的散书，阅读与查看所属系列各�
   fireEvent.click(await screen.findByRole('link', { name: '在文件夹中定位' }));
   const book = await screen.findByRole('link', { name: 'Z.cbz' });
   expect(book.getAttribute('href')).toBe('/reader/17');
-  expect(document.activeElement).toBe(book);
+  await waitFor(() => expect(document.activeElement).toBe(book));
   expect(screen.getByText('上一页').closest('a')?.getAttribute('href')).toBe('/library/2?view=folders');
   fireEvent.click(screen.getByRole('link', { name: '查看所属系列 Z.cbz' }));
   await screen.findByText('所在资料库');

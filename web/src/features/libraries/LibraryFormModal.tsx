@@ -1,3 +1,4 @@
+import { LibraryPlacementPreview } from './LibraryPlacementPreview';
 import { Loader2 } from 'lucide-react';
 import { DirectoryPicker } from './DirectoryPicker';
 import { DEFAULT_SCAN_INTERVAL } from './constants';
@@ -9,6 +10,7 @@ import { modalGhostButtonClass, modalInputClass, modalPrimaryButtonClass, modalS
 import { useI18n } from '../../i18n/LocaleProvider';
 
 interface LibraryFormModalProps {
+  creating?: boolean;
   title: string;
   submitLabel: string;
   submittingLabel: string;
@@ -44,6 +46,7 @@ interface LibraryFormModalProps {
 }
 
 export function LibraryFormModal({
+  creating,
   title,
   submitLabel,
   submittingLabel,
@@ -144,6 +147,7 @@ export function LibraryFormModal({
               onChooseCurrent={onChooseCurrentDirectory}
               onNavigate={onNavigateDirectory}
             />
+            {creating && <LibraryPlacementPreview key={JSON.stringify([path, scanFormats])} path={path} scan_formats={scanFormats} />}
             </div>
           </div>
 

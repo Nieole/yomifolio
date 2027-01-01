@@ -20,6 +20,11 @@ var libraryRefusals = refusalTable{
 	{err: libraries.ErrRelocationProtected, status: http.StatusConflict, code: "relocation_protected", message: "relocation.protected"},
 }
 
+var libraryPreviewRefusals = append(refusalTable{
+	{err: context.Canceled, status: http.StatusRequestTimeout, code: "library_preview_cancelled", message: "library.preview_cancelled"},
+	{err: context.DeadlineExceeded, status: http.StatusRequestTimeout, code: "library_preview_cancelled", message: "library.preview_cancelled"},
+}, libraryRefusals...)
+
 // libraryDeleteRefusals answers a library deletion that did not delete. Each refusal but not found
 // carries the deletion's facts (mm-adr-0013): what was cancelled, what exited, and what still holds the
 // library. A deletion fails as library_delete_failed rather than internal so those facts reach the page.
@@ -67,6 +72,7 @@ var libraryMessages = map[string]map[string]string{
 		"library.invalid":             "资料库设置有误，请按提示修改。",
 		"library.busy":                "资料库正在使用，未删除。请结束列出的工作后重试。",
 		"library.delete_cancelled":    "删除请求已取消，资料库未删除。",
+		"library.preview_cancelled":   "预览请求已取消。",
 		"library.delete_failed":       "删除资料库失败，资料库未删除。",
 		"library.relocation_required": "这个资料库已有记录，改根路径要走迁移，才能保留现有记录。",
 	},
@@ -74,6 +80,7 @@ var libraryMessages = map[string]map[string]string{
 		"library.invalid":             "The library settings are invalid. Fix the fields noted.",
 		"library.busy":                "The library is in use and was not deleted. Finish the listed work and retry.",
 		"library.delete_cancelled":    "The deletion request was cancelled. The library was not deleted.",
+		"library.preview_cancelled":   "The preview request was cancelled.",
 		"library.delete_failed":       "The library could not be deleted and was kept.",
 		"library.relocation_required": "This library has records. Change its root through relocation to keep them.",
 	},

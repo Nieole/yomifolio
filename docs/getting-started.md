@@ -28,6 +28,8 @@ Open **Account → Personal preferences** (on phones, **Me → Personal preferen
 
 ## Series and volume folders
 
+When adding a library, select a path and scan formats, then choose **Preview series and volumes**. The preview checks up to 1,000 entries in scan order and lists up to 50 matching files. Conflicts outside the sample may go undetected. Preview again after changing the root or formats. This checks paths without opening archives, creating a library or moving files.
+
 Select **Folders** in a library to browse indexed books and their parent folders. Open a book by its cover or use the breadcrumbs and **Up one level** to navigate. Each account remembers its view per library on this device. Opening a library starts at the root or all series. Returning from the reader restores your position. Switching views preserves series, volumes, metadata and reading order.
 
 Select **Locate in folders** on a series to open its directory. A loose book is highlighted on its page at the root. Use **View series** below a file to open its series. If the target is unavailable, browse from **Root** or use **Open library** on the series page. Administrators can separately select **Manage series** and **Open system directory**.
@@ -105,6 +107,8 @@ Keep the existing working directory, database, configuration, and cache. Stop th
 - New logs go to `yomifolio.log`; old files are retained, not renamed or deleted by the rebrand.
 
 ## Routine operations
+
+Open an administrator task notification or select a run number in task history. Raw logs stay filtered to that run. Check failed files and their reasons before retrying. Follow the library or series link to inspect the target. When a job reports IDs for books it wrote, expand the book list to open them. Retry submits the same task again and leaves the previous run intact. A removed run has no replacement at its old link.
 
 The task center shows runs, SSE progress, history, and controls supported by each task; pause/resume/cancel/retry are not universal. Resumable work can requeue after restart; interrupted destructive/billable work may need an explicit decision. Retention, throughput samples, run slots, and automatic backoff are configured under `tasks` in the example YAML.
 

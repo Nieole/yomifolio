@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Activity, RefreshCw } from 'lucide-react';
-import { TaskCenter } from '../components/tasks/TaskCenter';
+import { RunCard, TaskCenter } from '../components/tasks/TaskCenter';
 import type { TaskCenterFilters, TaskTarget, RunSnapshot } from '../features/task-observation/types';
 import { useI18n } from '../i18n/LocaleProvider';
 import { isLiveRunStatus } from '../utils/runStatus';
@@ -31,12 +31,13 @@ const TASK_TYPE_OPTIONS = [
 
 interface BackgroundTasksProps {
   embedded?: boolean;
+  selectedID?: string | null;
   // onViewRawLogs 是「原始日志」那个入口：按**这一次运行**过滤全局日志。详情面板不走它——
   // 曲线与事件流是这条运行自己的东西，本页按需取回后交给任务中心渲染。
   onViewRawLogs?: (run: RunSnapshot) => void;
 }
 
-export default function BackgroundTasks({ embedded = false, onViewRawLogs }: BackgroundTasksProps = {}) {
+export default function BackgroundTasks({ embedded = false, selectedID = null, onViewRawLogs }: BackgroundTasksProps = {}) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [runStatusFilter, setRunStatusFilter] = useState('ALL');
@@ -61,8 +62,9 @@ export default function BackgroundTasks({ embedded = false, onViewRawLogs }: Bac
   }), [taskQuery, taskScopeFilter, taskScopeIdFilter, runStatusFilter, taskTypeFilter]);
 
   const appliedFilters = useMemo(() => ({ ...taskFilters, query: appliedTaskQuery, scopeId: appliedTaskScopeId }), [taskFilters, appliedTaskQuery, appliedTaskScopeId]);
-  const { live, tasks, loadingTasks, taskActionKey, history, detail, bulkPauseBusy,
-    toggleRunDetail, toggleTask, runTaskAction, toggleTaskAuto, runBulkPause, clearTasks } = useTaskObservation(appliedFilters, taskReloadToken);
+  const { selected, loadError, live, tasks, loadingTasks, taskActionKey, history, detail, bulkPauseBusy,
+    toggleRunDetail, toggleTask, runTaskAction, toggleTaskAuto, runBulkPause, clearTasks } = useTaskObservation(appliedFilters, taskReloadToken, selectedID);
+  const [expanded, setExpanded] = useState(false);
 
   // 回车 /「查询」/「刷新」都走这里：把输入框里的内容提交为生效条件，并重取一次。
   const applyTaskFilters = useCallback(() => {
@@ -93,6 +95,43 @@ export default function BackgroundTasks({ embedded = false, onViewRawLogs }: Bac
     }
     navigate('/ops?tab=tasks');
   };
+
+  if (selectedID !== null) {
+    const books = selected?.params?.committed_book_ids?.split(',').filter(id => /^[1-9]\d*$/.test(id)) ?? [];
+    return (
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Link className="text-komgaPrimary hover:underline" to="/ops?tab=tasks">← {t('logs.taskCenter')}</Link>
+          <h2 className="font-semibold text-white">{t('logs.task.attempt')} #{selectedID}</h2>
+          <button className="ml-auto rounded-lg border border-white/15 px-3 py-2" onClick={applyTaskFilters}>{t('common.refresh')}</button>
+        </div>
+        {loadError ? <p role="alert" className="text-red-400">{loadError}</p> : !selected ? <p>{t('common.loading')}</p> : (
+          <>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              {selected.scope_id && (selected.scope === 'series' || selected.scope === 'library') && (
+                <Link className="rounded-lg border border-white/15 px-3 py-2 hover:bg-white/10" to={`/${selected.scope}/${selected.scope_id}`}>
+                  {t('logs.task.openPage')} · {selected.scope_name || t(`task.scope.${selected.scope}`)} #{selected.scope_id}
+                </Link>
+              )}
+              {selected.retryable && !isLiveRunStatus(selected.status) && (
+                <button className="rounded-lg bg-komgaPrimary px-3 py-2 text-white disabled:opacity-50" disabled={taskActionKey !== null} onClick={() => runTaskAction(selected, 'retry')}>
+                  {t('common.retry')}
+                </button>
+              )}
+            </div>
+            {books.length > 0 && <details className="text-sm">
+              <summary className="cursor-pointer">{t('logs.task.committedBooks', { count: books.length })}</summary>
+              <div className="mt-2 flex max-h-40 flex-wrap gap-3 overflow-auto">
+                {books.map(id => <Link key={id} className="text-komgaPrimary hover:underline" to={`/reader/${id}`}>#{id}</Link>)}
+              </div>
+            </details>}
+            <RunCard run={selected} cardId={selectedID} expanded={expanded} onToggleExpanded={() => setExpanded(value => !value)}
+              detail={detail} taskActionKey={taskActionKey} onTaskAction={runTaskAction} onViewRawLogs={onViewRawLogs} />
+          </>
+        )}
+      </section>
+    );
+  }
 
   return (
     <div className={embedded ? 'space-y-6 select-none' : 'mx-auto max-w-[1600px] space-y-6 p-4 sm:p-8 select-none'}>

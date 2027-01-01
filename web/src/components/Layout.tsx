@@ -679,6 +679,7 @@ export default function Layout() {
                         submitLabel={t('layout.libraryModal.addSubmit')}
                         submittingLabel={t('layout.libraryModal.addSubmitting')}
                         open={showAddModal}
+                        creating
                         {...addForm.bindings}
                         browsing={browsing}
                         browseCurrent={browseCurrent}

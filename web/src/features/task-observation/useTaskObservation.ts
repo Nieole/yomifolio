@@ -1,3 +1,4 @@
+import { isTerminalRunStatus } from '../../utils/runStatus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiErrorMessage, sendJSON, type QueryValue } from '../../api/http';
 import type { RunEventsResponse, RunSamplesResponse, RunLive, RunSnapshot, TaskSummary } from '../../api/generated';
@@ -11,7 +12,7 @@ import { useSessionRecovery, useSessionRunPush } from '../../session/Application
 const EMPTY_LIVE: RunLive = { active: 0, queued: 0, slots: 0, paused: false, paused_all: false, runs: [] };
 
 /** 每个任务中心的查询与运行投影；筛选草稿由页面持有，恢复信号由会话提供。 */
-export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: number) {
+export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: number, selectedID: string | null = null) {
   const { t } = useI18n();
   const { showToast } = useToast();
   const { status: runStatusFilter, scope: taskScopeFilter, type: taskTypeFilter, scopeId: appliedTaskScopeId, query: appliedTaskQuery } = filters;
@@ -22,7 +23,10 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   const [history, setHistory] = useState<TaskRunHistory | undefined>(undefined);
   const [detail, setDetail] = useState<RunDetailView | undefined>(undefined);
   const [bulkPauseBusy, setBulkPauseBusy] = useState(false);
-  // 四份投影各自最新者胜；控制动作经 tasksRequest 的 write 发出，不取代任何读，卸载或会话结束后迟到的结果既不提示也不重取。
+  const [selected, setSelected] = useState<RunSnapshot>();
+  const [loadError, setLoadError] = useState<string>();
+  const selectedRequest = useLatestRequest();
+  // 各份投影各自最新者胜；控制动作经 tasksRequest 的 write 发出，不取代任何读，卸载或会话结束后迟到的结果既不提示也不重取。
   const liveRequest = useLatestRequest();
   const tasksRequest = useLatestRequest();
   const historyRequest = useLatestRequest();
@@ -123,13 +127,47 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     void fetchTaskRuns(taskId);
   }, [fetchTaskRuns, history, historyRequest]);
 
+  const refresh = useCallback(() => {
+    if (selectedID === null) return Promise.all([fetchTasks(), fetchLive()]);
+    if (!/^[1-9]\d*$/.test(selectedID) || !Number.isSafeInteger(Number(selectedID))) {
+      setLoadError(t('logs.task.invalidRun'));
+      return;
+    }
+    return selectedRequest.run(signal => sendJSON<RunSnapshot>('GET', `/api/system/runs/${selectedID}`, { signal }), {
+      onSuccess: run => {
+        if (run.run_id !== Number(selectedID)) {
+          setSelected(undefined);
+          setLoadError(t('logs.task.invalidRun'));
+          return;
+        }
+        setSelected(run);
+        setLoadError(undefined);
+        void fetchRunDetail(run.run_id, selectedID);
+      },
+      onError: error => {
+        setSelected(undefined);
+        setLoadError(getApiErrorMessage(error, t('settings.maintenance.taskCenterLoadFailed')));
+      },
+    });
+  }, [fetchLive, fetchTasks, selectedID, selectedRequest, fetchRunDetail, t]);
+
   useEffect(() => {
-    void fetchTasks();
-    void fetchLive();
-  }, [fetchLive, fetchTasks, taskReloadToken]);
+    void refresh();
+    const poll = window.setInterval(() => void refresh(), 60000);
+    return () => window.clearInterval(poll);
+  }, [refresh, taskReloadToken]);
 
   useSessionRunPush(frame => {
     const { live: summary, run } = frame;
+    if (selectedID !== null) {
+      if (run && String(run.run_id) === selectedID) {
+        selectedRequest.invalidate();
+        setSelected(run);
+        setLoadError(undefined);
+        if (!detail || isTerminalRunStatus(run.status)) void fetchRunDetail(run.run_id, selectedID);
+      }
+      return;
+    }
     // 那几个汇总数由后端数好了发过来，不从运行列表里现算：这份列表本身可能正缺着一条。
     if (summary) setLive((prev) => applyLiveSummary(prev, summary));
     if (run) {
@@ -152,20 +190,10 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
   const expandedTaskId = useRef<number | undefined>(undefined);
   expandedTaskId.current = history?.taskId;
   const recover = useCallback(() => {
-    void fetchTasks();
-    void fetchLive();
+    void refresh();
     if (expandedTaskId.current !== undefined) void fetchTaskRuns(expandedTaskId.current);
-  }, [fetchTasks, fetchLive, fetchTaskRuns]);
+  }, [refresh, fetchTaskRuns]);
   useSessionRecovery(recover);
-
-  // 会话恢复立即补拉；每分钟轮询继续兜住没有后续推送的遗漏。
-  useEffect(() => {
-    const poll = window.setInterval(() => {
-      void fetchTasks();
-      void fetchLive();
-    }, 60000);
-    return () => window.clearInterval(poll);
-  }, [fetchLive, fetchTasks]);
 
   // control 发一次控制写请求并提示结果，成功时返回 true，调用方据此重取；失败时服务端给了原因就提示原因，否则提示
   // failureKey。离开之后迟到的结果既不提示也不重取。
@@ -189,7 +217,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
       : `/api/system/runs/${run.run_id}/${action}`, 'POST',
     `settings.maintenance.taskAction.${action}Success`, `settings.maintenance.taskAction.${action}Failed`);
     if (done) {
-      await Promise.all([fetchTasks(), fetchLive()]);
+      await refresh();
       if (history) await fetchTaskRuns(history.taskId);
     }
     setTaskActionKey(null);
@@ -213,7 +241,7 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
     const done = await control(`/api/system/tasks/${action}`, 'POST',
       pause ? 'settings.maintenance.pauseAllSuccess' : 'settings.maintenance.resumeAllSuccess',
       pause ? 'settings.maintenance.pauseAllFailed' : 'settings.maintenance.resumeAllFailed');
-    if (done) await Promise.all([fetchTasks(), fetchLive()]);
+    if (done) await refresh();
     setBulkPauseBusy(false);
   };
 
@@ -226,9 +254,9 @@ export function useTaskObservation(filters: TaskCenterFilters, taskReloadToken: 
       scope: current(taskScopeFilter),
       scope_id: (useCurrentFilters && appliedTaskScopeId.trim()) || undefined,
     });
-    if (done) await Promise.all([fetchTasks(), fetchLive()]);
+    if (done) await refresh();
   };
 
-  return { live, tasks, loadingTasks, taskActionKey, history, detail, bulkPauseBusy,
+  return { selected, loadError, live, tasks, loadingTasks, taskActionKey, history, detail, bulkPauseBusy,
     toggleRunDetail, toggleTask, runTaskAction, toggleTaskAuto, runBulkPause, clearTasks };
 }
