@@ -36,7 +36,7 @@ The default `config.yaml` is created in the **working directory**, not inside `d
 ### Find a book, then give it a place
 
 - **Search across libraries** by series or book name and title; narrow the library view with author, tag, rating, publication status, and reading-progress filters.
-- **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list.
+- **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list. After an upgrade, previously applied AI groupings appear as manual collections. Their links and member order stay the same.
 - **Keep a series together:** view books, authors, tags, descriptions, and progress in one place. Link prequels, sequels, and spinoffs, then explore relationships in a graph.
 
 ![Pepper&Carrot series details in Yomifolio, with real artwork, author, tags, and reading progress](images/yomifolio-series.png)
