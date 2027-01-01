@@ -798,6 +798,8 @@ export const messages: MessageCatalog = {
     'home.noMatches': 'No matching series',
     'manga.books': 'Books',
     'manga.series': 'Series',
+    'folder.locate': 'Locate in folders',
+    'folder.series': 'View series',
     'folder.mode': 'Folders',
     'folder.up': 'Up one level',
     'folder.failed': 'Cannot open this folder. Check the library or return to the root.',

@@ -26,6 +26,8 @@ Open **Account → Personal preferences** (on phones, **Me → Personal preferen
 
 Select **Folders** in a library to browse indexed books and their parent folders. Open a book by its cover or use the breadcrumbs and **Up one level** to navigate. Each account remembers its view per library on this device. Opening a library starts at the root or all series. Returning from the reader restores your position. Switching views preserves series, volumes, metadata and reading order.
 
+Select **Locate in folders** on a series to open its directory. A loose book is highlighted on its page at the root. Use **View series** below a file to open its series. If the target is unavailable, browse from **Root** or use **Open library** on the series page. Administrators can separately select **Manage series** and **Open system directory**.
+
 Choose the folder **directly above your series folders** as the library root. Each first-level folder defines one series. Its books share series metadata such as the title, authors, tags, and cover. The second folder level defines the volume. Deeper folders stay in that series and volume.
 
 Each row shows a separate example relative to a library root named `Manga/`.
