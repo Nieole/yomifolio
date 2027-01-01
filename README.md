@@ -17,6 +17,7 @@ Your collection, with real covers and a place to continue reading. Screenshots f
 ## Why Yomifolio?
 
 - **Keep your collection local.** Scan ZIP/CBZ and RAR/CBR files into an embedded SQLite index. Basic library browsing and reading need no cloud database or LLM.
+- **Check a library.** Open More library options → Library checks to inspect books and series. Administrators can also review duplicates across libraries and unmatched KOReader records. Fingerprint rebuilds and progress reconciliation apply to all libraries.
 - **Find your next read.** Search series and books, build collections and reading lists, and review metadata suggestions before applying them.
 - **Read your way.** Switch between paged, double-page, and vertical reading on desktop or mobile. Download books into this browser for offline use, or enable a supported client integration.
 - **Share a server, not your reading history.** Each account has its own progress, bookmarks, comments, and reading statistics; administrators manage the shared library.
@@ -59,7 +60,7 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
 - Select an author on a card or an author or tag in series details to find related series across all accessible libraries. For results in one library, use its filter panel.
 - Choose Books in All manga or select the Books count on Home. Search by book or series, sort by title, then select a book to read or a series to see details. Switching between Books and Series keeps the library and search term and resets other filters, sorting and pagination.
 - On Home, open Books started (including partial progress and manual read marks) or Unread. In a year or month in review, Books with activity lists each book once. Books completed lists finished books by the date you last read them or marked them read. Rereading can move a book to a later month.
-- In My reading (Me on phones), open Reading history to search by series, book or library and filter by completion. Expand a series to open a book and see when you read it or marked it as read. Older entries may have an unknown source.
+- In My reading (Me on phones), open Reading history to search by series, book or library and filter by completion. Expand a series to open a book and see when you read it or marked it as read. Older entries may have an unknown source. Remove hides one book from your history across devices and keeps your progress, read status, bookmarks and statistics. Reading or marking it as read again creates a new entry.
 - In Reading statistics, open a series from your year or month in review, or choose Read on the all-time book ranking. Back restores your selected period and position. Choose **Customize home** to hide or reorder sections and save across devices, or choose **Restore defaults**. Administrators can enable **Admin overview** there and expand **Library Storage Usage** to open a library.
 - **Choose your rhythm:** page turns, double-page spreads, or continuous Webtoon scrolling; left-to-right or right-to-left in paged mode.
 - **Make the page fit:** width/height/screen fitting, paged zoom and pan, themes, warm eye-comfort overlay, automatic border cropping, and image resampling.

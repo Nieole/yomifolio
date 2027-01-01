@@ -31,7 +31,16 @@ type HealthIssue struct {
 	LastRunID int64 `json:"last_run_id,omitempty"`
 }
 
+type HealthScope int
+
+const (
+	HealthAll HealthScope = iota
+	HealthLibrary
+	HealthSite
+)
+
 type HealthIssueFilters struct {
+	Scope        HealthScope
 	LibraryID    int64
 	Type         string
 	Limit        int
@@ -84,6 +93,10 @@ func (s *SqlStore) GetHealthReport(ctx context.Context, filters HealthIssueFilte
 		Limit:   limit,
 	}
 	for _, def := range healthIssueDefinitions {
+		site := def.Type == "unmatched_koreader" || def.Type == "duplicate_file_hash" || def.Type == "duplicate_quick_hash"
+		if (filters.Scope == HealthLibrary && site) || (filters.Scope == HealthSite && !site) {
+			continue
+		}
 		if filters.SkipKOReader && def.Type == "unmatched_koreader" {
 			continue
 		}

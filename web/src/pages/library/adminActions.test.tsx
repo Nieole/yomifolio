@@ -88,6 +88,12 @@ afterEach(() => {
 });
 
 describe('资料库页的管理员动作', () => {
+  it('普通用户从资料库更多选项进入该库的馆藏检查', async () => {
+    await renderPage('regular');
+    fireEvent.click(screen.getByText('资料库更多选项'));
+    expect(screen.getByRole('link', { name: '馆藏检查' }).getAttribute('href')).toBe('/organize?library_id=1');
+  });
+
   it('普通用户的卡片上没有刮削、重扫与精选', async () => {
     await renderPage('regular');
 

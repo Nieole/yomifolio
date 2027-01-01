@@ -33,11 +33,7 @@ func (c *organizationHTTP) getReviewInboxSummary(r *http.Request) (ReviewInboxSu
 		return ReviewInboxSummary{}, err
 	}
 
-	// 只按 KOReader 是否启用门控，与 health_controller.go 的 SkipKOReader 完全同口径
-	// ——同一个数字（koreader_progress.book_id IS NULL 的全局计数）经 /api/health/report
-	// 本来就对所有登录用户可见，这里再加角色门控不增加任何安全性，只会让 /organize 与
-	// /reviews 显示互相矛盾的数。若确实认为它不该对普通用户可见，那是健康报告与
-	// /organize 入口的独立问题，得在那两处收口，不能在这里单点「假装收口」。
+	// 这里只返回未匹配总数。账号和设备等明细归管理员的全站检查。
 	var koreaderCount int64
 	if c.koreaderEnabled() {
 		if n, err := c.unmatchedCount(ctx); err != nil {

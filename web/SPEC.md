@@ -13,6 +13,8 @@ references: [mm-web-search, mm-web-reader, mm-session, mm-identification]
 
 带路由参数的页面（资料库、系列详情、阅读器、作品群图）一个实例只对应一个对象：路由参数变化即新的页面实例（`mm-adr-0021`），由 `App` 的 `PageInstance` 按路由参数取 key 表达，由 `ApplicationRoutes.test` 守住。选择、弹窗、草稿与在飞请求随旧实例一起消失，换系列或换书时滚动位置与展开的面板也随之重置；页面不为路由参数声明作用域、不写换对象时的重置，要跨实例存活的状态放到实例之外。页面内的选择不是路由参数，照旧经取数原语的 `scope` 声明。
 
+馆藏检查沿用 `/organize`，`library_id` 选择资料库并限定计数、列表和系列修复。全站检查独立读取与刷新，管理员确认后才能跨库重建指纹或重关联进度。问题的最近相关运行只表示作用域最近的活动，不推断问题成因。
+
 管理员在 `/ops?tab=tasks&run_id=…` 仅查看指定运行，气泡、重连恢复和日志过滤沿用该编号。运行缺失不回退到任务的最近记录。暂停、继续和取消按运行寻址，重试按任务寻址。
 
 Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群图不在该作用域，不能要求所有页面依赖会话 Provider。`features/task-observation` 共享任务快照与气泡投影，不由每个页面各建 SSE；`features/external-library` 管传输会话功能状态。本机阅读数据的生命周期归 `mm-web-reader`。

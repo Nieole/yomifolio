@@ -40,17 +40,19 @@ class FakeEventSource {
   close() {}
 }
 
-function renderOrganize(isAdmin: boolean) {
+function renderOrganize(isAdmin: boolean, entry = '/organize') {
   mocks.isAdmin.value = isAdmin;
   vi.stubGlobal('EventSource', FakeEventSource);
   stub = fetchStub()
     .on('GET', '/api/libraries', [{ id: 1, name: '主库' }, { id: 2, name: '副库' }])
-    .on('GET', '/api/health/report', { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 })
+    .on('GET', '/api/health/report', req => req.query.get('scope') === 'site'
+      ? { summary: [{ type: 'unmatched_koreader', severity: 'info', count: 1 }], issues: [{ type: 'unmatched_koreader', path: 'sync.cbz' }], limit: 80 }
+      : { summary: [{ type: 'missing_metadata', severity: 'warn', count: 1 }], issues: [ISSUE], limit: 80 })
     .on('GET', '/api/books/duplicates', { groups: [] });
   return render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[entry]}>
           <ApplicationSessionProvider identity={isAdmin ? '1:admin' : '1:regular'} isAdmin={isAdmin}>
             <Organize />
           </ApplicationSessionProvider>
@@ -97,6 +99,32 @@ describe('整理工作台的管理员动作', () => {
     expect(await screen.findByText(zhCN['series.toast.metadataNotFound'])).toBeTruthy();
   });
 
+  it('从库内进入保留目标资料库，全站指纹重建需另行确认，取消不提交', async () => {
+    renderOrganize(true, '/organize?library_id=1');
+    await screen.findByText('缺元数据的系列');
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('1');
+    const rebuild = screen.getByText(zhCN['organize.identity.rebuild']);
+    fireEvent.click(rebuild);
+    expect(screen.getByRole('dialog').textContent).toContain('全部资料库');
+    fireEvent.click(screen.getByText(zhCN['modal.cancel']));
+    expect(stub.requests('POST', '/api/system/rebuild-file-identities')).toHaveLength(0);
+  });
+
+  it('切换资料库仍可展开全站同步诊断，只有确认后才提交对账', async () => {
+    renderOrganize(true);
+    await screen.findByText('缺元数据的系列');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2' } });
+    fireEvent.click(await screen.findByText(/KOReader.*1$/));
+    expect(screen.getByRole('link', { name: 'sync.cbz' }).getAttribute('href')).toBe('/settings/koreader');
+    const path = '/api/system/koreader/reconcile';
+    stub.on('POST', path, {});
+    fireEvent.click(screen.getByText(zhCN['organize.action.reconcile']));
+    expect(screen.getByRole('dialog').textContent).toContain('全部资料库');
+    expect(stub.requests('POST', path)).toHaveLength(0);
+    fireEvent.click(screen.getByText(zhCN['modal.confirm']));
+    expect(await screen.findByText(zhCN['organize.toast.koreaderQueued'])).toBeTruthy();
+  });
+
   it('管理员点修复：提交刮削并重取报告', async () => {
     renderOrganize(true);
     stub.on('POST', '/api/series/7/scrape', scrapeResult('queued'));
@@ -104,7 +132,7 @@ describe('整理工作台的管理员动作', () => {
 
     expect(await screen.findByText('已加入元数据审核队列，待确认字段 3 项')).toBeTruthy();
     expect(stub.requests('POST', '/api/series/7/scrape')).toHaveLength(1);
-    expect(stub.requests('GET', '/api/health/report')).toHaveLength(2);
+    expect(stub.requests('GET', '/api/health/report').filter(req => req.query.get('scope') !== 'site')).toHaveLength(2);
   });
 
   // 失败提示照 web/SPEC.md：服务端给了原因就只显示原因，拿不到响应时显示提交失败。
@@ -134,7 +162,7 @@ describe('整理工作台的管理员动作', () => {
 
     fireEvent.change(container.querySelector('select') as HTMLSelectElement, { target: { value: '2' } });
     expect((await screen.findAllByText('副库的问题系列')).length).toBeGreaterThan(0);
-    const reads = stub.requests('GET', '/api/health/report').length;
+    const reads = stub.requests('GET', '/api/health/report').filter(req => req.query.get('scope') !== 'site').length;
 
     const [late] = stub.requests('POST', '/api/series/7/scrape');
     await act(async () => {
@@ -143,8 +171,8 @@ describe('整理工作台的管理员动作', () => {
     });
     // 切过库了，迟到的答复不再提示；刮削已经提交，声明的失效照发，报告重取一次，取的是下拉框里现在的副库。
     expect(screen.queryByText('已加入元数据审核队列，待确认字段 3 项')).toBeNull();
-    await waitFor(() => expect(stub.requests('GET', '/api/health/report')).toHaveLength(reads + 1));
-    const refetch = stub.requests('GET', '/api/health/report').at(-1)!;
+    await waitFor(() => expect(stub.requests('GET', '/api/health/report').filter(req => req.query.get('scope') !== 'site')).toHaveLength(reads + 1));
+    const refetch = stub.requests('GET', '/api/health/report').filter(req => req.query.get('scope') !== 'site').at(-1)!;
     expect(refetch.query.get('library_id')).toBe('2');
     await act(async () => { await responseHandled(refetch); });
     expect(screen.getAllByText('副库的问题系列').length).toBeGreaterThan(0);

@@ -17,12 +17,16 @@ type HistoryRow struct {
 func (s *SqlStore) HistoryPage(ctx context.Context, userID int64, search, status string, limit, offset int) ([]HistoryRow, int, error) {
 	rows, err := s.db.QueryContext(ctx, `
  WITH entries AS (
- SELECT b.series_id,b.id,b.name,b.title,p.last_read_at,x.changed_at_ns,h.read_ns,h.marked_ns,
+ SELECT b.series_id,b.id,b.name,b.title,p.last_read_at,x.changed_at_ns,
+ CASE WHEN r.through_ns IS NULL OR h.read_ns>r.through_ns THEN h.read_ns END AS read_ns,
+ CASE WHEN r.through_ns IS NULL OR h.marked_ns>r.through_ns THEN h.marked_ns END AS marked_ns,
  COALESCE(x.changed_at_ns,unixepoch(substr(p.last_read_at,1,19),'utc')*1000000000) AS stamp
  FROM user_book_progress p JOIN books b ON b.id=p.book_id
  LEFT JOIN reading_position_basis x ON x.user_id=p.user_id AND x.book_id=p.book_id
  LEFT JOIN reading_history_sources h ON h.user_id=p.user_id AND h.book_id=p.book_id
+ LEFT JOIN reading_history_removals r ON r.user_id=p.user_id AND r.book_id=p.book_id
  WHERE p.user_id=?1 AND p.last_read_at IS NOT NULL
+ AND (r.through_ns IS NULL OR x.changed_at_ns>r.through_ns)
  ), matched AS (
  SELECT s.id,COALESCE(NULLIF(s.title,''),s.name) AS series,l.name AS library,MAX(e.stamp) AS latest,
  NOT EXISTS (SELECT 1 FROM books b LEFT JOIN user_book_progress p ON p.user_id=?1 AND p.book_id=b.id
@@ -64,4 +68,17 @@ func (s *SqlStore) HistoryPage(ctx context.Context, userID int64, search, status
 		}
 	}
 	return result, total, rows.Err()
+}
+
+// RemoveHistoryBook hides accepted occurrences through removal time, including delayed syncs.
+// A reader clock ahead of the server must not leave the visible occurrence behind.
+func (s *SqlStore) RemoveHistoryBook(ctx context.Context, userID, bookID, throughNS int64) error {
+	_, err := s.db.ExecContext(ctx, `
+ INSERT INTO reading_history_removals(user_id,book_id,through_ns)
+ SELECT p.user_id,p.book_id,MAX(?3,COALESCE(x.changed_at_ns,?3))
+ FROM user_book_progress p
+ LEFT JOIN reading_position_basis x ON x.user_id=p.user_id AND x.book_id=p.book_id
+ WHERE p.user_id=?1 AND p.book_id=?2 AND p.last_read_at IS NOT NULL
+ ON CONFLICT(user_id,book_id) DO UPDATE SET through_ns=MAX(through_ns,excluded.through_ns)`, userID, bookID, throughNS)
+	return err
 }
