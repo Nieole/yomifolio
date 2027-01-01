@@ -134,7 +134,7 @@ func (c *diskHTTP) mountBookComicInfo(r chi.Router) {
 // mountSeriesComicInfo serves writing a whole series' ComicInfo back inside the shared /api/series
 // subrouter.
 func (c *diskHTTP) mountSeriesComicInfo(r chi.Router) {
-	jsonRoute(r, http.MethodPost, "/{seriesId}/comicinfo", http.StatusAccepted, seriesEditRefusals, c.writeSeriesComicInfo)
+	jsonBodyRoute(r, http.MethodPost, "/{seriesId}/comicinfo", http.StatusAccepted, seriesEditRefusals, c.writeSeriesComicInfo)
 }
 
 // ComicInfoWritten names the book whose archive now carries its ComicInfo.xml.
@@ -194,13 +194,30 @@ func (c *diskHTTP) writeBookComicInfo(r *http.Request) (ComicInfoWritten, error)
 	}
 }
 
+type ComicInfoTarget struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Volume string `json:"volume"`
+}
+
+type ComicInfoWriteRequest struct {
+	Targets []ComicInfoTarget `json:"targets"`
+}
+
 // writeSeriesComicInfo 在后台把整个系列所有可写归档（cbz/zip）的 ComicInfo.xml 写回，答复这次运行。
-func (c *diskHTTP) writeSeriesComicInfo(r *http.Request) (ComicInfoWriteStart, error) {
+func (c *diskHTTP) writeSeriesComicInfo(r *http.Request, req ComicInfoWriteRequest) (ComicInfoWriteStart, error) {
 	seriesID, err := parseID(r, "seriesId")
 	if err != nil {
 		return ComicInfoWriteStart{}, err
 	}
-	launch, err := c.diskJobs.WriteSeriesComicInfo(r.Context(), seriesID)
+	targets := make(map[int64]diskjobs.ComicInfoTarget, len(req.Targets))
+	for _, target := range req.Targets {
+		targets[target.ID] = diskjobs.ComicInfoTarget{Name: target.Name, Volume: target.Volume}
+	}
+	if len(targets) != len(req.Targets) {
+		return ComicInfoWriteStart{}, diskjobs.ErrTargetsChanged
+	}
+	launch, err := c.diskJobs.WriteSeriesComicInfo(r.Context(), seriesID, targets)
 	var launchErr *diskjobs.LaunchError
 	var preparationErr *diskjobs.PreparationError
 	switch {

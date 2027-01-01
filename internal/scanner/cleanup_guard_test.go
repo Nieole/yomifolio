@@ -207,3 +207,39 @@ func TestWatcherEventLoopIgnoresFilteredFormat(t *testing.T) {
 		t.Fatal("被 scan_formats 排除的格式仍触发了重扫 —— 用户勾了「只扫 cbz」却照样为 rar 重扫全库")
 	}
 }
+
+func TestCleanupKeepsBooksOnPermissionError(t *testing.T) {
+	_, store, lib, root := newScannerTestLibrary(t)
+	s := newFormatTestScanner(t, store)
+	seedSeriesDirs(t, root, 3)
+	if err := s.ScanLibrary(t.Context(), lib.ID, lib.Path, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(root, "SeriesA")
+	if err := os.Chmod(blocked, 0); err != nil {
+		t.Skip(err)
+	}
+	defer func() {
+		if err := os.Chmod(blocked, 0755); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := os.Stat(filepath.Join(blocked, "v1.cbz")); !os.IsPermission(err) {
+		t.Skip("requires denied directory traversal")
+	}
+	if err := os.RemoveAll(filepath.Join(root, "SeriesB")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CleanupLibrary(t.Context(), lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	books, err := store.ListBooksByLibrary(t.Context(), lib.ID)
+	if err != nil || len(books) != 2 {
+		t.Fatalf("books after cleanup: %v, %v", books, err)
+	}
+	for _, book := range books {
+		if filepath.Base(filepath.Dir(book.Path)) == "SeriesB" {
+			t.Fatal("confirmed missing book retained")
+		}
+	}
+}

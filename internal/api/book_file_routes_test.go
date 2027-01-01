@@ -70,14 +70,14 @@ func TestWritingABooksComicInfoIsRefusedForAnArchiveItCannotWrite(t *testing.T) 
 }
 
 func TestWritingASeriesComicInfoStartsAWriteOfEveryBook(t *testing.T) {
-	_, admin, series, _ := bookFileRoutes(t)
+	_, admin, series, book := bookFileRoutes(t)
 
 	var start ComicInfoWriteStart
-	admin.call(http.MethodPost, seriesPath(series.ID, "/comicinfo"), nil, http.StatusAccepted, &start)
+	admin.call(http.MethodPost, seriesPath(series.ID, "/comicinfo"), ComicInfoWriteRequest{Targets: []ComicInfoTarget{{ID: book.ID, Name: book.Name}}}, http.StatusAccepted, &start)
 	if start.RunID <= 0 || start.Total != 1 || start.TaskKey == "" {
 		t.Fatalf("start=%+v", start)
 	}
-	admin.refused(http.MethodPost, "/api/series/999999/comicinfo", nil, http.StatusNotFound, "series_not_found")
+	admin.refused(http.MethodPost, "/api/series/999999/comicinfo", ComicInfoWriteRequest{}, http.StatusNotFound, "series_not_found")
 }
 
 func TestSettingACoverFromAPageAnswersTheNewCover(t *testing.T) {
@@ -247,5 +247,43 @@ func TestRemovingBooksWaitsForTheirLibrary(t *testing.T) {
 	}
 	if _, err := c.store.GetBook(context.Background(), book.ID); err != nil {
 		t.Fatalf("a refused removal deleted the book: %v", err)
+	}
+}
+
+func TestSeriesWriteRefusesUnconfirmedBook(t *testing.T) {
+	c, admin, series, book := bookFileRoutes(t)
+	_, err := c.store.CreateBook(t.Context(), database.CreateBookParams{SeriesID: series.ID, LibraryID: book.LibraryID, Name: "new.cbz", Path: filepath.Join(series.Path, "new.cbz"), PageCount: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin.refused(http.MethodPost, seriesPath(series.ID, "/comicinfo"), map[string]any{"targets": []map[string]any{{"id": book.ID, "name": book.Name}}}, http.StatusConflict, "comicinfo_targets_changed")
+	if data, err := os.ReadFile(book.Path); err != nil || bytes.Contains(data, []byte("ComicInfo.xml")) {
+		t.Fatalf("unexpected write: %v", err)
+	}
+}
+
+func TestRemovalDoesNotOverwriteAnExistingTrashFile(t *testing.T) {
+	c, admin, _, book := bookFileRoutes(t)
+	trash := filepath.Join(filepath.Dir(c.currentConfig().Database.Path), "trash")
+	if err := os.MkdirAll(trash, 0755); err != nil {
+		t.Fatal(err)
+	}
+	previous := filepath.Join(trash, itoa(book.ID)+"-"+book.Name)
+	if err := os.WriteFile(previous, []byte("previous"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var outcome BookRemoval
+	admin.call(http.MethodPost, "/api/books/remove", BookRemovalRequest{BookIDs: []int64{book.ID}, MoveToTrash: true}, http.StatusOK, &outcome)
+	if data, err := os.ReadFile(previous); err != nil || string(data) != "previous" {
+		t.Fatalf("unselected trash file changed: %v", err)
+	}
+	if outcome != (BookRemoval{Failed: 1}) {
+		t.Fatalf("removal=%+v", outcome)
+	}
+	if _, err := c.store.GetBook(t.Context(), book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(book.Path); err != nil {
+		t.Fatal(err)
 	}
 }

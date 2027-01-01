@@ -153,7 +153,7 @@ func TestWriteSeriesComicInfoUsesPersistedMetadata(t *testing.T) {
 	if err = os.WriteFile(archive, data.Bytes(), 0644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.CreateBook(ctx, database.CreateBookParams{SeriesID: series.ID, LibraryID: lib.ID, Name: "book.cbz", Path: archive, Size: int64(data.Len()), FileModifiedAt: time.Now(), PageCount: 1})
+	book, err := store.CreateBook(ctx, database.CreateBookParams{SeriesID: series.ID, LibraryID: lib.ID, Name: "book.cbz", Path: archive, Size: int64(data.Len()), FileModifiedAt: time.Now(), PageCount: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestWriteSeriesComicInfoUsesPersistedMetadata(t *testing.T) {
 	config.NormalizeConfig(&cfg)
 	engine := task.New(task.Config{Store: tasks, DiskWork: diskwork.NewRunner(func() config.Config { return cfg }, storageio.NewScheduler()), RunBackground: func(fn func()) { fn() }})
 	service := diskjobs.New(application.NewRuns(engine, nil), store, external.NewManager(store, time.Hour), diskjobs.Effects{})
-	result, err := service.WriteSeriesComicInfo(ctx, series.ID)
+	result, err := service.WriteSeriesComicInfo(ctx, series.ID, map[int64]diskjobs.ComicInfoTarget{book.ID: {Name: book.Name}})
 	if err != nil {
 		t.Fatal(err)
 	}
