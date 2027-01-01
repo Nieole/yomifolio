@@ -9,6 +9,7 @@ import (
 
 type HistoryStore interface {
 	HistoryPage(context.Context, int64, string, string, int, int) ([]database.HistoryRow, int, error)
+	RemoveHistoryBook(context.Context, int64, int64, int64) error
 }
 type HistoryBook struct {
 	ID     int64      `json:"id"`
@@ -59,4 +60,12 @@ func History(ctx context.Context, store HistoryStore, subject Subject, search, s
 		item.Books = append(item.Books, HistoryBook{ID: r.BookID, Name: r.Book, At: at, Read: historyTime(r.Read), Marked: historyTime(r.Marked)})
 	}
 	return out, nil
+}
+
+func RemoveHistoryBook(ctx context.Context, store HistoryStore, subject Subject, bookID int64) error {
+	uid, err := subject.UserID()
+	if err != nil {
+		return err
+	}
+	return store.RemoveHistoryBook(ctx, uid, bookID, time.Now().UnixNano())
 }

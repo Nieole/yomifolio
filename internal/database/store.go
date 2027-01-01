@@ -153,6 +153,7 @@ type Store interface {
 	GetUserBookProgressMap(ctx context.Context, userID int64, bookIDs []int64) (map[int64]UserBookProgress, error)
 	GetUserRecentReadAll(ctx context.Context, userID, limit int64) ([]GetRecentReadAllRow, error)
 	HistoryPage(context.Context, int64, string, string, int, int) ([]HistoryRow, int, error)
+	RemoveHistoryBook(context.Context, int64, int64, int64) error
 	GetUserContinuations(context.Context, int64, int64) ([]GetRecentReadAllRow, error)
 	GetUserSequels(context.Context, int64) ([]Sequel, error)
 	GetUserRecentReadSeries(ctx context.Context, userID, libraryID, limit int64) ([]GetRecentReadSeriesRow, error)
