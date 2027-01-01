@@ -81,7 +81,13 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
 
   const [viewMode, setViewMode] = useLibraryViewMode();
 
-  const [externalDrawerOpen, setExternalDrawerOpen] = useState(false);
+  const externalDrawerOpen = isAdmin && !allManga && params.get('external') === '1';
+  function setExternalDrawerOpen(open: boolean) {
+    const next = new URLSearchParams(params);
+    if (open) next.set('external', '1');
+    else next.delete('external');
+    setParams(next, { replace: true });
+  }
   const [showCollectionModal, setShowCollectionModal] = useState(false);
   const [showBulkEditModal, setShowBulkEditModal] = useState(false);
 
@@ -392,6 +398,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
       />
 
       <ExternalLibraryDrawer
+        libraryName={layout?.libraries.find(lib => lib.id === Number(libId))?.name}
         open={externalDrawerOpen}
         onClose={() => setExternalDrawerOpen(false)}
         externalPath={externalLib.externalPath}

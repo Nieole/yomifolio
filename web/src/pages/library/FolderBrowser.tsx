@@ -1,3 +1,4 @@
+import { LibraryActionsButton } from '../../components/layout/LibraryActionsButton';
 import { Folder, ArrowUp } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -13,6 +14,8 @@ import { writePreference } from '../../utils/browserPreferences';
 export function LibraryMode({ id, folders = false }: { id: string; folders?: boolean }) {
   const { t } = useI18n();
   const key = useModeKey(id);
+  const layout = useOutletContext<LayoutOutletContext | null>();
+  const library = layout?.libraries.find(item => item.id === Number(id));
   const active = 'rounded-md bg-gray-700 px-3 py-2 text-white';
   return (
     <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-gray-900 p-1 text-sm">
@@ -24,12 +27,12 @@ export function LibraryMode({ id, folders = false }: { id: string; folders?: boo
         ? <span className={active}>{t('folder.mode')}</span>
         : <Link className="px-3 py-2 text-gray-300 hover:text-komgaPrimary" to={folderURL(id)}
           onClick={() => writePreference(key, 'folders')}>{t('folder.mode')}</Link>}
-      <details className="text-gray-300">
+      {library && layout?.showActions ? <LibraryActionsButton library={library} inside /> : <details className="text-gray-300">
         <summary className="cursor-pointer px-3 py-2 hover:text-white">{t('organize.more')}</summary>
         <Link className="block rounded-md bg-gray-800 px-3 py-2 hover:text-white" to={`/organize?library_id=${id}`}>
           {t('layout.sidebar.organize')}
         </Link>
-      </details>
+      </details>}
     </div>
   );
 }
