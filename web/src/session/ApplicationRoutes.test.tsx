@@ -275,7 +275,8 @@ it.each([{ ctrlKey: true }, { metaKey: true }])('slash focuses the library field
   fireEvent.keyDown(input, { key: 'k', ctrlKey: true, isComposing: true });
   fireEvent.keyDown(document.body, { key: '?', keyCode: 229 });
   expect(screen.queryAllByRole('dialog')).toHaveLength(0);
-  fireEvent.keyDown(input, { key: 'k', ...modifier });
+  // 首次打开时连同懒加载的搜索弹窗一起提交，再检查对话框。
+  await act(async () => { fireEvent.keyDown(input, { key: 'k', ...modifier }); });
   expect(await screen.findByRole('dialog')).toBeTruthy();
   const search = screen.getByPlaceholderText(zhCN['searchModal.placeholder']);
   expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
@@ -556,4 +557,24 @@ it('手机管理员从我的展开管理入口', async () => {
   expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
   fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
   expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings']);
+});
+
+it('读者从系列定位到分页中的散书，阅读与查看所属系列各有入口', async () => {
+  const requests = renderApp('/series/8', [], url => {
+    if (url === '/api/series/8/context') return seriesContext(8, {
+      series: { library_id: 2 }, books: [bookView(17, { series_id: 8 })],
+    });
+    if (!url.startsWith('/api/books/folder?')) return commonReply(url);
+    const query = new URL(url, 'http://localhost').searchParams;
+    if (query.get('libraryId') !== '2' || query.get('locateSeries') !== '8') return { total: 0, items: [] };
+    return { total: 61, page: 2, focus_book_id: 17, items: [{ name: 'Z.cbz', directory: false, book_id: 17, series_id: 8 }] };
+  });
+  fireEvent.click(await screen.findByRole('link', { name: '在文件夹中定位' }));
+  const book = await screen.findByRole('link', { name: 'Z.cbz' });
+  expect(book.getAttribute('href')).toBe('/reader/17');
+  expect(document.activeElement).toBe(book);
+  expect(screen.getByText('上一页').closest('a')?.getAttribute('href')).toBe('/library/2?view=folders');
+  fireEvent.click(screen.getByRole('link', { name: '查看所属系列 Z.cbz' }));
+  await screen.findByText('所在资料库');
+  expect(requests.some(url => url.endsWith('/open-dir'))).toBe(false);
 });

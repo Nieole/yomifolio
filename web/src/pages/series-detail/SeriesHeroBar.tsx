@@ -1,6 +1,7 @@
 import { bookCountKey } from './bookCountKey';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { folderURL } from '../library/hooks/useFolderMode';
 import { mangaFilterTo } from '../library/hooks/libraryQuery';
 import {
   ArrowLeft,
@@ -85,7 +86,7 @@ export function SeriesHeroBar({
     <div className="mb-8 relative z-10">
       {/* 顶栏：返回 / 工具区 */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-6 relative z-20">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4">
           <button
             onClick={onBack}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-300/90 hover:text-white transition-colors group"
@@ -95,6 +96,12 @@ export function SeriesHeroBar({
             </span>
             <span>{t('common.back')}</span>
           </button>
+          {series?.library_id && books.length > 0 && (
+            <Link to={folderURL(String(series.library_id)) + '&locateSeries=' + series.id}
+              className="inline-flex min-h-11 items-center text-sm text-komgaPrimary hover:underline">
+              {t('folder.locate')}
+            </Link>
+          )}
           {series?.library_id && (
             <Link to={`/library/${series.library_id}`} className="text-sm text-komgaPrimary hover:underline">
               {t('series.header.library')}

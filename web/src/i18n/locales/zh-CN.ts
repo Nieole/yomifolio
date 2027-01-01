@@ -786,6 +786,8 @@ export const messages: MessageCatalog = {
     'home.noMatches': '无匹配的系列',
     'manga.books': '按书',
     'manga.series': '按系列',
+    'folder.locate': '在文件夹中定位',
+    'folder.series': '查看所属系列',
     'folder.mode': '按文件夹',
     'folder.up': '上一级',
     'folder.failed': '无法打开文件夹，请检查资料库或返回根目录。',
