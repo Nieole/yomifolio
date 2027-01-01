@@ -85,6 +85,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            data-page-search
             placeholder={t('metadataReviews.searchPlaceholder')}
             className="w-full rounded-xl border border-white/10 bg-gray-950 px-10 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary"
           />

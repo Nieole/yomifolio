@@ -14,7 +14,6 @@ interface LibraryHeaderProps {
   sortByField: string;
   sortDir: string;
   searchValue: string;
-  searchInputRef: React.RefObject<HTMLInputElement>;
   externalSessionActive: boolean;
   // 外部库传输是纯管理员功能（会话接口本身也已收为管理员专属）。
   // 给普通用户显示这个入口只会让他们点进去吃 403。
@@ -39,7 +38,6 @@ export function LibraryHeader({
   sortByField,
   sortDir,
   searchValue,
-  searchInputRef,
   externalSessionActive,
   canUseExternal,
   viewMode,
@@ -71,7 +69,7 @@ export function LibraryHeader({
           <div className="relative w-full sm:w-64 order-1 sm:order-0">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
             <input
-              ref={searchInputRef}
+              data-page-search
               type="search"
               value={searchValue}
               onChange={(e) => onSearchChange(e.target.value)}

@@ -296,6 +296,7 @@ function TaskFilters({
               value={filters.query}
               onChange={(event) => onFilterChange({ query: event.target.value })}
               onKeyDown={(event) => !isImeComposing(event) && event.key === 'Enter' && onRefresh()}
+              data-page-search
               placeholder={t('logs.taskSearchPlaceholder')}
               className="w-full rounded-lg border border-white/10 bg-gray-950 py-2 pl-9 pr-3 text-xs text-white"
             />

@@ -297,6 +297,7 @@ export default function ReadingLists() {
                   <input
                     value={seriesQuery}
                     onChange={(event) => setSeriesQuery(event.target.value)}
+                    data-page-search
                     placeholder={t('readingLists.searchPlaceholder')}
                     className="w-full rounded-lg border border-gray-800 bg-gray-950 py-2 pl-9 pr-3 text-sm text-white outline-hidden focus:border-komgaPrimary/60"
                   />

@@ -1,60 +1,32 @@
 import { useEffect } from 'react';
 
 import { isAnyModalOpen } from '../../../components/ui/openModals';
-import { isImeComposing } from '../../../utils/keyboard';
+import { usePageKeys } from '../../../hooks/usePageKeys';
+import { isEditable, isImeComposing } from '../../../utils/keyboard';
 
 interface UseLibraryKeyboardParams {
-  onFocusSearch: () => void;
-  onJumpFirst: () => void;
-  onJumpLast: () => void;
+  onJumpFirst?: () => void;
+  onJumpLast?: () => void;
   onToggleSelection: () => void;
   onEscape: () => void;
 }
 
-/**
- * useLibraryKeyboard：资料库页面全局快捷键。仅在文档焦点不在输入控件上、且没有弹窗打开时生效。
- *   /  → 聚焦搜索
- *   g  → 跳到第一页
- *   G  → 跳到最后一页（shift+g）
- *   e  → 切换批量选择模式
- *   Escape → 退出选择模式 / 关闭抽屉
- */
 export function useLibraryKeyboard({
-  onFocusSearch,
   onJumpFirst,
   onJumpLast,
   onToggleSelection,
   onEscape,
 }: UseLibraryKeyboardParams) {
+  usePageKeys(onJumpFirst, onJumpLast);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       // 组字中的按键归输入法：在搜索框里组字时按的 Esc 只取消候选，不关抽屉、不清多选。
-      if (isImeComposing(event)) return;
-      // 本页的批量编辑、加入合集、转移确认都是弹窗；弹窗里的焦点常停在按钮上，
-      // 只判 isEditable 挡不住：按 e 会在弹窗背后切换选择模式，按 / 会把焦点抢到页面的搜索框上。
+      if (event.defaultPrevented || event.repeat || isImeComposing(event)) return;
       if (isAnyModalOpen()) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && isEditable(target) && event.key !== 'Escape') return;
+      if (isEditable(event.target) && event.key !== 'Escape') return;
 
       switch (event.key) {
-        case '/':
-          event.preventDefault();
-          onFocusSearch();
-          return;
-        case 'g':
-          if (event.shiftKey) {
-            event.preventDefault();
-            onJumpLast();
-          } else {
-            event.preventDefault();
-            onJumpFirst();
-          }
-          return;
-        case 'G':
-          event.preventDefault();
-          onJumpLast();
-          return;
         case 'e':
         case 'E':
           event.preventDefault();
@@ -67,12 +39,5 @@ export function useLibraryKeyboard({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onFocusSearch, onJumpFirst, onJumpLast, onToggleSelection, onEscape]);
-}
-
-function isEditable(el: HTMLElement) {
-  if (el.isContentEditable) return true;
-  const tag = el.tagName.toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
-  return false;
+  }, [onToggleSelection, onEscape]);
 }

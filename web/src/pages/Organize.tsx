@@ -397,6 +397,7 @@ export default function Organize() {
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  data-page-search
                   placeholder={t('organize.filters.search')}
                   className="w-full rounded-xl border border-gray-800 bg-gray-900 py-2 pl-10 pr-3 text-xs text-gray-300 focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary/40"
                 />
