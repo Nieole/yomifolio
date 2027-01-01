@@ -67,7 +67,7 @@ func TestCollectionViewsIncludeStaticAndSmartCollections(t *testing.T) {
 		t.Fatalf("unexpected static collection view: %+v", manual)
 	}
 	if smart := byKind[organize.CollectionViewSmart]; smart.Name != "Action in A" || smart.SeriesCount != 1 || smart.SourceType != "smart_filter" || smart.LibraryID == nil || *smart.LibraryID != lib.ID {
-		t.Fatalf("unexpected smart collection view: %+v", smart)
+		t.Fatalf("unexpected smart shelf view: %+v", smart)
 	}
 }
 
@@ -84,7 +84,7 @@ func TestSmartCollectionSeriesUsesSavedFilter(t *testing.T) {
 		t.Fatalf("expected only library A action series, got %+v", payload)
 	}
 	if payload.Filter.ID != filterID || payload.Kind != organize.CollectionViewSmart || payload.ViewID != "smart:"+strconv.FormatInt(filterID, 10) || payload.ViewName != "Action in A" {
-		t.Fatalf("unexpected smart collection payload metadata: %+v", payload)
+		t.Fatalf("unexpected smart shelf payload metadata: %+v", payload)
 	}
 
 	// Members are shelf items, not query rows: nullable fields answer null, not {String, Valid}.
@@ -224,7 +224,7 @@ func TestSmartCollectionRefusals(t *testing.T) {
 
 	const (
 		notFoundZH = "智能书架不存在，可能已被删除。"
-		notFoundEN = "The smart collection does not exist; it may have been deleted."
+		notFoundEN = "The smart shelf does not exist; it may have been deleted."
 		queryZH    = "参数无效：查询参数的取值不对。"
 		queryEN    = "Invalid parameter: a query parameter has an invalid value."
 	)
@@ -237,7 +237,7 @@ func TestSmartCollectionRefusals(t *testing.T) {
 		{"members of a missing shelf", http.MethodGet, smartViewPath(999999, "/series"), nil, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
 		{"preview of a missing shelf", http.MethodGet, smartViewPath(999999, "/snapshot-preview"), nil, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
 		{"snapshot of a missing shelf", http.MethodPost, smartViewPath(999999, "/snapshot"), map[string]any{"name": "x"}, http.StatusNotFound, "smart_filter_not_found", notFoundZH, notFoundEN},
-		{"snapshot of an empty shelf", http.MethodPost, smartViewPath(empty.ID, "/snapshot"), map[string]any{"name": "Empty"}, http.StatusConflict, "smart_snapshot_empty", "这个智能书架现在一个系列都没有，没有可固化的成员。", "This smart collection holds no series right now, so there is nothing to snapshot."},
+		{"snapshot of an empty shelf", http.MethodPost, smartViewPath(empty.ID, "/snapshot"), map[string]any{"name": "Empty"}, http.StatusConflict, "smart_snapshot_empty", "这个智能书架现在一个系列都没有，没有可固化的成员。", "This smart shelf holds no series right now, so there is nothing to snapshot."},
 		{"snapshot without a name of a shelf without one", http.MethodPost, smartViewPath(unnamed, "/snapshot"), map[string]any{}, http.StatusBadRequest, "collection_name_required", "合集的名称不能为空。", "The collection name cannot be empty."},
 		{"snapshot onto a taken name", http.MethodPost, smartViewPath(filterID, "/snapshot"), map[string]any{"name": " taken "}, http.StatusConflict, "collection_name_taken", "已有同名的合集，请换一个名字。", "A collection with this name already exists; choose another name."},
 		{"shelf ids are validated", http.MethodGet, "/api/collection-views/smart/bad/series", nil, http.StatusBadRequest, "invalid_id", "参数无效：ID 不是有效的编号。", "Invalid parameter: the ID is not a valid number."},
@@ -254,5 +254,53 @@ func TestSmartCollectionRefusals(t *testing.T) {
 				t.Fatalf("%q / %q", answer.ZH, answer.EN)
 			}
 		})
+	}
+}
+
+func TestSmartShelfReadersShareRulesButKeepTheirOwnMatches(t *testing.T) {
+	c, admin, root := collectionRoutes(t)
+	reader := smartShelfReader(t, c)
+	lib, series, _ := seedBookFixture(t, c.store, root, "Library", "Prism", "01.cbz", 12)
+	if _, err := c.store.(*database.SqlStore).DB().ExecContext(context.Background(), "UPDATE series SET book_count = 1, total_pages = 12 WHERE id = ?", series.ID); err != nil {
+		t.Fatal(err)
+	}
+	var shelf SmartFilter
+	rule := map[string]any{"name": "Unread", "readState": "unread"}
+	admin.call(http.MethodPost, smartFiltersPath(lib.ID), rule, http.StatusCreated, &shelf)
+	var snapshot SmartCollectionSnapshot
+	admin.call(http.MethodPost, smartViewPath(shelf.ID, "/snapshot"), map[string]any{"name": "Frozen"}, http.StatusCreated, &snapshot)
+	manual := seedManualCollection(t, c, "Manual")
+	admin.call(http.MethodPost, collectionPath(manual, "/series"), map[string]any{"series_ids": []int64{series.ID}}, http.StatusCreated, nil)
+	admin.call(http.MethodPost, "/api/series/bulk-progress", map[string]any{"series_ids": []int64{series.ID}, "is_read": true}, http.StatusOK, nil)
+	reader.call(http.MethodPost, smartFiltersPath(lib.ID), rule, http.StatusForbidden, nil)
+	reader.call(http.MethodPut, smartFilterPath(shelf.ID), rule, http.StatusForbidden, nil)
+	reader.call(http.MethodDelete, smartFilterPath(shelf.ID), nil, http.StatusForbidden, nil)
+	check := func(session *routeSession, want int) {
+		t.Helper()
+		var views []CollectionView
+		session.call(http.MethodGet, "/api/collection-views", nil, http.StatusOK, &views)
+		page := fetchSmartCollectionPage(t, session, shelf.ID, "")
+		for _, view := range views {
+			if view.Kind == "smart" && view.NumericID == shelf.ID {
+				if view.SeriesCount != want || page.Total != want || len(page.Items) != want {
+					t.Fatalf("shelf count=%d total=%d items=%d want %d", view.SeriesCount, page.Total, len(page.Items), want)
+				}
+				return
+			}
+		}
+		t.Fatal("missing shelf")
+	}
+	check(admin, 0)
+	check(reader, 1)
+	admin.call(http.MethodPut, smartFilterPath(shelf.ID), map[string]any{"name": "Finished", "readState": "completed"}, http.StatusOK, nil)
+	check(admin, 1)
+	check(reader, 0)
+	admin.call(http.MethodDelete, smartFilterPath(shelf.ID), nil, http.StatusOK, nil)
+	for _, id := range []int64{manual, snapshot.ID} {
+		var members []map[string]any
+		reader.call(http.MethodGet, collectionPath(id, "/series"), nil, http.StatusOK, &members)
+		if len(members) != 1 || members[0]["series_id"] != float64(series.ID) {
+			t.Fatalf("collection %d members=%v", id, members)
+		}
 	}
 }

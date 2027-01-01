@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"yomifolio/internal/application"
 	"yomifolio/internal/organize"
 )
 
@@ -43,7 +44,11 @@ func (c *organizationHTTP) upsertSmartFilter(r *http.Request, in UpsertSmartFilt
 	if err != nil {
 		return SmartFilter{}, err
 	}
-	return c.shelves.Save(r.Context(), id, in)
+	shelf, err := c.shelves.Save(r.Context(), id, in)
+	if err == nil {
+		c.refreshShelves()
+	}
+	return shelf, err
 }
 
 func (c *organizationHTTP) updateSmartFilter(r *http.Request, in UpsertSmartFilterRequest) (SmartFilter, error) {
@@ -51,7 +56,11 @@ func (c *organizationHTTP) updateSmartFilter(r *http.Request, in UpsertSmartFilt
 	if err != nil {
 		return SmartFilter{}, err
 	}
-	return c.shelves.Update(r.Context(), id, in)
+	shelf, err := c.shelves.Update(r.Context(), id, in)
+	if err == nil {
+		c.refreshShelves()
+	}
+	return shelf, err
 }
 
 func (c *organizationHTTP) deleteSmartFilter(r *http.Request) (SmartFilterRef, error) {
@@ -59,5 +68,13 @@ func (c *organizationHTTP) deleteSmartFilter(r *http.Request) (SmartFilterRef, e
 	if err != nil {
 		return SmartFilterRef{}, err
 	}
-	return SmartFilterRef{ID: id}, c.shelves.Delete(r.Context(), id)
+	if err := c.shelves.Delete(r.Context(), id); err != nil {
+		return SmartFilterRef{}, err
+	}
+	c.refreshShelves()
+	return SmartFilterRef{ID: id}, nil
+}
+
+func (c *organizationHTTP) refreshShelves() {
+	c.publish(application.Refresh{Areas: []application.RefreshArea{application.RefreshCollections}})
 }
