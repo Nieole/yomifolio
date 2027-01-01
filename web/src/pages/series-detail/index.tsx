@@ -6,7 +6,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useBrowseBack } from '../../session/BrowseHistoryProvider';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { BookImage, List, Grid, FolderOpen, ArrowLeft } from 'lucide-react';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import { useToast } from '../../components/ToastProvider';
@@ -251,6 +251,7 @@ export default function SeriesDetailPage() {
         >
           {t('common.retry')}
         </button>
+        <Link className="ml-4 text-komgaPrimary hover:underline" to="/libraries">{t('navigation.browse')}</Link>
       </div>
     );
   }

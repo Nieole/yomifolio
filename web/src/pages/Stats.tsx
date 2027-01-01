@@ -115,7 +115,10 @@ function StatsContent() {
               </div>
             )}
             {period.pages === 0 && period.read_seconds === 0 && (
-              <p className="mt-4 text-center text-sm text-gray-500">{t('stats.review.empty')}</p>
+              <div className="mt-4 text-center text-sm text-gray-400">
+                <p>{t('stats.review.empty')}</p>
+                <Link className={linkClass} to="/libraries">{t('navigation.browse')}</Link>
+              </div>
             )}
           </>
         )}

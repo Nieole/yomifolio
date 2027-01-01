@@ -11,6 +11,7 @@ import (
 
 // ReaderQueryStore supplies read-only catalogue and statistics projections.
 type ReaderQueryStore interface {
+	GetLibrary(context.Context, int64) (database.Library, error)
 	reading.BookQueryStore
 	reading.RecentStore
 	reading.ContinuationStore

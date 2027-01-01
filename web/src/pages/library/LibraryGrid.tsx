@@ -84,7 +84,7 @@ export function LibraryGrid({
     );
   }
   if (series.length === 0) {
-    return <div className="text-center py-20 text-gray-500">{t('home.noMatches')}</div>;
+    return null;
   }
 
   // 网格：大图 minmax(180px)；紧凑 minmax(120px) 更多列；列表：单列纵向信息行。

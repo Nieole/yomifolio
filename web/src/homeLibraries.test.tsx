@@ -2,18 +2,19 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { EmptyLibraryState } from './api/generated';
 import App from './App';
 import { AuthProvider } from './auth/AuthProvider';
 import { LocaleProvider } from './i18n/LocaleProvider';
 import { ToastProvider } from './components/ToastProvider';
 import { messages } from './i18n/locales/zh-CN';
-import { fetchStub } from './test/fetchStub';
-import { libraryView } from './test/libraryFixtures';
-import { dashboardStats } from './test/fixtures';
+import { fetchStub, jsonResponse } from './test/fetchStub';
+import { libraryView, refusal } from './test/libraryFixtures';
+import { dashboardStats, seriesPage } from './test/fixtures';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
-async function home(names: string[], role = 'regular') {
+async function home(names: string[], role = 'regular', path = '/', state?: EmptyLibraryState) {
   vi.stubGlobal('EventSource', class { close() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   const libraries = names.map((name, i) => libraryView({ id: i + 10, name }));
@@ -24,12 +25,15 @@ async function home(names: string[], role = 'regular') {
       user: { id: 1, username: role, role, display_name: role, must_change_password: false },
     })
     .on('GET', '/api/libraries', libraries)
+    .on('GET', '/api/series/99/context', jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }))
+    .on('GET', '/api/series/search', seriesPage([], { empty_library: state }))
+    .on('POST', '/api/libraries/10/scan', { run_id: 1, outcome: 'started' })
     .on('GET', '/api/stats/dashboard', dashboardStats({
       library_sizes: libraries.map(({ id, name }) => ({ library_id: id, library_name: name, total_size: 100 })),
     }));
   await act(async () => {
     render(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}>
-      <ToastProvider><MemoryRouter><AuthProvider><App /></AuthProvider></MemoryRouter></ToastProvider>
+      <ToastProvider><MemoryRouter initialEntries={[path]}><AuthProvider><App /></AuthProvider></MemoryRouter></ToastProvider>
     </LocaleProvider>);
   });
   return within(screen.getByRole('main'));
@@ -75,7 +79,38 @@ it.each(['admin', 'regular'])('空库首页按身份提供建库入口 %s', asyn
   const page = await home([], role);
   expect(await page.findByRole('heading', { name: '首页', level: 1 })).toBeTruthy();
   const cards = within(page.getByRole('region', { name: '我的资料库' }));
-  expect(cards.getByText('还没有资料库')).toBeTruthy();
+  expect(cards.getByText(/还没有资料库/)).toBeTruthy();
   expect(!!cards.queryByRole('button', { name: '添加新资料库' })).toBe(role === 'admin');
   expect(!!page.queryByText('先把第一个资料库接进来')).toBe(role === 'admin');
+});
+
+it('无库时读者得到联系管理员的提示', async () => {
+  const page = await home([]);
+  expect(await page.findByText(/联系管理员添加资料库/)).toBeTruthy();
+  expect(page.queryByRole('button', { name: '添加新资料库' })).toBeNull();
+});
+
+it.each<[EmptyLibraryState, string]>([
+  ['missing', '资料库不存在'],
+  ['unscanned', '尚无扫描记录'],
+  ['empty', '没有找到漫画'],
+  ['incomplete', '上次扫描未完成'],
+  ['scanning', '扫描尚未结束'],
+])('资料库空状态 %s 给读者可用退路', async (state, text) => {
+  const page = await home(['North'], 'regular', '/library/10', state);
+  expect(await page.findByText(new RegExp(text))).toBeTruthy();
+  expect(page.getByRole('link', { name: '浏览资料库' }).getAttribute('href')).toBe('/libraries');
+  expect(page.queryByRole('button', { name: '开始扫描' })).toBeNull();
+});
+
+it('管理员能从尚未扫描的资料库直接启动扫描', async () => {
+  const page = await home(['North'], 'admin', '/library/10', 'unscanned');
+  fireEvent.click(await page.findByRole('button', { name: '开始扫描' }));
+  expect(await screen.findByText('增量扫描任务已提交。')).toBeTruthy();
+});
+
+it('系列不存在时保留原因和资料库入口', async () => {
+  const page = await home(['North'], 'regular', '/series/99');
+  expect(await page.findByText(/系列不存在/)).toBeTruthy();
+  expect(page.getByRole('link', { name: '浏览资料库' }).getAttribute('href')).toBe('/libraries');
 });

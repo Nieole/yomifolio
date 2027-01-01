@@ -25,9 +25,21 @@ type SeriesListItem struct {
 	LastReadPage   *int64     `json:"last_read_page"`
 }
 
+// EmptyLibraryState describes a single library with no indexed series.
+type EmptyLibraryState string
+
+const (
+	LibraryMissing    EmptyLibraryState = "missing"
+	LibraryUnscanned  EmptyLibraryState = "unscanned"
+	LibraryScanned    EmptyLibraryState = "empty"
+	LibraryIncomplete EmptyLibraryState = "incomplete"
+	LibraryScanning   EmptyLibraryState = "scanning"
+)
+
 // SeriesPage is one page of a library's series under the shelf's filters and order.
 type SeriesPage struct {
-	Items []SeriesListItem `json:"items"`
+	EmptyLibrary EmptyLibraryState `json:"empty_library,omitempty"`
+	Items        []SeriesListItem  `json:"items"`
 	// Total counts the series under the filters. A page read by cursor does not count them and
 	// answers 0.
 	Total int `json:"total"`
