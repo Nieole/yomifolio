@@ -207,7 +207,7 @@ func TestPendingCountCountsOnlyPending(t *testing.T) {
 	seedProposal(t, svc, alpha, fullResult())
 	rejected := seedProposal(t, svc, beta, fullResult())
 
-	count, err := svc.PendingCount(ctx)
+	count, err := svc.PendingCount(ctx, 0)
 	if err != nil {
 		t.Fatalf("PendingCount: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestPendingCountCountsOnlyPending(t *testing.T) {
 	}
 
 	rejectProposal(t, store, rejected.ID)
-	count, err = svc.PendingCount(ctx)
+	count, err = svc.PendingCount(ctx, 0)
 	if err != nil {
 		t.Fatalf("PendingCount: %v", err)
 	}

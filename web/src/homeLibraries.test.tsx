@@ -27,8 +27,7 @@ async function home(names: string[], role = 'regular', path = '/', state?: Empty
     .on('GET', '/api/system/config', { config: { scanner: { scan_profile: 'metadata_scan' } } })
     .on('GET', '/api/libraries', libraries)
     .on('GET', '/api/health/report', jsonResponse({}, { status: 503 }))
-    .on('GET', '/api/identification/pending', { total: 7, items: [] })
-    .on('GET', '/api/reviews/inbox/summary', { counts: { metadata: 3, total: 3 } })
+    .on('GET', '/api/reviews/inbox/summary', { counts: { metadata: 3, identification: 7, total: 10 } })
     .on('GET', '/api/system/tasks/summary', [{ last_run: { status: 'failed' } }, { last_run: { status: 'interrupted' } }, { last_run: { status: 'completed' } }])
     .on('GET', '/api/preferences/home', { modules: ['continue', 'libraries', 'updated', 'added', 'recommendations', 'reading'] })
     .on('PUT', '/api/preferences/home', ({ body }) => (body as { reset?: boolean }).reset
@@ -232,4 +231,16 @@ it('完整列表打开外部库对比抽屉时标明目标库', async () => {
   expect(await screen.findByRole('heading', { name: '外部库对比与传输 · South' })).toBeTruthy();
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.queryByRole('heading', { name: '外部库对比与传输 · South' })).toBeNull();
+});
+
+it.each(['/library/11', '/manga?libraryId=11', '/organize?library_id=11'])('管理员从 %s 的总角标展开两类待办，链接保留当前库', async path => {
+  await home(['日漫', '轻小说'], 'admin', path);
+  const group = await screen.findByRole('button', { name: '管理与维护' });
+  expect(within(group).getByText('10')).toBeTruthy();
+  fireEvent.click(group);
+  for (const [label, count, tab] of [['系列识别', '7', 'identification'], ['元数据审核', '3', 'metadata']]) {
+    const link = screen.getByRole('link', { name: new RegExp(label) });
+    expect(link.getAttribute('href')).toBe('/reviews?tab=' + tab + '&library_id=11');
+    expect(within(link).getByText(count)).toBeTruthy();
+  }
 });

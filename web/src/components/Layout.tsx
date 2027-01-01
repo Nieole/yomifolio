@@ -1,3 +1,4 @@
+import { ReviewSummaryContext, useReviewSummary } from '../features/review-queue/useReviewSummary';
 import { ScanHistory } from '../features/libraries/ScanHistory';
 import { LibraryActionsButton } from './layout/LibraryActionsButton';
 import { useDevicePreferences } from '../session/devicePreferences';
@@ -233,10 +234,25 @@ export default function Layout() {
 
 
     const lib = libraries.find(item => item.id === openLibraryMenu?.library.id);
+    const query = new URLSearchParams(location.search);
+    const reviewLibrary = libId || (location.pathname === '/manga' ? query.get('libraryId')
+        : ['/reviews', '/organize'].includes(location.pathname) && query.get('library_id')) || '0';
+    const reviewScope = reviewLibrary === '0' ? '' : 'library_id=' + encodeURIComponent(reviewLibrary);
+    const reviews = useReviewSummary(reviewLibrary, isAdmin);
+    const counts = reviews.data?.counts;
+    const queueLink = (tab: string) => '/reviews?tab=' + tab + (reviewScope ? '&' + reviewScope : '');
+    const reviewLink = counts?.identification && !counts.metadata ? queueLink('identification')
+        : reviewScope ? '/reviews?' + reviewScope : '/reviews';
+    const badge = (count?: number) => (
+        <span className="ml-auto rounded-full bg-komgaPrimary/20 px-2 py-0.5 text-xs font-semibold text-komgaPrimary">
+            {reviews.failed ? '?' : count ?? '…'}
+        </span>
+    );
     const management = isAdmin && (
         <div className="mt-auto border-t border-gray-800 pt-3">
             <SidebarGroup
                 label={t('layout.sidebar.management')}
+                badge={!managementExpanded && badge(counts?.total)}
                 collapsed={isDesktopSidebarCollapsed}
                 icon={<Wrench className="size-4" />}
                 expanded={managementExpanded}
@@ -254,7 +270,8 @@ export default function Layout() {
                     onClick={() => setIsSidebarOpen(false)}
                 />
                 <SidebarLink
-                    to="/reviews"
+                    to={reviewLink}
+                    badge={badge(counts?.total)}
                     icon={<GitCompareArrows className="w-4 h-4 shrink-0" />}
                     label={t('layout.sidebar.reviewsInbox')}
                     collapsed={isDesktopSidebarCollapsed}
@@ -262,6 +279,11 @@ export default function Layout() {
                     matcher={(p) => p.startsWith('/reviews') || p === '/metadata-reviews' || p === '/ai-grouping-reviews'}
                     onClick={() => setIsSidebarOpen(false)}
                 />
+                {!isDesktopSidebarCollapsed && counts && (['identification', 'metadata'] as const).map(tab =>
+                    counts[tab] > 0 && <SidebarLink key={tab} to={queueLink(tab)}
+                        label={t(`reviewCenter.tab.${tab}`)} icon={null} badge={badge(counts[tab])}
+                        collapsed={false} pathname={location.pathname} onClick={() => setIsSidebarOpen(false)} />
+                )}
                 <SidebarLink
                     to="/ops"
                     icon={<Activity className="w-4 h-4 shrink-0" />}
@@ -569,7 +591,9 @@ export default function Layout() {
                 <div ref={viewport} className="flex-1 overflow-y-auto bg-komgaDark relative">
                     {isAdmin && created && <FirstScan key={created.id} library={created} refreshFailed={librariesError}
                         refresh={fetchLibraries} close={() => setCreated(null)} add={() => setShowAddModal(true)} />}
-                    <Outlet context={outletContext} />
+                    <ReviewSummaryContext.Provider value={reviews}>
+                        <Outlet context={outletContext} />
+                    </ReviewSummaryContext.Provider>
                 </div>
 
                 <SidebarTaskBubble

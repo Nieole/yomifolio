@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import { sendJSON } from '../api/http';
-import { Link, useOutletContext } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Filter, Loader2, Search, ShieldCheck, XCircle } from 'lucide-react';
 import type { MetadataReviewBatchResult, MetadataReviewInboxItem, MetadataReviewInboxPage, MetadataReviewMode } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
-import type { LayoutOutletContext } from '../components/layout/types';
 import { useReviewQueue, type ReviewQueueAdapter } from '../features/review-queue/useReviewQueue';
 import { CATALOG_CHANGED } from '../session/refreshHits';
 
@@ -48,13 +47,12 @@ function proposalAdapter(filters: ProposalFilters, mode: MetadataReviewMode): Re
 }
 
 interface MetadataReviewsProps {
+  libraryId?: string;
   onReviewChange?: () => void;
 }
 
-export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps = {}) {
+export default function MetadataReviews({ libraryId = '0', onReviewChange }: MetadataReviewsProps = {}) {
   const { t, formatDateTime } = useI18n();
-  const { libraries } = useOutletContext<LayoutOutletContext>();
-  const [libraryId, setLibraryId] = useState('0');
   const [provider, setProvider] = useState('');
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
@@ -80,7 +78,7 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
   return (
     <div>
       <p className="mb-4 text-sm text-gray-400">{t('metadataReviews.description')}</p>
-      <form onSubmit={submitSearch} className="mb-6 grid gap-3 rounded-2xl border border-white/10 bg-komgaSurface/70 p-4 backdrop-blur-sm md:grid-cols-[1fr_180px_180px_auto]">
+      <form onSubmit={submitSearch} className="mb-6 grid gap-3 rounded-2xl border border-white/10 bg-komgaSurface/70 p-4 backdrop-blur-sm md:grid-cols-[1fr_180px_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
           <input
@@ -91,12 +89,6 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
             className="w-full rounded-xl border border-white/10 bg-gray-950 px-10 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary"
           />
         </div>
-        <select value={libraryId} onChange={(event) => setLibraryId(event.target.value)} className="rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary">
-          <option value="0">{t('metadataReviews.allLibraries')}</option>
-          {libraries.map((library) => (
-            <option key={library.id} value={library.id}>{library.name}</option>
-          ))}
-        </select>
         <select value={provider} onChange={(event) => setProvider(event.target.value)} className="rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary">
           <option value="">{t('metadataReviews.allProviders')}</option>
           {providers.map((item) => (
@@ -288,14 +280,14 @@ export default function MetadataReviews({ onReviewChange }: MetadataReviewsProps
 
       {/* 底部浮动控制 Dock (选定项数 > 0 时呼出) */}
       {markedCount > 0 && (
-        <div className="fixed bottom-[calc(var(--mobile-nav,0px)+1.5rem)] left-1/2 -translate-x-1/2 z-50 bg-gray-900/90 backdrop-blur-xl border border-white/10 rounded-2xl px-6 py-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex flex-col sm:flex-row items-center gap-4 animate-in slide-in-from-bottom duration-300 select-none">
+        <div className="fixed bottom-[calc(var(--mobile-nav,0px)+1.5rem)] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] sm:w-max bg-gray-900/90 backdrop-blur-xl border border-white/10 rounded-2xl px-3 sm:px-6 py-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex flex-col sm:flex-row items-center gap-4 animate-in slide-in-from-bottom duration-300 select-none">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-white">
               {t('reviewInbox.markedSummary', { apply: marked.apply, reject: marked.reject })}
             </span>
           </div>
-          <div className="flex items-center gap-3">
-            <select value={mode} onChange={(event) => setMode(event.target.value as MetadataReviewMode)} className="rounded-xl border border-white/10 bg-black px-3 py-1.5 text-xs text-white focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary">
+          <div className="flex w-full flex-wrap items-center justify-center gap-3 sm:w-auto">
+            <select value={mode} onChange={(event) => setMode(event.target.value as MetadataReviewMode)} className="w-full sm:w-auto rounded-xl border border-white/10 bg-black px-3 py-1.5 text-xs text-white focus:outline-hidden focus:ring-1 focus:ring-komgaPrimary">
               <option value="fill_empty">{t('metadataReviews.mode.fillEmpty')}</option>
               <option value="all">{t('metadataReviews.mode.all')}</option>
             </select>

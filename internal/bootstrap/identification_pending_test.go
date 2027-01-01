@@ -428,6 +428,8 @@ func TestPendingListAndDecisionsNeedAnAdministrator(t *testing.T) {
 	}
 	web.loginAs("reader", "readerpass")
 	web.call("GET", "/api/identification/pending", http.StatusForbidden, nil)
+	web.call("GET", "/api/metadata/reviews", http.StatusForbidden, nil)
+	web.call("GET", "/api/reviews/inbox/summary", http.StatusForbidden, nil)
 	for path, body := range map[string]string{
 		seriesPath(ids[0], "identify"):   `{"candidate_ids":["bangumi:1"]}`,
 		seriesPath(ids[0], "exclusions"): `{"candidate_id":"bangumi:2"}`,
