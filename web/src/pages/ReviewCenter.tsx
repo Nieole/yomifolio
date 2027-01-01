@@ -1,11 +1,11 @@
-import { useCallback, useState, useEffect, lazy, Suspense } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { GitCompareArrows, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
-import { sendJSON } from '../api/http';
-import type { AwaitingPage, ReviewInboxSummary } from '../api/generated';
-import { useLatestRequest } from '../hooks/useLatestRequest';
+import type { LayoutOutletContext } from '../components/layout/types';
+import { usePageReviewSummary } from '../features/review-queue/useReviewSummary';
+import { InsightNotice } from './insights/InsightNotice';
 
 const MetadataReviews = lazy(() => import('./MetadataReviews'));
 const IdentificationPending = lazy(() => import('./identification-pending'));
@@ -16,37 +16,18 @@ export default function ReviewCenter() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') === 'identification' ? 'identification' : 'metadata';
-  const [metadataCount, setMetadataCount] = useState<number>(0);
-  const [pendingCount, setPendingCount] = useState<number>(0);
+  const { libraries } = useOutletContext<LayoutOutletContext>();
+  const libraryId = searchParams.get('library_id') || '0';
+  const summary = usePageReviewSummary(libraryId);
+  const counts = summary.data?.counts;
 
-  const setTab = (tab: TabKey) => {
-    setSearchParams({ tab }, { replace: true });
+  const update = (tab: TabKey, library: string) => {
+    setSearchParams(library === '0' ? { tab } : { tab, library_id: library });
   };
 
-  // 两份计数各自只认最新一次：审核处理完连着刷新时，先发的计数晚到也不盖掉后发的。
-  // 取不到时不调任何 handler：请求失败不代表「没有待办」，清零会让角标消失，用户以为已处理完；
-  // 保留上一次的计数更接近真实状态。
-  const summaryRequest = useLatestRequest();
-  const pendingRequest = useLatestRequest();
-  const refreshCounts = useCallback(() => {
-    void summaryRequest.run((signal) => sendJSON<ReviewInboxSummary>('GET', '/api/reviews/inbox/summary', { signal }), {
-      onSuccess: (data) => {
-        setMetadataCount(data?.counts?.metadata ?? 0);
-      },
-    });
-    void pendingRequest.run((signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', { query: { limit: 0 }, signal }), {
-      onSuccess: (data) => setPendingCount(data.total),
-    });
-  }, [summaryRequest, pendingRequest]);
-
-  // Fetch pending counts
-  useEffect(() => {
-    refreshCounts();
-  }, [refreshCounts]);
-
-  const tabs: { key: TabKey; label: string; icon: typeof GitCompareArrows; count: number }[] = [
-    { key: 'metadata', label: t('reviewCenter.tab.metadata'), icon: GitCompareArrows, count: metadataCount },
-    { key: 'identification', label: t('reviewCenter.tab.identification'), icon: UserCheck, count: pendingCount },
+  const tabs: { key: TabKey; label: string; icon: typeof GitCompareArrows; count: number | undefined }[] = [
+    { key: 'metadata', label: t('reviewCenter.tab.metadata'), icon: GitCompareArrows, count: counts?.metadata },
+    { key: 'identification', label: t('reviewCenter.tab.identification'), icon: UserCheck, count: counts?.identification },
   ];
 
   return (
@@ -57,15 +38,24 @@ export default function ReviewCenter() {
         description={t('reviewCenter.description')}
       />
 
-      {/* Tab bar */}
-      <div className="flex gap-1 rounded-xl border border-gray-800 bg-gray-950/60 p-1">
+      <select aria-label={t('metadataReviews.allLibraries')} value={libraryId}
+        onChange={event => update(activeTab, event.target.value)}
+        className="max-w-full rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white">
+        <option value="0">{t('metadataReviews.allLibraries')}</option>
+        {libraries.map(library => <option key={library.id} value={library.id}>{library.name}</option>)}
+        {libraryId !== '0' && !libraries.some(library => String(library.id) === libraryId) &&
+          <option value={libraryId}>#{libraryId}</option>}
+      </select>
+      <InsightNotice panel={summary} label={t('reviewCenter.title')} />
+      <div className="flex flex-wrap gap-1 rounded-xl border border-gray-800 bg-gray-950/60 p-1">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
           return (
             <button
               key={tab.key}
-              onClick={() => setTab(tab.key)}
+              aria-pressed={isActive}
+              onClick={() => update(tab.key, libraryId)}
               className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all ${
                 isActive
                   ? 'bg-komgaPrimary text-white shadow-lg shadow-komgaPrimary/20'
@@ -74,7 +64,7 @@ export default function ReviewCenter() {
             >
               <Icon className="h-4 w-4" />
               {tab.label}
-              {tab.count > 0 && (
+              {tab.count != null && (
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                     isActive
@@ -99,9 +89,9 @@ export default function ReviewCenter() {
         }
       >
         {activeTab === 'metadata' ? (
-          <MetadataReviews onReviewChange={refreshCounts} />
+          <MetadataReviews key={libraryId} libraryId={libraryId} onReviewChange={summary.retry} />
         ) : (
-          <IdentificationPending onChange={refreshCounts} />
+          <IdentificationPending key={libraryId} libraryId={libraryId} onChange={summary.retry} />
         )}
       </Suspense>
     </PageShell>

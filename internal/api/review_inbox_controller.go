@@ -3,20 +3,16 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"yomifolio/internal/application/identification"
 )
 
 // ReviewInboxCounts are the pending counts of the review center's queues.
 type ReviewInboxCounts struct {
-	Metadata int64 `json:"metadata"`
-	// KOReaderUnmatched 是 KOReader 同步进度里匹配不到本地书籍的条数。
-	//
-	// 它是**诊断类**待处理项，不是审核项：没有 pending -> applied/rejected 的逐条状态机，
-	// 处理入口在设置页的重建索引/重关联与 Organize 健康报告。
-	// 因此**刻意不计入 Total**——Dashboard 的「有 N 条待审核」横幅只读 Total，
-	// 混进一个不会随审核动作下降的数会让横幅常亮，点进去还无事可做。
+	Metadata       int64 `json:"metadata"`
+	Identification int64 `json:"identification"`
+	// KOReader diagnostics are global and excluded from Total.
 	KOReaderUnmatched int64 `json:"koreader_unmatched"`
-	// Total 只累加「能逐条 apply/reject」的提案，是待审核横幅的唯一来源。
-	Total int64 `json:"total"`
+	Total             int64 `json:"total"`
 }
 
 // ReviewInboxSummary carries the review center's badges in one read.
@@ -28,16 +24,24 @@ type ReviewInboxSummary struct {
 // allowing the unified review center to render badges in a single fetch.
 func (c *organizationHTTP) getReviewInboxSummary(r *http.Request) (ReviewInboxSummary, error) {
 	ctx := r.Context()
-	metadataCount, err := c.proposals.PendingCount(ctx)
+	libraryID, err := reviewLibraryFilter(r)
+	if err != nil {
+		return ReviewInboxSummary{}, err
+	}
+	pending, err := c.awaiting(ctx, actingUser(r), identification.AwaitingQuery{LibraryID: libraryID})
+	if err != nil {
+		return ReviewInboxSummary{}, err
+	}
+	metadataCount, err := c.proposals.PendingCount(ctx, libraryID)
 	if err != nil {
 		return ReviewInboxSummary{}, err
 	}
 
 	// 这里只返回未匹配总数。账号和设备等明细归管理员的全站检查。
 	var koreaderCount int64
-	if c.koreaderEnabled() {
+	if libraryID == 0 && c.koreaderEnabled() {
 		if n, err := c.unmatchedCount(ctx); err != nil {
-			// 旁路指标失败不该毁掉主线角标：metadata 才是审核中心的主体。
+			// 旁路指标失败不该毁掉主线角标。
 			slog.WarnContext(ctx, "Failed to count unmatched KOReader progress for review inbox summary", "error", err)
 		} else {
 			koreaderCount = n
@@ -46,6 +50,7 @@ func (c *organizationHTTP) getReviewInboxSummary(r *http.Request) (ReviewInboxSu
 	return ReviewInboxSummary{Counts: ReviewInboxCounts{
 		Metadata:          metadataCount,
 		KOReaderUnmatched: koreaderCount,
-		Total:             metadataCount,
+		Identification:    int64(pending.Total),
+		Total:             metadataCount + int64(pending.Total),
 	}}, nil
 }

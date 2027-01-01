@@ -130,6 +130,10 @@ func (c *administrationHTTP) pickSeriesCandidates(r *http.Request, in CandidateP
 // listAwaitingIdentification pages the owner's awaiting list (?category=&offset=&limit=): limit 0 to
 // identification.MaxAwaitingPage, where 0 answers the counts only.
 func (c *administrationHTTP) listAwaitingIdentification(r *http.Request) (identification.AwaitingPage, error) {
+	libraryID, err := reviewLibraryFilter(r)
+	if err != nil {
+		return identification.AwaitingPage{}, err
+	}
 	offset, err := parseQueryInt(r, "offset", 0, 0, math.MaxInt32)
 	if err != nil {
 		return identification.AwaitingPage{}, err
@@ -142,7 +146,7 @@ func (c *administrationHTTP) listAwaitingIdentification(r *http.Request) (identi
 	if len(category) > identification.MaxAwaitingCategory {
 		return identification.AwaitingPage{}, fmt.Errorf("%w: category of %d bytes", errInvalidQuery, len(category))
 	}
-	return c.identification.Awaiting(r.Context(), actingUser(r), identification.AwaitingQuery{Category: category, Offset: offset, Limit: limit})
+	return c.identification.Awaiting(r.Context(), actingUser(r), identification.AwaitingQuery{LibraryID: libraryID, Category: category, Offset: offset, Limit: limit})
 }
 
 // researchSeries searches one series again with the owner's term; a search still running after the

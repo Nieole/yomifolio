@@ -87,7 +87,7 @@ func Open(ctx context.Context, store database.Store, cfg *config.Manager, option
 	host := transport.Bind(api.HostDependencies{
 		Catalogue: store, CoverQueries: store,
 		Reading: api.ReadingDependencies{ContentQueries: store, StatisticsQueries: store, Capabilities: reader, Content: content, ImageCache: memory, Statistics: stats, Recommendations: recommendation.New(24 * time.Hour)},
-		Organization: api.OrganizationDependencies{
+		Organization: api.OrganizationDependencies{Awaiting: identificationService.Awaiting,
 			Relations: app.Relations, Proposals: app.Proposals, ProposalQueue: app.Proposals,
 			Collections: organize.NewCollections(store), Shelves: organize.NewSmartCollections(store), ReadingLists: organize.NewReadingLists(store),
 			Series: store, StaticCollections: store,
