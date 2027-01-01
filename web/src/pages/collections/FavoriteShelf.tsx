@@ -1,9 +1,10 @@
+import { usePageKeys } from '../../hooks/usePageKeys';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { PersonalFavorite } from '../../components/PersonalFavorite';
 import { BookOpen, Heart, Star } from 'lucide-react';
 import type { SeriesPage } from '../../api/generated';
-import { sendJSON } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useBrowseEntry } from '../../session/BrowseHistoryProvider';
@@ -27,6 +28,7 @@ export function FavoriteShelf({ personal = false }: { personal?: boolean }) {
   const libraries = new Map(layout?.libraries.map(lib => [lib.id, lib.name]));
   const [page, setPage] = useState(entry?.[pageKey] ?? 1);
   const [result, setResult] = useState<SeriesPage>();
+  const [reason, setReason] = useState('');
   const [failed, setFailed] = useState(false);
   const request = useLatestRequest({ scope: page, refresh: { area: 'catalog' }, onRefresh: () => load() });
   const load = useCallback(() => {
@@ -38,7 +40,7 @@ export function FavoriteShelf({ personal = false }: { personal?: boolean }) {
         if (!data.items.length && page > 1) setPage(1);
         else setResult(data);
       },
-      onError: () => setFailed(true),
+      onError: err => { setReason(getApiErrorMessage(err, '')); setFailed(true); },
     });
   }, [page, personal, request]);
 
@@ -47,9 +49,12 @@ export function FavoriteShelf({ personal = false }: { personal?: boolean }) {
     load();
   }, [entry, load, page, pageKey]);
 
+  const pages = Math.ceil((result?.total ?? 0) / 30);
+  usePageKeys(pages > 1 ? () => setPage(1) : undefined, pages > 1 ? () => setPage(pages) : undefined);
+
   if (failed) return (
     <div role="alert" className="lg:col-span-2 text-gray-300">
-      {t(personal ? 'favorites.loadFailed' : 'collections.picksFailed')}
+      {reason || t(personal ? 'favorites.loadFailed' : 'collections.picksFailed')}
       <button className="ml-3 text-komgaPrimary" onClick={load}>{t('common.retry')}</button>
     </div>
   );
@@ -73,7 +78,7 @@ export function FavoriteShelf({ personal = false }: { personal?: boolean }) {
                   ? <img src={`/api/thumbnails/${item.cover_path}`} alt="" loading="lazy" className="size-full object-cover" />
                   : <BookOpen className="size-8 text-gray-600" />}
               </div>
-              <p className="truncate">{item.title || item.name}</p>
+              <p title={item.title || item.name} className="truncate">{item.title || item.name}</p>
               <p className="truncate text-xs text-gray-400">{libraries.get(item.library_id)}</p>
             </Link>
             <div className="absolute right-1 top-1 rounded-full bg-black/75">

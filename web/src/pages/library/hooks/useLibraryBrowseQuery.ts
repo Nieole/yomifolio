@@ -41,7 +41,7 @@ export interface LibraryBrowseQuery {
 interface UseLibraryBrowseQueryParams {
   libId: string | undefined;
   allManga?: boolean;
-  /** 能否按识别状态筛选（管理员）。不能时 URL 与存档里的识别状态照旧保留，只是不发给服务端。 */
+  /** 能否按识别状态筛选（管理员）。普通用户不向服务端发送识别状态。 */
   canFilterIdentification: boolean;
 }
 

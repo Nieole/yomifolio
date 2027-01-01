@@ -51,9 +51,9 @@ func (q *Queries) SearchBooksPaged(ctx context.Context, f BookFilters, limit, of
 		if keyword == "" {
 			return nil, 0, nil
 		}
-		from += ` AND (b.id IN (SELECT book_id FROM book_search_text WHERE instr(name,?) OR instr(title,?))
- OR b.series_id IN (SELECT series_id FROM series_search_text WHERE instr(name,?) OR instr(title,?)))`
-		args = append(args, keyword, keyword, keyword, keyword)
+		candidates, bind := globalBooksStatement(keyword, 0, nil)
+		from += " AND b.id IN (SELECT book_id FROM (" + candidates + "))"
+		args = append(args, bind...)
 	}
 	var total int
 	if err := q.db.QueryRowContext(ctx, "SELECT COUNT(*)"+from, args...).Scan(&total); err != nil {

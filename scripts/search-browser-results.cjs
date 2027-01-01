@@ -94,20 +94,19 @@ async function journey(browser, mobile) {
   await shot('restored');
   const held = Promise.withResolvers();
   const release = Promise.withResolvers();
-  const finished = Promise.withResolvers();
+  const canceled = page.waitForEvent('requestfailed', request => new URL(request.url()).searchParams.get('target') === 'book');
   await page.route('**/api/search?*target=book*', async route => {
     const response = await route.fetch();
     held.resolve();
     await release.promise;
     await route.fulfill({response});
-    finished.resolve();
   }, { times: 1 });
   await click(button('单册', 'Book'));
   await held.promise;
   await click(button('作者', 'Authors'));
   await authors.nth(19).waitFor();
   release.resolve();
-  await finished.promise;
+  await canceled;
   await click(more);
   await authors.nth(39).waitFor();
   await shot('authors');

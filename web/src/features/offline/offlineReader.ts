@@ -136,8 +136,7 @@ export function hasOfflineOwner(): boolean {
   }
 }
 
-// isOfflineBookDownloaded 回答「书目索引里有没有这本书」。索引归当前 owner 所有——
-// reconcileOfflineOwner 换人时把它整份清空，所以这同时是「这本书是不是当前这个人下载的」。
+// isOfflineBookDownloaded 检查当前用户的索引中书籍 ID 一致、总页数为正且缓存页数完整。
 export function isOfflineBookDownloaded(bookId: string): boolean {
   const meta = readBookMeta()[bookId];
   return meta?.bookId === bookId && meta.pageCount > 0 && meta.cachedPages === meta.pageCount;

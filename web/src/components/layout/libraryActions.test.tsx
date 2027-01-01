@@ -51,13 +51,16 @@ function mount() {
 }
 
 async function chooseAction(label: string) {
-  fireEvent.click(await screen.findByRole('button', { name: 'Comics: 详情' }));
+  await screen.findByText('Comics');
+  fireEvent.click(screen.getByRole('button', { name: 'Comics: 详情' }));
   if (label === '清理失效记录') fireEvent.click(screen.getByRole('button', { name: '更多维护操作' }));
-  fireEvent.click(await screen.findByRole('button', { name: label }));
+  await screen.findByText(label);
+  fireEvent.click(screen.getByRole('button', { name: label }));
 }
 
 async function confirm(label: string) {
-  fireEvent.click(await screen.findByRole('button', { name: label }));
+  await screen.findByText(label);
+  fireEvent.click(screen.getByRole('button', { name: label }));
 }
 
 it('queues an incremental scan and reports it queued', async () => {
@@ -73,6 +76,7 @@ it('queues a forced scan after confirmation and shows the server message when it
   stub.on('POST', '/api/libraries/1/scan', jsonResponse({ run_id: 5, outcome: 'coalesced', message: '已并入排队中的增量扫描' } satisfies LibraryRunStart, { status: 202 }));
   mount();
   await chooseAction('全量重新扫描');
+  await screen.findByText('确认执行');
   expect(stub.requests('POST', '/api/libraries/1/scan')).toEqual([]);
   await confirm('确认执行');
   expect(await screen.findByText('已并入排队中的增量扫描')).toBeTruthy();
@@ -133,7 +137,8 @@ it('drops a deleted library from the sidebar after confirmation', async () => {
 it('puts restoration before browsing and keeps cleanup unavailable under protection', async () => {
   stub.on('GET', '/api/libraries', [libraryView({ id: 1, name: 'Comics', relocation_protected: true })]);
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: 'Comics: 详情' }));
+  await screen.findByText('Comics');
+  fireEvent.click(screen.getByRole('button', { name: 'Comics: 详情' }));
   expect(screen.getByText(zhCN['relocation.protection.explanation'])).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '查看异常并恢复自动处理' }));
   fireEvent.click(screen.getByRole('button', { name: '更多维护操作' }));
@@ -149,7 +154,8 @@ it('links each library scan to its own run', async () => {
   mount();
   await chooseAction('扫描记录');
   for (const id of [83, 71]) {
-    const link = await screen.findByRole('link', { name: new RegExp('#' + id) });
+    await screen.findByText(new RegExp('#' + id));
+    const link = screen.getByRole('link', { name: new RegExp('#' + id) });
     expect(link.getAttribute('href')).toBe('/ops?tab=tasks&run_id=' + id);
   }
 });
@@ -159,7 +165,8 @@ it('dismisses a pending confirmation on history navigation to another library', 
   mount();
   const back = await screen.findByText('Back');
   await chooseAction('全量重新扫描');
-  expect(await screen.findByRole('button', { name: '确认执行' })).toBeTruthy();
+  await screen.findByText('确认执行');
+  expect(screen.getByRole('button', { name: '确认执行' })).toBeTruthy();
   fireEvent.click(back);
   expect(screen.queryByRole('button', { name: '确认执行' })).toBeNull();
   expect(stub.requests('POST', /\/scan$/)).toEqual([]);
@@ -174,7 +181,8 @@ it.each([
   stub.on('GET', '/api/system/config', { config: { scanner: { scan_profile } } });
   mount();
   await chooseAction('全量重新扫描');
-  const dialog = await screen.findByRole('dialog');
+  await screen.findByText('确认执行');
+  const dialog = screen.getByRole('dialog');
   for (const text of ['Comics', label, detail, '所有', '磁盘']) expect(dialog.textContent).toContain(text);
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
   expect(stub.requests('POST', /\/scan$/)).toEqual([]);
@@ -185,7 +193,8 @@ it('requires confirmation even on a routine check when repair forces all files',
   stub.on('POST', '/api/libraries/1/scan', jsonResponse({ run_id: 5, outcome: 'started' }, { status: 202 }));
   mount();
   await chooseAction('按当前策略检查变化');
-  expect((await screen.findByRole('dialog')).textContent).toContain('强制处理');
+  await screen.findByText('确认执行');
+  expect((screen.getByRole('dialog')).textContent).toContain('强制处理');
   expect(stub.requests('POST', /\/scan$/)).toEqual([]);
   await confirm('确认执行');
   expect(await screen.findByText('扫描任务已提交。')).toBeTruthy();
@@ -229,7 +238,8 @@ it('routes a newly protected library to restoration even after confirmation', as
   await chooseAction('移除资料库');
   await screen.findByText('/comics');
   await confirm('确认移除');
-  const recovery = await screen.findByRole('link', { name: zhCN['restoration.open'] });
+  await screen.findByText(zhCN['restoration.open']);
+  const recovery = screen.getByRole('link', { name: zhCN['restoration.open'] });
   expect(recovery.getAttribute('href')).toBe('/library/1?restoration=1');
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '确认移除' }).disabled).toBe(true);
 });

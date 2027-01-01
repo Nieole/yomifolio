@@ -41,7 +41,8 @@ it('Dashboard uses reader defaults while preferences are unavailable and retries
   expect(screen.queryByText('Admin overview')).toBeNull();
   modules = ['libraries'];
   fireEvent.click(screen.getByRole('button', { name: 'Retry Customize home' }));
-  await screen.findByRole('button', { name: 'Customize home' });
+  await screen.findByText('Customize home');
+  screen.getByRole('button', { name: 'Customize home' });
   expect(screen.queryByText('17')).toBeNull();
   expect(screen.getByRole('link', { name: 'Comics' })).toBeTruthy();
 });
@@ -94,7 +95,8 @@ it('Dashboard preserves labelled stale overview while optional failures are retr
   respond = offline;
   mocks.refresh++;
   view.rerender(page(Dashboard));
-  expect(await screen.findByRole('button', { name: 'Retry Overview' })).toBeTruthy();
+  await screen.findByText('Overview: showing earlier results; update not confirmed.');
+  expect(screen.getByRole('button', { name: 'Retry Overview' })).toBeTruthy();
   expect(screen.getByText('Overview: showing earlier results; update not confirmed.')).toBeTruthy();
   expect(screen.getByText('17')).toBeTruthy();
   respond = success;
@@ -115,10 +117,10 @@ it('Dashboard optional panels fail independently of the overview, and recommenda
   expect(screen.getByRole('link', { name: /Pending identification.*Unavailable/ })).toBeTruthy();
   respond = url => url === '/api/reviews/inbox/summary'
     ? { counts: { metadata: 1, identification: 0, total: 1, koreader_unmatched: 0 } } : offline();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry Review center' }));
-  expect(await screen.findByRole('link', { name: /Pending reviews.*1/ })).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry Review center' })); });
+  expect(screen.getByRole('link', { name: /Pending reviews.*1/ })).toBeTruthy();
   expect(screen.getByRole('link', { name: /Pending identification.*0/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] })); });
   expect(await screen.findByText('Recommendations: unavailable.')).toBeTruthy();
   respond = () => [{ series_id: 9, title: 'Recovered recommendation', reason: 'For you', cover_path: '' }];
   fireEvent.click(screen.getByRole('button', { name: 'Retry Recommendations' }));
@@ -132,7 +134,8 @@ it('Stats keeps same-period values labelled stale but never relabels another per
   respond = offline;
   mocks.refresh++;
   view.rerender(page(Stats));
-  expect(await screen.findByRole('button', { name: 'Retry Period review' })).toBeTruthy();
+  await screen.findByText('Period review: showing earlier results; update not confirmed.');
+  expect(screen.getByRole('button', { name: 'Retry Period review' })).toBeTruthy();
   expect(screen.getByText('Period review: showing earlier results; update not confirmed.')).toBeTruthy();
   expect(screen.getByText('321')).toBeTruthy();
   const old = deferred();
@@ -170,7 +173,7 @@ it('recommendations in flight cannot populate the next identity', async () => {
   respond = (url) => (url.includes('/recommendations') ? old.promise : success(url));
   const view = render(page(Dashboard));
   await screen.findByText('17');
-  fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] })); });
   mocks.user = { id: 2 };
   view.rerender(page(Dashboard));
   await act(async () => old.resolve([{ series_id: 9, title: 'Private recommendation', reason: '', cover_path: '' }]));
@@ -218,7 +221,8 @@ it('Dashboard labels an earlier empty library stale when its refresh fails', asy
   respond = offline;
   mocks.refresh++;
   view.rerender(page(Dashboard));
-  expect(await screen.findByRole('button', { name: 'Retry Libraries' })).toBeTruthy();
+  await screen.findByText('Libraries: showing earlier results; update not confirmed.');
+  expect(screen.getByRole('button', { name: 'Retry Libraries' })).toBeTruthy();
   expect(screen.getByText('Libraries: showing earlier results; update not confirmed.')).toBeTruthy();
 });
 
@@ -227,8 +231,8 @@ it('Dashboard shows genuine zero totals and explicitly empty lists after success
   render(page(Dashboard));
   expect(await screen.findByText('No recent reading yet.')).toBeTruthy();
   expect(screen.getAllByText('0').length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: messages['dashboard.recommendations.refresh'] })).toBeNull());
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] })); });
+  expect(screen.queryByRole('button', { name: messages['dashboard.recommendations.refresh'] })).toBeNull();
   expect(screen.queryByText('Recommendations: unavailable.')).toBeNull();
   expect(screen.queryByText('Admin overview')).toBeNull();
   expect(screen.queryByText('Overview: unavailable.')).toBeNull();

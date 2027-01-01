@@ -3165,8 +3165,18 @@ func TestEmptyLibraryScanState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reader, _ := readerAt(t, newRouteServer(t, c), store, "reader")
 	check := func(id int64, want string) {
 		t.Helper()
+		if id == lib.ID {
+			var folder struct {
+				State string `json:"empty_library"`
+			}
+			reader.call("GET", fmt.Sprintf("/api/books/folder?libraryId=%d", id), nil, 200, &folder)
+			if folder.State != want {
+				t.Fatalf("folder want %s got %s", want, folder.State)
+			}
+		}
 		rec := serveReaderViews(c, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/series/search?libraryId=%d", id), nil))
 		var page struct {
 			State string `json:"empty_library"`

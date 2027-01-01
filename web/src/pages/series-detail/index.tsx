@@ -4,6 +4,9 @@
  * 维护风险：编辑态与展示态如果不同步，会导致用户保存后仍看到旧标签、旧封面或旧关系。
  */
 
+import { useDevicePreferences } from '../../session/devicePreferences';
+import { PREFERENCE_KEYS } from '../../utils/browserPreferences';
+
 import { PersonalFavorite } from '../../components/PersonalFavorite';
 import { useCallback, useMemo, useState } from 'react';
 import { useBrowseBack } from '../../session/BrowseHistoryProvider';
@@ -94,23 +97,13 @@ export default function SeriesDetailPage() {
   const displayedVolumes = useMemo(() => term ? [] : orderedVolumes, [term, orderedVolumes]);
   const displayedStandaloneBooks = directory.books;
 
-  const [volumeViewMode, setVolumeViewMode] = useState<'accordion' | 'grid'>(() => {
-    try {
-      const saved = localStorage.getItem('komga-volume-view-mode');
-      return saved === 'grid' ? 'grid' : 'accordion';
-    } catch {
-      return 'accordion';
-    }
-  });
-
+  const { readPreference, writePreference } = useDevicePreferences();
+  const [volumeViewMode, setVolumeViewMode] = useState<'accordion' | 'grid'>(() =>
+    readPreference(PREFERENCE_KEYS.volumeViewMode) === 'grid' ? 'grid' : 'accordion');
   const handleVolumeViewModeChange = useCallback((mode: 'accordion' | 'grid') => {
     setVolumeViewMode(mode);
-    try {
-      localStorage.setItem('komga-volume-view-mode', mode);
-    } catch {
-      /* ignore storage errors */
-    }
-  }, []);
+    writePreference(PREFERENCE_KEYS.volumeViewMode, mode);
+  }, [writePreference]);
 
   const activeVolumeBooks = directory.books;
   const renderedSelectables = useMemo(
@@ -460,6 +453,7 @@ export default function SeriesDetailPage() {
             {term && !displayedStandaloneBooks.length && <p role="status">{t('series.directory.empty')}</p>}
             {activeVolumeName ? (
               <div className="space-y-4">
+                {!volumes.some(volume => volume.name === activeVolumeName) && <p role="alert">{t('series.directory.volumeMissing')}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-4">
                     <button

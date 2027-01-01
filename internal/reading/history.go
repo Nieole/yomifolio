@@ -7,8 +7,10 @@ import (
 	"yomifolio/internal/database"
 )
 
-type HistoryStore interface {
+type HistoryQuery interface {
 	HistoryPage(context.Context, int64, string, string, int, int) ([]database.HistoryRow, int, error)
+}
+type HistoryWriter interface {
 	RemoveHistoryBook(context.Context, int64, int64, int64) error
 }
 type HistoryBook struct {
@@ -38,7 +40,7 @@ func historyTime(ns sql.NullInt64) *time.Time {
 	return &at
 }
 
-func History(ctx context.Context, store HistoryStore, subject Subject, search, status string, limit, offset int) (HistoryPage, error) {
+func History(ctx context.Context, store HistoryQuery, subject Subject, search, status string, limit, offset int) (HistoryPage, error) {
 	uid, err := subject.UserID()
 	if err != nil {
 		return HistoryPage{}, err
@@ -62,7 +64,7 @@ func History(ctx context.Context, store HistoryStore, subject Subject, search, s
 	return out, nil
 }
 
-func RemoveHistoryBook(ctx context.Context, store HistoryStore, subject Subject, bookID int64) error {
+func RemoveHistoryBook(ctx context.Context, store HistoryWriter, subject Subject, bookID int64) error {
 	uid, err := subject.UserID()
 	if err != nil {
 		return err

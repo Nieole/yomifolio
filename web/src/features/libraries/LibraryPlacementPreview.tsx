@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { LibraryPreview, LibraryPreviewInput } from '../../api/generated';
-import { sendJSON } from '../../api/http';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { modalGhostButtonClass } from '../../components/ui/modalStyles';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -8,6 +8,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 export function LibraryPlacementPreview(input: LibraryPreviewInput) {
   const { t } = useI18n();
   const request = useLatestRequest();
+  const [reason, setReason] = useState('');
   const [result, setResult] = useState<LibraryPreview | 'loading' | 'error' | null>(null);
 
   function preview() {
@@ -19,7 +20,7 @@ export function LibraryPlacementPreview(input: LibraryPreviewInput) {
     setResult('loading');
     void request.run(signal => sendJSON<LibraryPreview>('POST', '/api/libraries/preview', { body: input, signal }), {
       onSuccess: setResult,
-      onError: () => setResult('error'),
+      onError: err => { setReason(getApiErrorMessage(err, '')); setResult('error'); },
     });
   }
 
@@ -29,7 +30,7 @@ export function LibraryPlacementPreview(input: LibraryPreviewInput) {
       <button type="button" className={modalGhostButtonClass} disabled={!input.path.trim()} onClick={preview}>
         {t(result === 'loading' ? 'libraryForm.cancelPreview' : 'libraryForm.preview')}
       </button>
-      {result === 'error' && <p role="alert" className="text-amber-300">{t('libraryForm.previewError')}</p>}
+      {result === 'error' && <p role="alert" className="text-amber-300">{reason || t('libraryForm.previewError')}</p>}
       {result && typeof result === 'object' && (
         <>
           <p role="status">{t(result.sampled ? 'libraryForm.sample' : 'libraryForm.matches', { count: result.items.length, checked: result.checked })}</p>

@@ -3,6 +3,8 @@
  * 任何组件都不该再自己列一遍状态字符串。词汇释义见 `GLOSSARY.md`「后台任务」。
  */
 
+import type { RunSnapshot } from '../api/generated';
+
 /** 活动态：一次**运行**仍占着运行槽位，含运行中、已暂停、取消中。 */
 export const ACTIVE_RUN_STATUSES = ['running', 'paused', 'cancelling'] as const;
 
@@ -33,12 +35,7 @@ export function isTerminalRunStatus(status: string): boolean {
 }
 
 /** Partial success needs evidence of both outcomes. Progress alone includes failed attempts. */
-export function hasPartialFailure(run: {
-  status: string;
-  metrics?: Record<string, number>;
-  params?: Record<string, string>;
-  message_params?: Record<string, string>;
-}) {
+export function hasPartialFailure(run: Pick<RunSnapshot, 'status' | 'metrics' | 'params' | 'message_params'>) {
   if (run.status !== 'completed' && run.status !== 'failed') return false;
   const m = run.metrics ?? {};
   const result = run.message_params ?? {};

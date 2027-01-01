@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { fetchStub, jsonResponse, networkError } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError, responseHandled } from '../../test/fetchStub';
 import { libraryConflict, libraryDeletion, refusal } from '../../test/libraryFixtures';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages } from '../../i18n/locales/zh-CN';
@@ -61,7 +61,7 @@ it('reports a failed deletion and the file watching it could not restore, keepin
 
 it('ignores a late delete response after the target changes', async () => {
  let finish: (() => void) | undefined;
- withImpact().on('DELETE', '/api/libraries/7', () => new Promise(resolve => {
+ const stub = withImpact().on('DELETE', '/api/libraries/7', () => new Promise(resolve => {
   finish = () => resolve(libraryDeletion({ deleted: true, library_id: 7 }));
  }));
  const deleted = vi.fn();
@@ -69,7 +69,7 @@ it('ignores a late delete response after the target changes', async () => {
  await confirmDelete();
  await waitFor(() => expect(finish).toBeDefined());
  view.rerender(<LocaleProvider initialLocale="zh-CN" initialMessages={messages} fallbackMessages={messages}><DeleteLibraryDialog library={{ id: 8, name: 'Library eight' }} onClose={vi.fn()} onDeleted={deleted} /></LocaleProvider>);
- await act(async () => { finish?.(); });
+ await act(async () => { finish?.(); await responseHandled(stub.requests('DELETE', '/api/libraries/7')[0]); });
  expect(deleted).not.toHaveBeenCalled();
  expect(screen.getByText(/Library eight/)).toBeTruthy();
 });

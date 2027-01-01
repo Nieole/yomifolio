@@ -49,6 +49,7 @@ export default function Collections() {
   const [snapshotDesc, setSnapshotDesc] = useState('');
   const [snapshotPreview, setSnapshotPreview] = useState<SmartCollectionSnapshotPreview | null>(null);
   const [snapshotPreviewLoading, setSnapshotPreviewLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [pendingDeleteCollection, setPendingDeleteCollection] = useState<CollectionView | null>(null);
   const [pendingDeleteSmart, setPendingDeleteSmart] = useState<CollectionView | null>(null);
@@ -82,6 +83,7 @@ export default function Collections() {
   const fetchCollections = useCallback(() => {
     void collectionsRequest.run((signal) => sendJSON<CollectionView[]>('GET', '/api/collection-views', { signal }), {
       onSuccess: next => {
+        setListError(null);
         setCollections(next);
         const current = selectedRef.current;
         if (!current) return;
@@ -96,6 +98,7 @@ export default function Collections() {
           setShowSnapshot(false);
         }
       },
+      onError: err => setListError(getApiErrorMessage(err, '')),
       onSettled: () => setLoading(false),
     });
   }, [collectionsRequest, refreshMembers, clearMembers]);
@@ -245,6 +248,14 @@ export default function Collections() {
     );
   };
 
+  function failure(message: string, retry: () => void) {
+    return <div role="alert" className="p-6 text-gray-200 lg:col-span-2">
+      <span>{message || t('collections.loadFailed')}</span>
+      <button className="p-3 text-komgaPrimary" onClick={retry}>{t('common.retry')}</button>
+    </div>;
+  }
+  if (listError !== null) return failure(listError, fetchCollections);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full min-h-[60vh]">
@@ -369,7 +380,9 @@ export default function Collections() {
           t={t}
         />
 
-        {kindTab === 'picks' ? <FavoriteShelf /> : <CollectionDetailPanel
+        {kindTab === 'picks' ? <FavoriteShelf /> : selected && series.error !== null && !series.items.length
+          ? failure(series.error, () => series.open(selected))
+          : <CollectionDetailPanel
           selected={selected}
           seriesItems={series.items}
           seriesTotal={series.total}

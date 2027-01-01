@@ -48,8 +48,9 @@ async function renderPage(context = CONTEXT): Promise<FetchStub> {
       </ToastProvider>
     </LocaleProvider>,
   );
-  fireEvent.click(await screen.findByRole('button', { name: '管理系列' }));
-  await screen.findByRole('button', { name: zhCN['series.header.writeComicInfo'] });
+  await screen.findByText('管理系列');
+  fireEvent.click(screen.getByRole('button', { name: '管理系列' }));
+  screen.getByRole('button', { name: zhCN['series.header.writeComicInfo'] });
   return stub;
 }
 
@@ -89,7 +90,7 @@ describe('系列详情的 ComicInfo 写回', () => {
 
     fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.writeComicInfo'] }));
 
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '确认写入' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认写入' }));
     expect(await screen.findByText('已在后台开始写回 1 本的 ComicInfo，进度见任务中心')).toBeTruthy();
     expect(stub.requests('POST', '/api/series/1/comicinfo')[0].body).toEqual({ targets: [{ id: 11, name: '第一卷.cbz', volume: '' }] });
   });
@@ -98,7 +99,7 @@ describe('系列详情的 ComicInfo 写回', () => {
     const stub = await renderPage();
 
     fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.writeComicInfo'] }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = screen.getByRole('dialog');
     expect(dialog.textContent).toMatch(/数据库.*模型.*ComicInfo.xml.*不可撤销/);
     expect(dialog.textContent).toContain('1 册');
     expect(dialog.textContent).toContain('第一卷.cbz');
@@ -114,7 +115,7 @@ describe('系列详情的 ComicInfo 写回', () => {
 
     fireEvent.click(screen.getByRole('button', { name: zhCN['series.header.writeComicInfo'] }));
 
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '确认写入' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认写入' }));
     expect(await screen.findByText('同样的任务已在运行')).toBeTruthy();
   });
 
@@ -126,7 +127,7 @@ describe('系列详情的 ComicInfo 写回', () => {
 
     fireEvent.click(screen.getByRole('button', { name: zhCN['series.book.writeComicInfo'] }));
 
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '确认写入' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认写入' }));
     expect(await screen.findByText(zhCN['series.book.writeComicInfoDone'])).toBeTruthy();
     expect(stub.requests('POST', '/api/books/11/comicinfo')).toHaveLength(1);
   });

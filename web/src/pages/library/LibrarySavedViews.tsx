@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import type { SavedSmartFilter } from './types';
 
 interface LibrarySavedViewsProps {
+  listError?: string;
   listState: 'loading' | 'ready' | 'error';
   legacy: SavedSmartFilter[];
   views: SavedSmartFilter[];
@@ -17,7 +18,7 @@ interface LibrarySavedViewsProps {
   onRetry: () => void;
 }
 
-export function LibrarySavedViews({ listState, legacy, views, hasAnyFilter, onSave, onApply, onDelete, onRetry, canManage }: LibrarySavedViewsProps) {
+export function LibrarySavedViews({ listError, listState, legacy, views, hasAnyFilter, onSave, onApply, onDelete, onRetry, canManage }: LibrarySavedViewsProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
@@ -86,7 +87,7 @@ export function LibrarySavedViews({ listState, legacy, views, hasAnyFilter, onSa
           )}
           {listState === 'error' ? (
             <div className="flex items-center gap-3 text-sm text-gray-300">
-              <span>{t('home.smartFilters.loadFailed')}</span>
+              <span>{listError || t('home.smartFilters.loadFailed')}</span>
               <button className="underline" onClick={onRetry}>{t('common.retry')}</button>
             </div>
           ) : listState === 'loading' ? (

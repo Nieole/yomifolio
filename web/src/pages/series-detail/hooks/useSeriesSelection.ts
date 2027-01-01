@@ -1,4 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { isImeComposing } from '../../../utils/keyboard';
+import { isAnyModalOpen } from '../../../components/ui/openModals';
+import { useCallback, useMemo, useState, useEffect } from 'react';
 import type { BookView } from '../../../api/generated';
 import type { SeriesVolume } from '../../../features/series-workspace/volumes';
 
@@ -29,6 +31,18 @@ export function useSeriesSelection({ books, volumes }: UseSeriesSelectionParams)
       return !prev;
     });
   }, []);
+
+
+  useEffect(() => {
+    if (!isSelectionMode) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || isImeComposing(event) || isAnyModalOpen()) return;
+      event.preventDefault();
+      toggleSelectionMode();
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [isSelectionMode, toggleSelectionMode]);
 
   const toggleBook = useCallback((bookId: number) => {
     setSelectedBooks((prev) => (prev.includes(bookId) ? prev.filter((id) => id !== bookId) : [...prev, bookId]));

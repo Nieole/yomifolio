@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 
+import type { BulkUpdateSeriesProgressRequest } from '../../api/generated';
 import { fetchStub, networkError } from '../../test/fetchStub';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
@@ -38,7 +39,7 @@ async function renderPage(role: 'admin' | 'regular', unavailable = false) {
     user: { id: 1, username: role, role, display_name: role, must_change_password: false },
   };
   const page = seriesPage([CARD_SERIES]);
-  fetchStub()
+  const stub = fetchStub()
     .on('GET', /^\/api\//, [])
     .on('POST', /^\/api\//, {})
     .on('GET', '/api/auth/status', status)
@@ -70,6 +71,7 @@ async function renderPage(role: 'admin' | 'regular', unavailable = false) {
   // 等系列列表落地按文本找：按角色找要给整页每个按钮算可访问名，机器一忙，单次落空的检查就能耗光
   // findBy 的期限。按钮的角色由 enterSelection 里的 getByRole 同步再认一次。
   await screen.findByText('批量操作');
+  return stub;
 }
 
 // 底部选择栏在未进入批量模式时不渲染，先照用户的顺序把它唤出来。
@@ -171,8 +173,8 @@ it('管理员保存智能书架前能看到公开范围、动态规则和合集�
 it('读者直接看到服务器的智能书架，已删除的本地缓存不能再套用', async () => {
   localStorage.setItem('lib_smart_filters_cache_1', JSON.stringify([{ id: '2', name: '已删除' }]));
   await renderPage('regular');
-  expect(screen.queryByText('已删除')).toBeNull();
   fireEvent.click(await screen.findByText('公开未读'));
+  expect(screen.queryByText("已删除")).toBeNull();
   await screen.findByText('已应用智能书架「公开未读」');
   fireEvent.click(screen.getByText(/^智能书架/));
   expect(action('保存书架')).toBeNull();
@@ -199,4 +201,51 @@ it('扩大到全部匹配后取消改条件保留选择，加入合集按实际�
   fireEvent.click(await screen.findByText('精选合集'));
   await screen.findByText('已加入 1，已有 1，未处理 1');
   expect(screen.queryByText('取消选择')).toBeNull();
+});
+
+it.each([
+  ['加入精选', '/api/series/bulk-update'],
+  ['标记已读', '/api/series/bulk-progress'],
+])('%s confirms frozen IDs and keeps failures only', async (label, path) => {
+  const stub = await renderPage('admin');
+  stub.on('POST', path, {
+    updated: 1, committed_book_ids: [7], warnings: 0,
+    selection: { succeeded: [1], failed: [2], skipped: [3] },
+  });
+  enterSelection();
+  fireEvent.click(screen.getByText(/选择全部匹配/));
+  await screen.findByText('已选 3 项');
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).toContain('已选择 3 项');
+  expect(dialog.textContent).toContain(label);
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('已选 3 项')).toBeTruthy();
+  expect(stub.requests('POST', path)).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  fireEvent.click(screen.getByText('应用'));
+  await screen.findByText('成功 1 · 失败 1 · 未处理 1');
+  expect(stub.requests('POST', path)[0].body).toMatchObject({ library_id: 1, series_ids: [1, 2, 3] });
+  expect(screen.getByRole('dialog').querySelectorAll('button')).toHaveLength(1);
+  fireEvent.click(screen.getByText('关闭'));
+  await screen.findByText('已选 1 项');
+
+  stub.on('POST', path, {
+    updated: 1, committed_book_ids: [8], warnings: 0,
+    selection: { succeeded: [2], failed: [], skipped: [] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  fireEvent.click(screen.getByText('应用'));
+  await screen.findByText('成功 1 · 失败 0 · 未处理 0');
+  const [first, retry] = stub.requests('POST', path);
+  expect(retry.body).toMatchObject({ library_id: 1, series_ids: [2] });
+  if (path.endsWith('bulk-progress')) {
+    const { operation_id, occurred_at } = first.body as BulkUpdateSeriesProgressRequest;
+    expect(operation_id).toBeTruthy();
+    expect(occurred_at).toBeTruthy();
+    expect(retry.body).toMatchObject({ operation_id, occurred_at });
+  }
 });

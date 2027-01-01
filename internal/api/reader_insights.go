@@ -291,7 +291,7 @@ func (c *ReaderHTTP) history(r *http.Request) (reading.HistoryPage, error) {
 	if err != nil {
 		return reading.HistoryPage{}, err
 	}
-	page, err := parseQueryInt(r, "page", 1, 1, 10000000)
+	page, err := parseQueryInt(r, "page", 1, 1, maxPageNumber)
 	if err != nil {
 		return reading.HistoryPage{}, err
 	}
@@ -300,9 +300,9 @@ func (c *ReaderHTTP) history(r *http.Request) (reading.HistoryPage, error) {
 		return reading.HistoryPage{}, err
 	}
 	q := r.URL.Query()
-	status := q.Get("status")
-	if status != "" && status != "reading" && status != "completed" {
-		return reading.HistoryPage{}, errInvalidQuery
+	status, err := parseQueryChoice(r, "status", "reading", "completed")
+	if err != nil {
+		return reading.HistoryPage{}, err
 	}
 	return reading.History(r.Context(), c.store, subject, strings.TrimSpace(q.Get("q")), status, limit, (page-1)*limit)
 }
@@ -320,5 +320,5 @@ func (c *ReaderHTTP) removeHistoryBook(r *http.Request) (HistoryRemoved, error) 
 	if err != nil {
 		return HistoryRemoved{}, err
 	}
-	return HistoryRemoved{BookID: bookID}, reading.RemoveHistoryBook(r.Context(), c.store, subject, bookID)
+	return HistoryRemoved{BookID: bookID}, reading.RemoveHistoryBook(r.Context(), c.historyWriter, subject, bookID)
 }

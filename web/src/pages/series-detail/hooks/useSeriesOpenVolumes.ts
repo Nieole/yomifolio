@@ -1,12 +1,13 @@
+import { useDevicePreferences } from '../../../session/devicePreferences';
+import { openVolumesKey } from '../../../utils/browserPreferences';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-const STORAGE_PREFIX = 'series_open_volumes_';
 
-function loadStored(seriesId: string | undefined): Set<string> {
+function loadStored(seriesId: string | undefined, read: (key: string) => string | null): Set<string> {
   if (!seriesId || typeof window === 'undefined') return new Set();
   try {
-    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${seriesId}`);
+    const raw = read(openVolumesKey(seriesId));
     if (!raw) return new Set();
     const arr = JSON.parse(raw);
     return Array.isArray(arr) ? new Set(arr.filter((s) => typeof s === 'string')) : new Set();
@@ -21,15 +22,16 @@ interface UseSeriesOpenVolumesParams {
 }
 
 export function useSeriesOpenVolumes({ seriesId, knownVolumes }: UseSeriesOpenVolumesParams) {
+  const { readPreference, writePreference } = useDevicePreferences();
   const [params, setParams] = useSearchParams();
-  const [open, setOpen] = useState<Set<string>>(() => loadStored(seriesId));
+  const [open, setOpen] = useState<Set<string>>(() => loadStored(seriesId, readPreference));
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
      
-    setOpen(loadStored(seriesId));
+    setOpen(loadStored(seriesId, readPreference));
     setHydrated(false);
-  }, [seriesId]);
+  }, [seriesId, readPreference]);
 
   // 兼容 ?volume=... 旧链接：进入时自动展开匹配卷
   useEffect(() => {
@@ -50,11 +52,11 @@ export function useSeriesOpenVolumes({ seriesId, knownVolumes }: UseSeriesOpenVo
   useEffect(() => {
     if (!seriesId || typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(`${STORAGE_PREFIX}${seriesId}`, JSON.stringify(Array.from(open)));
+      writePreference(openVolumesKey(seriesId), JSON.stringify(Array.from(open)));
     } catch {
       /* ignore quota / privacy errors */
     }
-  }, [seriesId, open]);
+  }, [seriesId, open, writePreference]);
 
   const toggle = useCallback(
     (name: string) => {

@@ -23,13 +23,13 @@ Administrators can open **…** in the full list, sidebar or library toolbar. Ch
 
 **Check for changes using current settings** checks one library. **Full rescan** includes unchanged files and can keep disks busy. Fast scans compare file details without reading archive metadata. Repair forces processing even during routine checks. Rescanning a series targets that series alone. Refreshing duplicates reloads the list. Maintenance rebuilds affect the named data across all libraries. Check task history for results.
 
-On phones, tap **Manga** for all manga, libraries or collections. **Saved** opens your reading lists. **Me** includes offline books, reading statistics and account actions. Administrators can expand **Administration** there for maintenance and settings. Tap **Home** to return to the dashboard. The bottom bar disappears while reading.
+On phones, tap **Manga** for all manga, libraries or collections. **Saved** offers My favorites and Reading lists. **Me** includes offline books, reading statistics and account actions. Administrators can expand **Administration** there for maintenance and settings. Tap **Home** to return to the dashboard. The bottom bar disappears while reading.
 
 In the sidebar, **Libraries** and its folder icon open the full list. Use the arrow to hide or show library names. Select a name to browse, or use **…** beside it for administrator actions. **Administration** at the bottom starts closed and remembers your choice in this browser.
 
 On a series page, search across volumes in **Contents**. Open a volume with its folder icon and copy the address to share it. **Related series** includes franchise browsing. **Details** shows the synopsis, tags and links. Use **Add to reading list** to choose a list or create a private one. Open **Reading lists** to edit notes, reorder series or remove them. Your private lists follow your account across devices. Public lists are visible to everyone and managed by administrators. Deleting a list keeps the books and reading progress intact.
 
-Administrators can edit metadata and toggle the site-wide favorite. **Manage series** groups rescanning, opening the system folder and writing to archives.
+Administrators can edit metadata and add or remove Staff picks. **Manage series** groups rescanning, opening the system folder and writing to archives.
 Open **Account → Personal preferences** (on phones, **Me → Personal preferences**) to set the language, theme, library view and reading display. This browser keeps those choices and sidebar state separately for each account on the site. The first account signed in after an upgrade inherits this browser’s previous display preferences. With browser storage blocked, changes last only for the current session and reset on reload.
 
 ## Series and volume folders

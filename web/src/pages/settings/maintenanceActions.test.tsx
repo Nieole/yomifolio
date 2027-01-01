@@ -32,7 +32,7 @@ function setup() {
 
 async function confirmClear() {
   fireEvent.click(screen.getByRole('button', { name: messages['settings.maintenance.clearPageCache'] }));
-  const dialog = await screen.findByRole('dialog');
+  const dialog = screen.getByRole('dialog');
   expect(dialog.textContent).toContain('5 files');
   expect(dialog.textContent).toContain('offline');
   expect(stub.requests('DELETE', '/api/system/page-cache')).toHaveLength(0);
@@ -123,6 +123,6 @@ it('does not report a cache clear that finishes after the page is left', async (
 it('names the objects rebuilt across all libraries before starting maintenance', async () => {
   setup();
   for (const object of ['search index', 'thumbnail cache', 'file fingerprints']) {
-    expect(await screen.findByRole('button', { name: new RegExp('Rebuild ' + object + '.*all libraries', 'i') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: new RegExp('Rebuild ' + object + '.*all libraries', 'i') })).toBeTruthy();
   }
 });

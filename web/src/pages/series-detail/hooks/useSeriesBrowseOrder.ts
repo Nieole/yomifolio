@@ -1,3 +1,5 @@
+import { useDevicePreferences } from '../../../session/devicePreferences';
+import { seriesOrderKey } from '../../../utils/browserPreferences';
 import { useCallback, useState } from 'react';
 import type { BookView } from '../../../api/generated';
 import type { SeriesVolume } from '../../../features/series-workspace/volumes';
@@ -73,7 +75,6 @@ export function sortVolumesByBrowseOrder(
   return order.dir === 'desc' ? mapped.reverse() : mapped;
 }
 
-const STORAGE_PREFIX = 'series_browse_order_';
 
 function isBrowseOrderField(value: unknown): value is BrowseOrderField {
   return value === 'series_order' || value === 'name' || value === 'modified_at';
@@ -83,10 +84,10 @@ function isBrowseOrderDir(value: unknown): value is BrowseOrderDir {
   return value === 'asc' || value === 'desc';
 }
 
-function loadStoredBrowseOrder(seriesId: string | undefined): BrowseOrder {
+function loadStoredBrowseOrder(seriesId: string | undefined, read: (key: string) => string | null): BrowseOrder {
   if (!seriesId || typeof window === 'undefined') return DEFAULT_BROWSE_ORDER;
   try {
-    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${seriesId}`);
+    const raw = read(seriesOrderKey(seriesId));
     if (!raw) return DEFAULT_BROWSE_ORDER;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return DEFAULT_BROWSE_ORDER;
@@ -100,31 +101,23 @@ function loadStoredBrowseOrder(seriesId: string | undefined): BrowseOrder {
   }
 }
 
-function saveStoredBrowseOrder(seriesId: string | undefined, order: BrowseOrder): void {
-  if (!seriesId || typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(`${STORAGE_PREFIX}${seriesId}`, JSON.stringify(order));
-  } catch {
-    /* ignore storage quota or privacy-mode errors */
-  }
-}
-
 /**
  * 系列详情页本地浏览排序状态；按系列持久化在浏览器 localStorage，仅影响当前页面展示，
  * 不写入 URL 也不改变服务端系列书序。
  */
 export function useSeriesBrowseOrder(seriesId: string | undefined) {
-  const [order, setOrder] = useState<BrowseOrder>(() => loadStoredBrowseOrder(seriesId));
+  const { readPreference, writePreference } = useDevicePreferences();
+  const [order, setOrder] = useState<BrowseOrder>(() => loadStoredBrowseOrder(seriesId, readPreference));
 
   const update = useCallback(
     (updater: (prev: BrowseOrder) => BrowseOrder) => {
       setOrder((prev) => {
         const next = updater(prev);
-        saveStoredBrowseOrder(seriesId, next);
+        if (seriesId) writePreference(seriesOrderKey(seriesId), JSON.stringify(next));
         return next;
       });
     },
-    [seriesId],
+    [seriesId, writePreference],
   );
 
   const setField = useCallback(

@@ -122,7 +122,8 @@ it('explains that /mcp answers 404 while no public URL is configured', async () 
 
 it('opens the in-app guide rendered from the tracked markdown', async () => {
   setup();
-  fireEvent.click(await screen.findByRole('button', { name: 'Read the full guide' }));
+  await screen.findByText('Read the full guide');
+  fireEvent.click(screen.getByRole('button', { name: 'Read the full guide' }));
   expect(await screen.findByText('Client setup guide')).toBeTruthy();
 });
 
@@ -210,11 +211,13 @@ it('groups settings and keeps the MCP draft when leaving for maintenance is canc
   fireEvent.change(input, { target: { value: 'https://draft.example.org' } });
   const tools = nav.getByRole('button', { name: 'Maintenance tools' });
   fireEvent.click(tools);
-  const dialog = await screen.findByRole('dialog', { name: 'Leave settings' });
+  await screen.findByText('Leave settings');
+  const dialog = screen.getByRole('dialog', { name: 'Leave settings' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(screen.getByDisplayValue('https://draft.example.org')).toBeTruthy();
   fireEvent.click(tools);
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Leave anyway' }));
+  await screen.findByText('Leave anyway');
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave anyway' }));
   expect(await screen.findByText('tools-page')).toBeTruthy();
   expect(saves()).toHaveLength(0);
 });

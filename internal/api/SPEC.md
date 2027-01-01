@@ -53,7 +53,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 首页布局 `GET /api/preferences/home` 只返回本人的可见模块顺序。用 `PUT` 提交 `modules` 数组（空数组表示全部隐藏），或仅提交 `reset: true` 删除自定义排列。拒绝重复、未知和越权模块，读取按当前角色过滤。`GET /api/stats/dashboard` 的 `library_sizes` 仅向管理员提供数据，普通账号收到空数组。
 
-文件夹目录 `GET /api/books/folder` 沿用登录读者的目录权限，要求正数 `libraryId`。`folder` 为空表示根目录，否则是正斜线分隔的库内相对目录。仅按此库已收录书的路径推导直接子项，按名称稳定排序后分页（`page` 从 1 起，`limit` 默认 60）。`FolderPage` 返回总数和各项的名称、目录标记、封面书与对应系列 ID。拒绝越界输入，缺失目录返回 404。
+文件夹目录 `GET /api/books/folder` 沿用登录读者的目录权限，要求正数 `libraryId`。`folder` 为空表示根目录，否则是正斜线分隔的库内相对目录。仅按此库已收录书的路径推导直接子项，按名称稳定排序后分页（`page` 从 1 起，`limit` 默认 60）。空库根目录用 `empty_library` 说明扫描状态。`FolderPage` 返回总数和各项的名称、目录标记、封面书与对应系列 ID。拒绝越界输入，缺失目录返回 404。
 
 从系列定位时传正数 `locateSeries`，不指定目录或后续页。校验资料库、系列与已收录书的归属及文件可访问性。系列目录返回相对目录 `folder`，根目录散书返回目标页 `page` 与文件标识 `focus_book_id`。目标缺失时返回 404。
 
@@ -66,6 +66,10 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 读视图是各家庭放在自己旁边的纯结构体，不引用 `database.*` 行或 `sql.Null*`；可空字段是不带 `omitempty` 的指针，答 `null`。经 adapter 下发书的路由都用书视图 `BookView`：阅读要显示的字段加这位读者的进度、`file_modified_at`（供系列页本地按修改时间浏览排序）与代替封面路径的 `has_cover`；书信息与上一本、下一本（`book-info`、`book-prev`、`book-next`）都答它，方向上没有书时分别是 404 `no_previous_book`、`no_next_book`。页清单 `GET /api/pages/{bookId}` 只列页号（`PageView`），归档打得开却一页都没有时答 `[]`，由阅读器说「没有页」（核对入口 `book_views_routes_test.go`）。系列视图 `SeriesView` 携带当前生效的规范排序模式 `book_sort_mode`（`SeriesBookSortMode`：`auto` / `natural` / `modified_at` / `manual`）；系列上下文 `SeriesContextResponse` 的书按服务端**系列书序**（`booksort` 与物化的 `canonical_order`），每卷的 `book_ids` 按同一书序列出这一卷的书。阅读器与继续阅读始终严格遵循服务端**系列书序**；系列页可在浏览器本地做展示层的**浏览排序**（按系列书序/名称/修改时间与正倒序），不重新分卷、不改动服务端顺序或阅读导航（核对入口 `series_context_routes_test.go`）。管理员在 `/api/series/{seriesId}/book-order/` 下经 `jsonBodyRoute` 管理**系列书序**（受 `admin` + CSRF 保护，答 `SeriesBookOrderState` 并发布目录刷新）：`PUT /mode` 切换排序策略（首次切入 `manual` 且无手工顺序时按当前有效序步进快照，切回自动策略保留已有 `manual_order`）；`PUT /manual` 接受 `{volume, book_ids}`（空串为独立区），校验非空、无重复、同系列与同分卷（拒绝码 `manual_order_books_required`、`manual_order_duplicate_book`、`manual_order_book_foreign`、`manual_order_volume_mismatch`），按步进写入 `manual_order` 并将并发新扫入未提交的书留空落在卷末按 `auto` 排，同时切至 `manual`；`POST /reset`（可选体 `{volume?, mode?}`）清空指定分卷或全系列 `manual_order` 并按需切回自动策略；三者均在事务内重算 `canonical_order` 与 `series_stats`（核对入口 `series_book_order_routes_test.go`）。书架分页（`GET /api/series/search`）按 `author`、`tag` 匹配完整名称，含逗号的名称也作为单值。缺省时分别兼容逗号分隔的 `authors`、`tags`。每一项是 `SeriesListItem`：系列视图加封面、去重的作者筛选名（`author_names`）与这位读者的进度，不是查询行，SQL 列别名不进契约（核对入口 `catalogue_routes_test.go`）。智能书架的成员页与快照预览（`/api/collection-views/smart/{id}/…`）的每一项也是 `SeriesListItem`，未展开的 `author_names` 为 `null`；往合集加系列、保存智能书架（同名即覆盖）与固化快照都算创建，回 201；合集、合集视图与智能书架的拒绝在 `collection_refusals.go`（核对入口 `collection_routes_test.go`、`collection_view_controller_test.go`、`smart_filter_controller_test.go`）。
 
 浏览器的阅读进度上报答 `ProgressReportResult`，`outcome` 是 `updated`（成为这位读者的位置）或 `unchanged`（重放、陈旧或同页），离线补传逐条答 `reading.SyncStatus`；Mihon 的同名进度路由不经 adapter，照旧答它协议里的 `status` 与 `outcome`。标记阅读状态按批原子提交，后面的批次失败时前面的已经写进去：答 500 `read_marks_incomplete`，详情 `committed_book_ids` 列出写进去的书，页面据此重读而不当作一本没标。核对入口 `progress_routes_test.go`、`read_marks_routes_test.go`。
+
+`DELETE /api/history/{bookId}` 只操作会话读者的单本历史。没有该条目时同样返回 200 和 `book_id`，不暴露其他读者的记录。
+
+批量精选与系列读态请求可带 `library_id`（0 为跨库）确认范围。服务端只处理提交的系列 ID，按实际执行结果在 `selection` 中分别列出成功、失败与未处理的系列。精选只对管理员开放，读态仅改会话用户的数据。
 
 仪表盘与统计页的面板（`/api/stats/…`、`/api/recommendations`）、书签与阅读时长都经 adapter 登记，答的都是这位读者自己的数据，书库规模除外。继续阅读 `ContinueReadingItem` 只返回书，下一本没有进度时页码与时间为 `null`。推荐 `Recommendation` 中的关联系列用 `relation_type` 和 `source_series_name` 说明来源。阅读时长由 `navigator.sendBeacon` 上报，带不了 CSRF 头：`isCsrfExempt` 只免 `POST /api/books/{id}/reading-time` 这一条的 CSRF，会话照要。书签按读者隔离，保存答 201，同一页再存是改笔记；不是这位读者在这本书里的书签一律答 404 `bookmark_not_found`。核对入口 `insight_routes_test.go`、`bookmark_routes_test.go`、`reading_time_routes_test.go`。
 
@@ -90,7 +94,7 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 ## 藏书名称搜索
 
-名称匹配语义归 `mm-database`；全局排名、去重、分数与游标语义归 `mm-catalogsearch`，HTTP 不另定义排序或 score。`GET /api/search` 的 target 默认 all，支持 series、book 与 title（book 别名）；非法 target 返回 400 `invalid_query`。limit 默认 20，显式参数须为单个十进制正整数且不超过 100，非法值返回 400 `invalid_query`。cursor 省略或为空表示首批；游标规则归 mm-catalogsearch，无效、重复或上下文失配的游标，以及非法查询串编码，返回 400、稳定 code 为 invalid_search_cursor。每次请求仍由现有 authGate 重新校验会话和当前账号，游标不绕过授权。
+名称匹配语义归 `mm-database`；全局排名、去重、分数与游标语义归 `mm-catalogsearch`，HTTP 不另定义排序或 score。`GET /api/search` 的 target 默认 all，all 搜索系列和书，支持 series、book 与 title（book 别名），author 单独检索作者；非法 target 返回 400 `invalid_query`。limit 默认 20，显式参数须为单个十进制正整数且不超过 100，非法值返回 400 `invalid_query`。cursor 省略或为空表示首批；游标规则归 mm-catalogsearch，无效、重复或上下文失配的游标，以及非法查询串编码，返回 400、稳定 code 为 invalid_search_cursor。每次请求仍由现有 authGate 重新校验会话和当前账号，游标不绕过授权。
 
 具名 `SearchResult`、`SearchHit` 与 `SearchHitFields` 纳入 tsgen：保留 hits、total_hits、max_score 及原身份和 fields，新增 has_more 和 next_cursor；hits 始终为数组，末页游标为空字符串。total_hits 只表示当前批条数，不是全局总数或累计数。空关键词、归一化为空或无命中均返回同一空批形状，不进行目录全匹配；资料库与协议的无关键词目录浏览语义不变。
 
@@ -105,8 +109,6 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 ## Mihon 页级同步契约
 
 同一协议鉴权子树内，`GET /capabilities` 声明 `sync_revision: 1`、一基页码、服务端同步能力、按校准发生时间合并、同刻保留现有胜者、未来容差秒数和无批量入口；它不宣称官方 Mihon 客户端具备翻页同步能力。`GET /time` 返回 UTC 高精度 `received_at` 与 `sent_at`，客户端以往返测量建立时钟锚点，不能把重连时刻当作离线阅读发生时刻。
-
-`DELETE /history/{bookId}` 只操作会话读者的单本历史。没有该条目时同样返回 200 和 `book_id`，不暴露其他读者的记录。
 
 `GET /books/{bookId}/progress` 返回当前授权用户的 `page`、`is_read`、`state`（`absent`、`position`、`cleared`）、`occurred_at`、胜出 `fact_id` 及 `server_time`。清除证据不因进度行删除而消失；无精确事实依据的旧位置保留页码但 `occurred_at` 为 null，不把历史本地墙上时间伪标成 UTC 事实时间。已有进度行可能仅包含已读标记，返回 `state: position`、`page: 0`；此时仅同步 `is_read`，保留客户端已有页码，不能伪造第一页或解释为清除。
 

@@ -1,9 +1,10 @@
+import { usePageKeys } from '../../hooks/usePageKeys';
 import { LibraryActionsButton } from '../../components/layout/LibraryActionsButton';
 import { Folder, ArrowUp } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import type { FolderPage } from '../../api/generated';
-import { sendJSON } from '../../api/http';
+import { errorCode, getApiErrorMessage, HttpError, sendJSON } from '../../api/http';
 import type { LayoutOutletContext } from '../../components/layout/types';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -49,14 +50,22 @@ export function FolderBrowser({ id }: { id: string }) {
   const path = params.get('folder') ?? '';
   const requestedPage = Number(params.get('page') ?? 1);
   const [result, setResult] = useState<FolderPage | null>();
+  const [message, setMessage] = useState('');
   const request = useLatestRequest({
     scope: id, refresh: [{ libraryId: id }], onRefresh: () => load(),
   });
   const load = useCallback(() => {
     void request.run(signal => sendJSON<FolderPage>('GET', '/api/books/folder', {
       query: { libraryId: id, folder: path, page: requestedPage, limit, locateSeries }, signal,
-    }), { onSuccess: setResult, onError: () => setResult(null) });
-  }, [path, id, requestedPage, locateSeries, request]);
+    }), { onSuccess: setResult, onError: error => {
+      const fallback = errorCode(error) === 'library_not_found' ? 'navigation.missing'
+        : error instanceof HttpError && error.status === 403 ? 'folder.denied'
+        : error instanceof HttpError && error.status === 404 ? 'folder.gone'
+        : 'folder.failed';
+      setMessage(getApiErrorMessage(error, t(fallback)));
+      setResult(null);
+    } });
+  }, [path, id, requestedPage, locateSeries, request, t]);
   useEffect(load, [load]);
 
   const folder = result?.folder ?? path;
@@ -68,6 +77,8 @@ export function FolderBrowser({ id }: { id: string }) {
 
   const parts = result && folder ? folder.split('/') : [];
   const pages = Math.ceil((result?.total ?? 0) / limit);
+  const navigate = useNavigate();
+  usePageKeys(pages > 1 ? () => navigate(folderURL(id, folder)) : undefined, pages > 1 ? () => navigate(folderURL(id, folder, pages)) : undefined);
   const link = 'inline-flex items-center gap-1 min-h-11 text-sky-300 hover:underline';
   return (
     <div className="px-4 sm:px-6 py-6 [overflow-wrap:anywhere]">
@@ -87,8 +98,17 @@ export function FolderBrowser({ id }: { id: string }) {
         </Link>}
       </div>
       {result === undefined && <p role="status">{t('common.loading')}</p>}
-      {result === null && <p role="alert">{t('folder.failed')} <button className={link} onClick={load}>{t('common.retry')}</button></p>}
-      {result && !result.items.length && <p role="status">{t('manga.none')} {page > 1 &&
+      {result === null && <p role="alert"><span>{message}</span> <button className={link} onClick={load}>{t('common.retry')}</button></p>}
+      {result?.empty_library && (
+        <div className="space-y-2">
+          <p role="status">{t(`navigation.${result.empty_library}`)}</p>
+          {result.empty_library !== 'scanning' && (layout?.scanLibrary
+            ? <button className={link} onClick={() => void layout.scanLibrary?.(Number(id)).then(load)}>{t('navigation.scan')}</button>
+            : <p>{t('navigation.contact')}</p>)}
+          <button className={link} onClick={load}>{t('navigation.refresh')}</button>
+        </div>
+      )}
+      {result && !result.empty_library && !result.items.length && <p role="status">{t('manga.none')} {page > 1 &&
         <Link className={link} to={folderURL(id, folder)}>{t('navigation.firstPage')}</Link>}</p>}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {result?.items.map(item => (

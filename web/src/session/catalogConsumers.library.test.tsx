@@ -1,11 +1,13 @@
 /** @vitest-environment jsdom */
+import { SeriesListAction } from '../pages/series-detail/SeriesListAction';
+import { useSmartFilters } from '../pages/library/hooks/useSmartFilters';
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useLibraryBrowseQuery } from '../pages/library/hooks/useLibraryBrowseQuery';
 import { useLibrarySelection } from '../pages/library/hooks/useLibrarySelection';
-import { fetchStub, jsonResponse } from '../test/fetchStub';
-import { readMarkResult, seriesListItem, seriesPage } from '../test/fixtures';
+import { fetchStub, jsonResponse, responseHandled } from '../test/fetchStub';
+import { readingList, readMarkResult, seriesListItem, seriesPage } from '../test/fixtures';
 import { refusal } from '../test/libraryFixtures';
 import { AuthProvider } from '../auth/AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -84,4 +86,70 @@ it.each(['favorite', 'reading'] as const)('a %s write finishing after the librar
   expect(Number(screen.getByTestId('revision').textContent)).toBeGreaterThan(0);
   expect(onChanged).not.toHaveBeenCalled();
   expect(onError).not.toHaveBeenCalled();
+});
+
+it.each(['failed lookup', 'unmounted'])('private list creation survives %s', async mode => {
+  vi.stubGlobal('EventSource', Source);
+  const creation = Promise.withResolvers<Response>();
+  const stub = fetchStub()
+    .on('GET', '/api/auth/status', SIGNED_OUT)
+    .on('GET', '/api/reading-lists/', [])
+    .on('POST', '/api/reading-lists/', () => creation.promise)
+    .on('GET', '/api/reading-lists/7/items', jsonResponse({ code: 'internal', error: '读取成员失败' }, { status: 500 }));
+  function Host({ show }: { show: boolean }) {
+    return (
+      <>
+        <output aria-label="revision">{useLibraryRefresh({ area: 'reading-lists' })}</output>
+        {show && <SeriesListAction seriesId={8} />}
+      </>
+    );
+  }
+  const view = render(<Host show />, { wrapper });
+  fireEvent.click(screen.getByText('加入阅读清单'));
+  fireEvent.change(await screen.findByPlaceholderText('清单名称'), { target: { value: 'Private' } });
+  fireEvent.click(screen.getByText('新建私人清单并加入'));
+  const req = stub.requests('POST', '/api/reading-lists/')[0];
+  if (mode === 'unmounted') view.rerender(<Host show={false} />);
+  await act(async () => {
+    creation.resolve(jsonResponse(readingList(7, { private: true }), { status: 201 }));
+    await responseHandled(req);
+  });
+  if (mode === 'unmounted') expect(stub.requests('GET', '/api/reading-lists/7/items')).toHaveLength(0);
+  else screen.getByText('读取成员失败');
+  expect(Number(screen.getByRole('status', { name: 'revision' }).textContent)).toBeGreaterThan(0);
+});
+
+it('smart shelf deletion invalidates collections after leaving the library', async () => {
+  vi.stubGlobal('EventSource', Source);
+  const deletion = Promise.withResolvers<Response>();
+  fetchStub()
+    .on('GET', '/api/auth/status', SIGNED_OUT)
+    .on('DELETE', '/api/smart-filters/7', () => deletion.promise);
+  let remove!: () => Promise<void>;
+  function Library() {
+    const filters = useSmartFilters({ libId: '1', onApplied: vi.fn(), onError: vi.fn(), onSaved: vi.fn() });
+    useEffect(() => {
+      remove = () => filters.deleteSmartFilter('7');
+    });
+    return null;
+  }
+  function Host({ show }: { show: boolean }) {
+    return (
+      <>
+        <output aria-label="revision">{useLibraryRefresh({ area: 'collections' })}</output>
+        {show && <Library />}
+      </>
+    );
+  }
+  const view = render(<Host show />, { wrapper });
+  let pending!: Promise<void>;
+  act(() => {
+    pending = remove();
+  });
+  view.rerender(<Host show={false} />);
+  await act(async () => {
+    deletion.resolve(jsonResponse({}));
+    await pending;
+  });
+  expect(Number(screen.getByRole('status', { name: 'revision' }).textContent)).toBeGreaterThan(0);
 });

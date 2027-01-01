@@ -392,3 +392,16 @@ func TestReadingDrilldown(t *testing.T) {
 		alice.call(http.MethodGet, "/api/books/search?libraryId=0&metric="+bad, nil, http.StatusBadRequest, nil)
 	}
 }
+func TestContinueReadingAfterSkippingToEnd(t *testing.T) {
+	c, store, _, dir := newTestController(t)
+	lib, s, first := seedBookFixture(t, store, dir, "North", "Prism", "01.cbz", 10)
+	last := seedBookInSeries(t, store, s, lib.ID, "02.cbz", 10)
+	reader, _ := readerAt(t, newRouteServer(t, c), store, "reader")
+	reader.call("POST", progressPath(first.ID), map[string]any{"page": 4, "updated_at": "2026-10-20T11:00:00Z"}, 200, nil)
+	reader.call("POST", progressPath(last.ID), map[string]any{"page": 10, "updated_at": "2026-10-21T11:00:00Z"}, 200, nil)
+	var items []map[string]any
+	reader.call("GET", "/api/stats/recent-read", nil, 200, &items)
+	if len(items) != 1 || items[0]["book_id"] != float64(first.ID) || items[0]["last_read_page"] != float64(4) {
+		t.Fatalf("lost partial book: %v", items)
+	}
+}

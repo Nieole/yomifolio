@@ -23,10 +23,10 @@ interface IdentificationPendingProps {
 
 export default function IdentificationPending({ libraryId, onChange }: IdentificationPendingProps) {
   const { t } = useI18n();
-  const latest = useLatestRequest();
-  const countsRequest = useLatestRequest();
   const [category, setCategory] = useState('');
   const [offset, setOffset] = useState(0);
+  const latest = useLatestRequest({ scope: [libraryId, category, offset] });
+  const countsRequest = useLatestRequest({ scope: [libraryId] });
   const [page, setPage] = useState<AwaitingPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +40,7 @@ export default function IdentificationPending({ libraryId, onChange }: Identific
   );
 
   const load = useCallback(() => {
+    if (!latest.isCurrent()) return;
     setLoading(true);
     void latest.run((signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', {
       query: { library_id: libraryId, offset, limit: PAGE_SIZE, category: category || undefined },

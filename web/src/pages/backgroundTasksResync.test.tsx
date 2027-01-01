@@ -126,13 +126,13 @@ it('opens the requested attempt with its outcome and known targets, without inve
   });
   stub.on('GET', '/api/system/runs/42/events', { run_id: 42, phases: [], events: [] });
   stub.on('GET', '/api/system/runs/42/samples', { run_id: 42, samples: [] });
-  render(
+  await act(async () => { render(
     <ToastProvider>
       <MemoryRouter initialEntries={['/ops?tab=tasks&run_id=42']}>
         <ApplicationSessionProvider identity="1:admin" isAdmin><Ops /></ApplicationSessionProvider>
       </MemoryRouter>
     </ToastProvider>,
-  );
+  ); });
   expect(await screen.findByText('logs.task.noEvents')).toBeTruthy();
   expect(screen.getByText('logs.task.partial')).toBeTruthy();
   expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(expect.arrayContaining(['/library/7', '/reader/22']));

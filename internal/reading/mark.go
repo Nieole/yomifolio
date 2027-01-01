@@ -2,7 +2,9 @@ package reading
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"yomifolio/internal/database"
@@ -137,4 +139,70 @@ func uniqueIDs(ids []int64) []int64 {
 		}
 	}
 	return out
+}
+
+// MarkSelection checks the expanded selection before any write. Per-series commits
+// isolate failures. Reusing the fact ID protects earlier batches of a failed series.
+func (s *Service) MarkSelection(ctx context.Context, catalogue BookQueryStore, input MarkSeriesInput, libraryID int64) (SelectionMarks, error) {
+	out := SelectionMarks{MarkResult: MarkResult{CommittedBookIDs: []int64{}}, Succeeded: []int64{}, Failed: []int64{}, Skipped: []int64{}}
+	if len(input.SeriesIDs) > MaxMarkSeries {
+		return out, ErrMarkLimit
+	}
+	targets := make(map[int64][]int64)
+	ids := uniqueIDs(input.SeriesIDs)
+	count := 0
+	for _, id := range ids {
+		series, err := catalogue.GetSeries(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && libraryID != 0 && series.LibraryID != libraryID {
+			out.Skipped = append(out.Skipped, id)
+			continue
+		}
+		if err != nil {
+			out.Failed = append(out.Failed, id)
+			continue
+		}
+		books, err := s.store.ListBooksBySeries(ctx, id)
+		if err != nil {
+			out.Failed = append(out.Failed, id)
+			continue
+		}
+		if len(books) == 0 || slices.ContainsFunc(books, func(b database.Book) bool { return b.LibraryID != series.LibraryID }) {
+			out.Skipped = append(out.Skipped, id)
+			continue
+		}
+		count += len(books)
+		if count > MaxMarkBooks {
+			return SelectionMarks{}, ErrMarkLimit
+		}
+		for _, b := range books {
+			targets[id] = append(targets[id], b.ID)
+		}
+	}
+	for _, id := range ids {
+		books := targets[id]
+		if len(books) == 0 {
+			continue
+		}
+		if ctx.Err() != nil {
+			out.Skipped = append(out.Skipped, id)
+			continue
+		}
+		result, err := s.MarkBooks(ctx, MarkBooksInput{UserID: input.UserID, BookIDs: books, IsRead: input.IsRead, OccurredAt: input.OccurredAt, OperationID: input.OperationID})
+		out.CommittedBookIDs = append(out.CommittedBookIDs, result.CommittedBookIDs...)
+		out.Warnings = append(out.Warnings, result.Warnings...)
+		switch {
+		case err != nil:
+			out.Failed = append(out.Failed, id)
+		case len(result.CommittedBookIDs) == 0:
+			out.Skipped = append(out.Skipped, id)
+		default:
+			out.Succeeded = append(out.Succeeded, id)
+		}
+	}
+	return out, nil
+}
+
+type SelectionMarks struct {
+	MarkResult
+	Succeeded, Failed, Skipped []int64
 }

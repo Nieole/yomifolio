@@ -16,6 +16,7 @@ const actions = {
 export function SiteChecks() {
   const { t, formatNumber } = useI18n();
   const { showToast } = useToast();
+  const [reason, setReason] = useState('');
   const [report, setReport] = useState<HealthReport | null>(null);
   const [pending, setPending] = useState<keyof typeof actions | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,7 +28,7 @@ export function SiteChecks() {
       signal, query: { scope: 'site', limit: 80 },
     }), {
       onSuccess: setReport,
-      onError: () => setReport(null),
+      onError: err => { setReason(getApiErrorMessage(err, '')); setReport(null); },
       onSettled: () => setLoading(false),
     });
   }, [request]);
@@ -54,7 +55,7 @@ export function SiteChecks() {
         <button className={button} disabled={loading} onClick={load}>{t('organize.refreshSite')}</button>
       </div>
       <p className="text-sm text-gray-300">{t('organize.siteHint')}</p>
-      {!loading && !report && <p role="alert">{t('organize.toast.loadFailed')}</p>}
+      {!loading && !report && <p role="alert">{reason || t('organize.toast.loadFailed')}</p>}
       {report?.summary.map(({ type, count }) => (
         <details key={type} className="rounded-xl bg-gray-900 p-3 text-sm">
           <summary className="cursor-pointer font-medium text-white">{t(`organize.issue.${type}`)} · {formatNumber(count)}</summary>

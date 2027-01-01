@@ -90,7 +90,7 @@ export interface LatestRequest {
  * RequestScope 是一个作用域的值：一个键，或几个键的元组（比如几项筛选）。元组逐项比较，每次渲染新建的元组只要
  * 各项相同就是同一个作用域，不必先拼成字符串。
  */
-export type RequestScope = string | number | readonly (string | number | boolean | null | undefined)[];
+export type RequestScope = string | number | readonly (string | number | boolean | null | undefined | object)[];
 
 /** sameScope 判断两个作用域值是不是同一个作用域：键全等，元组逐项全等。 */
 export function sameScope(a: RequestScope | undefined, b: RequestScope | undefined): boolean {

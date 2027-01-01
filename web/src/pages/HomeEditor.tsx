@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, SlidersHorizontal } from 'lucide-react';
 import type { HomeLayout, HomeLayoutRequest } from '../api/generated';
-import { sendJSON } from '../api/http';
+import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useAuth } from '../auth/AuthProvider';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -13,6 +13,7 @@ export function HomeEditor({ visible, onSaved }: { visible: HomeModule[]; onSave
   const request = useLatestRequest();
   const [draft, setDraft] = useState<HomeModule[] | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reason, setReason] = useState('');
   const [failed, setFailed] = useState(false);
   const options = homeModules.filter(id => isAdmin || id !== 'admin');
 
@@ -21,7 +22,7 @@ export function HomeEditor({ visible, onSaved }: { visible: HomeModule[]; onSave
     setFailed(false);
     void request.write(signal => sendJSON<HomeLayout>('PUT', '/api/preferences/home', { body, signal }), {
       onSuccess: layout => { onSaved(layout); setDraft(null); },
-      onError: () => setFailed(true),
+      onError: err => { setReason(getApiErrorMessage(err, '')); setFailed(true); },
       onSettled: () => setSaving(false),
     });
   }
@@ -57,7 +58,7 @@ export function HomeEditor({ visible, onSaved }: { visible: HomeModule[]; onSave
           </>}
         </div>;
       })}
-      {failed && <p className="mt-3 text-red-400" role="alert">{t('dashboard.saveFailed')}</p>}
+      {failed && <p className="mt-3 text-red-400" role="alert">{reason || t('dashboard.saveFailed')}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button className="mr-auto min-h-11 text-komgaPrimary" onClick={() => save({ reset: true })}>{t('dashboard.reset')}</button>
         <button className="min-h-11" onClick={() => setDraft(null)}>{t('common.cancel')}</button>

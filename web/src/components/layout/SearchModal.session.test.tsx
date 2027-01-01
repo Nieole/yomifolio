@@ -248,7 +248,7 @@ it('rebuilds all browsed batches with fresh cursors and selection on return unti
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByTestId('path').textContent).toBe('/series/2');
   fireEvent.click(screen.getByText('Back'));
-  expect((await screen.findByRole<HTMLInputElement>('textbox')).value).toBe('needle');
+  expect((await screen.findByPlaceholderText<HTMLInputElement>(zhCN['searchModal.placeholder'])).value).toBe('needle');
   expect(screen.queryByText('Second')).toBeNull();
   await waitFor(() => expect(pending[2]?.url).toContain('target=series'));
   await act(async () => pending[2].finish([hit('s_3', 'Added'), hit('s_1', 'First')], true, 'fresh'));

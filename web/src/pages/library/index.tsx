@@ -1,3 +1,7 @@
+import { validCatalogueLink } from './catalogueLink';
+import { ModalShell } from '../../components/ui/ModalShell';
+import { modalPrimaryButtonClass } from '../../components/ui/modalStyles';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFolderMode } from './hooks/useFolderMode';
 import { FolderBrowser } from './FolderBrowser';
@@ -47,8 +51,11 @@ export default function LibraryPage({ allManga = false }: { allManga?: boolean }
   const scope = allManga ? params.get('libraryId') ?? '0' : libId;
   const folders = useFolderMode(scope ?? '');
   const { t } = useI18n();
-  if (!scope || !/^(0|[1-9]\d*)$/.test(scope) || (!allManga && scope === '0')) {
+  if (!scope || !Number.isSafeInteger(Number(scope)) || !/^(0|[1-9]\d*)$/.test(scope) || (!allManga && scope === '0')) {
     return <Link to="/libraries">{t('navigation.browse')}</Link>;
+  }
+  if (((!allManga && folders) || (allManga && params.get('view') === 'books')) && !validCatalogueLink(params, !allManga)) {
+    return <p role="alert"><span>{t('navigation.unknown')}</span> <Link to="/libraries">{t('navigation.browse')}</Link></p>;
   }
   if (!allManga && folders) return <FolderBrowser key={scope + params.toString()} id={scope} />;
   if (allManga && params.get('view') === 'books') return <BookBrowser libId={scope} />;
@@ -100,9 +107,26 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
   // ===== 选择 =====
   const selection = useLibrarySelection({
     allSeries: allSeries,
+    libraryId: Number(libId),
     onChanged: refreshLoadedSeries,
     onError: showError,
   });
+
+  const [preview, setPreview] = useState<{ label: string; ids: number[]; apply: () => Promise<void> }>();
+  const [applying, setApplying] = useState(false);
+  function confirmSelection(label: string, apply: (ids: number[]) => Promise<void>) {
+    const ids = [...selection.selectedSeries];
+    setPreview({ label, ids, apply: () => apply(ids) });
+  }
+  const report = selection.report;
+  const previewDescription = preview && [
+    libId === '0' ? t('bulkEdit.all') : t('bulkEdit.library', { id: libId }),
+    t('home.selection.selectedCount', { count: preview.ids.length }),
+  ].join(' · ');
+  function closePreview() {
+    selection.dismissReport();
+    setPreview(undefined);
+  }
 
   function changeConditions() {
     if (selection.selectedSeries.length && !window.confirm(t('home.selection.discard', { count: selection.selectedSeries.length }))) return false;
@@ -282,6 +306,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
       />
 
       {!allManga && <LibrarySavedViews
+        listError={smartFilters.listError}
         listState={smartFilters.listState}
         legacy={smartFilters.legacy}
         views={smartFilters.savedSmartFilters}
@@ -398,6 +423,30 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
         </div>
       )}
 
+      {preview && (report ? (
+        <ModalShell open size="compact" title={preview.label} description={previewDescription}
+          onClose={closePreview} showCloseButton={false}
+          footer={<button className={modalPrimaryButtonClass} onClick={closePreview}>{t('common.close')}</button>}
+        >
+          {report === 'unknown' ? t('bulkEdit.unknown') : (
+            <div role="status">
+              <p>{t('bulkEdit.saved')} {report.succeeded.length} · {t('bulkEdit.failures')} {report.failed.length} · {t('bulkEdit.skipped')} {report.skipped.length}</p>
+              {!!report.failed.length && <p>{t('home.selection.retry')}</p>}
+            </div>
+          )}
+        </ModalShell>
+      ) : (
+        <ConfirmDialog open title={preview.label} loading={applying} description={previewDescription}
+          onClose={closePreview} confirmLabel={t('bulkEdit.apply')}
+          onConfirm={async () => {
+            setApplying(true);
+            await preview.apply();
+            setApplying(false);
+          }}
+        >
+          <p className="max-h-32 overflow-auto break-words">{preview.ids.map(id => '#' + id).join(', ')}</p>
+        </ConfirmDialog>
+      ))}
       <LibrarySelectionBar
         visible={selection.isSelectionMode && !selection.selecting}
         infinite={paginationMode === 'infinite'}
@@ -406,12 +455,12 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
         bulkProgressUpdating={selection.bulkProgressUpdating}
         externalReady={externalLib.externalSession?.status === 'ready'}
         startingTransfer={externalLib.startingTransfer}
-        onMarkFavorite={() => selection.bulkFavorite(true)}
-        onUnmarkFavorite={() => selection.bulkFavorite(false)}
+        onMarkFavorite={() => confirmSelection(t('home.selection.markFavorite'), ids => selection.bulkFavorite(true, ids))}
+        onUnmarkFavorite={() => confirmSelection(t('home.selection.removeFavorite'), ids => selection.bulkFavorite(false, ids))}
         onAddToCollection={() => setShowCollectionModal(true)}
         onBulkEdit={() => setShowBulkEditModal(true)}
-        onMarkRead={() => selection.bulkProgress(true)}
-        onMarkUnread={() => selection.bulkProgress(false)}
+        onMarkRead={() => confirmSelection(t('home.selection.markRead'), ids => selection.bulkProgress(true, ids))}
+        onMarkUnread={() => confirmSelection(t('home.selection.markUnread'), ids => selection.bulkProgress(false, ids))}
         onTransfer={transfer.requestTransfer}
         canManage={isAdmin}
       />

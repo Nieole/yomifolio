@@ -129,5 +129,5 @@ export function useLibraryManagement(isAdmin: boolean, onRelocation: (id: number
     });
     if (saved.status === 'done') await afterSave(saved.value, values.path);
   };
-  return { created, setCreated, libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, ...directory };
+  return { created, setCreated, libraries, loading, librariesError, fetchLibraries, navigation, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, ...directory };
 }

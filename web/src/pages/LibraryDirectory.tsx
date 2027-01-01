@@ -1,42 +1,45 @@
 import { LibraryActionsButton } from '../components/layout/LibraryActionsButton';
 import { ArrowDown, ArrowUp, Library, Pin, PinOff, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { sendJSON } from '../api/http';
-import { useLatestRequest } from '../hooks/useLatestRequest';
+import { sendJSON, getApiErrorMessage } from '../api/http';
+import { useBrowseEntry } from '../session/BrowseHistoryProvider';
+import type { LayoutOutletContext } from '../components/layout/types';
 import { CATALOG_CHANGED } from '../session/refreshHits';
 import type { LibraryOrder, LibraryView } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { useState } from 'react';
-import { STATS_REFRESH } from '../session/refreshScopes';
 import { InsightNotice } from './insights/InsightNotice';
-import { useInsightPanel } from './insights/useInsightPanel';
+import { useLibraryPanel } from './useLibraryPanel';
 
 const previewSize = 6;
 
 export default function Libraries() {
   const { t } = useI18n();
-  const panel = useInsightPanel<LibraryView[]>('/api/libraries', { refresh: STATS_REFRESH });
+  const panel = useLibraryPanel();
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-8 space-y-4">
       <InsightNotice panel={panel} label={t('insights.libraries')} />
-      {panel.data && <LibraryDirectory libraries={panel.data} full refreshing={panel.pending || panel.failed} />}
+      {panel.data && <LibraryDirectory libraries={panel.data} request={panel.request} full refreshing={panel.pending || panel.failed} />}
     </div>
   );
 }
 
-export function LibraryDirectory({ libraries, full = false, refreshing = false }: { libraries: LibraryView[]; full?: boolean; refreshing?: boolean }) {
+export function LibraryDirectory({ libraries, request, full = false, refreshing = false }: { libraries: LibraryView[]; request: LayoutOutletContext['libraryPanel']['request']; full?: boolean; refreshing?: boolean }) {
   const { t } = useI18n();
   const { isAdmin } = useAuth();
-  const [expanded, setExpanded] = useState(false);
-  const [query, setQuery] = useState('');
+  const entry = useBrowseEntry();
+  const [{ expanded, query }, setView] = useState(entry?.libraryDirectory ?? { query: '', expanded: false });
+  function update(view: { query: string; expanded: boolean }) {
+    if (entry) entry.libraryDirectory = view;
+    setView(view);
+  }
   const term = query.trim().toLowerCase();
   const many = libraries.length > previewSize;
   const matches = term ? libraries.filter(library => library.name.toLowerCase().includes(term)) : libraries;
   const visible = full || expanded || term ? matches : matches.slice(0, previewSize);
-  const request = useLatestRequest();
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState('');
   const pinned = libraries.filter(item => item.pinned).length;
 
   function move(library: LibraryView, target: number, pinnedCount: number) {
@@ -46,11 +49,11 @@ export function LibraryDirectory({ libraries, full = false, refreshing = false }
     order.splice(target, 0, library.id);
     const body: LibraryOrder = { order, pinned_count: pinnedCount };
     setSaving(true);
-    setFailed(false);
+    setFailed('');
     void request.write(signal => sendJSON<LibraryOrder>('PUT', '/api/preferences/libraries', { body, signal }), {
       invalidates: CATALOG_CHANGED,
       onSettled: () => setSaving(false),
-      onError: () => setFailed(true),
+      onError: err => setFailed(getApiErrorMessage(err, t('dashboard.libraries.orderFailed'))),
     });
   }
 
@@ -74,10 +77,10 @@ export function LibraryDirectory({ libraries, full = false, refreshing = false }
         <div className="flex items-center gap-3 text-sm">
           <input data-page-search type="search" aria-label={t('layout.sidebar.searchLibraries')} placeholder={t('layout.sidebar.searchLibraries')}
             className="min-w-0 w-full max-w-md bg-gray-900 text-white border border-gray-700 rounded-lg px-3 py-2"
-            value={query} onChange={event => setQuery(event.target.value)} />
-          {query && <button className="shrink-0 text-komgaPrimary py-2" onClick={() => setQuery('')}>{t('dashboard.libraries.clear')}</button>}
+            value={query} onChange={event => update({ expanded, query: event.target.value })} />
+          {query && <button className="shrink-0 text-komgaPrimary py-2" onClick={() => update({ expanded, query: '' })}>{t('dashboard.libraries.clear')}</button>}
           {!full && !term && many && (
-            <button className="shrink-0 text-komgaPrimary py-2" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <button className="shrink-0 text-komgaPrimary py-2" aria-expanded={expanded} onClick={() => update({ query, expanded: !expanded })}>
               {t(expanded ? 'dashboard.libraries.collapse' : 'dashboard.libraries.expand')}
             </button>
           )}
@@ -85,7 +88,7 @@ export function LibraryDirectory({ libraries, full = false, refreshing = false }
       )}
       {!visible.length && <p role="status" className="text-gray-400">{t(libraries.length ? 'dashboard.libraries.noMatches' : isAdmin ? 'layout.sidebar.noLibraries' : 'navigation.noLibraries')}</p>}
       {full && libraries.length > 0 && <p className="text-sm text-gray-400">{t('dashboard.libraries.orderHint')}</p>}
-      {failed && <p role="alert" className="text-red-400">{t('dashboard.libraries.orderFailed')}</p>}
+      {failed && <p role="alert" className="text-red-400">{failed}</p>}
       <div className={full ? 'space-y-2' : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3'}>
         {visible.map((library, index) => {
           const Icon = library.pinned ? Pin : Library;

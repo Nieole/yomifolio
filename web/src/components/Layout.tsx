@@ -30,7 +30,7 @@ import { useEvidencePrefetch } from '../features/identification/useEvidencePrefe
 import { useLayoutShortcuts } from './layout/useLayoutShortcuts';
 
 import { DeleteLibraryDialog } from '../features/libraries/DeleteLibraryDialog';
-import { PREFERENCE_KEYS } from '../utils/browserPreferences';
+import { managementKeyFor, PREFERENCE_KEYS } from '../utils/browserPreferences';
 
 const LibraryFormModal = lazy(() => import('../features/libraries/LibraryFormModal').then((module) => ({ default: module.LibraryFormModal })));
 const SearchModal = lazy(() => import('./layout/SearchModal').then((module) => ({ default: module.SearchModal })));
@@ -45,10 +45,7 @@ interface ConfirmDialogState {
 }
 
 export default function Layout() {
-    // 资料库的增删改、扫描与系统设置在后端都是管理员专属（见 isRegularWritablePath：
-    // 普通账号的写权限只有阅读进度、书签与短评）；任务与日志更连读都要管理员（见 isAdminOnlyPath：
-    // /api/system/ 整片划归管理员）。这些入口必须只对管理员渲染，否则普通用户点了只会吃一个
-    // 403 再弹一句泛化的失败提示，或者整屏加载失败——看起来像系统坏了，而不是没权限。
+    // 资料库管理、任务、日志和系统设置入口仅对管理员显示。
     const { readPreference, writePreference } = useDevicePreferences();
     const { isAdmin, user, offerFirstLibrary, dismissFirstLibrary } = useAuth();
     const { t } = useI18n();
@@ -67,9 +64,9 @@ export default function Layout() {
     const sidebarLabel = isDesktopSidebarCollapsed ? t('layout.sidebar.expand') : t('layout.sidebar.collapse');
     const sidebarHint = useIconLabel(sidebarLabel, isDesktopSidebarCollapsed);
     const [openLibraryMenu, setOpenLibraryMenu] = useState<{ library: Library; anchor: HTMLButtonElement } | null>(null);
-    const managementKey = `yomifolio_management_expanded_${user?.id}`;
+    const managementKey = managementKeyFor(user?.id);
     const [managementExpanded, setManagementExpanded] = useState(() => readPreference(managementKey) === 'true');
-    const readingKey = 'yomifolio_reading_expanded';
+    const readingKey = PREFERENCE_KEYS.readingExpanded;
     const [readingExpanded, setReadingExpanded] = useState(() => readPreference(readingKey) !== 'false');
     const [isLibrariesExpanded, setIsLibrariesExpanded] = useState(() => {
         try {
@@ -99,7 +96,7 @@ export default function Layout() {
 // 任务气泡自行消费会话，持有终态延时清理与手动关闭状态。
     const { entries: taskBubbleEntries, dismiss: dismissTaskBubble, clearFinished: clearFinishedTaskBubbles } = useTaskBubbles();
 
-    const { created, setCreated, libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, browsing, setBrowsing, browseDirs, browseCurrent, browseParent, browseDrives, openDirectoryBrowser, navigateDirectoryBrowser } = useLibraryManagement(isAdmin, (id, path) => { setRelocationLibraryID(id); setRelocationTarget(path); });
+    const { navigation, created, setCreated, libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, browsing, setBrowsing, browseDirs, browseCurrent, browseParent, browseDrives, openDirectoryBrowser, navigateDirectoryBrowser } = useLibraryManagement(isAdmin, (id, path) => { setRelocationLibraryID(id); setRelocationTarget(path); });
 
     const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>({
         open: false,
@@ -220,7 +217,7 @@ export default function Layout() {
             },
         });
     }, [libraries, scanProfile, showToast, submitScan, t]);
-    const outletContext = useMemo<LayoutOutletContext>(() => ({ libraries, actionAnchor: openLibraryMenu?.anchor.id, showActions: isAdmin ? setOpenLibraryMenu : undefined, scanLibrary: isAdmin ? handleScanLibrary : undefined }), [libraries, isAdmin, handleScanLibrary, openLibraryMenu]);
+    const outletContext = useMemo<LayoutOutletContext>(() => ({ libraries, libraryPanel: { pending: loading, failed: librariesError, retry: fetchLibraries, request: navigation }, actionAnchor: openLibraryMenu?.anchor.id, showActions: isAdmin ? setOpenLibraryMenu : undefined, scanLibrary: isAdmin ? handleScanLibrary : undefined }), [libraries, loading, librariesError, fetchLibraries, navigation, isAdmin, handleScanLibrary, openLibraryMenu]);
 
     const handleCleanupLibrary = async (id: number) => {
         await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/cleanup`, { signal }), {
