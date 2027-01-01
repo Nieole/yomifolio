@@ -705,3 +705,15 @@ func chineseUnitValue(r rune) (int, bool) {
 		return 0, false
 	}
 }
+
+// ExplicitUnit ignores the fallback numbers used to order unlabelled books.
+func ExplicitUnit(label string) string {
+	label = stripKnownArchiveExt(label)
+	if _, ok := extractKnownChapterNumber(label); ok {
+		return "chapter"
+	}
+	if _, ok := extractVolumeNumber(label); ok {
+		return "volume"
+	}
+	return "book"
+}

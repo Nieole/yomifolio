@@ -526,3 +526,17 @@ func TestShelfExactAuthorAndTag(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentShelvesOmitUnverifiedImports(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	seedBookFixture(t, store, root, "Legacy", "Unverified", "old.cbz", 10)
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	reader := newRouteServer(t, c).signIn("reader")
+	for _, kind := range []string{"added", "updated"} {
+		var page SeriesPage
+		reader.call(http.MethodGet, "/api/series/search?libraryId=0&recent="+kind, nil, http.StatusOK, &page)
+		if len(page.Items) != 0 || page.Total != 0 {
+			t.Fatalf("unverified import in %s: %+v", kind, page)
+		}
+	}
+}

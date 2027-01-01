@@ -13,6 +13,8 @@ import (
 // SeriesListItem is one series on a shelf: its own fields, its cover, and this reader's progress
 // in it.
 type SeriesListItem struct {
+	ArrivalCount int64  `json:"arrival_count,omitempty"`
+	ArrivalUnit  string `json:"arrival_unit,omitempty"`
 	SeriesView
 	// AuthorNames lists distinct filter values on library pages. Smart shelf previews and members omit this projection (null).
 	AuthorNames *[]string `json:"author_names"`
@@ -102,7 +104,7 @@ func seriesListItemOf(row database.SearchSeriesPagedRow) SeriesListItem {
 	series.VolumeCount = int64(row.VolumeCount)
 	series.TotalPages = int64(row.TotalPages.Float64)
 	return SeriesListItem{
-		SeriesView: seriesViewOf(series), CoverPath: nonEmptyString(row.CoverPath), ReadPages: int64(row.ReadCount),
+		ArrivalCount: row.ArrivalCount, ArrivalUnit: row.ArrivalUnit, SeriesView: seriesViewOf(series), CoverPath: nonEmptyString(row.CoverPath), ReadPages: int64(row.ReadCount),
 		LastReadAt: nullableTime(row.LastReadAt), LastReadBookID: nullableInt(row.LastReadBookID), LastReadPage: nullableInt(row.LastReadPage),
 	}
 }
