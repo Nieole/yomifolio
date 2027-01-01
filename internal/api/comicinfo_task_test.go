@@ -241,6 +241,9 @@ func TestWriteComicInfoCancellationLandsCancelled(t *testing.T) {
 	if task.Status != "cancelled" || task.MessageCode != "task.msg.write_comicinfo.cancelled" {
 		t.Fatalf("终态为 %q / %q, want cancelled + ...write_comicinfo.cancelled", task.Status, task.MessageCode)
 	}
+	if task.MessageParams["written"] != "0" || task.MessageParams["remaining"] != "1" {
+		t.Fatalf("cancelled run must report committed and untouched books: %v", task.MessageParams)
+	}
 	if archiveHasComicInfo(t, books[0].Path) {
 		t.Fatal("取消之后还是把 ComicInfo 写进用户的归档了")
 	}

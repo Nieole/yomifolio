@@ -16,10 +16,10 @@ func TestMaintenanceRebuildsAnswerTheNoticeThePageShows(t *testing.T) {
 		status int
 		zh, en string
 	}{
-		{"/api/system/rebuild-index", http.StatusAccepted, "搜索索引已在线重建，并已触发全库重新建立索引。", "Search index rebuilt online; a full re-index has been triggered."},
-		{"/api/system/rebuild-thumbnails", http.StatusAccepted, "当前的所有缩略图缓存已彻底撕毁，后台已发起全量静默遍历来重制封面。", "All thumbnail caches were cleared; a full background sweep is regenerating covers."},
+		{"/api/system/rebuild-index", http.StatusAccepted, "全站搜索索引重建任务已提交。", "Site-wide search index rebuild submitted."},
+		{"/api/system/rebuild-thumbnails", http.StatusAccepted, "全站缩略图缓存重建任务已提交。", "Site-wide thumbnail cache rebuild submitted."},
 		{"/api/system/cleanup-thumbnails", http.StatusAccepted, "已在后台启动无效封面资源清理任务。", "Started a background task to clean up orphaned cover assets."},
-		{"/api/system/rebuild-file-identities", http.StatusAccepted, "文件身份索引重建已启动", "File identity index rebuild started"},
+		{"/api/system/rebuild-file-identities", http.StatusAccepted, "全站文件指纹重建任务已提交。", "Site-wide file fingerprint rebuild submitted."},
 		{"/api/system/rebuild-initials", http.StatusOK, "首字母索引重建完成", "Rebuilt initial letters successfully"},
 	}
 	for _, tc := range cases {

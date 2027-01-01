@@ -230,3 +230,9 @@ describe('en-US 词条在 n=1 时的渲染', () => {
     expect(pluralAfterCount(renderWithOnes(key)), `${key} 不再命中，请从登记清单删掉`).not.toBeNull();
   });
 });
+
+it.each([0, 1, 3])('page cache confirmation reports %i files in both languages', async (count) => {
+  await Promise.all([loadLocaleMessages('zh-CN'), loadLocaleMessages('en-US')]);
+  expect(translateInLocale('zh-CN', 'settings.maintenance.confirmPageCache', { count })).toContain(`${count} 个磁盘文件`);
+  expect(translateInLocale('en-US', 'settings.maintenance.confirmPageCache', { count })).toContain(`${count} ${count === 1 ? 'file' : 'files'} on disk`);
+});

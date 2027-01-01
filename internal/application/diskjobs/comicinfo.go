@@ -26,8 +26,16 @@ type ComicInfoLaunch struct {
 // ComicInfoKey is the series write diagnostic key.
 func ComicInfoKey(seriesID int64) string { return fmt.Sprintf("write_comicinfo_series_%d", seriesID) }
 
+// ComicInfoTarget identifies an archive as shown in the series directory.
+type ComicInfoTarget struct {
+	Name   string
+	Volume string
+}
+
+var ErrTargetsChanged = errors.New("comicinfo targets changed")
+
 // WriteSeriesComicInfo reads the accepted metadata snapshot and owns its background write.
-func (c *Service) WriteSeriesComicInfo(ctx context.Context, seriesID int64) (ComicInfoLaunch, error) {
+func (c *Service) WriteSeriesComicInfo(ctx context.Context, seriesID int64, targets map[int64]ComicInfoTarget) (ComicInfoLaunch, error) {
 	series, err := c.store.GetSeries(ctx, seriesID)
 	if err != nil {
 		return ComicInfoLaunch{}, &PreparationError{Stage: "series", Err: err}
@@ -35,6 +43,14 @@ func (c *Service) WriteSeriesComicInfo(ctx context.Context, seriesID int64) (Com
 	books, err := c.store.ListBooksBySeries(ctx, seriesID)
 	if err != nil {
 		return ComicInfoLaunch{}, &PreparationError{Stage: "books", Err: err}
+	}
+	if len(books) == 0 || len(books) != len(targets) {
+		return ComicInfoLaunch{}, ErrTargetsChanged
+	}
+	for _, book := range books {
+		if target, ok := targets[book.ID]; !ok || target.Name != book.Name || target.Volume != book.Volume {
+			return ComicInfoLaunch{}, ErrTargetsChanged
+		}
 	}
 	tags, err := c.store.GetTagsForSeries(ctx, seriesID)
 	if err != nil {
@@ -60,7 +76,7 @@ func (c *Service) WriteComicInfoPrepared(ctx context.Context, series database.Se
 		CanCancel:    true,
 		ScopeName:    series.Name,
 		CompleteCode: "task.msg.write_comicinfo.complete",
-		CancelCode:   "task.msg.write_comicinfo.cancelled",
+		CancelCode:   "task.msg.write_comicinfo.not_started",
 		FailCode:     "task.msg.write_comicinfo.failed",
 	}
 
@@ -110,6 +126,17 @@ func (c *Service) WriteComicInfoPrepared(ctx context.Context, series database.Se
 	return c.runs.Start(ctx, spec, func(ctx context.Context, handle *runhandle.Handle) (task.Result, error) {
 		written, skipped, failed, warnings := 0, 0, 0, 0
 		committedIDs := []string{}
+		result := func(err error) (task.Result, error) {
+			outcome := task.Result{Params: map[string]string{
+				"written": strconv.Itoa(written), "skipped": strconv.Itoa(skipped), "failed": strconv.Itoa(failed),
+				"remaining":          strconv.Itoa(len(books) - written - skipped - failed),
+				"committed_book_ids": strings.Join(committedIDs, ","), "warnings": strconv.Itoa(warnings),
+			}}
+			if errors.Is(err, context.Canceled) {
+				outcome.Code = "task.msg.write_comicinfo.cancelled"
+			}
+			return outcome, err
+		}
 		for i, book := range books {
 			// 聚合是纯 CPU，留在**磁盘作业**之外：把它夹进令牌的持有区间只会虚占这块盘的归档打开额度。
 			info := seriesmeta.BuildComicInfoForBook(book, series, tags, authors)
@@ -125,7 +152,7 @@ func (c *Service) WriteComicInfoPrepared(ctx context.Context, series database.Se
 				publication, writeErr = c.content.Publish(ctx, bookcontent.Source{ID: book.ID, LibraryID: book.LibraryID, Path: book.Path, Size: book.Size, FileModifiedAt: book.FileModifiedAt, PageCount: book.PageCount}, info)
 				return nil
 			}); err != nil {
-				return task.Result{}, err
+				return result(err)
 			}
 
 			switch {
@@ -146,7 +173,7 @@ func (c *Service) WriteComicInfoPrepared(ctx context.Context, series database.Se
 			}
 			if errors.Is(writeErr, context.Canceled) || errors.Is(writeErr, context.DeadlineExceeded) {
 				if ctx.Err() != nil {
-					return task.Result{Params: map[string]string{"written": strconv.Itoa(written), "skipped": strconv.Itoa(skipped), "failed": strconv.Itoa(failed), "committed_book_ids": strings.Join(committedIDs, ","), "warnings": strconv.Itoa(warnings)}}, ctx.Err()
+					return result(ctx.Err())
 				}
 			}
 
@@ -165,12 +192,7 @@ func (c *Service) WriteComicInfoPrepared(ctx context.Context, series database.Se
 				},
 			})
 		}
-		return task.Result{Params: map[string]string{
-			"written":            strconv.Itoa(written),
-			"skipped":            strconv.Itoa(skipped),
-			"failed":             strconv.Itoa(failed),
-			"committed_book_ids": strings.Join(committedIDs, ","), "warnings": strconv.Itoa(warnings),
-		}}, nil
+		return result(nil)
 	})
 }
 

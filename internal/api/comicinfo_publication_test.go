@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"yomifolio/internal/application/diskjobs"
 	"yomifolio/internal/database"
 	"yomifolio/internal/parser"
 )
@@ -23,7 +24,7 @@ func TestComicInfoCommittedFileSurvivesFactStoreFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.taskEngine.runBackground = func(fn func()) { fn() }
-	launched, err := c.diskJobs.WriteSeriesComicInfo(context.Background(), series.ID)
+	launched, err := c.diskJobs.WriteSeriesComicInfo(context.Background(), series.ID, map[int64]diskjobs.ComicInfoTarget{book.ID: {Name: book.Name}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -64,7 +64,7 @@ func TestHostLibraryRoutesUseSharedAdmission(t *testing.T) {
 	}
 	request(http.MethodGet, "/api/libraries", "", http.StatusOK)
 	request(http.MethodGet, fmt.Sprintf("/api/books/%d/comicinfo.xml", book.ID), "", http.StatusOK)
-	request(http.MethodPost, fmt.Sprintf("/api/series/%d/comicinfo", series.ID), "", http.StatusAccepted)
+	request(http.MethodPost, fmt.Sprintf("/api/series/%d/comicinfo", series.ID), fmt.Sprintf(`{"targets":[{"id":%d,"name":"book.cbz"}]}`, book.ID), http.StatusAccepted)
 	request(http.MethodGet, "/api/system/storage-io", "", http.StatusOK)
 	request(http.MethodPost, "/api/system/rebuild-index", "", http.StatusAccepted)
 	request(http.MethodPost, fmt.Sprintf("/api/libraries/%d/relocation-restoration/checks", lib.ID), "", http.StatusConflict)

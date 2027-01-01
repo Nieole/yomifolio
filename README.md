@@ -82,6 +82,10 @@ Connect optional sources such as Bangumi, AniList, MangaDex, MyAnimeList, and Co
 
 Optional LLM assistance can suggest metadata and recommendations based on reading preferences. Suggestions remain subject to review; basic library use needs no AI service. Embedded `ComicInfo.xml` can be imported, and edited metadata can be written back to **ZIP/CBZ** archives; RAR/CBR write-back is not supported.
 
+Back up your archives before writing. Check the list of books and volumes in the confirmation dialog. Writes replace the original archives without keeping backups. Cancelling a running job leaves completed writes in place. Check the task center for the result.
+
+Removing a series from a collection or favorites only removes that association. Duplicate removal permanently drops the selected books’ records and reading history. Source files stay in place unless you choose to move them to the trash folder beside the database. Clearing the server page cache leaves original archives, thumbnails and offline copies intact.
+
 ### Share the library, keep personal reading records
 
 Administrators manage the shared collection and accounts. Each reader keeps their own progress, bookmarks, series comments, reading time, streaks, and period statistics. Accounts separate reading records, **not private library partitions**.

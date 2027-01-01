@@ -42,9 +42,13 @@ it('只移除勾选的那本，按选择移入回收站，移除后重新列出'
   fireEvent.click(second);
   fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(messages['dedup.moveToTrash']) }));
   fireEvent.click(screen.getByRole('button', { name: messages['dedup.removeSelected'].replace('{{count}}', '1') }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.textContent).toContain('/b/第1卷 (1).cbz');
+  expect(dialog.textContent).not.toContain('/a/第1卷.cbz');
+  expect(dialog.textContent).toContain('不可恢复');
   fireEvent.click(await screen.findByRole('button', { name: messages['dedup.remove'] }));
 
-  expect(await screen.findByText(messages['dedup.removed'].replace('{{count}}', '1'))).toBeTruthy();
+  expect(await screen.findByText('已移除 1 本，移入回收站 1 个文件，失败 0 本')).toBeTruthy();
   expect(stub.requests('POST', '/api/books/remove').map((req) => req.body)).toEqual([{ book_ids: [12], move_to_trash: true }]);
   await waitFor(() => expect(stub.requests('GET', '/api/books/duplicates')).toHaveLength(2));
 });
@@ -105,4 +109,14 @@ it('离开面板之后才答复的移除照样走完，但不提示', async () =
   expect(request.signal?.aborted).toBe(false);
   expect(screen.queryByText(messages['dedup.removed'].replace('{{count}}', '1'))).toBeNull();
   expect(stub.requests('GET', '/api/books/duplicates')).toHaveLength(1);
+});
+
+it('刷新列表只更新已知重复分组，不启动扫描', async () => {
+  const stub = fetchStub().on('GET', '/api/books/duplicates', { groups: [] });
+  renderPanel();
+  await screen.findByText(messages['dedup.empty']);
+  stub.on('GET', '/api/books/duplicates', { groups: [GROUP] });
+  fireEvent.click(screen.getByRole('button', { name: '刷新重复文件列表' }));
+  expect(await screen.findByRole('checkbox', { name: /第1卷 \(1\)/ })).toBeTruthy();
+  expect(stub.requests('POST', /^\/api\//)).toEqual([]);
 });
