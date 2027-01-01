@@ -4,10 +4,20 @@
 
 ---
 
-### 未发布
+### 🏷️ v1.17.1 — 2027-01-01（恢复按书浏览的封面，统一页面宽度）
 
-- 修复「全部漫画 → 按书」缺少封面的问题，点击封面即可阅读。
-- 统一主导航下各页面的内容宽度和左右留白。
+- 「全部漫画 → 按书」现在用封面网格展示每一本书。点击封面或书名都能直接阅读。
+- 首页、资料库、合集、阅读历史和管理等页面统一了内容宽度与左右留白，切换页面时内容边缘保持对齐。
+
+**从 v1.16 或更早版本升级**
+
+本版包含 [v1.17.0 的阅读导航更新](https://github.com/Nieole/yomifolio/releases/tag/v1.17.0)，包括按文件夹浏览、跨库搜索、个人收藏和私人阅读清单。原全站收藏移至「合集 → 精选」。升级前请先应用要保留的 AI 分组候选，再停服备份数据库、配置和原始藏书。已应用的分组会转为普通合集，未应用的候选仅保留历史记录。
+
+**English highlights**
+
+The book grid now shows covers. Select a cover or title to start reading. Main pages now share the same content width and side margins. If upgrading from v1.16 or earlier, apply any AI grouping suggestions you want to keep before upgrading.
+
+---
 
 ### 🏷️ v1.17.0 — 2027-01-01（从首页直达漫画、按文件夹浏览与个人收藏）
 
