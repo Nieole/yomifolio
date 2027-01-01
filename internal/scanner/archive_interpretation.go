@@ -109,30 +109,7 @@ func (i *archiveInterpreter) interpret(ctx context.Context, job archiveCandidate
 		Valid:  true,
 	}
 
-	var seriesName, seriesPath string
-	var volumeName string
-	relPath, err := filepath.Rel(rootPath, job.path)
-	if err == nil {
-		parts := strings.Split(relPath, string(filepath.Separator))
-		if len(parts) > 2 {
-			// 第一级目录作为 Series，第二级目录作为 Volume
-			seriesName = parts[0]
-			seriesPath = filepath.Join(rootPath, seriesName)
-			volumeName = parts[1]
-		} else if len(parts) > 1 {
-			// 第一级目录作为 Series，无 Volume
-			seriesName = parts[0]
-			seriesPath = filepath.Join(rootPath, seriesName)
-		} else {
-			// 如果直接放在资源库根目录，则以去后缀的文件名作为 Series
-			seriesName = strings.TrimSuffix(parts[0], filepath.Ext(parts[0]))
-			seriesPath = filepath.Join(rootPath, seriesName)
-		}
-	} else {
-		// Fallback
-		seriesPath = filepath.Dir(job.path)
-		seriesName = filepath.Base(seriesPath)
-	}
+	seriesName, seriesPath, volumeName := archivePlacement(rootPath, job.path)
 
 	// 尝试从文件名解析语义话号/卷号作为排序与外部导出依据；无法解析时写入 NULL（不写 0）。
 	var sortNumber sql.NullFloat64
