@@ -31,3 +31,20 @@ export function isLiveRunStatus(status: string): boolean {
 export function isTerminalRunStatus(status: string): boolean {
   return (TERMINAL_RUN_STATUSES as readonly string[]).includes(status);
 }
+
+/** Partial success needs evidence of both outcomes. Progress alone includes failed attempts. */
+export function hasPartialFailure(run: {
+  status: string;
+  metrics?: Record<string, number>;
+  params?: Record<string, string>;
+  message_params?: Record<string, string>;
+}) {
+  if (run.status !== 'completed' && run.status !== 'failed') return false;
+  const m = run.metrics ?? {};
+  const result = run.message_params ?? {};
+  const failed = m.failed || m.failed_count || Number(result.failed) || Number(run.params?.failed);
+  const succeeded = m.transferred_files || Number(result.success) || Number(result.written);
+  return (m.failed_archives > 0 && m.processed_archives > m.failed_archives)
+    || (m.failed_covers > 0 && m.generated_covers > 0)
+    || (failed > 0 && (succeeded > 0 || Boolean(run.params?.committed_book_ids)));
+}

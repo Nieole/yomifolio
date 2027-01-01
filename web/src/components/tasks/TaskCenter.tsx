@@ -10,7 +10,7 @@ import { Activity, Ban, ChevronDown, ExternalLink, FileText, ListTree, Pause, Pa
 import { useI18n } from '../../i18n/LocaleProvider';
 import { getTaskActionHint, getTaskMessage, getTaskTypeLabel } from '../../i18n/task';
 import { runCardId } from '../../utils/runCard';
-import { isActiveRunStatus, isLiveRunStatus } from '../../utils/runStatus';
+import { hasPartialFailure, isActiveRunStatus, isLiveRunStatus } from '../../utils/runStatus';
 import { isImeComposing } from '../../utils/keyboard';
 
 import type { RunEvent, RunEventsResponse, RunLive, RunPhaseSpan, RunSample, RunSamplesResponse, RunSnapshot, TaskSummary } from '../../features/task-observation/types';
@@ -724,28 +724,15 @@ function RunThroughputCurve({ data }: { data: RunSamplesResponse }) {
   );
 }
 
-/**
- * RunEventStream 是「查看日志」打开的第二块：这**一次运行**自己的事件流，
- * 而不是在全局日志里 grep 一个子串。
- *
- * 三块自上而下：阶段时间线答「慢在哪一段」，失败明细答「哪些文件、为什么」，
- * 整条事件流答「中间还发生过什么」。第一块是它上面那条吞吐曲线，答「它是不是卡住了」。
- */
 function RunEventStream({ data }: { data: RunEventsResponse }) {
   const { t, formatDateTime } = useI18n();
   const { events, phases, truncated } = data;
-  const failures = events.filter((event) => event.kind === 'item');
-  // 「还有多少条没列出」由后端那一格回答，不在事件流里自己找：运行还在跑时那条告警根本还没落，
-  // 而事件多到被截断时，最后落下的恰好就是它。
-  const omitted = data.omitted_failures || 0;
-
   if (events.length === 0) {
     return <p className="text-xs text-white/40">{t('logs.task.noEvents')}</p>;
   }
   return (
     <div className="space-y-3">
       {phases.length > 0 && <RunPhaseTimeline phases={phases} />}
-      {(failures.length > 0 || omitted > 0) && <RunFailureList failures={failures} omitted={omitted} />}
       <div className="space-y-1">
         <p className="text-[11px] uppercase tracking-[0.16em] text-white/35">{t('logs.task.eventStream')}</p>
         <div className="max-h-64 space-y-1 overflow-auto rounded-lg border border-white/10 bg-black/30 p-2">
@@ -788,7 +775,7 @@ function RunDetailPanel({ view }: { view: RunDetailView }) {
  * 它只画这一次运行的事：状态、**发起方**、进度与控制动作。任务层面的东西（重试、打开页面、
  * 连败与停发）画在任务行上——同一个按钮在两层各画一份，用户就分不清它作用在哪个对象上。
  */
-function RunCard({
+export function RunCard({
   run,
   cardId,
   expanded,
@@ -811,7 +798,10 @@ function RunCard({
   onViewRawLogs?: (run: RunSnapshot) => void;
 }) {
   const { t, formatDateTime, formatRelativeTime } = useI18n();
-  const statusLabel = t(`logs.runStatus.${run.status}`);
+  const statusLabel = hasPartialFailure(run) ? t('logs.task.partial') : t(`logs.runStatus.${run.status}`);
+  const events = detail?.cardId === cardId ? detail.events : undefined;
+  const failures = events?.events.filter(event => event.kind === 'item') ?? [];
+  const omitted = events?.omitted_failures ?? 0;
   const timestamp = runTimestamp(run);
 
   return (
@@ -819,7 +809,8 @@ function RunCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className={`rounded-full border px-2.5 py-1 text-xs ${runBadgeClass(run.status)}`}>{statusLabel}</span>
+            <span className={`rounded-full border px-2.5 py-1 text-xs ${runBadgeClass(hasPartialFailure(run) ? 'failed' : run.status)}`}>{statusLabel}</span>
+            {onViewRunDetail && <a className="text-sm text-komgaPrimary hover:underline" href={`/ops?tab=tasks&run_id=${run.run_id}`}>#{run.run_id}</a>}
             <p className="text-sm font-semibold text-white">{getTaskTypeLabel(run, t)}</p>
             <span className="text-xs text-white/40">{scopeLabel(run, t)}</span>
             {/* **发起方**：半夜转盘的那条究竟是谁叫来的。后端不发就整格不显示。 */}
@@ -872,6 +863,9 @@ function RunCard({
         </div>
       </div>
       <RunProgressBar run={run} />
+      {(failures.length > 0 || omitted > 0) && (
+        <div className="mt-3"><RunFailureList failures={failures} omitted={omitted} /></div>
+      )}
       {hasRunTelemetry(run) && <RunTelemetry run={run} />}
       {run.retryable && isInterruptedRun(run) && (
         <p className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">{t('logs.task.interruptedHint')}</p>
@@ -1128,13 +1122,13 @@ function TaskRow({
           )}
           {/* 重试作用在**任务**上：它新起一次运行，被重试的那一条原样留着。因此这个按钮一个任务只有一个，
               而不是每条历次运行各画一个。 */}
-          {lastRun?.retryable && !isActiveRunStatus(lastRun.status) && (
+          {lastRun?.retryable && !isLiveRunStatus(lastRun.status) && (
             <button type="button" onClick={() => onTaskAction(lastRun, 'retry')} disabled={taskActionKey === `${lastRun.task_id}:retry`} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/70 hover:bg-white/10 disabled:opacity-50">
               <RotateCcw className={`h-3.5 w-3.5 ${taskActionKey === `${lastRun.task_id}:retry` ? 'animate-spin' : ''}`} />
               {t('common.retry')}
             </button>
           )}
-          {onOpenTaskTarget && (
+          {onOpenTaskTarget && Boolean(task.scope_id) && (task.scope === 'library' || task.scope === 'series') && (
             <button type="button" onClick={() => onOpenTaskTarget(task)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60 hover:bg-white/10 hover:text-white">
               <ExternalLink className="h-3.5 w-3.5" />
               {t('logs.task.openPage')}

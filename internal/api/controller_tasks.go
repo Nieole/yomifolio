@@ -117,6 +117,7 @@ func (c *runsHTTP) mountRuns(r chi.Router) {
 	jsonRoute(r, http.MethodPost, "/system/runs/{runID}/pause", http.StatusOK, refusals, c.pauseRun)
 	jsonRoute(r, http.MethodPost, "/system/runs/{runID}/resume", http.StatusOK, refusals, c.resumeRun)
 	jsonRoute(r, http.MethodPost, "/system/runs/{runID}/cancel", http.StatusOK, refusals, c.cancelRun)
+	jsonRoute(r, http.MethodGet, "/system/runs/{runID}", http.StatusOK, refusals, c.getRun)
 	jsonRoute(r, http.MethodGet, "/system/runs/{runID}/events", http.StatusOK, refusals, c.getRunEvents)
 	jsonRoute(r, http.MethodGet, "/system/runs/{runID}/samples", http.StatusOK, refusals, c.getRunSamples)
 }
@@ -250,4 +251,12 @@ func (c *runsHTTP) pauseAllTasks(r *http.Request) (RunsPaused, error) {
 func (c *runsHTTP) resumeAllTasks(r *http.Request) (RunsResumed, error) {
 	resumed, err := c.taskEngine.resumeAll(r.Context())
 	return RunsResumed{Resumed: resumed}, err
+}
+
+func (c *runsHTTP) getRun(r *http.Request) (RunSnapshot, error) {
+	id, err := parseID(r, "runID")
+	if err != nil {
+		return RunSnapshot{}, err
+	}
+	return c.taskEngine.runByID(r.Context(), id)
 }

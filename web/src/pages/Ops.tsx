@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Activity, Loader2, Terminal } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
@@ -10,51 +10,25 @@ const Logs = lazy(() => import('./Logs'));
 
 type TabKey = 'tasks' | 'logs';
 
-const VALID_TABS: TabKey[] = ['tasks', 'logs'];
-
 export default function Ops() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState<TabKey>(
-    VALID_TABS.includes(initialTab as TabKey) ? (initialTab as TabKey) : 'tasks',
-  );
-  // 原始日志按**运行**过滤，不再按**任务键**：同一个库连着扫三次共用一个键，按键过滤把三次
-  // 混在一起，而排障要的恰恰是其中一次。
-  const [runID, setRunID] = useState<string>(() => searchParams.get('run_id') || '');
-
-  useEffect(() => {
-    const fromUrl = searchParams.get('tab');
-    if (fromUrl && VALID_TABS.includes(fromUrl as TabKey) && fromUrl !== activeTab) {
-      setActiveTab(fromUrl as TabKey);
-    }
-    const runIDFromUrl = searchParams.get('run_id') || '';
-    if (runIDFromUrl !== runID) {
-      setRunID(runIDFromUrl);
-    }
-  }, [searchParams, activeTab, runID]);
+  const activeTab = searchParams.get('tab') === 'logs' ? 'logs' : 'tasks';
+  const runID = searchParams.get('run_id');
 
   const setTab = (tab: TabKey) => {
-    setActiveTab(tab);
     const next = new URLSearchParams(searchParams);
     next.set('tab', tab);
-    setSearchParams(next, { replace: true });
+    if (tab === 'tasks' && activeTab === 'tasks') next.delete('run_id');
+    setSearchParams(next);
   };
 
   const viewRawLogs = (run: RunSnapshot) => {
-    const next = new URLSearchParams(searchParams);
-    next.set('tab', 'logs');
-    next.set('run_id', String(run.run_id));
-    setActiveTab('logs');
-    setRunID(String(run.run_id));
-    setSearchParams(next, { replace: true });
+    setSearchParams({ tab: 'logs', run_id: String(run.run_id) });
   };
 
   const clearRunID = () => {
-    setRunID('');
-    const next = new URLSearchParams(searchParams);
-    next.delete('run_id');
-    setSearchParams(next, { replace: true });
+    setSearchParams({ tab: 'logs' });
   };
 
   const tabs: { key: TabKey; label: string; icon: typeof Activity }[] = [
@@ -99,8 +73,8 @@ export default function Ops() {
         }
       >
         {activeTab === 'tasks'
-          ? <BackgroundTasks embedded onViewRawLogs={viewRawLogs} />
-          : <Logs embedded runID={runID || undefined} onClearRunID={runID ? clearRunID : undefined} />}
+          ? <BackgroundTasks key={runID} selectedID={runID} embedded onViewRawLogs={viewRawLogs} />
+          : <Logs key={runID} embedded runID={runID || undefined} onClearRunID={runID ? clearRunID : undefined} />}
       </Suspense>
     </PageShell>
   );

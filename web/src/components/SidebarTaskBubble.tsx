@@ -10,13 +10,13 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, ChevronDown, CircleAlert, Loader2, PauseCircle, X, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { getTaskMessage } from '../i18n/task';
-import { isActiveRunStatus, isTerminalRunStatus } from '../utils/runStatus';
+import { hasPartialFailure, isActiveRunStatus, isTerminalRunStatus } from '../utils/runStatus';
 
 
 
 interface TaskBubbleProps {
   tasks: TaskBubbleEntry[];
-  onDismiss: (taskId: number) => void;
+  onDismiss: (runId: number) => void;
   onClearFinished: () => void;
 }
 
@@ -26,7 +26,7 @@ interface TaskBubbleProps {
  */
 function statusIcon(status: string, size = 'h-3.5 w-3.5') {
   if (status === 'completed') return <CheckCircle2 className={`${size} text-emerald-400`} />;
-  if (status === 'interrupted') return <CircleAlert className={`${size} text-amber-400`} />;
+  if (status === 'interrupted' || status === 'partial') return <CircleAlert className={`${size} text-amber-400`} />;
   if (isTerminalRunStatus(status)) return <XCircle className={`${size} text-red-400`} />;
   if (status === 'paused') return <PauseCircle className={`${size} text-amber-400`} />;
   return <Loader2 className={`${size} text-komgaPrimary animate-spin`} />;
@@ -48,6 +48,10 @@ function summarizeStatus(tasks: TaskBubbleEntry[]) {
     const advancing = active.some((task) => task.status !== 'paused');
     return { kind: 'active' as const, status: advancing ? 'running' : 'paused', count: active.length };
   }
+  const queued = tasks.filter(task => task.status === 'queued');
+  if (queued.length) return { kind: 'queued' as const, status: 'queued', count: queued.length };
+  const partial = tasks.filter(hasPartialFailure);
+  if (partial.length) return { kind: 'terminal' as const, status: 'partial', count: partial.length };
   for (const status of TERMINAL_SUMMARY_ORDER) {
     const count = tasks.filter((task) => task.status === status).length;
     if (count > 0) {
@@ -87,7 +91,7 @@ export function SidebarTaskBubble({ tasks, onDismiss, onClearFinished }: TaskBub
 
   const summary = useMemo(() => summarizeStatus(sorted), [sorted]);
   const activeCount = summary?.kind === 'active' ? summary.count : 0;
-  const finishedCount = sorted.length - sorted.filter((t) => isActiveRunStatus(t.status)).length;
+  const finishedCount = sorted.filter((t) => isTerminalRunStatus(t.status)).length;
   const primary = sorted[0];
 
   useEffect(() => {
@@ -130,20 +134,21 @@ export function SidebarTaskBubble({ tasks, onDismiss, onClearFinished }: TaskBub
               const percent = progressPercent(task);
               const finished = isTerminalRunStatus(task.status);
               return (
-                <li key={task.taskId} className="flex flex-col gap-1 px-3 py-2 hover:bg-gray-900/50">
+                <li key={task.run_id} className="flex flex-col gap-1 px-3 py-2 hover:bg-gray-900/50">
                   <div className="flex items-center justify-between gap-2">
                     <Link
-                      to="/ops?tab=tasks"
+                      to={`/ops?tab=tasks&run_id=${task.run_id}`}
                       onClick={() => setOpen(false)}
                       className="flex min-w-0 items-center gap-2 text-xs text-gray-200 hover:text-komgaPrimary transition"
                     >
-                      {statusIcon(task.status)}
+                      {statusIcon(hasPartialFailure(task) ? 'partial' : task.status)}
+                      <span>#{task.run_id}</span>
                       <span className="truncate font-medium">{getTaskMessage(task, t)}</span>
                     </Link>
                     {finished && (
                       <button
                         type="button"
-                        onClick={() => onDismiss(task.taskId)}
+                        onClick={() => onDismiss(task.run_id)}
                         className="text-gray-600 hover:text-white transition"
                         aria-label={t('common.close')}
                       >
@@ -168,7 +173,7 @@ export function SidebarTaskBubble({ tasks, onDismiss, onClearFinished }: TaskBub
                       />
                     </div>
                     <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap">
-                      {task.total > 0 ? `${task.current}/${task.total}` : t(`taskBubble.status.${task.status}`)}
+                      {task.total > 0 && `${task.current}/${task.total} `}{hasPartialFailure(task) ? t('logs.task.partial') : t(`taskBubble.status.${task.status}`)}
                     </span>
                   </div>
                   {task.error && (
