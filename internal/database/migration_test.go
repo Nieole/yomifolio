@@ -1483,3 +1483,55 @@ func TestMigrateBackfillsSeriesBookOrderAndIsIdempotent(t *testing.T) {
 			mode, manualOrder, canonicalOrder)
 	}
 }
+
+func TestMigrateReadingListsPreservesPublicIdentity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lists.db")
+	open := func() *sql.DB {
+		db, err := sql.Open("sqlite", sqliteconn.DSN(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open()
+	if _, err := db.Exec(`CREATE TABLE reading_lists (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+ sort_order INTEGER NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
+ INSERT INTO reading_lists(id,name) VALUES(42,'legacy')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := Migrate(path); err != nil {
+			t.Fatal(err)
+		}
+		db = open()
+		q := New(db)
+		rows, err := q.ListReadingLists(context.Background(), sql.NullInt64{})
+		if err != nil || len(rows) != 1 || rows[0].ID != 42 || rows[0].Name != "legacy" || rows[0].OwnerID.Valid {
+			t.Fatal(rows, err)
+		}
+		if i == 0 {
+			if _, err := db.Exec("INSERT INTO users(id,username) VALUES(7,'reader'); INSERT INTO reading_lists(name,owner_id) VALUES('mine',7)"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			mine, err := q.ListReadingLists(context.Background(), sql.NullInt64{Int64: 7, Valid: true})
+			if err != nil || len(mine) != 2 || mine[1].Name != "mine" {
+				t.Fatal(mine, err)
+			}
+			if _, err := db.Exec("DELETE FROM users WHERE id=7"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := q.GetReadingList(context.Background(), mine[1].ID); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

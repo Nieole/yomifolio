@@ -502,6 +502,7 @@ export interface CreateKOReaderAccountRequest {
 }
 
 export interface CreateReadingListRequest {
+  private: boolean;
   name: string;
   description: string;
 }
@@ -1446,6 +1447,7 @@ export interface ReadingListRef {
 }
 
 export interface ReadingListSummary {
+  private: boolean;
   id: number;
   name: string;
   description: string;
@@ -1456,6 +1458,7 @@ export interface ReadingListSummary {
 }
 
 export interface ReadingListView {
+  private: boolean;
   id: number;
   name: string;
   description: string;

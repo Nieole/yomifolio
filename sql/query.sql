@@ -885,15 +885,17 @@ SELECT
     rl.sort_order,
     rl.created_at,
     rl.updated_at,
+    rl.owner_id,
     COUNT(rli.id) as item_count
 FROM reading_lists rl
 LEFT JOIN reading_list_items rli ON rli.reading_list_id = rl.id
+WHERE rl.owner_id IS NULL OR rl.owner_id = sqlc.narg(owner_id)
 GROUP BY rl.id
 ORDER BY rl.sort_order, rl.name;
 
 -- name: CreateReadingList :one
-INSERT INTO reading_lists (name, description)
-VALUES (?, ?)
+INSERT INTO reading_lists (name, description, owner_id)
+VALUES (?, ?, ?)
 RETURNING *;
 
 -- name: GetReadingList :one

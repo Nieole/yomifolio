@@ -400,6 +400,10 @@ func isPublicAuthPath(p string) bool {
 // isRegularWritablePath 判断某改写类请求是否属于「普通用户也可执行」的个人操作：
 // 自身账户（登出、改密、资料库排列）与本人阅读状态（进度、书签、阅读时长、系列短评）。其余改写一律要求管理员。
 func isRegularWritablePath(p string) bool {
+	// 清单写入在事务内核验归属和公共清单管理权限。
+	if p == "/api/reading-lists" || strings.HasPrefix(p, "/api/reading-lists/") {
+		return true
+	}
 	switch p {
 	case "/api/preferences/libraries", "/api/auth/logout", "/api/auth/change-password":
 		return true
