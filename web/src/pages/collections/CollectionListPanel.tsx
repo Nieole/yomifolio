@@ -1,19 +1,14 @@
-/**
- * 本文件是前端合集页面左栏列表组件，负责按「全部/手工/智能」分页签过滤展示合集列表、
- * 高亮选中项、并在悬停时提供删除入口。智能书架额外展示其筛选条件芯片。
- * 作品群是推导出来的，只列出不给删除入口；删除在后端要管理员，普通用户同样只列出。
- * 维护时应关注选中态与父组件的同步、删除确认交由父组件处理。
- */
-
 import { FolderHeart, SlidersHorizontal, Trash2, ChevronRight } from 'lucide-react';
 import type { CollectionView } from '../../api/generated';
 import { SmartFilterChips } from './SmartFilterChips';
 import { isReadOnlyCollection, type TFunc } from './types';
 
+export type CollectionTab = 'all' | 'picks' | 'manual' | 'smart';
+
 interface CollectionListPanelProps {
   collections: CollectionView[];
-  kindTab: 'all' | 'manual' | 'smart';
-  onKindTabChange: (tab: 'all' | 'manual' | 'smart') => void;
+  kindTab: CollectionTab;
+  onKindTabChange: (tab: CollectionTab) => void;
   selected: CollectionView | null;
   onSelect: (c: CollectionView) => void;
   onRequestDeleteCollection: (c: CollectionView) => void;
@@ -34,40 +29,37 @@ export function CollectionListPanel({
   canManage,
   t,
 }: CollectionListPanelProps) {
-  const filtered = collections.filter((c) =>
-    kindTab === 'all' ? true : kindTab === 'manual' ? c.kind === 'collection' : c.kind === 'smart',
-  );
+  const manual = collections.filter(c => c.kind === 'collection' && !isReadOnlyCollection(c));
+  const smart = collections.filter(c => c.kind === 'smart');
+  const groups = { all: collections, manual, smart };
+  const filtered = kindTab === 'picks' ? [] : groups[kindTab];
 
   return (
-    <div className="lg:col-span-1 space-y-3">
-      <div className="flex gap-1 rounded-xl border border-gray-800 bg-gray-950/60 p-1">
-        {(['all', 'manual', 'smart'] as const).map((key) => {
-          const count = key === 'all'
-            ? collections.length
-            : key === 'manual'
-              ? collections.filter((c) => c.kind === 'collection').length
-              : collections.filter((c) => c.kind === 'smart').length;
+    <div className="min-w-0 lg:col-span-1 space-y-3">
+      <div className="grid grid-cols-2 gap-1 rounded-xl border border-gray-800 bg-gray-950/60 p-1">
+        {(['all', 'picks', 'manual', 'smart'] as const).map((key) => {
           const isActive = kindTab === key;
           return (
             <button
               key={key}
               type="button"
               onClick={() => onKindTabChange(key)}
-              className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              aria-pressed={isActive}
+              className={`min-h-11 rounded-lg px-1 py-1.5 text-xs font-medium transition-colors ${
                 isActive ? 'bg-komgaPrimary text-white' : 'text-gray-400 hover:bg-gray-800/60 hover:text-white'
               }`}
             >
               {t(`collections.kindTab.${key}`)}
-              <span className={`ml-1.5 text-[10px] ${isActive ? 'text-white/80' : 'text-gray-500'}`}>{count}</span>
+              {key !== 'picks' && <span className={`ml-1.5 text-[10px] ${isActive ? 'text-white/80' : 'text-gray-500'}`}>{groups[key].length}</span>}
             </button>
           );
         })}
       </div>
-      {filtered.length === 0 ? (
+      {kindTab === 'picks' ? null : filtered.length === 0 ? (
         <div className="text-center py-16 text-gray-600">
           <FolderHeart className="w-12 h-12 mx-auto mb-3 opacity-50" />
           <p className="text-sm">{t('collections.empty')}</p>
-          <p className="text-xs mt-1">{t('collections.emptyHint')}</p>
+          {canManage && kindTab !== 'smart' && <p className="text-xs mt-1">{t('collections.emptyHint')}</p>}
         </div>
       ) : (
         filtered.map((c) => (

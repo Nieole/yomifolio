@@ -17,7 +17,8 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useCollectionSeries } from './useCollectionSeries';
-import { CollectionListPanel } from './CollectionListPanel';
+import { StaffPicks } from './StaffPicks';
+import { CollectionListPanel, type CollectionTab } from './CollectionListPanel';
 import { CollectionDetailPanel } from './CollectionDetailPanel';
 import { CreateCollectionModal, EditCollectionModal } from './CollectionFormModals';
 import { SmartEditModal, type SmartShelfDraft } from './SmartEditModal';
@@ -53,7 +54,7 @@ export default function Collections() {
   const [pendingDeleteSmart, setPendingDeleteSmart] = useState<CollectionView | null>(null);
   const entry = useBrowseEntry();
   const restore = useRef(entry?.collection);
-  const [kindTab, setKindTab] = useState<'all' | 'manual' | 'smart'>(restore.current?.tab ?? 'all');
+  const [kindTab, setKindTab] = useState<CollectionTab>(entry?.staffPicksPage ? 'picks' : restore.current?.tab ?? 'all');
   const navigate = useNavigate();
   const snapshotPreviewRequest = useLatestRequest();
   // 页面上的写都挂在选中合集的作用域上：切换选中项之后，迟到的答复不再改界面、不再提示，声明的失效照发。
@@ -112,7 +113,7 @@ export default function Collections() {
   }, [collections, loading, selected, series]);
 
   useEffect(() => {
-    if (entry && selected) entry.collection = { id: selected.view_id, tab: kindTab, count: series.items.length };
+    if (entry && selected && kindTab !== 'picks') entry.collection = { id: selected.view_id, tab: kindTab, count: series.items.length };
   }, [entry, selected, kindTab, series.items.length]);
 
   const selectCollection = (c: CollectionView) => {
@@ -339,7 +340,17 @@ export default function Collections() {
         <CollectionListPanel
           collections={collections}
           kindTab={kindTab}
-          onKindTabChange={setKindTab}
+          onKindTabChange={tab => {
+            if (tab === kindTab) return;
+            restore.current = undefined;
+            if (entry) {
+              entry.collection = undefined;
+              entry.staffPicksPage = undefined;
+            }
+            setSelected(null);
+            series.clear();
+            setKindTab(tab);
+          }}
           selected={selected}
           onSelect={selectCollection}
           onRequestDeleteCollection={setPendingDeleteCollection}
@@ -348,7 +359,7 @@ export default function Collections() {
           t={t}
         />
 
-        <CollectionDetailPanel
+        {kindTab === 'picks' ? <StaffPicks /> : <CollectionDetailPanel
           selected={selected}
           seriesItems={series.items}
           seriesTotal={series.total}
@@ -367,7 +378,7 @@ export default function Collections() {
           onOpenSeries={(seriesId) => navigate(`/series/${seriesId}`)}
           canManage={isAdmin}
           t={t}
-        />
+        />}
       </div>
     </div>
   );

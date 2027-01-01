@@ -15,7 +15,7 @@ import {
   type QueuedProgress,
 } from './offlineReader';
 
-export function useOfflineShelf() {
+export function useOfflineShelf(unreachable: boolean, authenticated: boolean) {
   const [books, setBooks] = useState<OfflineBookStatus[]>([]);
   const [queuedProgress, setQueuedProgress] = useState<QueuedProgress[]>([]);
   const [stats, setStats] = useState<OfflineReaderStorageStats | null>(null);
@@ -26,7 +26,8 @@ export function useOfflineShelf() {
   const [clearingProgress, setClearingProgress] = useState(false);
   const [syncingProgress, setSyncingProgress] = useState(false);
   const [syncResult, setSyncResult] = useState<OfflineProgressSyncResult | null>(null);
-  const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine);
+  const [connected, setIsOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine);
+  const isOnline = connected && !unreachable;
   const offlineSupported = supportsOfflineReaderCache();
 
   const refresh = useCallback(async () => {
@@ -43,10 +44,6 @@ export function useOfflineShelf() {
       setLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -89,6 +86,11 @@ export function useOfflineShelf() {
       setSyncingProgress(false);
     }
   }, [refresh]);
+
+  useEffect(() => {
+    if (authenticated && isOnline && listQueuedOfflineProgress().length) void handleSyncProgress();
+    else void refresh();
+  }, [authenticated, handleSyncProgress, isOnline, refresh]);
 
   const handleDeleteQueuedProgress = useCallback(async (bookId: string) => {
     setDeletingProgressId(bookId);

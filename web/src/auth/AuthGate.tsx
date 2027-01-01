@@ -5,9 +5,10 @@
  * 维护要点：鉴权页用 Suspense 懒加载；连不上后端时按 isOfflineReadableRoute 放行离线可读的路由。
  */
 
-import { Suspense, lazy, type ReactNode } from 'react';
+import { Suspense, lazy, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { hasOfflineOwner } from '../features/offline/offlineReader';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthProvider';
 import { useI18n } from '../i18n/LocaleProvider';
 import { isOfflineReadableRoute } from './offlineAccess';
@@ -33,6 +34,36 @@ function SetupNotice({ kind }: { kind: 'session' | 'claims' | 'password' }) {
   );
 }
 
+export function Reconnect() {
+  const { t } = useI18n();
+  const { refresh } = useAuth();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" disabled={busy} className="rounded-lg bg-komgaPrimary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+      onClick={async () => {
+        setBusy(true);
+        await refresh();
+        setBusy(false);
+      }}>
+      {t('offlineShelf.reconnect')}
+    </button>
+  );
+}
+
+function ConnectionFailure() {
+  const { t } = useI18n();
+  const { pathname } = useLocation();
+  const owner = hasOfflineOwner();
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-komgaBackground px-6 text-center">
+      <h1 className="text-xl font-semibold text-white">{t('offlineShelf.unreachable')}</h1>
+      {owner && pathname.startsWith('/reader/') && <p>{t('offlineShelf.missing')}</p>}
+      {owner && <Link className="text-komgaPrimary underline" to="/offline">{t('offlineShelf.title')}</Link>}
+      <Reconnect />
+    </main>
+  );
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const { loading, setupRequired, user, backendUnreachable, setupNotice, passwordLoginRequired } = useAuth();
   const { pathname } = useLocation();
@@ -45,7 +76,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   let gate: ReactNode | null = null;
   if (setupRequired) gate = <SetupPage />;
-  else if (!user) gate = offlinePass ? null : <LoginPage />;
+  else if (!user) gate = offlinePass ? null : backendUnreachable ? <ConnectionFailure /> : <LoginPage />;
   else if (user.must_change_password) gate = <ForcePasswordChangePage />;
 
   const notice = passwordLoginRequired ? <SetupNotice kind="password" /> : setupNotice ? <SetupNotice kind={setupNotice} /> : null;

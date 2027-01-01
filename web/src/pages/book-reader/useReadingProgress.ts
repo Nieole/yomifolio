@@ -29,8 +29,9 @@ function queuedPageOf(bookId: string): number | null {
 }
 
 /** useReadingProgress 管一本书的进度上报；report 收页号，标题记进离线队列给离线书架看。 */
-export function useReadingProgress(bookId: string, title: string): ReadingProgress & { report: (pageNumber: number) => void } {
-  const [online, setOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine);
+export function useReadingProgress(bookId: string, title: string, unreachable = false): ReadingProgress & { report: (pageNumber: number) => void } {
+  const [connected, setOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine);
+  const online = connected && !unreachable;
   const [queuedPage, setQueuedPage] = useState(() => queuedPageOf(bookId));
   const [status, setStatus] = useState<ProgressSyncStatus>(() => (queuedPage != null ? 'offline-queued' : 'idle'));
   const syncedTimer = useRef<number | undefined>(undefined);
@@ -40,6 +41,7 @@ export function useReadingProgress(bookId: string, title: string): ReadingProgre
   // 挂上时与恢复连网时，把离线队列里的进度回传。
   useEffect(() => {
     const sync = () => {
+      if (unreachable) return;
       syncQueuedOfflineProgress()
         .catch((err) => console.error('Failed to sync queued offline progress', err))
         .finally(() => setQueuedPage(queuedPageOf(bookId)));
@@ -59,7 +61,7 @@ export function useReadingProgress(bookId: string, title: string): ReadingProgre
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [bookId]);
+  }, [bookId, unreachable]);
 
   useEffect(() => () => window.clearTimeout(syncedTimer.current), []);
 

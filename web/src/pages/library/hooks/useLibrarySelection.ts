@@ -31,7 +31,7 @@ interface UseLibrarySelectionResult {
 }
 
 /**
- * useLibrarySelection：批量选择 + 批量动作（收藏 / 已读 / 未读 / 加合集由调用方做）。
+ * useLibrarySelection：批量选择 + 批量动作（精选 / 已读 / 未读 / 加合集由调用方做）。
  * 加合集由 LibraryHeader 直接打开 modal，不进这里。
  */
 export function useLibrarySelection({

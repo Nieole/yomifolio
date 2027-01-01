@@ -395,12 +395,13 @@ func fts5PhraseQuery(keyword string) string {
 // 阅读状态 / 评分区间 / 进度区间 / 加入天数为 2026-07 新增（对齐智能合集筛选维度）；
 // 零值字段（空串 / nil 指针 / 0）表示“不筛选该维度”。
 type SeriesListFilters struct {
-	Recent  string
-	Keyword string
-	Letter  string
-	Status  string
-	Tags    []string
-	Authors []string
+	StaffPicks bool
+	Recent     string
+	Keyword    string
+	Letter     string
+	Status     string
+	Tags       []string
+	Authors    []string
 	// ReadState 是 SeriesReadState 之一；空串不限。
 	ReadState string
 	// 评分区间（series.rating，NULL 评分不满足任一边界，天然被排除）。
@@ -420,7 +421,7 @@ type SeriesListFilters struct {
 
 // hasAny 报告是否存在任一筛选条件，用于决定计数是否走无筛选快路径。
 func (f SeriesListFilters) hasAny() bool {
-	return f.Recent != "" || f.Keyword != "" || f.Letter != "" || f.Status != "" || len(f.Tags) > 0 || len(f.Authors) > 0 ||
+	return f.StaffPicks || f.Recent != "" || f.Keyword != "" || f.Letter != "" || f.Status != "" || len(f.Tags) > 0 || len(f.Authors) > 0 ||
 		f.ReadState != "" || f.MinRating != nil || f.MaxRating != nil || f.MinProgress != nil || f.MaxProgress != nil ||
 		f.AddedWithinDays > 0 || f.Identification != ""
 }
@@ -463,6 +464,9 @@ func buildSeriesSearchQuery(libraryID int64, f SeriesListFilters) (baseQuery, pr
 	`
 
 	filters := make([]string, 0, 8)
+	if f.StaffPicks {
+		filters = append(filters, "s.is_favorite = 1")
+	}
 	args := make([]interface{}, 0, 12)
 	if libraryID != 0 {
 		filters = append(filters, `s.library_id = ?`)

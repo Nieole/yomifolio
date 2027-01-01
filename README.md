@@ -43,6 +43,7 @@ Shared search links retain the keyword and category. Choose **View full results*
 Search across volumes by book title, volume or chapter number. In long lists, choose a range of 50 books. **Last read** and **First unread** clear the search and reveal the book in your current sort order. Browsing leaves the reading order unchanged.
 
 - **Search across libraries** by series or book name and title; narrow the library view with author, tag, rating, publication status, and reading-progress filters.
+- **Staff picks** appear under Collections across libraries. Administrators use the star on series cards to update the list for everyone. Existing site-wide favorites and smart shelf ordering carry over.
 - **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list. After an upgrade, previously applied AI groupings appear as manual collections. Their links and member order stay the same. AI grouping is retired. Pending suggestions remain in the database and grouping runs stay in task history without a retry option.
 - **Keep a series together:** view books, authors, tags, descriptions, and progress in one place. Link prequels, sequels, and spinoffs, then explore relationships in a graph.
 
@@ -65,6 +66,8 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
   <img src="images/yomifolio-reader-desktop.png" width="74%" alt="Desktop reader showing real Pepper&amp;Carrot pages in a double-page spread">
   <img src="images/yomifolio-reader-mobile.png" width="24%" alt="Phone-sized reader showing Pepper&amp;Carrot in continuous vertical mode">
 </p>
+
+If the server is unreachable, choose **Offline shelf** in the browser where you downloaded the books. Return to the shelf from the reader to check pending progress. Choose **Reconnect** to verify your account and resume syncing. If your session has expired, sign back into the same account.
 
 Offline reading requires Service Worker / Cache Storage support, normally HTTPS or localhost. Browser storage limits and eviction apply; logout or user changes can clear local books. These downloads are not permanent backups. The phone view is a real touch-emulated browser capture, not a physical-device photograph. [Artwork attribution and capture details](images/README.md).
 

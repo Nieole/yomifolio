@@ -1,4 +1,4 @@
-import { CheckCircle2, FolderHeart, Heart, Loader2, RefreshCw, Send, Tags } from 'lucide-react';
+import { CheckCircle2, FolderHeart, Star, Loader2, RefreshCw, Send, Tags } from 'lucide-react';
 import { SelectionBar, type SelectionBarAction } from '../../components/ui/SelectionBar';
 import { useI18n } from '../../i18n/LocaleProvider';
 
@@ -16,7 +16,7 @@ interface LibrarySelectionBarProps {
   onMarkRead: () => void;
   onMarkUnread: () => void;
   onTransfer: () => void;
-  // canManage 为假时只留下标为已读/未读：那两条走每用户的进度端点，其余（收藏、加入合集、
+  // canManage 为假时只留下标为已读/未读：那两条走每用户的进度端点，其余（精选、加入合集、
   // 批量编辑、传输）在后端都是管理员专属。
   canManage: boolean;
 }
@@ -50,8 +50,8 @@ export function LibrarySelectionBar({
   const adminActions: SelectionBarAction[] = [
     {
       key: 'fav',
-      variant: 'danger',
-      icon: <Heart className="w-4 h-4 fill-current" />,
+      variant: 'default',
+      icon: <Star className="w-4 h-4 fill-current" />,
       label: t('home.selection.markFavorite'),
       onClick: onMarkFavorite,
     },

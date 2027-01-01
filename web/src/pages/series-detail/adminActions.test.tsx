@@ -139,7 +139,7 @@ describe('系列详情页的管理员动作', () => {
 
     expect(action('编辑元数据')).toBeNull();
     expect(action('加入阅读清单')).toBeNull();
-    expect(action('全站收藏')).toBeNull();
+    expect(action('全站精选')).toBeNull();
     expect(action('管理系列')).toBeNull();
     expect(action('添加到合集')).toBeNull();
     expect(action('写入 ComicInfo 到所有归档')).toBeNull();
@@ -254,7 +254,7 @@ it('管理员在系列页加入已有清单', async () => {
   expect(await screen.findByText('已加入阅读清单')).toBeTruthy();
 });
 
-it('管理员能明确辨认全站收藏', async () => {
+it('管理员能明确辨认全站精选', async () => {
   await renderPage('admin');
-  expect(screen.getByRole('button', { name: '全站收藏' }).getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByRole('button', { name: '全站精选' }).getAttribute('aria-pressed')).toBe('false');
 });
