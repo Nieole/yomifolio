@@ -4,14 +4,18 @@ import type { BulkUpdateBookProgressRequest, BulkUpdateSeriesProgressRequest, Re
 import type { LatestRequest, LatestRequestHandlers } from '../hooks/useLatestRequest';
 import { CATALOG_CHANGED } from '../session/refreshHits';
 
-/** MarkOutcome 是一次标记的答复：committed 有书写进去了，incomplete 只写进去一部分，warnings 有活动记录没写成。 */
+/**
+ * MarkOutcome 的 committed 表示本次有书写入，warnings 表示有活动记录未写成。
+ * 只有 read_marks_incomplete 拒绝列出了已提交的书时，incomplete 才为 true。
+ * 已确认范围的系列标记从成功答复的 selection.partial 识别部分完成的系列，它们也列在 failed 或 skipped 中。
+ */
 export interface MarkOutcome { committed: boolean; incomplete: boolean; warnings: boolean; selection?: SelectionResult }
 
 interface Operation { operation_id: string; occurred_at: string; isRead: boolean }
 
 /**
  * useReadStateMutation 在调用方的取数原语实例上发「标记已读 / 未读」的写，handler 与结局照 write。
- * 有书写进去了（含只写进去一部分）就声明失效：列出系列的各处与阅读清单；部分提交兑现为 incomplete，不算失败。
+ * 有书写入就声明系列列表和阅读清单失效。两种部分提交均交给 onSuccess，调用方按 MarkOutcome 区分。
  * 结局不确定的操作保留身份，重试时重放同一个事实。
  */
 export function useReadStateMutation(request: LatestRequest) {
