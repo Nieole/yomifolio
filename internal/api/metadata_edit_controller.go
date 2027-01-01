@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"math"
 	"net/http"
 
 	"yomifolio/internal/application"
@@ -95,4 +96,42 @@ func (c *organizationHTTP) bulkEditSeries(r *http.Request, in BulkEditSeriesRequ
 	}
 	refreshLibraries(c.publish, result.LibraryIDs, catalogueChanged)
 	return seriesSelectionEdit(result), nil
+}
+
+type SeriesMaintenanceRequest struct {
+	SeriesIDs  []int64  `json:"series_ids"`
+	AddTags    []string `json:"add_tags"`
+	RemoveTags []string `json:"remove_tags"`
+	Status     *string  `json:"status"`
+	Publisher  *string  `json:"publisher"`
+	Execute    bool     `json:"execute"`
+}
+type MaintenanceTarget struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	LibraryID int64  `json:"library_id"`
+}
+type SeriesMaintenanceResult struct {
+	Targets       []MaintenanceTarget `json:"targets"`
+	Saved         []int64             `json:"saved"`
+	Failed        []int64             `json:"failed"`
+	Skipped       []int64             `json:"skipped"`
+	RefreshFailed []int64             `json:"refresh_failed"`
+}
+
+func (c *organizationHTTP) maintainSelection(r *http.Request, in SeriesMaintenanceRequest) (SeriesMaintenanceResult, error) {
+	lib, err := requiredQueryInt(r, "libraryId", 0, math.MaxInt64)
+	if err != nil {
+		return SeriesMaintenanceResult{}, err
+	}
+	result, err := c.selection.Maintain(r.Context(), lib, in.SeriesIDs, seriesmeta.SelectionInput{AddTags: in.AddTags, RemoveTags: in.RemoveTags, Publisher: in.Publisher, Status: in.Status}, in.Execute)
+	if err != nil {
+		return SeriesMaintenanceResult{}, err
+	}
+	refreshLibraries(c.publish, result.LibraryIDs, catalogueChanged)
+	out := SeriesMaintenanceResult{Targets: []MaintenanceTarget{}, Saved: result.Saved, Failed: result.Failed, Skipped: result.Skipped, RefreshFailed: result.RefreshFailed}
+	for _, row := range result.Targets {
+		out.Targets = append(out.Targets, MaintenanceTarget{ID: row.ID, Name: row.Name, LibraryID: row.LibraryID})
+	}
+	return out, nil
 }

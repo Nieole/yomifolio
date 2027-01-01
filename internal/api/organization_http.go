@@ -62,6 +62,7 @@ type MetadataEditor interface {
 	Save(context.Context, int64, seriesmeta.ManualInput) (seriesediting.Result, error)
 }
 type SelectionEditor interface {
+	Maintain(context.Context, int64, []int64, seriesmeta.SelectionInput, bool) (seriesediting.MaintenanceResult, error)
 	Edit(context.Context, []int64, seriesmeta.SelectionInput) (seriesediting.SelectionResult, error)
 }
 type ProposalCapability interface {
