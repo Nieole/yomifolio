@@ -259,6 +259,7 @@ export default function SeriesDetailPage() {
         >
           {t('common.retry')}
         </button>
+        <Link className="ml-4 text-komgaPrimary hover:underline" to="/libraries">{t('navigation.browse')}</Link>
       </div>
     );
   }

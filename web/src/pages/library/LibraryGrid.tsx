@@ -7,6 +7,7 @@ import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 
 interface LibraryGridProps {
   series: SeriesListItem[];
+  sources?: ReadonlyMap<number, string>;
   loading: boolean;
   isSelectionMode: boolean;
   selectedSeriesIds: Set<number>;
@@ -31,6 +32,7 @@ interface LibraryGridProps {
 
 export function LibraryGrid({
   series,
+  sources,
   loading,
   isSelectionMode,
   selectedSeriesIds,
@@ -84,7 +86,7 @@ export function LibraryGrid({
     );
   }
   if (series.length === 0) {
-    return <div className="text-center py-20 text-gray-500">{t('home.noMatches')}</div>;
+    return null;
   }
 
   // 网格：大图 minmax(180px)；紧凑 minmax(120px) 更多列；列表：单列纵向信息行。
@@ -102,6 +104,7 @@ export function LibraryGrid({
           <LibraryCard
             key={s.id}
             series={s}
+            source={sources && (sources.get(s.library_id) || '#' + s.library_id)}
             isSelectionMode={isSelectionMode}
             isSelected={selectedSeriesIds.has(s.id)}
             rescanning={rescanningId === s.id}

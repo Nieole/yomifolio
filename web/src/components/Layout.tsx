@@ -1,12 +1,12 @@
 import { useBrowseScroll } from '../session/BrowseHistoryProvider';
 import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-dom';
-import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
 import type { LibraryRunStart } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
+import { Activity, LibraryBig, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
 import { useGlobalSearch } from './layout/useGlobalSearch';
@@ -91,7 +91,7 @@ export default function Layout() {
     const { entries: taskBubbleEntries, dismiss: dismissTaskBubble, clearFinished: clearFinishedTaskBubbles } = useTaskBubbles();
 
     const { libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, browsing, setBrowsing, browseDirs, browseCurrent, browseParent, browseDrives, openDirectoryBrowser, navigateDirectoryBrowser } = useLibraryManagement(isAdmin, (id, path) => { setRelocationLibraryID(id); setRelocationTarget(path); });
-    const outletContext = useMemo<LayoutOutletContext>(() => ({ libraries }), [libraries]);
+
     const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>({
         open: false,
         title: '',
@@ -154,7 +154,7 @@ export default function Layout() {
         onNavigate: navigate,
     });
 
-    const handleScanLibrary = async (id: number, force: boolean = false) => {
+    const handleScanLibrary = useCallback(async (id: number, force: boolean = false) => {
         await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/scan`, { query: { force }, signal }), {
             // 后端带回一句话时以它为准：这个库已经排着一次扫描的话，本次强制重扫会被并进那一次，
             // 而那一次不是强制的——此时说「已提交」就是骗人。其余情况后端不带话，用本地这两句。
@@ -164,7 +164,8 @@ export default function Layout() {
                 showToast(getApiErrorMessage(error, t('layout.toast.scanFailed')), 'error');
             },
         });
-    };
+    }, [libraries, libraryActions, showToast, t]);
+    const outletContext = useMemo<LayoutOutletContext>(() => ({ libraries, scanLibrary: isAdmin ? handleScanLibrary : undefined }), [libraries, isAdmin, handleScanLibrary]);
 
     const handleCleanupLibrary = async (id: number) => {
         await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/cleanup`, { signal }), {
@@ -271,6 +272,14 @@ export default function Layout() {
                             to="/"
                             icon={<LayoutDashboard className="w-4 h-4 shrink-0" />}
                             label={t('layout.sidebar.overview')}
+                            collapsed={isDesktopSidebarCollapsed}
+                            pathname={location.pathname}
+                            onClick={() => setIsSidebarOpen(false)}
+                        />
+                        <SidebarLink
+                            to="/manga"
+                            icon={<LibraryBig className="size-5 shrink-0" />}
+                            label={t('layout.sidebar.allManga')}
                             collapsed={isDesktopSidebarCollapsed}
                             pathname={location.pathname}
                             onClick={() => setIsSidebarOpen(false)}

@@ -3158,3 +3158,25 @@ func int64Of(p *int64) int64 {
 	}
 	return *p
 }
+
+func TestEmptyLibraryScanState(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, err := store.CreateLibrary(context.Background(), database.CreateLibraryParams{Name: "Empty", Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(id int64, want string) {
+		t.Helper()
+		rec := serveReaderViews(c, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/series/search?libraryId=%d", id), nil))
+		var page struct {
+			State string `json:"empty_library"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil || page.State != want {
+			t.Fatalf("want %s, got %d %s", want, rec.Code, rec.Body.String())
+		}
+	}
+	check(lib.ID+1, "missing")
+	check(lib.ID, "unscanned")
+	seedTask(t, c.taskEngine, taskSeed{Key: scanKeyFor(lib), Identity: libraryTask("scan_library", lib.ID, variantSole), Total: 1, Terminal: "completed"})
+	check(lib.ID, "empty")
+}

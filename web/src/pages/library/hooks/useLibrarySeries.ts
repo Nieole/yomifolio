@@ -17,6 +17,7 @@ interface UseLibrarySeriesParams {
 export interface LibrarySeriesResult {
   allSeries: SeriesListItem[];
   totalSeries: number;
+  emptyLibrary?: SeriesPage['empty_library'];
   loading: boolean;
   /** 最近一次取列表失败的可读消息，成功后清空；页面据它渲染错误条与重试入口。 */
   error: string | null;
@@ -129,6 +130,7 @@ function searchConditions(libId: string, query: LibraryQuery): SearchParams {
 export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesParams): LibrarySeriesResult {
   const queryScope = useSessionQueryScope();
   const [allSeries, setAllSeries] = useState<SeriesListItem[]>([]);
+  const [emptyLibrary, setEmptyLibrary] = useState<SeriesPage['empty_library']>();
   const [totalSeries, setTotalSeries] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState<{ scope: string; page: number }>();
@@ -150,7 +152,7 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
   // 屏幕上已有的范围，不动查询与选择。
   const request = useLatestRequest({
     scope: [cursorScope, page, enabled],
-    refresh: { libraryId: libId },
+    refresh: { libraryId: libId === '0' ? undefined : libId },
     onRefresh: () => { if (enabled) refreshLoadedSeries(); },
   });
 
@@ -178,6 +180,7 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
         return { ...data, total, items: [...items.values()] };
       }, {
         onSuccess: (data) => {
+          setEmptyLibrary(data.empty_library);
           const items = data.items;
           setLoaded({ scope: cursorScope, page: pageNumber });
           const total = data.total;
@@ -286,6 +289,6 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
   }, [request]);
 
   // 换页提交后，到取数 effect 启动前，旧的列表尾部仍可能可见。此时不能跳过新页继续翻。
-  const pending = appendMode && enabled && !error && (loaded?.scope !== cursorScope || loaded.page !== page);
-  return { allSeries, totalSeries, loading: loading || pending, error, refreshLoadedSeries, retry, patchSeries };
+  const pending = appendMode && enabled && error === null && (loaded?.scope !== cursorScope || loaded.page !== page);
+  return { allSeries, emptyLibrary, totalSeries, loading: loading || pending, error, refreshLoadedSeries, retry, patchSeries };
 }

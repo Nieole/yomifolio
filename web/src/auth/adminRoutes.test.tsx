@@ -191,3 +191,11 @@ describe('管理端点撑起来的页面', () => {
     expect(await screen.findByText('reviews-page')).toBeTruthy();
   });
 });
+
+it('未知地址保留提示并可打开资料库', async () => {
+  mockApi('regular');
+  await renderApp('/unknown/page');
+  expect(screen.getByRole('alert').textContent).toContain('地址无效');
+  fireEvent.click(screen.getByRole('link', { name: '浏览资料库' }));
+  expect(await screen.findByText('directory-page')).toBeTruthy();
+});

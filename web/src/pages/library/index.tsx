@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { LayoutOutletContext } from '../../components/layout/types';
+import { Link, useOutletContext, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
@@ -38,14 +39,38 @@ import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/br
 const ALL_STATUSES = ['completed', 'ongoing', 'cancelled', 'hiatus'];
 const VIEW_MODE_KEY = PREFERENCE_KEYS.libraryViewMode;
 
-export default function LibraryPage() {
+export default function LibraryPage({ allManga = false }: { allManga?: boolean }) {
   const { libId } = useParams<{ libId: string }>();
+  const [params] = useSearchParams();
+  const scope = allManga ? params.get('libraryId') ?? '0' : libId;
+  const { t } = useI18n();
+  if (!scope || !/^(0|[1-9]\d*)$/.test(scope) || (!allManga && scope === '0')) {
+    return <Link to="/libraries">{t('navigation.browse')}</Link>;
+  }
+  return <SeriesBrowser key={scope} libId={scope} allManga={allManga} />;
+}
+
+function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }) {
+  const [params, setParams] = useSearchParams();
+  const layout = useOutletContext<LayoutOutletContext | null>();
+  const sources = useMemo(() => allManga
+    ? new Map(layout?.libraries.map(lib => [lib.id, lib.name]))
+    : undefined, [allManga, layout?.libraries]);
+  function selectLibrary(value: string) {
+    const next = new URLSearchParams(params);
+    if (value === '0') next.delete('libraryId');
+    else next.set('libraryId', value);
+    next.delete('page');
+    setParams(next);
+  }
+
   const { showToast } = useToast();
   const { t } = useI18n();
   const { isAdmin } = useAuth();
+  const scan = layout?.scanLibrary;
 
   // 浏览查询持有筛选、排序、分页、关键词与它们在 URL 和本地存档里的样子，连同取回来的列表；页面只负责编排。
-  const browse = useLibraryBrowseQuery({ libId, canFilterIdentification: isAdmin });
+  const browse = useLibraryBrowseQuery({ libId, allManga, canFilterIdentification: isAdmin });
   const { query, update, reset, applyView, goToPage } = browse;
   const { activeTag, activeAuthor, activeStatus, activeIdentification, activeLetter, advanced, sortByField, sortDir, keyword, page, pageSize, paginationMode } = query;
   const filterByAuthor = useCallback((activeAuthor: string) => update({ activeAuthor }), [update]);
@@ -66,7 +91,7 @@ export default function LibraryPage() {
 
   const showError = useCallback((messageKey: string) => showToast(t(messageKey), 'error'), [showToast, t]);
 
-  const { allSeries, totalSeries, loading, error: seriesError, refreshLoadedSeries, retry: retrySeries, patchSeries } = browse.result;
+  const { allSeries, emptyLibrary, totalSeries, loading, error: seriesError, refreshLoadedSeries, retry: retrySeries, patchSeries } = browse.result;
 
   // ===== 选择 =====
   const selection = useLibrarySelection({
@@ -77,12 +102,12 @@ export default function LibraryPage() {
 
   // ===== 外部库 =====
   const allSeriesIds = useMemo(() => allSeries.map((s) => s.id), [allSeries]);
-  const externalLib = useExternalLibrary({ libId, allSeriesIds, onError: showError });
+  const externalLib = useExternalLibrary({ libId: allManga ? undefined : libId, allSeriesIds, onError: showError });
 
   // ===== 智能筛选 =====
   // 智能筛选保存的是一组业务视图快照：视图有哪些维度、怎么存怎么还原由 smartFilterNormalize 一侧回答，页面只负责接线与提示。
   const smartFilters = useSmartFilters({
-    libId,
+    libId: allManga ? undefined : libId,
     onSaved: () => showToast(t('home.smartFilters.saved'), 'success'),
     onError: showError,
     onApplied: (filter) => {
@@ -193,13 +218,11 @@ export default function LibraryPage() {
     },
   });
 
-  if (!libId) {
+  if (emptyLibrary === 'missing' && seriesError === null && !loading) {
     return (
-      <div className="text-center py-20 text-gray-400">
-        <p>{t('home.empty.pickLibrary')}</p>
-        <Link to="/" className="text-komgaPrimary hover:underline mt-2 inline-block">
-          {t('home.empty.goDashboard')}
-        </Link>
+      <div className="text-center py-20 space-y-4">
+        <p role="alert">{t('navigation.missing')}</p>
+        <Link to="/libraries" className="text-komgaPrimary hover:underline">{t('navigation.browse')}</Link>
       </div>
     );
   }
@@ -210,6 +233,7 @@ export default function LibraryPage() {
     <div className="px-4 sm:px-6 py-6">
       <LibraryHeader
         libraryId={libId}
+        onLibraryChange={allManga ? selectLibrary : undefined}
         totalSeries={totalSeries}
         hasSeries={allSeries.length > 0}
         isSelectionMode={selection.isSelectionMode}
@@ -219,7 +243,7 @@ export default function LibraryPage() {
         sortDir={sortDir}
         searchValue={keyword}
         externalSessionActive={Boolean(externalLib.externalSession)}
-        canUseExternal={isAdmin}
+        canUseExternal={isAdmin && !allManga}
         viewMode={viewMode}
         onSearchChange={(value) => update({ keyword: value })}
         onToggleSelectionMode={selection.toggleSelectionMode}
@@ -230,7 +254,7 @@ export default function LibraryPage() {
         onViewModeChange={setViewMode}
       />
 
-      <LibrarySavedViews
+      {!allManga && <LibrarySavedViews
         views={smartFilters.savedSmartFilters}
         hasAnyFilter={hasAnyFilter}
         onSave={(name) => smartFilters.saveSmartFilter(name, viewOf(query))}
@@ -238,7 +262,7 @@ export default function LibraryPage() {
         onDelete={smartFilters.deleteSmartFilter}
         onExpand={smartFilters.ensureLoaded}
         canManage={isAdmin}
-      />
+      />}
 
       <LibraryFilterBar
         allStatuses={ALL_STATUSES}
@@ -282,7 +306,23 @@ export default function LibraryPage() {
         </div>
       )}
 
+      {!loading && seriesError === null && !allSeries.length && (
+        <div className="text-center py-20 space-y-4 text-gray-400">
+          <p role="status">{t(emptyLibrary ? `navigation.${emptyLibrary}` : 'home.noMatches')}</p>
+          {emptyLibrary && !isAdmin && emptyLibrary !== 'scanning' && <p>{t('navigation.contact')}</p>}
+          <div className="flex flex-wrap justify-center gap-4 text-komgaPrimary">
+            {page > 1 && <button onClick={() => goToPage(1)}>{t('navigation.firstPage')}</button>}
+            {emptyLibrary && emptyLibrary !== 'scanning' && isAdmin && scan && (
+              <button onClick={() => void scan(Number(libId)).then(refreshLoadedSeries)}>{t('navigation.scan')}</button>
+            )}
+            {emptyLibrary && <button onClick={retrySeries}>{t('navigation.refresh')}</button>}
+            <Link to="/libraries" className="hover:underline">{t('navigation.browse')}</Link>
+          </div>
+        </div>
+      )}
+
       <LibraryGrid
+        sources={sources}
         series={allSeries}
         loading={loading}
         isSelectionMode={selection.isSelectionMode}

@@ -2,7 +2,7 @@ import { BrowseHistory, useBrowseEntry } from './session/BrowseHistoryProvider';
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ReviewRoute } from './pages/ReviewRoute';
 import { Loader2 } from 'lucide-react';
-import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import { ApplicationSessionScope } from './session/ApplicationSessionProvider';
 import { useAuth } from './auth/AuthProvider';
@@ -109,6 +109,16 @@ function RequireAdmin({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function UnknownAddress() {
+  const { t } = useI18n();
+  return (
+    <div className="text-center py-20 space-y-4">
+      <p role="alert">{t('navigation.unknown')}</p>
+      <Link className="text-komgaPrimary hover:underline" to="/libraries">{t('navigation.browse')}</Link>
+    </div>
+  );
+}
+
 function App() {
   const { user } = useAuth();
   // 登录闸门关闭时保留条目归属，换账号后不在旧地址上恢复上一个人的查询。
@@ -125,9 +135,11 @@ function App() {
       {foreign ? <Navigate to="/" replace /> : <BrowseHistory key={user?.id}>
       <Routes>
         <Route path="/" element={<ApplicationSessionScope><Layout /></ApplicationSessionScope>}>
+          <Route path="*" element={<UnknownAddress />} />
           {/* 默认首页 - 仪表板 */}
           <Route index element={withRouteFallback(<Dashboard />)} />
           <Route path="libraries" element={withRouteFallback(<Libraries />)} />
+          <Route path="manga" element={withRouteFallback(<Home allManga />)} />
           {/* 选择具体 Library 后的系列浏览 */}
           <Route path="library/:libId" element={withPageInstance(<Home />)} />
           {/* 点击特定系列后展示其中的电子书/卷册 */}
@@ -175,9 +187,6 @@ function App() {
         {/* 系列/库关系图谱 */}
         <Route path="/series/:id/franchise-graph" element={withPageInstance(<FranchiseGraphPage />)} />
         <Route path="/libraries/:libId/franchise-graph" element={withPageInstance(<FranchiseGraphPage />)} />
-
-        {/* 404 Catcher */}
-        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </BrowseHistory>}
       </AuthGate>

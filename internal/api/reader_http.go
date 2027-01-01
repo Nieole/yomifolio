@@ -30,6 +30,7 @@ type ReaderStore interface {
 
 // ReaderCapabilities joins established reader commands and query owners.
 type ReaderCapabilities struct {
+	runs      seriescontext.Runs
 	queries   ReaderQueryStore
 	books     *reading.Queries
 	catalogue *reading.CatalogueQueries
@@ -41,7 +42,7 @@ type ReaderCapabilities struct {
 }
 
 func NewReaderCapabilities(store ReaderStore, relations seriescontext.Relations, proposals seriescontext.Proposals, runs seriescontext.Runs, invalidate func()) *ReaderCapabilities {
-	return &ReaderCapabilities{queries: store, books: reading.NewQueries(store), catalogue: reading.NewCatalogueQueries(store), bookmarks: reading.NewBookmarks(store), positions: reading.New(store, invalidate), reviews: seriesreview.New(store), search: catalogsearch.New(store), context: seriescontext.New(store, relations, proposals, runs)}
+	return &ReaderCapabilities{runs: runs, queries: store, books: reading.NewQueries(store), catalogue: reading.NewCatalogueQueries(store), bookmarks: reading.NewBookmarks(store), positions: reading.New(store, invalidate), reviews: seriesreview.New(store), search: catalogsearch.New(store), context: seriescontext.New(store, relations, proposals, runs)}
 }
 
 // ReaderHTTP owns reader and catalogue protocol parsing. Leaf transport effects

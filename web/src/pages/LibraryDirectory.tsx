@@ -59,7 +59,7 @@ export function LibraryDirectory({ libraries, full = false }: { libraries: Libra
           )}
         </div>
       )}
-      {!visible.length && <p role="status" className="text-gray-400">{t(libraries.length ? 'dashboard.libraries.noMatches' : 'layout.sidebar.noLibraries')}</p>}
+      {!visible.length && <p role="status" className="text-gray-400">{t(libraries.length ? 'dashboard.libraries.noMatches' : isAdmin ? 'layout.sidebar.noLibraries' : 'navigation.noLibraries')}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
         {visible.map(library => (
           <Link key={library.id} to={`/library/${library.id}`}

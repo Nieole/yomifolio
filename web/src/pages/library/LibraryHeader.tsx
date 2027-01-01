@@ -7,6 +7,7 @@ import type { ViewMode } from './types';
 
 interface LibraryHeaderProps {
   libraryId: string;
+  onLibraryChange?: (id: string) => void;
   totalSeries: number;
   hasSeries: boolean;
   isSelectionMode: boolean;
@@ -31,6 +32,7 @@ interface LibraryHeaderProps {
 
 export function LibraryHeader({
   libraryId,
+  onLibraryChange,
   totalSeries,
   hasSeries,
   isSelectionMode,
@@ -70,10 +72,18 @@ export function LibraryHeader({
       </nav>
       <div className="flex flex-col gap-4">
         <div className="min-w-0">
-          <h1 className="[overflow-wrap:anywhere] text-2xl sm:text-3xl font-bold text-white tracking-tight mb-1">{name || t('home.toolbar.title')}</h1>
-          <p className="text-gray-400 text-xs sm:text-sm">{t('home.toolbar.resultCount', { count: totalSeries })}</p>
+          <h1 className="[overflow-wrap:anywhere] text-2xl sm:text-3xl font-bold text-white tracking-tight mb-1">{onLibraryChange ? t('layout.sidebar.allManga') : name || t('home.toolbar.title')}</h1>
+          <p className="text-gray-400 text-xs sm:text-sm">{t(onLibraryChange ? 'home.pagination.totalSeries' : 'home.toolbar.resultCount', { count: totalSeries })}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full justify-start">
+          {onLibraryChange && (
+            <select aria-label={t('layout.sidebar.libraries')} value={libraryId}
+              onChange={event => onLibraryChange(event.target.value)}
+              className="max-w-full rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-white">
+              <option value="0">{t('organize.filters.allLibraries')}</option>
+              {layout?.libraries.map(lib => <option key={lib.id} value={lib.id}>{lib.name}</option>)}
+            </select>
+          )}
           <div className="relative w-full sm:flex-1 sm:min-w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
             <input
@@ -103,7 +113,7 @@ export function LibraryHeader({
             <span className="hidden sm:inline">{t('home.external.title')}</span>
           </button>
           )}
-          {hasSeries && (
+          {hasSeries && !onLibraryChange && (
             <button
               onClick={() => navigate(`/libraries/${libraryId}/franchise-graph`)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs sm:text-sm font-medium text-gray-400 hover:border-white/20 hover:text-white transition-colors bg-transparent shrink-0"
