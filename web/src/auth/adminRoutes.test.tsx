@@ -24,6 +24,7 @@ import { fetchStub, jsonResponse, type FetchStub } from '../test/fetchStub';
 vi.mock('../pages/Dashboard', () => ({ default: () => <div>home-page</div> }));
 vi.mock('../pages/LibraryDirectory', () => ({ default: () => <div>directory-page</div> }));
 vi.mock('../pages/Ops', () => ({ default: () => <div>ops-page</div> }));
+vi.mock('../pages/settings/SettingsMaintenancePage', () => ({ SettingsMaintenancePage: () => <div>tools-page</div> }));
 vi.mock('../pages/Settings', () => ({ default: () => <div>settings-page</div> }));
 vi.mock('../pages/ReviewCenter', () => ({ default: () => <div>reviews-page</div> }));
 
@@ -296,4 +297,19 @@ it('普通用户不能通过建库事件进入首个管理员的建库引导', a
   await screen.findByText('home-page');
   await act(async () => { window.dispatchEvent(new Event('yomifolio:open-add-library')); });
   expect(screen.queryByText('预览系列与分卷')).toBeNull();
+});
+
+it.each(['/maintenance', '/settings/maintenance'])('管理员从 %s 进入独立的维护工具', async path => {
+  mockApi('admin');
+  await renderApp(path);
+  expect(await screen.findByText('tools-page')).toBeTruthy();
+  expect(screen.queryByText('settings-page')).toBeNull();
+});
+
+it.each(['/maintenance', '/settings/maintenance'])('普通账号无法通过 %s 使用维护工具', async path => {
+  mockApi('regular');
+  await renderApp(path);
+  expect(await screen.findByText('home-page')).toBeTruthy();
+  expect(await screen.findByText(zhCN['auth.adminOnly.toast'] as string)).toBeTruthy();
+  expect(sidebarLink('维护工具')).toHaveLength(0);
 });

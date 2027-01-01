@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import Settings from '../Settings';
 import { SettingsMCPPage } from './SettingsMCPPage';
@@ -139,6 +139,8 @@ it('collapses the setup guide and remembers it', async () => {
 // 离页拦截要数据路由。
 function setupInLayout() {
   const router = createMemoryRouter([
+    { path: '/settings/maintenance', element: <div>legacy shortcut</div> },
+    { path: '/maintenance', element: <div>tools-page</div> },
     { path: '/settings', element: <Settings />, children: [{ path: 'mcp', element: <SettingsMCPPage /> }] },
   ], { initialEntries: ['/settings/mcp'] });
   render(
@@ -146,6 +148,7 @@ function setupInLayout() {
       <RouterProvider router={router} />
     </LocaleProvider>,
   );
+  return router;
 }
 
 const mcpNavItem = () => within(screen.getByRole('navigation')).getByRole('button', { name: /MCP access/ });
@@ -189,10 +192,37 @@ it('shows the conflict banner when the server moved under a dirty MCP draft and 
     expect(await screen.findByDisplayValue('https://elsewhere.example.org')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(unsavedMark()).toBeNull();
-    expect(leaveBlocked()).toBe(false);
+    await waitFor(() => expect(leaveBlocked()).toBe(false));
     // 读回的是服务端的新版本：下一次保存以它为前提。
     fireEvent.click(screen.getByRole('button', { name: 'Save server settings' }));
     await waitFor(() => expect(saves()).toHaveLength(2));
     expect(saves()[1].headers.get('If-Match')).toBe('"three"');
   } finally { log.mockRestore(); }
+});
+
+it('groups settings and keeps the MCP draft when leaving for maintenance is cancelled', async () => {
+  setupInLayout();
+  const input = await screen.findByDisplayValue('https://library.example.com');
+  const nav = within(screen.getByRole('navigation'));
+  for (const name of ['General', 'Library and reading', 'Metadata', 'Connections and integrations']) {
+    expect(nav.getByRole('heading', { name })).toBeTruthy();
+  }
+  fireEvent.change(input, { target: { value: 'https://draft.example.org' } });
+  const tools = nav.getByRole('button', { name: 'Maintenance tools' });
+  fireEvent.click(tools);
+  const dialog = await screen.findByRole('dialog', { name: 'Leave settings' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByDisplayValue('https://draft.example.org')).toBeTruthy();
+  fireEvent.click(tools);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Leave anyway' }));
+  expect(await screen.findByText('tools-page')).toBeTruthy();
+  expect(saves()).toHaveLength(0);
+});
+
+it('guards in-app navigation to the legacy maintenance address', async () => {
+  const router = setupInLayout();
+  const input = await screen.findByDisplayValue('https://library.example.com');
+  fireEvent.change(input, { target: { value: 'https://draft.example.org' } });
+  await act(() => router.navigate('/settings/maintenance'));
+  expect(screen.getByRole('dialog', { name: 'Leave settings' })).toBeTruthy();
 });

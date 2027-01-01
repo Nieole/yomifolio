@@ -561,7 +561,7 @@ it('手机管理员从我的展开管理入口', async () => {
   const me = within(screen.getByRole('dialog'));
   expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
   fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
-  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/history', '/offline', '/stats', '/organize', '/reviews', '/ops', '/settings', '/preferences']);
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/history', '/offline', '/stats', '/organize', '/reviews', '/maintenance', '/ops', '/settings', '/preferences']);
 });
 
 it('断网时从首页进入本机书架，不挂在线导航，重连确认身份后回传进度', async () => {
