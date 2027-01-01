@@ -8,7 +8,7 @@ import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react
 import { useAuth } from '../auth/AuthProvider';
 import { FirstScan } from '../features/libraries/FirstScan';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
-import type { LibraryRunStart } from '../api/generated';
+import type { LibraryRunStart, SystemConfigResponse } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { Activity, LibraryBig, BookOpen, ClipboardCheck, FolderOpen, Pin, Plus, X, Loader2, Search, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, PanelLeftClose, PanelLeftOpen, Heart, History, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
@@ -178,7 +178,7 @@ export default function Layout() {
         onNavigate: navigate,
     });
 
-    const handleScanLibrary = useCallback(async (id: number, force: boolean = false) => {
+    const submitScan = useCallback(async (id: number, force: boolean = false) => {
         await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/scan`, { query: { force }, signal }), {
             // 后端带回一句话时以它为准：这个库已经排着一次扫描的话，本次强制重扫会被并进那一次，
             // 而那一次不是强制的——此时说「已提交」就是骗人。其余情况后端不带话，用本地这两句。
@@ -189,6 +189,36 @@ export default function Layout() {
             },
         });
     }, [libraries, libraryActions, showToast, t]);
+    const scanProfile = useLatestRequest({ scope: location.pathname });
+    const handleScanLibrary = useCallback(async (id: number, force = false) => {
+        const library = libraries.find(item => item.id === id);
+        if (!library) return;
+        await scanProfile.run(signal => sendJSON<SystemConfigResponse>('GET', '/api/system/config', { signal }), {
+            onError: () => showToast(t('layout.toast.scanProfileFailed'), 'error'),
+            onSuccess: data => {
+                const profile = data.config?.scanner?.scan_profile;
+                if (!['fast_scan', 'metadata_scan', 'identity_scan', 'repair_scan'].includes(profile)) {
+                    showToast(t('layout.toast.scanProfileFailed'), 'error');
+                    return;
+                }
+                // 修复等级在服务端始终强制处理，日常检查也须先确认。
+                if (!force && profile !== 'repair_scan') {
+                    void submitScan(id, false);
+                    return;
+                }
+                openConfirmDialog({
+                    title: t('layout.libraryActions.confirmFullScanTitle') + ' · ' + library.name,
+                    description: t('layout.libraryActions.confirmFullScanDescription', {
+                        profile: t(`settings.library.scanProfile.${profile}`),
+                        detail: t(`settings.library.scanProfileHint.${profile}`),
+                    }),
+                    confirmLabel: t('layout.libraryActions.confirmRun'),
+                    tone: 'warning',
+                    onConfirm: () => submitScan(id, force),
+                });
+            },
+        });
+    }, [libraries, scanProfile, showToast, submitScan, t]);
     const outletContext = useMemo<LayoutOutletContext>(() => ({ libraries, actionAnchor: openLibraryMenu?.anchor.id, showActions: isAdmin ? setOpenLibraryMenu : undefined, scanLibrary: isAdmin ? handleScanLibrary : undefined }), [libraries, isAdmin, handleScanLibrary, openLibraryMenu]);
 
     const handleCleanupLibrary = async (id: number) => {
@@ -615,13 +645,7 @@ export default function Layout() {
                     history={() => setHistoryLibrary(lib)}
                     close={() => { setOpenLibraryMenu(null); setIsSidebarOpen(false); }}
                     scan={() => void handleScanLibrary(lib.id)}
-                    force={() => openConfirmDialog({
-                        title: t('layout.libraryActions.confirmFullScanTitle') + ' · ' + lib.name,
-                        description: t('layout.libraryActions.confirmFullScanDescription'),
-                        confirmLabel: t('layout.libraryActions.confirmRun'),
-                        tone: 'warning',
-                        onConfirm: () => handleScanLibrary(lib.id, true),
-                    })}
+                    force={() => void handleScanLibrary(lib.id, true)}
                     edit={() => openEditLibraryModal(lib.id)}
                     prepare={() => openConfirmDialog({
                         title: t('layout.libraryActions.confirmPrefetchTitle') + ' · ' + lib.name,
