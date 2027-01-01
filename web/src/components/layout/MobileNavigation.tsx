@@ -12,7 +12,7 @@ export function MobileNavigation({ management }: { management: ReactNode }) {
   const close = () => setMenu(undefined);
   const section = pathname.split('/')[1];
   const manga = ['library', 'libraries', 'series', 'manga', 'collections'].includes(section);
-  const me = ['history', 'offline', 'stats', 'organize', 'reviews', 'ops', 'preferences', 'settings'].includes(section);
+  const me = ['history', 'offline', 'stats', 'organize', 'reviews', 'ops', 'maintenance', 'preferences', 'settings'].includes(section);
   const tab = 'flex min-h-14 flex-col items-center justify-center gap-1 text-xs text-gray-400 aria-[current=page]:text-komgaPrimary aria-[current=page]:bg-komgaPrimary/10';
   const destinations = menu === 'manga' ? [
     { to: '/manga', label: t('layout.sidebar.allManga'), Icon: LibraryBig },

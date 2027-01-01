@@ -111,7 +111,7 @@ Retired tools are neither listed nor answered: `library_search_sources`, `librar
 
 The agent's job is to say which source catalogue entry each series is. The server keeps that answer per series and source, derives an **identification status** from it (`unprocessed`, `identified`, `awaiting_owner`, `needs_recheck`, `not_found`, `owner_reviewed`), and fills the metadata itself.
 
-Before the first claim, the server needs **evidence packets**: it searches the sources itself, with terms cleaned from the directory name and ComicInfo. Start **Prepare series evidence** from the library sidebar actions or **Settings → Maintenance**; it runs in the task center, can be paused or cancelled, and starting it again continues with the series not ready yet. After that, every scan prepares packets for the series it created.
+Before the first claim, the server needs **evidence packets**: it searches the sources itself, with terms cleaned from the directory name and ComicInfo. Start **Prepare series evidence** from the library sidebar actions for one library or for all libraries via **Administration → Maintenance tools**; it runs in the task center, can be paused or cancelled, and starting it again continues with the series not ready yet. After that, every scan prepares packets for the series it created.
 
 With `metadata_write`, the loop is:
 

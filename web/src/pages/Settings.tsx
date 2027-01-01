@@ -1,45 +1,47 @@
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
-import { Outlet, useBlocker, useLocation, useNavigate, type BlockerFunction } from 'react-router-dom';
+import { useEffect, type ReactNode } from 'react';
+import { Outlet, useBlocker, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, FolderOpen, HardDrive, LayoutDashboard, Link2, Palette, Settings as SettingsIcon, Sparkles, TabletSmartphone, Tags, Users, Wrench } from 'lucide-react';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useI18n } from '../i18n/LocaleProvider';
-import { useAuth } from '../auth/AuthProvider';
 import { DRAFT_SECTIONS, isDraftSection, SettingsProvider, useSettings, type SettingsSectionKey } from '../features/settings-editor';
 import { SettingsPublicationNotice } from './settings/SettingsPublicationNotice';
-
-function getSectionKey(pathname: string): SettingsSectionKey {
-  if (pathname.startsWith('/settings/appearance')) return 'appearance';
-  if (pathname.startsWith('/settings/library')) return 'library';
-  if (pathname.startsWith('/settings/media')) return 'media';
-  if (pathname.startsWith('/settings/ai')) return 'ai';
-  if (pathname.startsWith('/settings/koreader')) return 'koreader';
-  if (pathname.startsWith('/settings/connections')) return 'connections';
-  if (pathname.startsWith('/settings/tags')) return 'tags';
-  if (pathname.startsWith('/settings/metadata-operations')) return 'metadata-operations';
-  if (pathname.startsWith('/settings/mcp')) return 'mcp';
-  if (pathname.startsWith('/settings/users')) return 'users';
-  if (pathname.startsWith('/settings/maintenance')) return 'maintenance';
-  return 'overview';
-}
-
-function isSettingsPath(pathname: string) {
-  return pathname === '/settings' || pathname.startsWith('/settings/');
-}
 
 function SettingsLayoutInner() {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const { loading, config, validation, hasSectionChanges, hasSectionConflict, discardSection } = useSettings();
-  const { isAdmin } = useAuth();
 
-  const currentSection = getSectionKey(location.pathname);
+  const groups: Array<{ title: string; items: Array<{ key: SettingsSectionKey; label: string; path: string; icon: ReactNode }> }> = [
+    { title: t('settings.groups.general'), items: [
+      { key: 'overview', label: t('settings.nav.overview'), path: '/settings', icon: <LayoutDashboard className="h-4 w-4" /> },
+      { key: 'appearance', label: t('settings.nav.appearance'), path: '/settings/appearance', icon: <Palette className="h-4 w-4" /> },
+      { key: 'users', label: t('settings.nav.users'), path: '/settings/users', icon: <Users className="h-4 w-4" /> },
+    ] },
+    { title: t('settings.groups.reading'), items: [
+      { key: 'library', label: t('settings.nav.library'), path: '/settings/library', icon: <FolderOpen className="h-4 w-4" /> },
+      { key: 'media', label: t('settings.nav.media'), path: '/settings/media', icon: <HardDrive className="h-4 w-4" /> },
+    ] },
+    { title: t('settings.groups.metadata'), items: [
+      { key: 'ai', label: t('settings.nav.ai'), path: '/settings/ai', icon: <Sparkles className="h-4 w-4" /> },
+      { key: 'tags', label: t('settings.nav.tags'), path: '/settings/tags', icon: <Tags className="h-4 w-4" /> },
+      { key: 'metadata-operations', label: t('audit.title'), path: '/settings/metadata-operations', icon: <Link2 className="h-4 w-4" /> },
+    ] },
+    { title: t('settings.groups.integration'), items: [
+      { key: 'connections', label: t('settings.nav.connections'), path: '/settings/connections', icon: <Link2 className="h-4 w-4" /> },
+      { key: 'koreader', label: 'KOReader', path: '/settings/koreader', icon: <TabletSmartphone className="h-4 w-4" /> },
+      { key: 'mcp', label: t('mcp.title'), path: '/settings/mcp', icon: <Link2 className="h-4 w-4" /> },
+    ] },
+  ];
+
+  const sections = groups.flatMap(group => group.items);
+  const sectionAt = (path: string) => sections.find(item => item.path === path.toLowerCase().replace(/\/+$/, ''));
+  const currentSection = sectionAt(location.pathname)?.key ?? 'overview';
   const draftSection = isDraftSection(currentSection) ? currentSection : null;
   // 草稿属于整个设置页的编辑会话，切换分区时留着，离开设置页才随会话丢弃：任一分区有草稿，站内导航、
   // 浏览器后退与关闭或刷新标签页都先确认；分区之间切换不拦。
   const hasUnsavedDrafts = DRAFT_SECTIONS.some((section) => hasSectionChanges(section));
-  const leavesSettings = useCallback<BlockerFunction>(({ nextLocation }) => hasUnsavedDrafts && !isSettingsPath(nextLocation.pathname), [hasUnsavedDrafts]);
-  const blocker = useBlocker(leavesSettings);
+  const blocker = useBlocker(({ nextLocation }) => hasUnsavedDrafts && !sectionAt(nextLocation.pathname));
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -56,29 +58,6 @@ function SettingsLayoutInner() {
     navigate(path);
   };
 
-  const navItems: Array<{ key: SettingsSectionKey; label: string; path: string; icon: ReactNode }> = useMemo(() => {
-    const items: Array<{ key: SettingsSectionKey; label: string; path: string; icon: ReactNode }> = [
-      { key: 'overview', label: t('settings.nav.overview'), path: '/settings', icon: <LayoutDashboard className="h-4 w-4" /> },
-      { key: 'appearance', label: t('settings.nav.appearance'), path: '/settings/appearance', icon: <Palette className="h-4 w-4" /> },
-      { key: 'library', label: t('settings.nav.library'), path: '/settings/library', icon: <FolderOpen className="h-4 w-4" /> },
-      { key: 'media', label: t('settings.nav.media'), path: '/settings/media', icon: <HardDrive className="h-4 w-4" /> },
-      { key: 'ai', label: t('settings.nav.ai'), path: '/settings/ai', icon: <Sparkles className="h-4 w-4" /> },
-      { key: 'koreader', label: 'KOReader', path: '/settings/koreader', icon: <TabletSmartphone className="h-4 w-4" /> },
-      { key: 'connections', label: t('settings.nav.connections'), path: '/settings/connections', icon: <Link2 className="h-4 w-4" /> },
-      { key: 'tags', label: t('settings.nav.tags'), path: '/settings/tags', icon: <Tags className="h-4 w-4" /> },
-    ];
-    // 用户管理仅管理员可见。
-    if (isAdmin) {
-      items.push({ key: 'metadata-operations', label: t('audit.title'), path: '/settings/metadata-operations', icon: <Link2 className="h-4 w-4" /> });
-      items.push({ key: 'mcp', label: t('mcp.title'), path: '/settings/mcp', icon: <Link2 className="h-4 w-4" /> });
-      items.push({ key: 'users', label: t('settings.nav.users'), path: '/settings/users', icon: <Users className="h-4 w-4" /> });
-    }
-    items.push({ key: 'maintenance', label: t('settings.nav.maintenance'), path: '/settings/maintenance', icon: <Wrench className="h-4 w-4" /> });
-    return items;
-  }, [t, isAdmin]);
-
-  const currentNavLabel = useMemo(() => navItems.find((item) => item.key === currentSection)?.label || t('settings.nav.title'), [currentSection, navItems, t]);
-
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -92,10 +71,10 @@ function SettingsLayoutInner() {
   }
 
   return (
-    <div className="mx-auto flex max-w-7xl gap-6 p-4 sm:p-8">
-      <aside className="hidden w-72 shrink-0 lg:block">
-        <div className="sticky top-8 space-y-4">
-          <div className="rounded-2xl border border-gray-800 bg-komgaSurface p-5">
+    <div className="mx-auto flex max-w-7xl flex-col gap-6 lg:flex-row p-4 sm:p-8">
+      <aside className="shrink-0 lg:w-72">
+        <div className="space-y-4">
+          <div className="hidden rounded-2xl border border-gray-800 bg-komgaSurface p-5 lg:block">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/3">
                 <SettingsIcon className="h-5 w-5 text-komgaPrimary" />
@@ -110,51 +89,35 @@ function SettingsLayoutInner() {
             </div>
           </div>
 
-          <nav className="rounded-2xl border border-gray-800 bg-komgaSurface p-3">
-            {navItems.map((item) => {
-              const active = currentSection === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => navigateSettingsSection(item.path)}
-                  className={`mb-1 flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
-                    active ? 'bg-komgaPrimary/10 text-komgaPrimary' : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    {item.icon}
-                    {item.label}
-                  </span>
-                  {hasSectionChanges(item.key) ? <span role="img" aria-label={t('settings.nav.unsaved')} className="h-2.5 w-2.5 rounded-full bg-amber-400" /> : null}
-                </button>
-              );
-            })}
+          <nav aria-label={t('settings.nav.title')} className="rounded-2xl border border-gray-800 bg-komgaSurface p-3">
+            {groups.map(({ title, items }) => (
+              <div key={title} className="mb-3">
+                <h2 className="mb-1 px-2 text-xs font-semibold text-gray-400">{title}</h2>
+                <div className="flex flex-wrap gap-1 lg:flex-col">
+                  {items.map(({ key, path, label, icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-current={key === currentSection ? 'page' : undefined}
+                      onClick={() => navigateSettingsSection(path)}
+                      className="flex items-center gap-2 rounded-xl px-2 py-2 text-left text-sm text-gray-300 hover:bg-gray-800 aria-[current=page]:bg-komgaPrimary/10 aria-[current=page]:text-komgaPrimary"
+                    >
+                      {icon}
+                      {label}
+                      {hasSectionChanges(key) && <span role="img" aria-label={t('settings.nav.unsaved')} className="h-2.5 w-2.5 rounded-full bg-amber-400" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <button type="button" onClick={() => navigate('/maintenance')} className="flex w-full items-center gap-2 border-t border-gray-800 px-2 pt-3 text-sm text-komgaPrimary">
+              <Wrench className="size-4" />{t('settings.maintenance.title')}
+            </button>
           </nav>
         </div>
       </aside>
 
       <div className="min-w-0 flex-1">
-        <div className="mb-4 rounded-2xl border border-gray-800 bg-komgaSurface p-4 lg:hidden">
-          <p className="text-sm text-gray-400">{t('settings.currentGroup')}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {navItems.map((item) => {
-              const active = currentSection === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => navigateSettingsSection(item.path)}
-                  className={`rounded-full px-3 py-1.5 text-sm transition-colors ${active ? 'bg-komgaPrimary/10 text-komgaPrimary' : 'bg-gray-900 text-gray-300 hover:text-white'}`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-3 text-xs text-gray-500">{t('settings.currentGroupValue', { value: currentNavLabel })}</p>
-        </div>
-
         <SettingsPublicationNotice />
         {draftSection && hasSectionConflict(draftSection) ? (
           <div role="alert" className="mb-4 space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">

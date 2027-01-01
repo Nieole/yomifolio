@@ -51,10 +51,10 @@ export function SettingsOverviewPage() {
       action: () => navigateSettingsSection('/settings/connections'),
     },
     {
-      title: t('settings.nav.maintenance'),
+      title: t('settings.maintenance.title'),
       description: t('settings.overview.maintenanceCard'),
       icon: <Wrench className="h-5 w-5 text-red-400" />,
-      action: () => navigateSettingsSection('/settings/maintenance'),
+      action: () => navigateSettingsSection('/maintenance'),
     },
   ];
 

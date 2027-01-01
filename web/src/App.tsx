@@ -173,6 +173,8 @@ function App() {
           <Route path="offline" element={withRouteFallback(<OfflineShelf unreachable={backendUnreachable} authenticated={!!user} />)} />
           {/* 系统配置中心 */}
           <Route path="preferences" element={withRouteFallback(<Preferences />)} />
+          <Route path="settings/maintenance" element={<Navigate to="/maintenance" replace />} />
+          <Route path="maintenance" element={<RequireAdmin>{withRouteFallback(<div className="mx-auto max-w-7xl p-4 sm:p-8"><SettingsMaintenancePage /></div>)}</RequireAdmin>} />
           <Route path="settings" element={<RequireAdmin>{withRouteFallback(<Settings />)}</RequireAdmin>}>
             <Route index element={withRouteFallback(<SettingsOverviewPage />)} />
             <Route path="appearance" element={withRouteFallback(<SettingsAppearancePage />)} />
@@ -185,7 +187,6 @@ function App() {
             <Route path="metadata-operations" element={withRouteFallback(<SettingsMetadataOperationsPage />)} />
             <Route path="mcp" element={withRouteFallback(<SettingsMCPPage />)} />
             <Route path="users" element={withRouteFallback(<SettingsUsersPage />)} />
-            <Route path="maintenance" element={withRouteFallback(<SettingsMaintenancePage />)} />
           </Route>
         </Route>
 

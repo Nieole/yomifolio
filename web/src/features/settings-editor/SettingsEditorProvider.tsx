@@ -8,7 +8,7 @@ import type { Capabilities, Config } from './types';
 import { applySectionSnapshot, isDraftSection, type ConfigSectionKey, type DraftSectionKey, type EditorSectionKey } from './sections';
 import { EditSession } from './EditSession';
 
-export type SettingsSectionKey = EditorSectionKey | 'overview' | 'appearance' | 'tags' | 'users' | 'metadata-operations' | 'maintenance';
+export type SettingsSectionKey = EditorSectionKey | 'overview' | 'appearance' | 'tags' | 'users' | 'metadata-operations';
 
 interface EditorValue {
   config: Config | null;

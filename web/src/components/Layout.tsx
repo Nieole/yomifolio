@@ -285,6 +285,14 @@ export default function Layout() {
                         collapsed={false} pathname={location.pathname} onClick={() => setIsSidebarOpen(false)} />
                 )}
                 <SidebarLink
+                    to="/maintenance"
+                    icon={<Wrench className="w-4 h-4 shrink-0" />}
+                    label={t('settings.maintenance.title')}
+                    collapsed={isDesktopSidebarCollapsed}
+                    pathname={location.pathname}
+                    onClick={() => setIsSidebarOpen(false)}
+                />
+                <SidebarLink
                     to="/ops"
                     icon={<Activity className="w-4 h-4 shrink-0" />}
                     label={t('layout.sidebar.ops')}
