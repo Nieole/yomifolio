@@ -55,6 +55,9 @@ func TestPagedQueriesOrderByTotalOrder(t *testing.T) {
 // 这些站点在源码扫描里看不到真实排序键，只能反过来把每种入参下拼出的子句都过一遍。
 // 新增同类查询必须登记到这里，否则 TestHandWrittenPagedQueriesAreTotalOrder 会因数量对不上而红。
 var pagedOrderClauseBuilders = map[string]func() []string{
+	"全部漫画按书浏览": func() []string {
+		return []string{bookCatalogueOrderClause(false), bookCatalogueOrderClause(true)}
+	},
 	"智能书架": func() []string {
 		out := make([]string, 0)
 		for _, field := range seriesSortFieldsForOrderGuard {
