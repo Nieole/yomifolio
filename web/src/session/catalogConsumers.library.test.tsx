@@ -43,7 +43,7 @@ it('library query retries and projection patches preserve filters and selection 
   expect(view.result.current.revision).toBe(0);
   const searches = stub.requests('GET', '/api/series/search');
   expect(searches.length).toBeGreaterThan(0);
-  expect(searches.every(req => req.query.get('tags') === 'chosen')).toBe(true);
+  expect(searches.every(req => req.query.get('tag') === 'chosen')).toBe(true);
 });
 
 it('partial reading failure preserves the library selection and exposes committed work', async () => {

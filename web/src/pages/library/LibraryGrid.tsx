@@ -21,7 +21,6 @@ interface LibraryGridProps {
   paginationMode: 'paged' | 'infinite';
   viewMode: ViewMode;
   onRead: (series: SeriesListItem) => void;
-  onAuthor: (name: string) => void;
   onCardClick: (series: SeriesListItem) => void;
   onToggleFavorite: (event: React.MouseEvent, series: SeriesListItem) => void;
   onRescan: (event: React.MouseEvent, series: SeriesListItem) => void;
@@ -45,7 +44,6 @@ export function LibraryGrid({
   paginationMode,
   viewMode,
   onRead,
-  onAuthor,
   onCardClick,
   onToggleFavorite,
   onRescan,
@@ -114,7 +112,6 @@ export function LibraryGrid({
             externalSessionActive={externalSessionActive}
             canManage={canManage}
             onRead={onRead}
-            onAuthor={onAuthor}
             onCardClick={onCardClick}
             onToggleFavorite={onToggleFavorite}
             onRescan={onRescan}

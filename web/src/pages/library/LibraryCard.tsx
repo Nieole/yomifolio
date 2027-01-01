@@ -1,3 +1,4 @@
+import { mangaFilterTo } from './hooks/libraryQuery';
 import { memo, useState } from 'react';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { Link } from 'react-router-dom';
@@ -16,7 +17,6 @@ interface LibraryCardProps {
   scrapingActive: boolean;
   viewMode?: ViewMode;
   onRead: (series: SeriesListItem) => void;
-  onAuthor: (name: string) => void;
   onCardClick: (series: SeriesListItem) => void;
   onToggleFavorite: (event: React.MouseEvent, series: SeriesListItem) => void;
   onRescan: (event: React.MouseEvent, series: SeriesListItem) => void;
@@ -40,7 +40,6 @@ export const LibraryCard = memo(function LibraryCard({
   scrapingActive,
   viewMode = 'grid',
   onRead,
-  onAuthor,
   onCardClick,
   onToggleFavorite,
   onRescan,
@@ -97,8 +96,8 @@ export const LibraryCard = memo(function LibraryCard({
       {s.author_names?.length ? (
         <div className="flex flex-wrap gap-x-2">
           {s.author_names.map(author => (
-            <button key={author} className="max-w-full truncate py-1 text-komgaPrimary hover:underline"
-              onClick={() => onAuthor(author)} title={author}>{author}</button>
+            <Link key={author} className="max-w-full truncate py-1 text-komgaPrimary hover:underline"
+              to={mangaFilterTo('author', author)} title={author}>{author}</Link>
           ))}
         </div>
       ) : null}
