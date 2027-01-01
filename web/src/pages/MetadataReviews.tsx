@@ -85,10 +85,13 @@ export default function MetadataReviews({ libraryId = '0', onReviewChange }: Met
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             data-page-search
+            aria-label={t('metadataReviews.searchPlaceholder')}
+            aria-describedby="review-search-fields"
             placeholder={t('metadataReviews.searchPlaceholder')}
             className="w-full rounded-xl border border-white/10 bg-gray-950 px-10 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary"
           />
         </div>
+        <p id="review-search-fields" className="text-sm text-gray-400 md:col-span-full md:row-start-2">{t('metadataReviews.searchFields')}</p>
         <select value={provider} onChange={(event) => setProvider(event.target.value)} className="rounded-xl border border-white/10 bg-gray-950 px-3 py-2.5 text-sm text-white outline-hidden focus:border-komgaPrimary">
           <option value="">{t('metadataReviews.allProviders')}</option>
           {providers.map((item) => (

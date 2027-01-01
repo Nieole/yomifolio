@@ -87,7 +87,7 @@ export function LibraryDirectory({ libraries, request, full = false, refreshing 
         </div>
       )}
       {!visible.length && <p role="status" className="text-gray-400">{t(libraries.length ? 'dashboard.libraries.noMatches' : isAdmin ? 'layout.sidebar.noLibraries' : 'navigation.noLibraries')}</p>}
-      {full && libraries.length > 0 && <p className="text-sm text-gray-400">{t('dashboard.libraries.orderHint')}</p>}
+      {full && libraries.length > 0 && <p className="text-sm text-gray-400">{t(term ? 'dashboard.libraries.filteredOrderHint' : 'dashboard.libraries.orderHint')}</p>}
       {failed && <p role="alert" className="text-red-400">{failed}</p>}
       <div className={full ? 'space-y-2' : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3'}>
         {visible.map((library, index) => {

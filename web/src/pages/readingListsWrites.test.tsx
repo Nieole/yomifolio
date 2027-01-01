@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -86,4 +86,21 @@ describe('阅读清单的写入失败', () => {
 
     expect(await screen.findByText(zhCN['readingLists.toast.listFailed'])).toBeTruthy();
   });
+});
+
+it('清单加载失败时不显示空态，重试后显示实际清单', async () => {
+  let failed = true;
+  fetchStub()
+    .on('GET', '/api/reading-lists/', () => failed
+      ? jsonResponse(refusal('internal'), { status: 503 })
+      : [readingList(1, { name: '清单甲' })])
+    .on('GET', '/api/reading-lists/1/items', []);
+  await act(async () => { renderPage(); });
+  const alert = screen.getByRole('alert');
+  expect(alert.textContent).toContain(zhCN['readingLists.toast.listFailed']);
+  expect(screen.queryByText(zhCN['readingLists.empty'])).toBeNull();
+  failed = false;
+  await act(async () => { fireEvent.click(within(alert).getByText(zhCN['common.retry'])); });
+  expect(screen.getByTitle(zhCN['common.edit'])).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

@@ -84,7 +84,7 @@ function LiveRegion({ ref }: { ref: Ref<HTMLDivElement> }) {
       role="status"
       aria-live="polite"
       aria-atomic="false"
-      className="pointer-events-none fixed bottom-6 right-6 z-[9999] flex flex-col gap-2"
+      className="pointer-events-none fixed bottom-[calc(var(--mobile-nav,0px)+1.5rem)] right-6 z-[9999] flex flex-col gap-2"
     />
   );
 }

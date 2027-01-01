@@ -3,7 +3,7 @@
  *
  * 守阅读清单右栏的最新者胜：慢网下连点两个清单时，先发的响应后到，不能盖掉用户已经切过去的
  * 那一个——否则标题写着新清单，底下列的却是上一个清单的系列。失败路径同理：取不到成员要落到
- * 空列表加一条报错，不能把上一个清单的系列原样留在那儿冒充新清单的成员。
+ * 可重试的错误状态，不能把上一个清单的系列原样留在那儿冒充新清单的成员。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -299,4 +299,27 @@ it('读者可以编辑私人清单的备注，切到公共清单后只有阅读�
   expect(screen.queryByRole('button', { name: '编辑备注' })).toBeNull();
   expect(screen.queryByTitle(zhCN['common.edit'])).toBeNull();
   expect(screen.queryByText('从第二册开始')).toBeNull();
+});
+
+it('成员加载和失败期间保留清单身份，重试成功后才显示空态', async () => {
+  const pending = Promise.withResolvers<Response>();
+  let attempts = 0;
+  const stub = fetchStub()
+    .on('GET', '/api/reading-lists/', [LIST_A])
+    .on('GET', '/api/reading-lists/1/items', () => ++attempts === 1 ? pending.promise : []);
+  await act(async () => { renderPage(); });
+  expect(screen.getByRole('heading', { name: '清单甲' })).toBeTruthy();
+  expect(screen.queryByText(zhCN['readingLists.noItems'])).toBeNull();
+  expect(attempts).toBe(1);
+  const [request] = stub.requests('GET', '/api/reading-lists/1/items');
+  await act(async () => {
+    pending.resolve(jsonResponse(refusal('internal', '服务暂不可用'), { status: 503 }));
+    await responseHandled(request);
+  });
+  const alert = screen.getByRole('alert');
+  expect(alert.textContent).toContain('服务暂不可用');
+  expect(screen.queryByText(zhCN['readingLists.noItems'])).toBeNull();
+  await act(async () => { fireEvent.click(within(alert).getByText(zhCN['common.retry'])); });
+  expect(screen.getByText(zhCN['readingLists.noItems'])).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

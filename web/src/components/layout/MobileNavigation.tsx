@@ -28,7 +28,7 @@ export function MobileNavigation({ management }: { management: ReactNode }) {
   ];
 
   return (
-    <nav aria-label={t('layout.mobile.navigation')} className="relative z-10 grid shrink-0 grid-cols-4 border-t border-gray-800 bg-komgaSurface pb-[env(safe-area-inset-bottom)]">
+    <nav data-mobile-nav aria-label={t('layout.mobile.navigation')} className="relative z-10 grid shrink-0 grid-cols-4 border-t border-gray-800 bg-komgaSurface pb-[env(safe-area-inset-bottom)]">
       <Link className={tab} to="/" aria-current={pathname === '/' ? 'page' : undefined}>
         <House className="size-5" />{t('layout.sidebar.overview')}
       </Link>

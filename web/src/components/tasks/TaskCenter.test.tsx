@@ -856,3 +856,21 @@ it('shows retired grouping history without launch controls or retry advice', () 
   expect(screen.queryByText('task.hint.default')).toBeNull();
   expect(screen.getByText('task.hint.ai_grouping')).toBeTruthy();
 });
+
+it.each([
+  ['completed', true, false],
+  ['running', true, false],
+  ['failed', false, false],
+  ['failed', true, true],
+  ['interrupted', true, true],
+] as const)('limits troubleshooting to actionable failures (%s, retryable %s)', (status, retryable, expected) => {
+  renderCenter({ tasks: [makeSummary({ last_run: makeRun({ status, retryable }) })] });
+  expect(Boolean(screen.queryByText('task.hint.scan_library'))).toBe(expected);
+});
+
+it('marks mixed outcomes in the collapsed task summary', () => {
+  const run = makeRun({ status: 'completed', metrics: { failed_covers: 1, generated_covers: 2 } });
+  renderCenter({ tasks: [makeSummary({ last_run: run })] });
+  expect(screen.getByText('logs.task.partial')).toBeTruthy();
+  expect(screen.getByText('task.hint.scan_library')).toBeTruthy();
+});

@@ -18,6 +18,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useCollectionSeries } from './useCollectionSeries';
 import { FavoriteShelf } from './FavoriteShelf';
+import { isReadOnlyCollection } from './types';
 import { CollectionListPanel, type CollectionTab } from './CollectionListPanel';
 import { CollectionDetailPanel } from './CollectionDetailPanel';
 import { CreateCollectionModal, EditCollectionModal } from './CollectionFormModals';
@@ -254,6 +255,12 @@ export default function Collections() {
       <button className="p-3 text-komgaPrimary" onClick={retry}>{t('common.retry')}</button>
     </div>;
   }
+  const groups = {
+    all: collections,
+    manual: collections.filter(c => c.kind === 'collection' && !isReadOnlyCollection(c)),
+    smart: collections.filter(c => c.kind === 'smart'),
+  };
+
   if (listError !== null) return failure(listError, fetchCollections);
 
   if (loading) {
@@ -359,7 +366,7 @@ export default function Collections() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <CollectionListPanel
-          collections={collections}
+          groups={groups}
           kindTab={kindTab}
           onKindTabChange={tab => {
             if (tab === kindTab) return;
@@ -380,7 +387,7 @@ export default function Collections() {
           t={t}
         />
 
-        {kindTab === 'picks' ? <FavoriteShelf /> : (
+        {kindTab === 'picks' ? <FavoriteShelf /> : groups[kindTab].length > 0 && (
           <div className="min-w-0 lg:col-span-2">
             {selected && series.error && !series.error.append && failure(series.error.message, () => series.refresh(selected))}
             {(!series.error || series.items.length > 0) && <CollectionDetailPanel

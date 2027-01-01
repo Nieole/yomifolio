@@ -375,7 +375,7 @@ export default function Layout() {
                 </div>
             </header>
 
-            <main className={`flex-1 flex overflow-hidden relative ${desktop ? '' : '[--mobile-nav:calc(3.5625rem+env(safe-area-inset-bottom))]'}`}>
+            <main className="flex-1 flex overflow-hidden relative">
                 {/* 移动端侧边栏半透明深色遮罩 */}
                 {!desktop && isSidebarOpen && (
                     <div
@@ -664,7 +664,7 @@ export default function Layout() {
                         onNavigateDirectory={navigateDirectoryBrowser}
                     />
 
-                    <SearchModal session={search} />
+                    <SearchModal libraries={libraries} session={search} />
                 </Suspense>
             ) : null}
 

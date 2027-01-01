@@ -1062,6 +1062,9 @@ function TaskRow({
 }) {
   const { t, formatDateTime, formatRelativeTime } = useI18n();
   const lastRun = task.last_run;
+  const partial = lastRun && hasPartialFailure(lastRun);
+  const showHint = task.type === 'ai_grouping' ||
+    (lastRun?.retryable && (partial || lastRun.status === 'failed' || isInterruptedRun(lastRun)));
   const expanded = Boolean(history);
   // **停发的判据只有后端一处**：它要三个阈值、三个字段与此刻的时间，而阈值在设置里可改——
   // 在这里拿 disabled / backoff_until 自己再推一遍，改完设置两边立刻对不上。
@@ -1076,11 +1079,11 @@ function TaskRow({
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"
+          className="flex min-w-0 flex-auto basis-full sm:flex-[1_1_15rem] flex-wrap items-center gap-2 text-left [overflow-wrap:anywhere]"
         >
           <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-white/45 transition-transform ${expanded ? 'rotate-180' : '-rotate-90'}`} />
-          <span className={`rounded-full border px-2.5 py-1 text-xs ${lastRun ? runBadgeClass(lastRun.status) : runBadgeClass('')}`}>
-            {lastRun ? t(`logs.runStatus.${lastRun.status}`) : t('logs.taskCenter.neverRun')}
+          <span className={`rounded-full border px-2.5 py-1 text-xs ${runBadgeClass(partial ? 'failed' : lastRun?.status ?? '')}`}>
+            {partial ? t('logs.task.partial') : lastRun ? t(`logs.runStatus.${lastRun.status}`) : t('logs.taskCenter.neverRun')}
           </span>
           <span className="text-sm font-semibold text-white">{getTaskTypeLabel({ type: task.type, params: lastRun?.params, labels: lastRun?.labels }, t)}</span>
           <span className="text-xs text-white/40">{scopeLabel(task, t)}</span>
@@ -1148,7 +1151,7 @@ function TaskRow({
         </p>
       )}
       {lastRun && <p className="px-4 pb-3 text-xs text-white/45">{getTaskMessage(lastRun, t)}</p>}
-      <p className="px-4 pb-4 text-xs text-white/35">{getTaskActionHint({ type: task.type, params: lastRun?.params, labels: lastRun?.labels }, t)}</p>
+      {showHint && <p className="px-4 pb-4 text-xs text-white/35">{getTaskActionHint({ type: task.type, params: lastRun?.params, labels: lastRun?.labels }, t)}</p>}
       {expanded && (
         <div className="border-t border-white/10 p-4">
           <p className="mb-3 inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.16em] text-white/35">

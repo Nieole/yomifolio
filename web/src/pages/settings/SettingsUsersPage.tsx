@@ -200,13 +200,13 @@ export function SettingsUsersPage() {
               const isSelf = currentUser?.id === u.id;
               return (
                 <li key={u.id} className="flex flex-wrap items-center gap-3 py-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate font-medium text-white">{u.display_name || u.username}</span>
+                  <div className="min-w-0 basis-full sm:flex-1 [overflow-wrap:anywhere]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-white">{u.display_name || u.username}</span>
                       {u.role === 'admin' ? <ShieldCheck className="h-3.5 w-3.5 text-komgaPrimary" /> : null}
                       {isSelf ? <span className="text-xs text-gray-500">{t('settingsUsers.you')}</span> : null}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-xs text-gray-500">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                       <span>@{u.username}</span>
                       {u.must_change_password ? <span className="text-amber-400">· {t('settingsUsers.mustChange')}</span> : null}
                     </div>

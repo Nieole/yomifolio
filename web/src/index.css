@@ -2,6 +2,10 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root:has([data-mobile-nav]) {
+  --mobile-nav: calc(3.5625rem + env(safe-area-inset-bottom));
+}
+
 @theme inline {
   --color-black: rgb(var(--rgb-black));
   --color-white: rgb(var(--rgb-white));

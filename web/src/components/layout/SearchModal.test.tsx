@@ -23,7 +23,7 @@ function setup(locale: 'zh-CN' | 'en-US', overrides: Partial<GlobalSearchSession
   };
   render(
     <LocaleProvider initialLocale={locale} initialMessages={messages} fallbackMessages={chinese}>
-      <SearchModal session={session} />
+      <SearchModal session={session} libraries={[{ id: 1, name: "North" }, { id: 2, name: "South" }]} />
     </LocaleProvider>,
   );
   return { messages };
@@ -66,4 +66,15 @@ it.each(['zh-CN', 'en-US'] as const)('hides compatibility scores while preservin
   expect(screen.queryByText(messages['searchModal.score'])).toBeNull();
   expect(screen.queryByText('0.80')).toBeNull();
   expect(screen.getByText('Science fiction')).toBeTruthy();
+});
+
+it.each(['zh-CN', 'en-US'] as const)('identifies sources of duplicate series and books (%s)', locale => {
+  setup(locale, { searchResults: [1, 2].flatMap(library_id => (['series', 'book'] as const).map(type => {
+    const id = type[0] + '_' + library_id;
+    return { id, fields: { id, library_id, cover_path: '', series_name: 'Prism', type, title: type === 'series' ? 'Prism' : '01' }, score: 1 };
+  })) });
+  screen.getAllByRole('option').forEach((option, i) => {
+    expect(within(option).getByText(i < 2 ? 'North' : 'South')).toBeTruthy();
+    expect(within(option).getByText('Prism')).toBeTruthy();
+  });
 });

@@ -6,7 +6,7 @@ import { isReadOnlyCollection, type TFunc } from './types';
 export type CollectionTab = 'all' | 'picks' | 'manual' | 'smart';
 
 interface CollectionListPanelProps {
-  collections: CollectionView[];
+  groups: Record<Exclude<CollectionTab, 'picks'>, CollectionView[]>;
   kindTab: CollectionTab;
   onKindTabChange: (tab: CollectionTab) => void;
   selected: CollectionView | null;
@@ -19,7 +19,7 @@ interface CollectionListPanelProps {
 }
 
 export function CollectionListPanel({
-  collections,
+  groups,
   kindTab,
   onKindTabChange,
   selected,
@@ -29,9 +29,6 @@ export function CollectionListPanel({
   canManage,
   t,
 }: CollectionListPanelProps) {
-  const manual = collections.filter(c => c.kind === 'collection' && !isReadOnlyCollection(c));
-  const smart = collections.filter(c => c.kind === 'smart');
-  const groups = { all: collections, manual, smart };
   const filtered = kindTab === 'picks' ? [] : groups[kindTab];
 
   return (
@@ -58,7 +55,7 @@ export function CollectionListPanel({
       {kindTab === 'picks' ? null : filtered.length === 0 ? (
         <div className="text-center py-16 text-gray-600">
           <FolderHeart className="w-12 h-12 mx-auto mb-3 opacity-50" />
-          <p className="text-sm">{t('collections.empty')}</p>
+          <p className="text-sm">{t(kindTab === 'smart' ? 'collections.emptySmart' : kindTab === 'manual' ? 'collections.emptyManual' : 'collections.empty')}</p>
           {canManage && kindTab !== 'smart' && <p className="text-xs mt-1">{t('collections.emptyHint')}</p>}
         </div>
       ) : (
@@ -92,9 +89,9 @@ export function CollectionListPanel({
                   onClick={(e) => { e.stopPropagation(); onRequestDeleteCollection(c); }}
                   title={t('common.delete')}
                   aria-label={t('common.delete')}
-                  className="p-1.5 rounded-lg text-gray-600 hover:text-red-400 hover:bg-red-900/20 transition opacity-0 group-hover:opacity-100"
+                  className="p-3 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-900/20 transition focus-visible:outline-komgaPrimary"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="size-5" />
                 </button>
               )}
               {canManage && c.kind === 'smart' && (
@@ -102,9 +99,9 @@ export function CollectionListPanel({
                   onClick={(e) => { e.stopPropagation(); onRequestDeleteSmart(c); }}
                   title={t('common.delete')}
                   aria-label={t('common.delete')}
-                  className="p-1.5 rounded-lg text-gray-600 hover:text-red-400 hover:bg-red-900/20 transition opacity-0 group-hover:opacity-100"
+                  className="p-3 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-900/20 transition focus-visible:outline-komgaPrimary"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="size-5" />
                 </button>
               )}
               <ChevronRight className={`w-4 h-4 transition-colors ${selected?.view_id === c.view_id ? 'text-komgaPrimary' : 'text-gray-700'}`} />

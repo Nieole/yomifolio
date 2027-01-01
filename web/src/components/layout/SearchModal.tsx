@@ -3,7 +3,12 @@ import { isSeriesHit, type GlobalSearchSession } from './useGlobalSearch';
 import { ModalShell } from '../ui/ModalShell';
 import { useI18n } from '../../i18n/LocaleProvider';
 
-export function SearchModal({ session }: { session: GlobalSearchSession }) {
+interface SearchModalProps {
+  session: GlobalSearchSession;
+  libraries: { id: number; name: string }[];
+}
+
+export function SearchModal({ session, libraries }: SearchModalProps) {
   const {
     isSearchModalOpen: open, setIsSearchModalOpen,
     searchQuery, setSearchQuery, resetSearch, searchTarget, setSearchTarget,
@@ -12,6 +17,7 @@ export function SearchModal({ session }: { session: GlobalSearchSession }) {
   } = session;
   const { t } = useI18n();
   if (!open) return null;
+  const names = new Map(libraries.map(lib => [lib.id, lib.name]));
 
   return (
     <ModalShell
@@ -91,6 +97,7 @@ export function SearchModal({ session }: { session: GlobalSearchSession }) {
             <div role="listbox" aria-label={t('searchModal.title')} aria-busy={appendStatus === 'loading'}>{searchResults.map((hit, index: number) => {
               const isSeries = isSeriesHit(hit);
               const coverPath = hit.fields?.cover_path;
+              const library = names.get(hit.fields?.library_id ?? 0);
 
               return (
                 <div
@@ -135,7 +142,8 @@ export function SearchModal({ session }: { session: GlobalSearchSession }) {
                         {hit.fields?.title || hit.id}
                       </div>
                     </div>
-                    <div className="text-xs text-gray-500 truncate flex items-center gap-2">
+                    {library && <span className="text-xs text-gray-300 [overflow-wrap:anywhere]">{library}</span>}
+                    <div className="text-xs text-gray-500 flex flex-wrap items-center gap-x-2">
                       {isSeries ? (
                         <span>{t('searchModal.seriesAction')}</span>
                       ) : (

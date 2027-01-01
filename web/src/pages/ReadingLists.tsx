@@ -26,6 +26,8 @@ export default function ReadingLists() {
   const [selected, setSelected] = useState<ReadingListView | null>(null);
   useEffect(() => { if (entry && selected) entry.readingList = selected.id; }, [entry, selected]);
   const [items, setItems] = useState<ReadingListItemView[]>([]);
+  const [itemsResult, setItemsResult] = useState<{ list: ReadingListView; error?: string } | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [privateList, setPrivateList] = useState(true);
@@ -53,32 +55,34 @@ export default function ReadingLists() {
       (signal) => sendJSON<ReadingListSummary[]>('GET', '/api/reading-lists/', { signal }),
       {
         onSuccess: (next) => {
+          setListError(null);
           setLists(next);
           setSelected((current) => next.find((item) => item.id === (current?.id ?? entry?.readingList)) || next[0] || null);
         },
-        onError: (error) => showToast(getApiErrorMessage(error, t('readingLists.toast.listFailed')), 'error'),
+        onError: (error) => setListError(getApiErrorMessage(error, t('readingLists.toast.listFailed'))),
         onSettled: () => setLoading(false),
       },
     );
-  }, [entry, listsRequest, showToast, t]);
+  }, [entry, listsRequest, t]);
 
   useEffect(() => {
     queueMicrotask(() => { void loadLists(); });
   }, [loadLists]);
 
-  useEffect(() => {
+  const loadItems = useCallback(() => {
     if (!selected) {
       itemsRequest.invalidate();
       queueMicrotask(() => setItems([]));
       return;
     }
     // 切清单先清空右栏，只收最新一次的响应：留着上一个清单的系列、标题却是新清单的，用户分辨不出来。
-    // 失败同样只认最新一次——落到空列表加一条报错，而不是把旧成员冒充成新清单的成员。
+    setItemsResult(null);
     setItems([]);
     void itemsRequest.run(
       (signal) => sendJSON<ReadingListItemView[]>('GET', `/api/reading-lists/${selected.id}/items`, { signal }),
       {
         onSuccess: (next) => {
+          setItemsResult({ list: selected });
           setItems(next);
           const aggregate = next.reduce(
             (acc, item) => {
@@ -90,13 +94,12 @@ export default function ReadingLists() {
           );
           setListProgress((prev) => ({ ...prev, [selected.id]: aggregate }));
         },
-        onError: (error) => {
-          setItems([]);
-          showToast(getApiErrorMessage(error, t('readingLists.toast.loadFailed')), 'error');
-        },
+        onError: (error) => setItemsResult({ list: selected, error: getApiErrorMessage(error, t('readingLists.toast.loadFailed')) }),
       },
     );
-  }, [selected, itemsRequest, showToast, t]);
+  }, [selected, itemsRequest, t]);
+
+  useEffect(loadItems, [loadItems]);
 
   useEffect(() => {
     const term = seriesQuery.trim();
@@ -232,15 +235,30 @@ export default function ReadingLists() {
     return <div className="flex min-h-[60vh] items-center justify-center text-gray-500">{t('common.loading')}</div>;
   }
 
+  function failure(message: string, retry: () => void) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 text-red-300 [overflow-wrap:anywhere]">
+        <span>{message}</span>
+        <button onClick={retry} className="rounded-lg border border-gray-700 px-4 py-2 text-white">{t('common.retry')}</button>
+      </div>
+    );
+  }
+
+  if (listError !== null) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-8">
+        <h1 className="text-2xl font-bold tracking-tight text-white">{t('readingLists.title')}</h1>
+        {failure(listError, loadLists)}
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-8">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <ListOrdered className="h-7 w-7 text-komgaPrimary" />
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">{t('readingLists.title')}</h1>
-            <p className="text-sm text-gray-500">{t('readingLists.subtitle')}</p>
-          </div>
+          <ListOrdered className="h-7 w-7 shrink-0 text-komgaPrimary" />
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('readingLists.title')}</h1>
         </div>
         <button onClick={openCreate} className="flex shrink-0 items-center gap-2 rounded-lg bg-komgaPrimary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-komgaPrimaryHover">
             <Plus className="h-4 w-4" />
@@ -248,6 +266,7 @@ export default function ReadingLists() {
         </button>
       </div>
 
+      <p className="mb-6 mt-2 text-sm text-gray-500">{t('readingLists.subtitle')}</p>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <aside className="space-y-2">
           {lists.length === 0 ? (
@@ -331,7 +350,9 @@ export default function ReadingLists() {
                 )}
               </div>
 
-              {items.length === 0 ? (
+              {itemsResult?.list !== selected ? (
+                <p role="status" className="text-gray-400">{t('common.loading')}</p>
+              ) : itemsResult.error ? failure(itemsResult.error, loadItems) : items.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-gray-800 bg-gray-950/30 p-12 text-center text-gray-500">
                   <BookOpen className="mx-auto mb-3 h-10 w-10 opacity-40" />
                   <p>{t('readingLists.noItems')}</p>
@@ -384,8 +405,8 @@ export default function ReadingLists() {
                 </div>
               )}
             </div>
-          ) : (
-            <div className="flex min-h-[40vh] items-center justify-center rounded-2xl border border-gray-800 text-gray-500">{t('readingLists.pickLeft')}</div>
+          ) : lists.length > 0 && (
+            <div className="flex min-h-[40vh] items-center justify-center rounded-2xl border border-gray-800 p-4 text-center text-gray-500">{t('readingLists.pickLeft')}</div>
           )}
         </section>
       </div>

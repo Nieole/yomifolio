@@ -15,7 +15,7 @@ import { useGlobalSearch } from './useGlobalSearch';
 // 真实的客户端组合：搜索会话 + 弹窗 + 应用会话作用域，不挂 Layout。会话自己响应 Ctrl+K，选中后自己导航。
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function Path() { const navigate = useNavigate(); return <><button onClick={() => navigate(-1)}>Back</button><button onClick={() => navigate(1)}>Forward</button><output data-testid="path">{useLocation().pathname}</output></>; }
-function GlobalSearch() { return <SearchModal session={useGlobalSearch()} />; }
+function GlobalSearch() { return <SearchModal libraries={[]} session={useGlobalSearch()} />; }
 async function mount(afterSearch?: React.ReactNode) {
   vi.stubGlobal('EventSource', class { close() {} });
   const pending: { signal: AbortSignal | undefined; url: string; finish: (hits: SearchHit[], more?: boolean, cursor?: string) => void; fail: (code?: string) => void }[] = [];
