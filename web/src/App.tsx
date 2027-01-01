@@ -132,7 +132,7 @@ function App() {
   return (
     <ErrorBoundary>
       <AuthGate>
-      {foreign ? <Navigate to="/" replace /> : <BrowseHistory key={user?.id}>
+      {foreign ? <Navigate to="/" replace /> : <BrowseHistory key={`${user?.id}:${user?.role}`}>
       <Routes>
         <Route path="/" element={<ApplicationSessionScope><Layout /></ApplicationSessionScope>}>
           <Route path="*" element={<UnknownAddress />} />
