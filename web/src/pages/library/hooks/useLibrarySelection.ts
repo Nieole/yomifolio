@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { getApiErrorMessage, sendJSON } from '../../../api/http';
+import { getApiErrorMessage, HttpError, sendJSON } from '../../../api/http';
 import type { BulkUpdateSeriesRequest, SeriesFavoriteUpdate, SelectionResult, SeriesListItem } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
@@ -14,6 +14,8 @@ interface UseLibrarySelectionParams {
   /** onError 提示一次失败：拿到的是文案键，或服务端已按界面语言给出的原因。 */
   onError: (msg: string) => void;
 }
+
+type SelectionReport = (SelectionResult & { rejection?: string }) | 'unknown' | null;
 
 interface UseLibrarySelectionResult {
   isSelectionMode: boolean;
@@ -31,7 +33,7 @@ interface UseLibrarySelectionResult {
   selecting: boolean;
   clearSelection: () => void;
   keepFailed: (ids: number[]) => void;
-  report: SelectionResult | 'unknown' | null;
+  report: SelectionReport;
   dismissReport: () => void;
   bulkFavorite: (isFav: boolean, ids?: number[]) => Promise<void>;
   bulkProgress: (isRead: boolean, ids?: number[]) => Promise<void>;
@@ -115,7 +117,7 @@ export function useLibrarySelection({
     setIsSelectionMode(false);
   }, [stopMatching]);
 
-  const [report, setReport] = useState<SelectionResult | 'unknown' | null>(null);
+  const [report, setReport] = useState<SelectionReport>(null);
   function finish(selection?: SelectionResult) {
     if (selection) {
       setReport(selection);
@@ -126,7 +128,11 @@ export function useLibrarySelection({
     onChanged();
   }
 
-  function fail(err: unknown, fallback: string) {
+  function fail(err: unknown, fallback: string, ids: number[]) {
+    if (libraryId !== undefined && err instanceof HttpError && [400, 401, 403, 413, 422].includes(err.status)) {
+      setReport({ succeeded: [], failed: [], skipped: ids, rejection: getApiErrorMessage(err, '') });
+      return;
+    }
     if (libraryId !== undefined) setReport('unknown');
     onError(getApiErrorMessage(err, fallback));
   }
@@ -140,7 +146,7 @@ export function useLibrarySelection({
       {
         invalidates: CATALOG_CHANGED,
         onSuccess: result => finish(result.selection),
-        onError: err => fail(err, 'home.bulkFavoriteFailed'),
+        onError: err => fail(err, 'home.bulkFavoriteFailed', ids),
       },
     );
   }
@@ -158,7 +164,7 @@ export function useLibrarySelection({
         }
         if (outcome.incomplete || outcome.warnings) onError('home.bulkProgressFailed');
       },
-      onError: err => fail(err, 'home.bulkProgressFailed'),
+      onError: err => fail(err, 'home.bulkProgressFailed', ids),
       onSettled: () => setBulkProgressUpdating(null),
     }, libraryId);
   }

@@ -43,6 +43,8 @@ type MarkSeriesInput struct {
 type MarkResult struct {
 	CommittedBookIDs []int64
 	Warnings         []error
+	// Replayed counts earlier commits of the same action that are still current.
+	Replayed int
 }
 
 // MarkBooks applies a read state in bounded atomic batches. Clears retain durable rejection evidence.
@@ -96,10 +98,14 @@ func (s *Service) MarkBooks(ctx context.Context, input MarkBooksInput) (MarkResu
 			return result, err
 		}
 		for _, id := range ids[start:end] {
-			if saved[id].Apply {
+			m := saved[id]
+			if m.Duplicate && m.Snapshot.FactID == factID && m.Snapshot.Cleared == !input.IsRead {
+				result.Replayed++
+			}
+			if m.Apply {
 				result.CommittedBookIDs = append(result.CommittedBookIDs, id)
 				if input.IsRead {
-					result.Warnings = append(result.Warnings, s.recordActivity(ctx, input.UserID, id, saved[id].Page, saved[id].OccurredAt)...)
+					result.Warnings = append(result.Warnings, s.recordActivity(ctx, input.UserID, id, m.Page, m.OccurredAt)...)
 				}
 			}
 		}
@@ -190,10 +196,14 @@ func (s *Service) MarkSelection(ctx context.Context, catalogue BookQueryStore, i
 		result, err := s.MarkBooks(ctx, MarkBooksInput{UserID: input.UserID, BookIDs: books, IsRead: input.IsRead, OccurredAt: input.OccurredAt, OperationID: input.OperationID})
 		out.CommittedBookIDs = append(out.CommittedBookIDs, result.CommittedBookIDs...)
 		out.Warnings = append(out.Warnings, result.Warnings...)
+		applied := len(result.CommittedBookIDs) + result.Replayed
+		if applied > 0 && applied < len(books) {
+			out.Partial = append(out.Partial, id)
+		}
 		switch {
 		case err != nil:
 			out.Failed = append(out.Failed, id)
-		case len(result.CommittedBookIDs) == 0:
+		case applied < len(books):
 			out.Skipped = append(out.Skipped, id)
 		default:
 			out.Succeeded = append(out.Succeeded, id)
@@ -204,5 +214,5 @@ func (s *Service) MarkSelection(ctx context.Context, catalogue BookQueryStore, i
 
 type SelectionMarks struct {
 	MarkResult
-	Succeeded, Failed, Skipped []int64
+	Succeeded, Failed, Skipped, Partial []int64
 }

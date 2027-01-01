@@ -7,11 +7,11 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 
 import type { BulkUpdateSeriesProgressRequest } from '../../api/generated';
-import { fetchStub, networkError } from '../../test/fetchStub';
+import { fetchStub, jsonResponse, networkError } from '../../test/fetchStub';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
@@ -210,7 +210,7 @@ it.each([
   const stub = await renderPage('admin');
   stub.on('POST', path, {
     updated: 1, committed_book_ids: [7], warnings: 0,
-    selection: { succeeded: [1], failed: [2], skipped: [3] },
+    selection: { succeeded: [1], failed: [2], skipped: [3], partial: [2] },
   });
   enterSelection();
   fireEvent.click(screen.getByText(/选择全部匹配/));
@@ -228,6 +228,8 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: label }));
   fireEvent.click(screen.getByText('应用'));
   await screen.findByText('成功 1 · 失败 1 · 未处理 1');
+  const result = within(screen.getByRole('dialog'));
+  for (const detail of ['成功 #1', '失败 #2', '未处理 #3', '部分完成 #2']) result.getByText(detail);
   expect(stub.requests('POST', path)[0].body).toMatchObject({ library_id: 1, series_ids: [1, 2, 3] });
   expect(screen.getByRole('dialog').querySelectorAll('button')).toHaveLength(1);
   fireEvent.click(screen.getByText('关闭'));
@@ -248,4 +250,29 @@ it.each([
     expect(occurred_at).toBeTruthy();
     expect(retry.body).toMatchObject({ operation_id, occurred_at });
   }
+});
+
+it('reports a rejected read selection as entirely unprocessed', async () => {
+  const stub = await renderPage('admin');
+  stub.on('POST', '/api/series/bulk-progress', jsonResponse({ code: 'read_marks_over_limit', error: '请缩小选择范围' }, { status: 400 }));
+  enterSelection();
+  fireEvent.click(screen.getByText(/选择全部匹配/));
+  await screen.findByText('已选 3 项');
+  fireEvent.click(screen.getByText('标记已读'));
+  fireEvent.click(screen.getByText('应用'));
+  await screen.findByText('成功 0 · 失败 0 · 未处理 3');
+  const dialog = within(screen.getByRole('dialog'));
+  dialog.getByText('未处理 #1, #2, #3');
+  dialog.getByText('请缩小选择范围');
+  expect(dialog.queryByText(zhCN['bulkEdit.unknown'])).toBeNull();
+});
+
+it('keeps the outcome unknown when the progress response is lost', async () => {
+  const stub = await renderPage('admin');
+  stub.on('POST', '/api/series/bulk-progress', networkError());
+  enterSelection();
+  fireEvent.click(screen.getByText('标记未读'));
+  fireEvent.click(screen.getByText('应用'));
+  await screen.findByText(zhCN['bulkEdit.unknown']);
+  expect(screen.queryByText(/成功 0 · 失败 0/)).toBeNull();
 });

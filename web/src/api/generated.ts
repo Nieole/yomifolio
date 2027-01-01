@@ -2021,6 +2021,7 @@ export interface SearchResult {
 }
 
 export interface SelectionResult {
+  partial?: number[];
   succeeded: number[];
   failed: number[];
   skipped: number[];

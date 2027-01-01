@@ -148,7 +148,7 @@ it('settings: a sidebar link out of settings asks first while a draft is unsaved
   await click(screen.getByRole('link', { name: '阅读清单' }));
   const dialog = screen.getByRole('dialog', { name: '离开设置' });
   await click(within(dialog).getByRole('button', { name: '取消' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '离开设置' })).toBeNull());
+  expect(screen.queryByRole('dialog', { name: '离开设置' })).toBeNull();
   expect(screen.getByDisplayValue('127.0.0.1')).toBeTruthy();
 
   await click(screen.getByRole('link', { name: '阅读清单' }));
@@ -327,7 +327,7 @@ it('slash uses the directory search rather than the sidebar and falls back to gl
   expect(document.activeElement === input).toBe(true);
   await click(screen.getByText('go /collections'));
   await waitFor(() => expect(input.isConnected).toBe(false));
-  fireEvent.keyDown(document.body, { key: '/' });
+  await act(async () => { fireEvent.keyDown(document.body, { key: '/' }); });
   screen.getByRole('dialog');
 });
 
@@ -436,7 +436,7 @@ it('drops the search return when the same reader changes role', async () => {
     return commonReply(url);
   }, <SessionControls />);
   screen.getByRole('searchbox');
-  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  await act(async () => { fireEvent.keyDown(window, { key: 'k', ctrlKey: true }); });
   fireEvent.change(await screen.findByPlaceholderText(zhCN['searchModal.placeholder']), { target: { value: 'private' } });
   await click(await screen.findByText('Private hit'));
   await screen.findByText('Private series');
@@ -457,7 +457,7 @@ it('opens full results in the quick scope and links author names without splitti
     return { hits: [{ id: type === 'author' ? 'a_5' : 's_4', fields: { type, title, library_id: 2 } }], has_more: false, next_cursor: '' };
   });
   screen.getByRole('searchbox');
-  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  await act(async () => { fireEvent.keyDown(window, { key: 'k', ctrlKey: true }); });
   fireEvent.change(await screen.findByPlaceholderText(zhCN['searchModal.placeholder']), { target: { value: 'Lin' } });
   await click(screen.getByRole('button', { name: '仅系列' }));
   await click(screen.getByRole('button', { name: '查看完整结果' }));
@@ -621,11 +621,11 @@ it('library preferences reorder directory and sidebar together and keep an unpin
   });
   const order = () => screen.getAllByRole('link', { name: /Forest|Valley/ }).map(link => link.getAttribute('href'));
   await click(screen.getByRole('button', { name: '置顶 Valley' }));
-  await waitFor(() => expect(order()).toEqual(['/library/2', '/library/1', '/library/2', '/library/1']));
+  expect(order()).toEqual(['/library/2', '/library/1', '/library/2', '/library/1']);
   await click(screen.getByRole('button', { name: '取消置顶 Valley' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: '上移 Forest' }).getAttribute('aria-disabled')).toBe('false'));
+  expect(screen.getByRole('button', { name: '上移 Forest' }).getAttribute('aria-disabled')).toBe('false');
   await click(screen.getByRole('button', { name: '上移 Forest' }));
-  await waitFor(() => expect(order()).toEqual(['/library/1', '/library/2', '/library/1', '/library/2']));
+  expect(order()).toEqual(['/library/1', '/library/2', '/library/1', '/library/2']);
 });
 
 it('个人收藏失败保留心形状态，成功后详情页同时展示爱心和精选', async () => {
@@ -672,7 +672,7 @@ it('我的收藏换账号后丢弃旧账号迟到的结果', async () => {
   expect(old).toBeDefined();
   id = 2;
   await click(screen.getByText('切换用户'));
-  await waitFor(() => expect(screen.queryByRole('heading', { name: '我的收藏' })).toBeNull());
+  expect(screen.queryByRole('heading', { name: '我的收藏' })).toBeNull();
   await click(screen.getByRole('link', { name: '我的收藏' }));
   await screen.findByText('乙的收藏');
   await act(async () => { finish(seriesPage([seriesListItem(1, { name: '甲的收藏', personal_favorite: true })])); await responseHandled(old); });
@@ -827,4 +827,30 @@ it.each(['/favorites', '/library/1'])('shows server errors at %s', async path =>
   );
   if (path.startsWith('/library')) await click(screen.getByText(/^智能书架/));
   screen.getByText('服务器未能读取此清单');
+});
+
+it.each(['append', 'smart', 'manual'])('retains members and retries the failed %s request', async mode => {
+  const urls: string[] = [];
+  const smart = mode !== 'manual';
+  await renderApp('/collections', [], url => {
+    if (url === '/api/collection-views') return [collectionView(7, smart ? { kind: 'smart', view_id: 'smart:7' } : {})];
+    if (!url.includes('/7/series')) return commonReply(url);
+    urls.push(url);
+    if (urls.length === 2) return jsonResponse({ code: 'internal', error: '无法载入新成员' }, { status: 500 });
+    const name = urls.length === 1 ? 'First' : 'Recovered';
+    return smart ? { items: [seriesListItem(urls.length, { name })], total: 2, limit: 1 }
+      : [collectionSeriesItem(8, { series_name: name })];
+  });
+  await click(screen.getByText('合集7'));
+  screen.getByText('First');
+  if (mode === 'append') await click(screen.getByText('加载更多'));
+  else await act(async () => { Source.instances[0].onmessage?.({ data: 'refresh:{}' }); });
+  expect(urls).toHaveLength(2);
+  screen.getByText('First');
+  screen.getByText('无法载入新成员');
+  await click(screen.getByText('重试'));
+  expect(urls[2]).toBe(urls[1]);
+  screen.getByText('Recovered');
+  expect(Boolean(screen.queryByText('First'))).toBe(mode === 'append');
+  expect(screen.queryByText('无法载入新成员')).toBeNull();
 });

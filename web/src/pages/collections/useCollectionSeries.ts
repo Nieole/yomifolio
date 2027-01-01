@@ -34,7 +34,7 @@ export interface UseCollectionSeriesResult {
   total: number;
   hasMore: boolean;
   loading: boolean;
-  error: string | null;
+  error: { message: string; append: boolean } | null;
   open: (c: CollectionView) => void;
   loadMore: () => void;
   refresh: (c: CollectionView) => void;
@@ -49,7 +49,7 @@ export interface UseCollectionSeriesResult {
 export function useCollectionSeries(
   onSmartFilterLoaded: (viewID: string, filter: SmartFilter) => void,
 ): UseCollectionSeriesResult {
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UseCollectionSeriesResult['error']>(null);
   const [items, setItems] = useState<CollectionMember[]>([]);
   const [total, setTotal] = useState(0);
   const [paged, setPaged] = useState(false);
@@ -85,8 +85,7 @@ export function useCollectionSeries(
           onSmartFilterLoaded(c.view_id, payload.filter);
         },
         onError: err => {
-          setError(getApiErrorMessage(err, ''));
-          cursorRef.current = { collection: c, nextOffset: offset, pageSize };
+          setError({ message: getApiErrorMessage(err, ''), append: offset > 0 });
         },
         onSettled: () => setLoading(false),
       },
@@ -103,7 +102,7 @@ export function useCollectionSeries(
           applyItems(rows);
           setTotal(rows.length);
         },
-        onError: err => setError(getApiErrorMessage(err, '')),
+        onError: err => setError({ message: getApiErrorMessage(err, ''), append: false }),
         onSettled: () => setLoading(false),
       },
     );
@@ -155,7 +154,7 @@ export function useCollectionSeries(
     items,
     total,
     // 取数期间不给「加载更多」，既避免与首页请求打架，也免得重复取同一页。
-    hasMore: paged && !loading && items.length < total,
+    hasMore: paged && !error && !loading && items.length < total,
     loading,
     error,
     open,

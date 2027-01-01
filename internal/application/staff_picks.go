@@ -7,6 +7,8 @@ type StaffPickStore interface {
 }
 
 type SelectionResult struct {
+	// Partial identifies failed or skipped series with some books already marked.
+	Partial   []int64 `json:"partial,omitempty"`
 	Succeeded []int64 `json:"succeeded"`
 	Failed    []int64 `json:"failed"`
 	Skipped   []int64 `json:"skipped"`
