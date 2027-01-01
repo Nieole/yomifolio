@@ -1,10 +1,5 @@
-/**
- * 本文件是独立的「统计」页（第 6 项），按当前用户展示深度阅读统计：
- * 连续阅读天数、累计阅读时长、年度/月度回顾（页数/活跃天数/时长/读完本数/最多阅读系列），以及每本阅读时长排行。
- * 数据来自每用户统计端点（/api/stats/streak|reading-time|period），未登录时后端返回空值。
- * 维护要点：与仪表盘概览互补——仪表盘留结构性概览与热力图，本页聚焦个人回顾。
- */
-
+import { Link } from 'react-router-dom';
+import { useBrowseEntry } from '../session/BrowseHistoryProvider';
 import { useMemo, useState } from 'react';
 import { Flame, Clock, CalendarRange, BookCheck, Trophy, BarChart3 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
@@ -15,6 +10,7 @@ import { STATS_REFRESH } from '../session/refreshScopes';
 import type { PeriodStats, ReadingStreak, ReadingTimeStats } from '../api/generated';
 
 
+const linkClass = 'inline-flex min-h-11 items-center text-sky-300 underline underline-offset-4 hover:text-white wrap-anywhere';
 const cardClass = 'bg-komgaSurface border border-gray-800 rounded-2xl p-5';
 
 export default function Stats() {
@@ -25,8 +21,12 @@ export default function Stats() {
 function StatsContent() {
   const { t, formatNumber } = useI18n();
   const currentYear = new Date().getFullYear();
-  const [year, setYear] = useState(currentYear);
-  const [month, setMonth] = useState(0); // 0 = 全年
+  const entry = useBrowseEntry();
+  const [{ year, month }, setPeriod] = useState(entry?.review ?? { year: currentYear, month: 0 });
+  function selectPeriod(period: { year: number; month: number }) {
+    if (entry) entry.review = period;
+    setPeriod(period);
+  }
   const streakPanel = useInsightPanel<ReadingStreak>('/api/stats/streak', { refresh: STATS_REFRESH });
   const timePanel = useInsightPanel<ReadingTimeStats>('/api/stats/reading-time?limit=10', { refresh: STATS_REFRESH });
   const q = month > 0 ? `year=${year}&month=${month}` : `year=${year}`;
@@ -81,10 +81,10 @@ function StatsContent() {
             <h2 className="text-lg font-semibold text-white">{t('stats.review.title')}</h2>
           </div>
           <div className="flex items-center gap-2">
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="rounded-lg border border-gray-800 bg-gray-900 px-3 py-1.5 text-sm text-white">
+            <select value={year} onChange={(e) => selectPeriod({ year: Number(e.target.value), month })} className="rounded-lg border border-gray-800 bg-gray-900 px-3 py-1.5 text-sm text-white">
               {years.map((y) => <option key={y} value={y}>{t('stats.review.year', { year: y })}</option>)}
             </select>
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border border-gray-800 bg-gray-900 px-3 py-1.5 text-sm text-white">
+            <select value={month} onChange={(e) => selectPeriod({ year, month: Number(e.target.value) })} className="rounded-lg border border-gray-800 bg-gray-900 px-3 py-1.5 text-sm text-white">
               <option value={0}>{t('stats.review.wholeYear')}</option>
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{t('stats.review.month', { month: m })}</option>)}
             </select>
@@ -106,9 +106,9 @@ function StatsContent() {
                 <ol className="space-y-1.5">
                   {period.top_series.map((s, i) => (
                     <li key={s.series_id} className="flex items-center gap-2 text-sm">
-                      <span className="w-5 text-gray-500">{i + 1}.</span>
-                      <span className="flex-1 truncate text-gray-200">{s.series_name}</span>
-                      <span className="text-gray-500">{t('stats.review.pagesCount', { count: s.pages })}</span>
+                      <span className="w-5 shrink-0 text-gray-500">{i + 1}.</span>
+                      <Link to={`/series/${s.series_id}`} className={`flex-1 ${linkClass}`}>{s.series_name}</Link>
+                      <span className="shrink-0 text-gray-400">{t('stats.review.pagesCount', { count: s.pages })}</span>
                     </li>
                   ))}
                 </ol>
@@ -134,9 +134,12 @@ function StatsContent() {
             {readingTime.top.map((b) => (
               <li key={b.book_id}>
                 <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="truncate text-gray-200">
-                    <span className="text-gray-500">{b.series_name} · </span>{b.book_title || b.book_name}
-                  </span>
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+                    <Link to={`/series/${b.series_id}`} className={linkClass}>{b.series_name}</Link>
+                    <Link to={`/reader/${b.book_id}`} className="inline-flex min-h-11 items-center rounded-lg bg-komgaPrimary/15 px-3 font-medium text-komgaPrimary hover:bg-komgaPrimary/25 wrap-anywhere">
+                      {t('stats.readingTime.read', { book: b.book_title || b.book_name })}
+                    </Link>
+                  </div>
                   <span className="shrink-0 text-gray-400">{formatDuration(b.total_seconds)}</span>
                 </div>
                 <div className="mt-1 h-1.5 rounded-full bg-gray-800 overflow-hidden">
