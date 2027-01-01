@@ -50,9 +50,10 @@ const (
 // AwaitingQuery pages the awaiting list. A Category narrows it to the series with an escalation of
 // that category waiting; a zero Limit asks for the counts only.
 type AwaitingQuery struct {
-	Category string
-	Offset   int
-	Limit    int
+	LibraryID int64
+	Category  string
+	Offset    int
+	Limit     int
 }
 
 // AwaitingPage is one page of the series waiting for the owner, oldest waiting escalation first.
@@ -62,8 +63,7 @@ type AwaitingPage struct {
 	Total int `json:"total"`
 	// NextOffset is where the next page starts; absent on the last page.
 	NextOffset int `json:"next_offset,omitempty"`
-	// Categories counts the series of each waiting category on the whole list, whatever the query
-	// narrows to.
+	// Categories counts the series of each waiting category in the selected library scope, across categories.
 	Categories []AwaitingCategory `json:"categories"`
 }
 
@@ -91,7 +91,7 @@ type AwaitingSeries struct {
 // owner-reviewed series keeps its escalations without waiting on them.
 const waitingEscalations = `SELECT e.id, e.series_id, e.category, e.class, e.raised_at_ms
 	FROM identification_escalations e JOIN series_identification_status v ON v.series_id = e.series_id
-	WHERE e.resolved_at_ms IS NULL AND (e.class = 'note' OR v.status IN ('awaiting_owner', 'needs_recheck'))`
+	WHERE (? = 0 OR v.library_id = ?) AND e.resolved_at_ms IS NULL AND (e.class = 'note' OR v.status IN ('awaiting_owner', 'needs_recheck'))`
 
 func waiting(status string, e Escalation) bool {
 	return e.Class == EscalationNote || status == StatusAwaitingOwner || status == StatusNeedsRecheck
@@ -99,7 +99,7 @@ func waiting(status string, e Escalation) bool {
 
 // Awaiting reads one page of the owner's awaiting list.
 func (s *Service) Awaiting(ctx context.Context, actor int64, in AwaitingQuery) (AwaitingPage, error) {
-	if in.Offset < 0 || in.Limit < 0 || in.Limit > MaxAwaitingPage || len(in.Category) > MaxAwaitingCategory {
+	if in.LibraryID < 0 || in.Offset < 0 || in.Limit < 0 || in.Limit > MaxAwaitingPage || len(in.Category) > MaxAwaitingCategory {
 		return AwaitingPage{}, ErrInvalidAwaiting
 	}
 	if err := requireAdmin(ctx, s.db, actor); err != nil {
@@ -107,7 +107,7 @@ func (s *Service) Awaiting(ctx context.Context, actor int64, in AwaitingQuery) (
 	}
 	out := AwaitingPage{Items: []AwaitingSeries{}, Categories: []AwaitingCategory{}}
 	rows, err := s.db.QueryContext(ctx, `SELECT category, class, COUNT(DISTINCT series_id) FROM (`+waitingEscalations+`)
-		GROUP BY category, class ORDER BY CASE class WHEN 'identification' THEN 0 WHEN 'recheck' THEN 1 ELSE 2 END, category`)
+		GROUP BY category, class ORDER BY CASE class WHEN 'identification' THEN 0 WHEN 'recheck' THEN 1 ELSE 2 END, category`, in.LibraryID, in.LibraryID)
 	if err != nil {
 		return AwaitingPage{}, err
 	}
@@ -124,14 +124,14 @@ func (s *Service) Awaiting(ctx context.Context, actor int64, in AwaitingQuery) (
 		return AwaitingPage{}, err
 	}
 	narrowed := `SELECT * FROM (` + waitingEscalations + `) WHERE ? = '' OR category = ?`
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT series_id) FROM (`+narrowed+`)`, in.Category, in.Category).Scan(&out.Total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT series_id) FROM (`+narrowed+`)`, in.LibraryID, in.LibraryID, in.Category, in.Category).Scan(&out.Total); err != nil {
 		return AwaitingPage{}, err
 	}
 	if in.Limit == 0 {
 		return out, nil
 	}
 	rows, err = s.db.QueryContext(ctx, `SELECT series_id FROM (`+narrowed+`) GROUP BY series_id ORDER BY MIN(raised_at_ms), MIN(id), series_id LIMIT ? OFFSET ?`,
-		in.Category, in.Category, in.Limit, in.Offset)
+		in.LibraryID, in.LibraryID, in.Category, in.Category, in.Limit, in.Offset)
 	if err != nil {
 		return AwaitingPage{}, err
 	}

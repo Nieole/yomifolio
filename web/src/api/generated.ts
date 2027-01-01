@@ -1795,6 +1795,7 @@ export interface Restrictions {
 
 export interface ReviewInboxCounts {
   metadata: number;
+  identification: number;
   koreader_unmatched: number;
   total: number;
 }

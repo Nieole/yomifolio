@@ -544,6 +544,6 @@ export function metadataReviewBatch(fields: Partial<MetadataReviewBatchResult> =
   return { mode: 'all', total, ...buckets };
 }
 
-export function reviewInboxSummary(metadata: number, koreaderUnmatched = 0): ReviewInboxSummary {
-  return { counts: { metadata, koreader_unmatched: koreaderUnmatched, total: metadata } };
+export function reviewInboxSummary(metadata: number, identification = 0): ReviewInboxSummary {
+  return { counts: { metadata, identification, koreader_unmatched: 0, total: metadata + identification } };
 }

@@ -5,6 +5,7 @@ import { useIconLabel } from './useSidebar';
 
 interface SidebarGroupProps {
   label: string;
+  badge?: ReactNode;
   collapsed: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -12,7 +13,7 @@ interface SidebarGroupProps {
   children: ReactNode;
 }
 
-export function SidebarGroup({ label, collapsed, expanded, onToggle, icon, children }: SidebarGroupProps) {
+export function SidebarGroup({ label, badge, collapsed, expanded, onToggle, icon, children }: SidebarGroupProps) {
   const hint = useIconLabel(label, collapsed && !!icon);
   return (
     <div className="space-y-1">
@@ -26,6 +27,7 @@ export function SidebarGroup({ label, collapsed, expanded, onToggle, icon, child
         >
           {hint.tooltip}
           {collapsed ? icon : <span>{label}</span>}
+          {badge}
           <ChevronDown className={`size-3 transition-transform ${expanded ? '' : '-rotate-90'}`} />
         </button>
       )}
@@ -38,13 +40,14 @@ interface SidebarLinkProps {
   to: string;
   icon: ReactNode;
   label: string;
+  badge?: ReactNode;
   collapsed: boolean;
   pathname: string;
   matcher?: (pathname: string) => boolean;
   onClick?: () => void;
 }
 
-export function SidebarLink({ to, icon, label, collapsed, pathname, matcher, onClick }: SidebarLinkProps) {
+export function SidebarLink({ to, icon, label, badge, collapsed, pathname, matcher, onClick }: SidebarLinkProps) {
   const hint = useIconLabel(label, collapsed);
   const active = matcher ? matcher(pathname) : pathname === to;
   return (
@@ -63,6 +66,7 @@ export function SidebarLink({ to, icon, label, collapsed, pathname, matcher, onC
       {hint.tooltip}
       {icon}
       <span className={collapsed ? 'md:hidden' : 'block'}>{label}</span>
+      {badge}
     </Link>
   );
 }

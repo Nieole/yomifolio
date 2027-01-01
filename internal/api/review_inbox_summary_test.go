@@ -1,14 +1,9 @@
-// 本文件守卫审核中心角标的计数口径。
-//
-// koreader_unmatched 必须如实上报，且不能并入 Total：metadata 有
-// pending→applied/rejected 的逐条状态机，未匹配的 KOReader 进度没有（只有全局 reconcile
-// 任务）——混进 Total 会让「有 N 条待审核」横幅常亮却无事可做。
-
 package api
 
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"yomifolio/internal/database"
@@ -52,12 +47,43 @@ func TestReviewInboxSummaryCountsUnmatchedKOReaderProgress(t *testing.T) {
 				t.Errorf("koreader_unmatched = %d, want %d —— 设置页与审核中心会显示互相矛盾的数字",
 					resp.Counts.KOReaderUnmatched, tc.wantUnmatched)
 			}
-			// 契约不变量：Total 只累加可逐条 apply/reject 的提案。
-			// 把诊断类计数混进去会让 Dashboard 的待审核横幅常亮，而点进去无事可做。
-			if want := resp.Counts.Metadata; resp.Counts.Total != want {
-				t.Errorf("total = %d, want %d（= metadata）—— koreader_unmatched 不该并入 Total",
+			if want := resp.Counts.Metadata + resp.Counts.Identification; resp.Counts.Total != want {
+				t.Errorf("total = %d, want %d（= metadata + identification）—— koreader_unmatched 不该并入 Total",
 					resp.Counts.Total, want)
 			}
 		})
+	}
+}
+
+func TestReviewInboxSummaryByLibrary(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	north, a, _ := seedBookFixture(t, store, root, "North", "A", "a.cbz", 1)
+	south, b, _ := seedBookFixture(t, store, root, "South", "B", "b.cbz", 1)
+	if _, err := store.DB().Exec(`INSERT INTO identification_escalations(series_id,category,class,raised_by,raised_at_ms)
+ VALUES (?, 'ambiguous_candidates','identification','agent',1), (?, 'uncertain_edition','identification','agent',2), (?, 'new_book_contradiction','recheck','system',3)`, a.ID, a.ID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().Exec("INSERT INTO metadata_reviews(series_id,provider) VALUES (?, 'bangumi')", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	admin := adminRoutesOf(t, c)
+	for _, tc := range []struct{ lib, metadata, identification int64 }{{0, 1, 2}, {north.ID, 1, 1}, {south.ID, 0, 1}} {
+		query := "?library_id=" + strconv.FormatInt(tc.lib, 10)
+		var page struct {
+			Total int64
+			Items []struct {
+				SeriesID int64 `json:"series_id"`
+			}
+			Categories []struct{ Category string }
+		}
+		admin.call("GET", "/api/identification/pending"+query, 200, &page)
+		if page.Total != tc.identification || int64(len(page.Items)) != tc.identification || (tc.lib == south.ID && (page.Items[0].SeriesID != b.ID || len(page.Categories) != 1 || page.Categories[0].Category != "new_book_contradiction")) {
+			t.Errorf("%s: page %+v", query, page)
+		}
+		var resp struct{ Counts map[string]int64 }
+		admin.call("GET", "/api/reviews/inbox/summary"+query, 200, &resp)
+		if resp.Counts["total"] != tc.metadata+tc.identification || resp.Counts["metadata"] != tc.metadata || resp.Counts["identification"] != tc.identification {
+			t.Errorf("%s: got %v", query, resp.Counts)
+		}
 	}
 }

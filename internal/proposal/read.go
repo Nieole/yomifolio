@@ -224,12 +224,12 @@ func nullIfEmpty(value string) sql.NullString {
 	return sql.NullString{String: value, Valid: value != ""}
 }
 
-// PendingCount 回答「全库有多少条待裁决提案」，供审核中心的角标取数。
+// PendingCount 回答「所选范围有多少条待裁决提案」，供审核中心的角标取数。
 //
 // 单独成一个方法而不是拿 Inbox 传 limit=0：后者要么白跑一次列表查询，要么在这里为
 // limit==0 开一条特例分支——那是一条必须先知道才能用对的约定。
-func (s *Service) PendingCount(ctx context.Context) (int64, error) {
-	return s.db.CountPendingMetadataReviewInbox(ctx, database.CountPendingMetadataReviewInboxParams{})
+func (s *Service) PendingCount(ctx context.Context, libraryID int64) (int64, error) {
+	return s.db.CountPendingMetadataReviewInbox(ctx, database.CountPendingMetadataReviewInboxParams{LibraryID: libraryID})
 }
 
 // fieldRowsByProposal 一次取回这批提案的字段行并按提案分组。

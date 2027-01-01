@@ -16,11 +16,12 @@ import { categoryLabel } from './labels';
 const PAGE_SIZE = 20;
 
 interface IdentificationPendingProps {
+  libraryId?: string;
   // 某个系列的决定落下之后调用，让外层刷新计数。
   onChange?: () => void;
 }
 
-export default function IdentificationPending({ onChange }: IdentificationPendingProps) {
+export default function IdentificationPending({ libraryId, onChange }: IdentificationPendingProps) {
   const { t } = useI18n();
   const latest = useLatestRequest();
   const countsRequest = useLatestRequest();
@@ -41,17 +42,21 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
   const load = useCallback(() => {
     setLoading(true);
     void latest.run((signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', {
-      query: { offset, limit: PAGE_SIZE, category: category || undefined },
+      query: { library_id: libraryId, offset, limit: PAGE_SIZE, category: category || undefined },
       signal,
     }), {
       onSuccess: (data) => {
+        if (offset > 0 && offset >= data.total) {
+          setOffset(Math.max(0, Math.floor((data.total - 1) / PAGE_SIZE) * PAGE_SIZE));
+          return;
+        }
         setPage(data);
         setError(null);
       },
       onError: (err) => setError(getApiErrorMessage(err, t('identification.pending.loadFailed'))),
       onSettled: () => setLoading(false),
     });
-  }, [category, offset, latest, t]);
+  }, [libraryId, category, offset, latest, t]);
 
   useEffect(() => {
     load();
@@ -60,19 +65,20 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
   // 取不到计数时保留上一次的。
   const refreshCounts = useCallback(() => {
     void countsRequest.run(
-      (signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', { query: { limit: 0 }, signal }),
+      (signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', { query: { library_id: libraryId, limit: 0 }, signal }),
       { onSuccess: setCounts },
     );
-  }, [countsRequest]);
+  }, [libraryId, countsRequest]);
 
   useEffect(() => {
     refreshCounts();
   }, [refreshCounts]);
 
   const changed = useCallback(() => {
+    load();
     refreshCounts();
     onChange?.();
-  }, [refreshCounts, onChange]);
+  }, [load, refreshCounts, onChange]);
 
   const choose = (next: string) => {
     setCategory(next);
@@ -88,7 +94,7 @@ export default function IdentificationPending({ onChange }: IdentificationPendin
     <div className="space-y-4">
       <p className="text-sm text-gray-400">{t('identification.pending.intro')}</p>
 
-      {counts && counts.categories.length > 0 && (
+      {counts && (counts.categories.length > 0 || category !== '') && (
         <div className="flex flex-wrap gap-2">
           <button type="button" className={chip(category === '')} onClick={() => choose('')}>
             {t('identification.pending.filter.all')}

@@ -135,7 +135,7 @@ export function useGlobalSearch() {
     if (!open && entry) delete entry.quickSearch;
     setSession(value => value.open === open ? value : { ...value, open, restore: undefined, immediate: false });
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // 和其它全局快捷键一样，有弹窗打开时让位，不再叠一个搜索弹窗。
       if (e.defaultPrevented || isImeComposing(e) || isAnyModalOpen() || e.altKey || e.repeat) return;

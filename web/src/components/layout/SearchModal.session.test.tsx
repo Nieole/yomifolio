@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useLayoutEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom';
@@ -15,7 +16,7 @@ import { useGlobalSearch } from './useGlobalSearch';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function Path() { const navigate = useNavigate(); return <><button onClick={() => navigate(-1)}>Back</button><button onClick={() => navigate(1)}>Forward</button><output data-testid="path">{useLocation().pathname}</output></>; }
 function GlobalSearch() { return <SearchModal session={useGlobalSearch()} />; }
-async function mount() {
+async function mount(afterSearch?: React.ReactNode) {
   vi.stubGlobal('EventSource', class { close() {} });
   const pending: { signal: AbortSignal | undefined; url: string; finish: (hits: SearchHit[], more?: boolean, cursor?: string) => void; fail: (code?: string) => void }[] = [];
   const stub = fetchStub();
@@ -29,7 +30,7 @@ async function mount() {
   // 词条同步传入：异步加载语言包会把一次整棵重渲染塞进 open 的等待。
   await act(async () => { render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
     <ApplicationSessionProvider identity="reader-1" isAdmin={false}>
-      <BrowseHistory><Path /><GlobalSearch /></BrowseHistory>
+      <BrowseHistory><Path /><GlobalSearch />{afterSearch}</BrowseHistory>
     </ApplicationSessionProvider>
   </LocaleProvider></MemoryRouter>); });
   return pending;
@@ -42,6 +43,18 @@ async function open() {
 const searchStatus = () => within(screen.getByRole('dialog')).getByRole('status');
 const change = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
 const key = (input: HTMLElement, value: string) => fireEvent.keyDown(input, { key: value });
+
+it.each([{ ctrlKey: true }, { metaKey: true }])('accepts %o + K as soon as the page is displayed', async modifier => {
+  function FirstShortcut() {
+    useLayoutEffect(() => {
+      fireEvent.keyDown(document.body, { key: 'k', ...modifier });
+    }, []);
+    return null;
+  }
+  await mount(<FirstShortcut />);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByPlaceholderText('输入关键字搜索...'));
+});
 
 it('announces wait, failure and immediate retry; only successful zero is empty', async () => {
   const pending = await mount();

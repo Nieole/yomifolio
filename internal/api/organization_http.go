@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"yomifolio/internal/application"
+	"yomifolio/internal/application/identification"
 	"yomifolio/internal/application/seriesediting"
 	"yomifolio/internal/database"
 	"yomifolio/internal/organize"
@@ -67,7 +68,7 @@ type SelectionEditor interface {
 type ProposalCapability interface {
 	ListBySeries(context.Context, int64) (proposal.SeriesProposals, error)
 	Inbox(context.Context, proposal.InboxQuery) (proposal.InboxPage, error)
-	PendingCount(context.Context) (int64, error)
+	PendingCount(context.Context, int64) (int64, error)
 	Apply(context.Context, int64, proposal.ApplyMode) (proposal.ApplyResult, error)
 	Reject(context.Context, int64) (proposal.RejectResult, error)
 }
@@ -83,6 +84,7 @@ type StaticCollectionQueries interface {
 // OrganizationDependencies supplies only metadata and organization capabilities.
 // Effects are the existing transport leaves; binding creates no runtime or caches.
 type OrganizationDependencies struct {
+	Awaiting          func(context.Context, int64, identification.AwaitingQuery) (identification.AwaitingPage, error)
 	Collections       CollectionsCapability
 	Shelves           ShelvesCapability
 	ReadingLists      ReadingListsCapability
@@ -99,6 +101,7 @@ type OrganizationDependencies struct {
 }
 
 type organizationHTTP struct {
+	awaiting          func(context.Context, int64, identification.AwaitingQuery) (identification.AwaitingPage, error)
 	collections       CollectionsCapability
 	shelves           ShelvesCapability
 	lists             ReadingListsCapability
@@ -113,7 +116,7 @@ type organizationHTTP struct {
 }
 
 func newOrganizationHTTP(d OrganizationDependencies) *organizationHTTP {
-	return &organizationHTTP{
+	return &organizationHTTP{awaiting: d.Awaiting,
 		collections: d.Collections, shelves: d.Shelves, lists: d.ReadingLists,
 		relations: d.Relations, proposals: d.Proposals,
 		metadata: d.Metadata, selection: d.Selection,

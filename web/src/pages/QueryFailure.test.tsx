@@ -108,9 +108,16 @@ it('Dashboard optional panels fail independently of the overview, and recommenda
   respond = (url) => (url === '/api/libraries' || url === '/api/stats/dashboard' ? success(url) : offline());
   render(page(Dashboard));
   expect(await screen.findByText('17')).toBeTruthy();
-  for (const panel of ['Continue reading', 'Pending reviews', 'Pending identification', 'Tasks needing attention', 'Library issues', 'Reading activity']) {
+  for (const panel of ['Continue reading', 'Review center', 'Tasks needing attention', 'Library issues', 'Reading activity']) {
     expect(await screen.findByText(`${panel}: unavailable.`)).toBeTruthy();
   }
+  expect(screen.getByRole('link', { name: /Pending reviews.*Unavailable/ })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /Pending identification.*Unavailable/ })).toBeTruthy();
+  respond = url => url === '/api/reviews/inbox/summary'
+    ? { counts: { metadata: 1, identification: 0, total: 1, koreader_unmatched: 0 } } : offline();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry Review center' }));
+  expect(await screen.findByRole('link', { name: /Pending reviews.*1/ })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /Pending identification.*0/ })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
   expect(await screen.findByText('Recommendations: unavailable.')).toBeTruthy();
   respond = () => [{ series_id: 9, title: 'Recovered recommendation', reason: 'For you', cover_path: '' }];
