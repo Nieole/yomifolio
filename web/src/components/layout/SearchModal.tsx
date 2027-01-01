@@ -48,18 +48,21 @@ export function SearchModal({ session }: { session: GlobalSearchSession }) {
         <div className="flex items-center space-x-2 border-b border-gray-800 bg-gray-950/40 px-4 py-3 shrink-0">
           <span className="text-xs text-gray-500 mr-2">{t('searchModal.scope')}</span>
           <button
+            aria-pressed={searchTarget === 'all'}
             onClick={() => setSearchTarget('all')}
             className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${searchTarget === 'all' ? 'bg-komgaPrimary text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
           >
             {t('searchModal.scope.all')}
           </button>
           <button
+            aria-pressed={searchTarget === 'series'}
             onClick={() => setSearchTarget('series')}
             className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${searchTarget === 'series' ? 'bg-komgaPrimary text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
           >
             {t('searchModal.scope.series')}
           </button>
           <button
+            aria-pressed={searchTarget === 'book'}
             onClick={() => setSearchTarget('book')}
             className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${searchTarget === 'book' ? 'bg-komgaPrimary text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
           >
@@ -67,7 +70,7 @@ export function SearchModal({ session }: { session: GlobalSearchSession }) {
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1 p-2">
+        <div ref={session.resultsPane} className="overflow-y-auto flex-1 p-2">
           <div role="status" aria-live="polite" aria-atomic="true" className="text-center text-gray-500 text-sm">
             {searchStatus === 'debouncing' ? <p className="py-14">{t('searchModal.waiting')}</p>
               : searchStatus === 'loading' ? <p className="py-14">{t('searchModal.loading')}</p>
@@ -90,7 +93,7 @@ export function SearchModal({ session }: { session: GlobalSearchSession }) {
                   role="option"
                   aria-selected={index === selectedIndex}
                   onClick={() => selectResult(hit)}
-                  onMouseEnter={() => setSelectedIndex(index)}
+                  onMouseMove={() => setSelectedIndex(index)}
                   className={`flex items-center gap-4 px-4 py-3 cursor-pointer rounded-lg transition-all ${index === selectedIndex ? 'bg-komgaPrimary/10 border-l-4 border-komgaPrimary shadow-md' : 'hover:bg-gray-800/50 border-l-4 border-transparent'}`}
                 >
                   <div className="w-12 h-18 sm:w-14 sm:h-20 bg-gray-900 rounded-md overflow-hidden shrink-0 border border-gray-800 shadow-xs relative group-hover:border-komgaPrimary/30 transition-colors">
