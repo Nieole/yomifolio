@@ -15,7 +15,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 const inputClass =
   'w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-sm text-white placeholder:text-gray-500 focus:outline-hidden focus:ring-2 focus:ring-komgaPrimary/40 transition-all';
 
-export function UserMenu() {
+export function UserMenu({ inline = false }: { inline?: boolean }) {
   const { t } = useI18n();
   const { showToast } = useToast();
   const { user, isAdmin, logout, changePassword } = useAuth();
@@ -53,7 +53,7 @@ export function UserMenu() {
 
   return (
     <div className="relative">
-      <button
+      {!inline && <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="p-2 text-gray-400 hover:text-komgaPrimary hover:bg-gray-800 rounded-full transition-colors"
@@ -61,12 +61,12 @@ export function UserMenu() {
         aria-label={t('auth.account')}
       >
         <UserCircle2 className="w-6 h-6" />
-      </button>
+      </button>}
 
-      {open ? (
+      {inline || open ? (
         <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-56 z-40 rounded-xl border border-gray-800 bg-komgaSurface shadow-lg shadow-black/30 py-2">
+          {!inline && <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />}
+          <div className={inline ? "border-t border-gray-800 py-2" : "absolute right-0 mt-2 w-56 z-40 rounded-xl border border-gray-800 bg-komgaSurface shadow-lg shadow-black/30 py-2"}>
             <div className="px-4 py-2 border-b border-gray-800">
               <div className="flex items-center gap-1.5">
                 <span className="truncate font-medium text-white">{user.display_name || user.username}</span>

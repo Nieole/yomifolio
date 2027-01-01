@@ -488,3 +488,34 @@ it('library search accepts slash as soon as the field appears', async () => {
   renderApp('/library/1', []);
   await expect(focused).resolves.toBe(true);
 });
+
+it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操作', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  renderApp('/library/1', []);
+  await screen.findByRole('navigation', { name: '主导航' });
+  const bar = () => within(screen.getByRole('navigation', { name: '主导航' }));
+  expect(bar().getByRole('link', { name: '首页' }).getAttribute('href')).toBe('/');
+  fireEvent.click(bar().getByRole('button', { name: '漫画', current: 'page' }));
+  const manga = within(screen.getByRole('dialog'));
+  expect(manga.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/manga', '/libraries', '/collections']);
+  fireEvent.click(manga.getByRole('link', { name: '资料库' }));
+  await screen.findByRole('region', { name: '全部资料库' });
+  fireEvent.click(bar().getByRole('link', { name: '收藏' }));
+  await bar().findByRole('link', { name: '收藏', current: 'page' });
+  fireEvent.click(bar().getByRole('button', { name: '我的' }));
+  const me = within(screen.getByRole('dialog'));
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats']);
+  expect(me.getByRole('button', { name: zhCN['auth.changePassword'] })).toBeTruthy();
+});
+
+it('手机管理员从我的展开管理入口', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  renderApp('/libraries', [], url => url === '/api/auth/status'
+    ? { authenticated: true, setup_required: false, user: { id: 1, username: 'owner', role: 'admin', must_change_password: false } }
+    : commonReply(url));
+  fireEvent.click(await screen.findByRole('button', { name: '我的' }));
+  const me = within(screen.getByRole('dialog'));
+  expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
+  fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings']);
+});

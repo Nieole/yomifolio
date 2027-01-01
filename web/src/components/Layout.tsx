@@ -1,3 +1,4 @@
+import { MobileNavigation } from './layout/MobileNavigation';
 import { useBrowseScroll } from '../session/BrowseHistoryProvider';
 import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
@@ -178,13 +179,64 @@ export default function Layout() {
     };
 
 
+    const management = isAdmin && (
+        <div className="mt-auto border-t border-gray-800 pt-3">
+            <SidebarGroup
+                label={t('layout.sidebar.management')}
+                collapsed={isDesktopSidebarCollapsed}
+                icon={<Wrench className="size-4" />}
+                expanded={managementExpanded}
+                onToggle={() => {
+                    setManagementExpanded(!managementExpanded);
+                    writePreference(managementKey, String(!managementExpanded));
+                }}
+            >
+                <SidebarLink
+                    to="/organize"
+                    icon={<ClipboardCheck className="w-4 h-4 shrink-0" />}
+                    label={t('layout.sidebar.organize')}
+                    collapsed={isDesktopSidebarCollapsed}
+                    pathname={location.pathname}
+                    onClick={() => setIsSidebarOpen(false)}
+                />
+                <SidebarLink
+                    to="/reviews"
+                    icon={<GitCompareArrows className="w-4 h-4 shrink-0" />}
+                    label={t('layout.sidebar.reviewsInbox')}
+                    collapsed={isDesktopSidebarCollapsed}
+                    pathname={location.pathname}
+                    matcher={(p) => p.startsWith('/reviews') || p === '/metadata-reviews' || p === '/ai-grouping-reviews'}
+                    onClick={() => setIsSidebarOpen(false)}
+                />
+                <SidebarLink
+                    to="/ops"
+                    icon={<Activity className="w-4 h-4 shrink-0" />}
+                    label={t('layout.sidebar.ops')}
+                    collapsed={isDesktopSidebarCollapsed}
+                    pathname={location.pathname}
+                    matcher={(p) => p.startsWith('/ops') || p === '/logs' || p === '/organize/tasks'}
+                    onClick={() => setIsSidebarOpen(false)}
+                />
+                <SidebarLink
+                    to="/settings"
+                    icon={<SettingsIcon className="w-4 h-4 shrink-0" />}
+                    label={t('layout.sidebar.settings')}
+                    collapsed={isDesktopSidebarCollapsed}
+                    pathname={location.pathname}
+                    matcher={(p) => p.startsWith('/settings')}
+                    onClick={() => setIsSidebarOpen(false)}
+                />
+            </SidebarGroup>
+        </div>
+    );
+
     return (
-        <div className="min-h-dvh bg-komgaDark text-gray-200 font-sans flex flex-col relative">
-            <header className="bg-komgaSurface shadow-md sticky top-0 z-20 px-4 sm:px-6 py-4 flex items-center justify-between border-b border-gray-800">
+        <div className="h-dvh bg-komgaDark text-gray-200 font-sans flex flex-col relative">
+            <header className="bg-komgaSurface shrink-0 shadow-md sticky top-0 z-20 px-4 sm:px-6 py-4 flex items-center justify-between border-b border-gray-800">
                 <div className="flex items-center">
                     <button
                         onClick={() => setIsSidebarOpen(true)}
-                        className="md:hidden p-2 -ml-2 mr-2 text-gray-400 hover:text-white transition-colors"
+                        className={`${desktop ? 'hidden' : ''} p-2 -ml-2 mr-2 text-gray-400 hover:text-white transition-colors`}
                         title={t('layout.openMenu')}
                         aria-expanded={isSidebarOpen}
                     >
@@ -242,22 +294,23 @@ export default function Layout() {
                 </div>
             </header>
 
-            <main className="flex-1 flex overflow-hidden relative">
+            <main className={`flex-1 flex overflow-hidden relative ${desktop ? '' : '[--mobile-nav:calc(3.5625rem+env(safe-area-inset-bottom))]'}`}>
                 {/* 移动端侧边栏半透明深色遮罩 */}
-                {isSidebarOpen && (
+                {!desktop && isSidebarOpen && (
                     <div
-                        className="fixed inset-0 bg-black/70 z-40 md:hidden backdrop-blur-xs transition-opacity"
+                        className="fixed inset-0 bg-black/70 z-40 backdrop-blur-xs transition-opacity"
                         onClick={() => setIsSidebarOpen(false)}
                     />
                 )}
 
-                <aside className={`fixed inset-y-0 left-0 top-[73px] z-50 bg-komgaSurface border-r border-gray-800 flex flex-col pt-4 transform transition-all duration-300 ease-in-out md:relative md:top-0 md:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:h-[calc(100dvh-73px)] ${isDesktopSidebarCollapsed ? 'w-64 md:w-[72px]' : 'w-64'}`}>
+                <aside inert={!desktop && !isSidebarOpen} className={`${desktop ? 'relative' : 'fixed inset-y-0 left-0 top-[73px]'} z-50 bg-komgaSurface border-r border-gray-800 flex flex-col pt-4 transform transition-all duration-300 ease-in-out ${desktop || isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} shrink-0 ${isDesktopSidebarCollapsed ? 'w-64 md:w-[72px]' : 'w-64'}`}>
                     {/* 折叠按钮与顶栏控制 */}
                     <div className={`mb-4 flex items-center text-xs font-semibold uppercase tracking-wider shrink-0 ${isDesktopSidebarCollapsed ? 'md:px-0 md:justify-center' : 'px-6 justify-between'}`}>
                         <span className={`transition-opacity duration-300 text-gray-500 ${isDesktopSidebarCollapsed ? 'md:hidden' : 'block'}`}>{t('layout.sidebar.menu')}</span>
                         <button
+                            hidden={!desktop}
                             onClick={toggleDesktopSidebar}
-                            className="text-gray-400 hover:text-white transition-colors hidden md:block p-1 hover:bg-gray-800 rounded-md"
+                            className="text-gray-400 hover:text-white transition-colors p-1 hover:bg-gray-800 rounded-md"
                             aria-label={sidebarLabel}
                             title={sidebarLabel}
                             {...sidebarHint.events}
@@ -577,60 +630,11 @@ export default function Layout() {
                             pathname={location.pathname}
                             onClick={() => setIsSidebarOpen(false)}
                         />
-                        {isAdmin && (
-                            <div className="mt-auto border-t border-gray-800 pt-3">
-                                <SidebarGroup
-                                    label={t('layout.sidebar.management')}
-                                    collapsed={isDesktopSidebarCollapsed}
-                                    icon={<Wrench className="size-4" />}
-                                    expanded={managementExpanded}
-                                    onToggle={() => {
-                                        setManagementExpanded(!managementExpanded);
-                                        writePreference(managementKey, String(!managementExpanded));
-                                    }}
-                                >
-                                    <SidebarLink
-                                        to="/organize"
-                                        icon={<ClipboardCheck className="w-4 h-4 shrink-0" />}
-                                        label={t('layout.sidebar.organize')}
-                                        collapsed={isDesktopSidebarCollapsed}
-                                        pathname={location.pathname}
-                                        onClick={() => setIsSidebarOpen(false)}
-                                    />
-                                    <SidebarLink
-                                        to="/reviews"
-                                        icon={<GitCompareArrows className="w-4 h-4 shrink-0" />}
-                                        label={t('layout.sidebar.reviewsInbox')}
-                                        collapsed={isDesktopSidebarCollapsed}
-                                        pathname={location.pathname}
-                                        matcher={(p) => p.startsWith('/reviews') || p === '/metadata-reviews' || p === '/ai-grouping-reviews'}
-                                        onClick={() => setIsSidebarOpen(false)}
-                                    />
-                                    <SidebarLink
-                                        to="/ops"
-                                        icon={<Activity className="w-4 h-4 shrink-0" />}
-                                        label={t('layout.sidebar.ops')}
-                                        collapsed={isDesktopSidebarCollapsed}
-                                        pathname={location.pathname}
-                                        matcher={(p) => p.startsWith('/ops') || p === '/logs' || p === '/organize/tasks'}
-                                        onClick={() => setIsSidebarOpen(false)}
-                                    />
-                                    <SidebarLink
-                                        to="/settings"
-                                        icon={<SettingsIcon className="w-4 h-4 shrink-0" />}
-                                        label={t('layout.sidebar.settings')}
-                                        collapsed={isDesktopSidebarCollapsed}
-                                        pathname={location.pathname}
-                                        matcher={(p) => p.startsWith('/settings')}
-                                        onClick={() => setIsSidebarOpen(false)}
-                                    />
-                                </SidebarGroup>
-                            </div>
-                        )}
+                        {management}
                     </div>
                 </aside>
 
-                <div ref={viewport} className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100dvh-73px)]">
+                <div ref={viewport} className="flex-1 overflow-y-auto bg-komgaDark relative">
                     <Outlet context={outletContext} />
                 </div>
 
@@ -640,6 +644,7 @@ export default function Layout() {
                     onClearFinished={clearFinishedTaskBubbles}
                 />
             </main>
+            {!desktop && <MobileNavigation key={location.key} management={management} />}
 
             <RelocationEntry libraries={libraries} isAdmin={isAdmin} selectedID={relocationLibraryID} initialTarget={relocationTarget} onCompleted={fetchLibraries} onClose={() => { setRelocationLibraryID(null); setRelocationTarget(undefined); }} />
 
