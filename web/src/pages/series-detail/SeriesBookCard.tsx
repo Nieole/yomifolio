@@ -14,6 +14,7 @@ import { AnchoredPopover } from '../../components/ui/AnchoredPopover';
 
 interface SeriesBookCardProps {
   book: BookView;
+  showVolume?: boolean;
   isSelectionMode: boolean;
   isSelected: boolean;
   onCardClick: (book: BookView) => void;
@@ -25,6 +26,7 @@ interface SeriesBookCardProps {
 
 export function SeriesBookCard({
   book,
+  showVolume,
   isSelectionMode,
   isSelected,
   onCardClick,
@@ -74,6 +76,7 @@ export function SeriesBookCard({
 
   return (
     <Link
+      id={`series-book-${book.id}`}
       to={`/reader/${book.id}`}
       onClick={(e) => {
         if (isSelectionMode) {
@@ -81,7 +84,7 @@ export function SeriesBookCard({
           onCardClick(book);
         }
       }}
-      className={`group flex flex-col rounded-2xl overflow-hidden bg-gray-950/40 backdrop-blur-md border ${
+      className={`focus:outline-4 focus:outline-komgaPrimary focus:transition-none group flex flex-col rounded-2xl overflow-hidden bg-gray-950/40 backdrop-blur-md border ${
         isSelected
           ? 'border-komgaPrimary ring-2 ring-komgaPrimary shadow-[0_0_20px_rgba(var(--rgb-komga-primary),0.3)]'
           : 'border-white/5 hover:border-white/20 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)]'
@@ -251,6 +254,7 @@ export function SeriesBookCard({
         )}
       </div>
       <div className="p-4 flex-1 bg-linear-to-b from-transparent to-gray-950/20">
+        {showVolume && book.volume && <p className="truncate text-xs text-gray-400">{book.volume}</p>}
         <h4 className="text-sm font-bold text-gray-200 line-clamp-2 leading-snug group-hover:text-white transition-colors drop-shadow-xs">
           {book.title || book.name}
         </h4>
