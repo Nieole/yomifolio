@@ -28,6 +28,7 @@ const BookReader = lazy(async () => {
   const [reader] = await Promise.all([import('./pages/BookReader'), import('./pages/OfflineShelf')]);
   return reader;
 });
+const Preferences = lazy(() => import('./pages/Preferences'));
 const Settings = lazy(() => import('./pages/Settings'));
 const SettingsOverviewPage = lazy(() => import('./pages/settings/SettingsOverviewPage').then((module) => ({ default: module.SettingsOverviewPage })));
 const SettingsAppearancePage = lazy(() => import('./pages/settings/SettingsAppearancePage').then((module) => ({ default: module.SettingsAppearancePage })));
@@ -165,6 +166,7 @@ function App() {
           {/* 离线书架 */}
           <Route path="offline" element={withRouteFallback(<OfflineShelf />)} />
           {/* 系统配置中心 */}
+          <Route path="preferences" element={withRouteFallback(<Preferences />)} />
           <Route path="settings" element={<RequireAdmin>{withRouteFallback(<Settings />)}</RequireAdmin>}>
             <Route index element={withRouteFallback(<SettingsOverviewPage />)} />
             <Route path="appearance" element={withRouteFallback(<SettingsAppearancePage />)} />

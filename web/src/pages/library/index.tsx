@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { LayoutOutletContext } from '../../components/layout/types';
 import { Link, useOutletContext, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
@@ -20,7 +20,7 @@ import { TransferConfirmModal } from './TransferConfirmModal';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { getApiErrorMessage, sendJSON } from '../../api/http';
 import type { SeriesContinue, SeriesListItem } from '../../api/generated';
-import { type ViewMode } from './types';
+import { useLibraryViewMode } from './hooks/useLibraryViewMode';
 import { hasAdvancedFilters, viewOf } from './hooks/libraryQuery';
 import { useLibraryBrowseQuery } from './hooks/useLibraryBrowseQuery';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
@@ -35,10 +35,8 @@ import { useLibraryFilterOptions } from './hooks/useLibraryFilterOptions';
 import { useLibraryCardActions } from './hooks/useLibraryCardActions';
 import { useLibraryTransfer } from '../../features/external-library/useLibraryTransfer';
 
-import { PREFERENCE_KEYS, readPreference, writePreference } from '../../utils/browserPreferences';
 
 const ALL_STATUSES = ['completed', 'ongoing', 'cancelled', 'hiatus'];
-const VIEW_MODE_KEY = PREFERENCE_KEYS.libraryViewMode;
 
 export default function LibraryPage({ allManga = false }: { allManga?: boolean }) {
   const { libId } = useParams<{ libId: string }>();
@@ -77,14 +75,7 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
   const { activeTag, activeAuthor, activeStatus, activeIdentification, activeLetter, advanced, sortByField, sortDir, keyword, page, pageSize, paginationMode } = query;
   const scrapeProviders = useScrapeProviders();
 
-  // 视图密度是纯前端体验偏好，只影响渲染布局，不改后端契约。
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    const stored = readPreference(VIEW_MODE_KEY);
-    return stored === 'compact' || stored === 'list' ? stored : 'grid';
-  });
-  useEffect(() => {
-    writePreference(VIEW_MODE_KEY, viewMode);
-  }, [viewMode]);
+  const [viewMode, setViewMode] = useLibraryViewMode();
 
   const [externalDrawerOpen, setExternalDrawerOpen] = useState(false);
   const [showCollectionModal, setShowCollectionModal] = useState(false);

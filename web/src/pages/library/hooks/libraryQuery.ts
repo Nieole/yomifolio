@@ -194,10 +194,10 @@ type StoredLibrarySettings = Pick<LibraryView, 'sortByField' | 'sortDir' | 'page
 const settingsStorageKey = (libId: string) => `library:${libId}:settings`;
 
 /** readStoredQuery 读出这个资料库的本地存档，缺的项按默认补齐；没有存档或读不出来时为 null。 */
-export function readStoredQuery(libId: string): PersistedQuery | null {
+export function readStoredQuery(libId: string, read: (key: string) => string | null): PersistedQuery | null {
   let stored: StoredLibrarySettings;
   try {
-    const raw = window.localStorage.getItem(settingsStorageKey(libId));
+    const raw = read(settingsStorageKey(libId));
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
@@ -214,13 +214,9 @@ export function readStoredQuery(libId: string): PersistedQuery | null {
 }
 
 /** 设备只记显示偏好。临时条件随浏览器历史条目恢复。 */
-export function writeStoredQuery(libId: string, { sortByField, sortDir, pageSize }: PersistedQuery): void {
+export function writeStoredQuery(libId: string, { sortByField, sortDir, pageSize }: PersistedQuery, write: (key: string, value: string) => void): void {
   const stored: StoredLibrarySettings = { sortByField, sortDir, pageSize };
-  try {
-    window.localStorage.setItem(settingsStorageKey(libId), JSON.stringify(stored));
-  } catch {
-    // 存不进去不影响浏览
-  }
+  write(settingsStorageKey(libId), JSON.stringify(stored));
 }
 
 export function mangaFilterTo(key: 'author' | 'tag', name: string) {

@@ -1,10 +1,11 @@
+import { useDevicePreferences } from '../../session/devicePreferences';
 import { useEffect, useState } from 'react';
-import { readPreference, writePreference } from '../../utils/browserPreferences';
 
 export function useStickyState<T>(
   defaultValue: T,
   key: string,
 ): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const { readPreference, writePreference } = useDevicePreferences();
   const [value, setValue] = useState<T>(() => {
     try {
       const stickyValue = readPreference(key);
@@ -16,7 +17,7 @@ export function useStickyState<T>(
 
   useEffect(() => {
     writePreference(key, JSON.stringify(value));
-  }, [key, value]);
+  }, [key, value, writePreference]);
 
   return [value, setValue];
 }

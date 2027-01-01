@@ -3,11 +3,11 @@
  * 一个页面实例只对应一个资料库（mm-adr-0021），所以查询在挂载时一次恢复好，不随 libId 重来。
  */
 
+import { useDevicePreferences } from '../../../session/devicePreferences';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { PREFERENCE_KEYS, readPreference, writePreference } from '../../../utils/browserPreferences';
-import type { PaginationMode } from '../types';
+import { PREFERENCE_KEYS } from '../../../utils/browserPreferences';
 import {
   DEFAULT_PERSISTED_QUERY,
   parseFiltersFromSearch,
@@ -45,19 +45,16 @@ interface UseLibraryBrowseQueryParams {
   canFilterIdentification: boolean;
 }
 
-function readPaginationMode(): PaginationMode {
-  return readPreference(PREFERENCE_KEYS.paginationMode) === 'infinite' ? 'infinite' : 'paged';
-}
-
 /**
  * useLibraryBrowseQuery 持有资料库页的浏览查询。挂载时恢复：URL 里只要出现一个筛选键就整体以 URL 为准，否则读
  * 这个资料库的本地存档，都没有就是默认值；分页模式读设备偏好。之后查询每变一次，URL 只写非默认值，本地只记排序与每页数量，关键词防抖之后才发请求。
  */
 export function useLibraryBrowseQuery({ libId, allManga, canFilterIdentification }: UseLibraryBrowseQueryParams): LibraryBrowseQuery {
+  const { readPreference, writePreference } = useDevicePreferences();
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState<LibraryQuery>(() => ({
-    ...(parseFiltersFromSearch(searchParams) ?? (libId && !allManga ? readStoredQuery(libId) : null) ?? DEFAULT_PERSISTED_QUERY),
-    paginationMode: readPaginationMode(),
+    ...(parseFiltersFromSearch(searchParams) ?? (libId && !allManga ? readStoredQuery(libId, readPreference) : null) ?? DEFAULT_PERSISTED_QUERY),
+    paginationMode: readPreference(PREFERENCE_KEYS.paginationMode) === 'infinite' ? 'infinite' : 'paged',
   }));
 
   // URL 跟着查询走：只写非默认值，别的键不动。别处改了地址（比如带上弹窗参数），筛选键也随即补回。
@@ -69,13 +66,13 @@ export function useLibraryBrowseQuery({ libId, allManga, canFilterIdentification
 
   useEffect(() => {
     if (!libId || allManga) return;
-    writeStoredQuery(libId, query);
-  }, [allManga, libId, query]);
+    writeStoredQuery(libId, query, writePreference);
+  }, [allManga, libId, query, writePreference]);
 
   // 分页模式是设备偏好，所有资料库共用一份。
   useEffect(() => {
     writePreference(PREFERENCE_KEYS.paginationMode, query.paginationMode);
-  }, [query.paginationMode]);
+  }, [query.paginationMode, writePreference]);
 
   const [searchedKeyword, setSearchedKeyword] = useState(() => query.keyword.trim());
   useEffect(() => {
