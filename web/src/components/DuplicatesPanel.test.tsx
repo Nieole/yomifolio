@@ -42,9 +42,13 @@ it('只移除勾选的那本，按选择移入回收站，移除后重新列出'
   fireEvent.click(second);
   fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(messages['dedup.moveToTrash']) }));
   fireEvent.click(screen.getByRole('button', { name: messages['dedup.removeSelected'].replace('{{count}}', '1') }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.textContent).toContain('/b/第1卷 (1).cbz');
+  expect(dialog.textContent).not.toContain('/a/第1卷.cbz');
+  expect(dialog.textContent).toContain('不可恢复');
   fireEvent.click(await screen.findByRole('button', { name: messages['dedup.remove'] }));
 
-  expect(await screen.findByText(messages['dedup.removed'].replace('{{count}}', '1'))).toBeTruthy();
+  expect(await screen.findByText('已移除 1 本，移入回收站 1 个文件，失败 0 本')).toBeTruthy();
   expect(stub.requests('POST', '/api/books/remove').map((req) => req.body)).toEqual([{ book_ids: [12], move_to_trash: true }]);
   await waitFor(() => expect(stub.requests('GET', '/api/books/duplicates')).toHaveLength(2));
 });

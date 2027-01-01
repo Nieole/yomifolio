@@ -36,7 +36,7 @@ export function DuplicatesPanel() {
   const load = useCallback(() => {
     setLoading(true);
     void list.run(async (signal) => (await sendJSON<DuplicateGroups>('GET', '/api/books/duplicates', { signal })).groups, {
-      onSuccess: setGroups,
+      onSuccess: (fresh) => { setGroups(fresh); setSelected(new Set()); },
       onError: (err) => showToast(getApiErrorMessage(err, t('dedup.loadFailed')), 'error'),
       onSettled: () => setLoading(false),
     });
@@ -63,7 +63,7 @@ export function DuplicatesPanel() {
       signal,
     }), {
       onSuccess: (outcome) => {
-        showToast(t('dedup.removed', { count: outcome.removed }), outcome.failed ? 'error' : 'success');
+        showToast(t('dedup.removed', { count: outcome.removed }) + t('dedup.outcome', { trashed: outcome.trashed, failed: outcome.failed }), outcome.failed ? 'error' : 'success');
         setSelected(new Set());
         load();
       },
@@ -143,13 +143,23 @@ export function DuplicatesPanel() {
 
       <ConfirmDialog
         open={confirming}
-        onClose={() => setConfirming(false)}
+        onClose={() => {
+          setConfirming(false);
+          showToast(t('dedup.cancelled'), 'success');
+        }}
         onConfirm={doRemove}
         title={t('dedup.confirmTitle')}
         description={moveToTrash ? t('dedup.confirmDescriptionTrash', { count: selectedCount }) : t('dedup.confirmDescription', { count: selectedCount })}
         confirmLabel={t('dedup.remove')}
         tone="danger"
-      />
+      >
+        <p className="text-sm text-amber-200">{t('dedup.history')}</p>
+        <ul className="mt-3 space-y-2 break-all text-sm">
+          {groups.flatMap(group => group.books).filter(book => selected.has(book.id)).map(book => (
+            <li key={book.id}>{book.path}</li>
+          ))}
+        </ul>
+      </ConfirmDialog>
     </div>
   );
 }

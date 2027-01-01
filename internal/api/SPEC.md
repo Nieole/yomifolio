@@ -80,6 +80,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 核对入口：`route_contract_test.go` 的 `TestEveryBrowserJSONRouteIsTyped`、`TestContractDeclaresTheTypedRoutesTheServerMounts`、`TestEachRefusalCodeMeansOneThing`、`TestEveryMessageKeyHasBothLanguagesInOneTable`；`authGate` 的拒绝见 `TestSessionGateRefusalsCarryACode`，查询参数见 `query_params_routes_test.go`；adapter 自身的保证见 `typed_route_test.go`，协议路由的 ID 答复见 `TestProtocolAndBinaryRoutesAnswerMalformedIDsAsBefore`；`cmd/tsgen` 的 `main_test.go`。
 
+管理员通过 `POST /api/series/{seriesId}/comicinfo` 提交确认时的完整书目 `ComicInfoWriteRequest`。按书 ID、文件名与分卷核对，空清单、重复项或与当前系列不一致时返回 409 `comicinfo_targets_changed`，不启动写入。成功答复是运行准入，完成、部分失败和取消后的文件结果以该运行为准。
+
 ## 藏书名称搜索
 
 名称匹配语义归 `mm-database`；全局排名、去重、分数与游标语义归 `mm-catalogsearch`，HTTP 不另定义排序或 score。`GET /api/search` 的 target 默认 all，支持 series、book 与 title（book 别名）；非法 target 返回 400 `invalid_query`。limit 默认 20，显式参数须为单个十进制正整数且不超过 100，非法值返回 400 `invalid_query`。cursor 省略或为空表示首批；游标规则归 mm-catalogsearch，无效、重复或上下文失配的游标，以及非法查询串编码，返回 400、稳定 code 为 invalid_search_cursor。每次请求仍由现有 authGate 重新校验会话和当前账号，游标不绕过授权。

@@ -566,7 +566,7 @@ export default function Layout() {
                                                         setOpenLibraryMenu(null);
                                                         openConfirmDialog({
                                                             title: t('layout.libraryActions.confirmCleanupTitle'),
-                                                            description: t('layout.libraryActions.confirmCleanupDescription'),
+                                                            description: t('layout.libraryActions.confirmCleanupDescription', { name: lib.name }),
                                                             confirmLabel: t('layout.libraryActions.confirmCleanup'),
                                                             tone: 'warning',
                                                             onConfirm: () => handleCleanupLibrary(lib.id),

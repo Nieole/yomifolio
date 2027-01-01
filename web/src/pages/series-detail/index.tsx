@@ -36,6 +36,7 @@ import type { BookView } from '../../api/generated';
 import { useSeriesWorkspace } from '../../features/series-workspace/useSeriesWorkspace';
 import { useSeriesSelection } from './hooks/useSeriesSelection';
 import { useSeriesEdit } from '../../features/series-metadata/useSeriesEdit';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useSeriesActions } from './hooks/useSeriesActions';
 import { useSeriesBookOrder } from './hooks/useSeriesBookOrder';
 import { useSeriesMetadataReview } from './hooks/useSeriesMetadataReview';
@@ -283,6 +284,24 @@ export default function SeriesDetailPage() {
 
   return (
     <div className="relative min-h-dvh">
+      {actions.pending && (
+        <ConfirmDialog
+          open
+          title={t(actions.pending.series ? 'series.book.seriesScope' : 'series.book.singleScope')}
+          confirmLabel={t('series.book.confirmWrite')}
+          tone="danger"
+          onClose={actions.cancelWrite}
+          onConfirm={actions.confirmWrite}
+        >
+          <p className="text-sm text-gray-300">{t(actions.pending.series ? 'series.header.writeComicInfoConfirm' : 'series.book.writeComicInfoConfirm')}</p>
+          <p className="mt-4 font-semibold">{t('common.books', { count: actions.pending.books.length })}</p>
+          <ul className="mt-2 space-y-1 break-all text-sm">
+            {actions.pending.books.map(book => (
+              <li key={book.id}>{[book.volume, book.name].filter(Boolean).join(' / ')} · #{book.id}</li>
+            ))}
+          </ul>
+        </ConfirmDialog>
+      )}
       {coverUrl && (
         <>
           <div className="fixed inset-0 z-0 bg-gray-950 pointer-events-none" />

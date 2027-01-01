@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"yomifolio/internal/application/diskjobs"
 	"yomifolio/internal/application/seriesediting"
 	"yomifolio/internal/database"
 	"yomifolio/internal/parser"
@@ -28,6 +29,7 @@ var (
 // seriesEditRefusals answers the refusals of editing a series and its books: scraping and its
 // sources, the metadata editor, tags, ComicInfo write-back, covers and duplicate removal.
 var seriesEditRefusals = refusalTable{
+	{err: diskjobs.ErrTargetsChanged, status: http.StatusConflict, code: "comicinfo_targets_changed", message: "comicinfo.targets_changed"},
 	{err: errSeriesNotFound, status: http.StatusNotFound, code: "series_not_found", message: "series.not_found"},
 	{err: errMetadataSourceAuthFailed, status: http.StatusInternalServerError, code: "metadata_source_auth_failed", message: "scrape.source_auth_failed"},
 	{err: errMetadataSourceModelNotFound, status: http.StatusInternalServerError, code: "metadata_source_model_not_found", message: "scrape.source_model_not_found"},
@@ -61,6 +63,7 @@ var seriesEditRefusals = refusalTable{
 // seriesEditMessages are the texts of the series editing refusals.
 var seriesEditMessages = map[string]map[string]string{
 	"zh-CN": {
+		"comicinfo.targets_changed":         "书目已变化，未开始写入。请刷新后重新确认。",
 		"scrape.source_auth_failed":         "元数据来源拒绝了凭据，或这个来源需要的凭据还没配置：请检查设置里这个来源的密钥。",
 		"scrape.source_model_not_found":     "LLM 服务上找不到设置的模型：请检查设置里的模型名；用 Ollama 时要先拉取模型。",
 		"scrape.source_unreachable":         "连不上元数据来源，或等它答复超时：请检查服务器的网络，稍后重试。",
@@ -88,6 +91,7 @@ var seriesEditMessages = map[string]map[string]string{
 		"cover.upload.too_large":    "封面图片过大（上限 16 MiB）。",
 	},
 	"en-US": {
+		"comicinfo.targets_changed":         "The book list changed. No write started. Refresh and confirm again.",
 		"scrape.source_auth_failed":         "The metadata source rejected the credentials, or the credentials it needs are not configured: check this source's key in the settings.",
 		"scrape.source_model_not_found":     "The LLM service has no such model: check the model name in the settings; with Ollama, pull the model first.",
 		"scrape.source_unreachable":         "Could not reach the metadata source, or it did not answer in time: check the server's network and try again later.",

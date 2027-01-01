@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -35,8 +36,8 @@ type PageCacheCleared struct {
 	ClearedBytes int64  `json:"cleared_bytes"`
 }
 
-// errPageCacheDirUnsafe refuses to clear a page cache directory that resolves to nothing or a root.
-var errPageCacheDirUnsafe = errors.New("page cache directory is empty or a root")
+// errPageCacheDirUnsafe refuses to clear an unsafe page cache directory.
+var errPageCacheDirUnsafe = errors.New("unsafe page cache directory")
 
 // pageImageCacheControl 是所有需要鉴权的图片端点（页图/封面/缩略图）的缓存策略。
 //
@@ -359,16 +360,35 @@ func collectOldestFiles(dir string, need int64) []pageCacheVictim {
 }
 
 func removeDirectoryContents(dir string) error {
-	entries, err := os.ReadDir(dir)
+	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if !info.IsDir() {
+		return errPageCacheDirUnsafe
+	}
+	// Pin the inspected directory through deletion. Never follow a replacement link.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	opened, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) {
+		return errPageCacheDirUnsafe
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return err
+	}
 	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-		if err := os.RemoveAll(path); err != nil {
+		if err := root.RemoveAll(entry.Name()); err != nil {
 			return err
 		}
 	}

@@ -90,6 +90,9 @@ export function CollectionDetailPanel({
             </div>
           </div>
 
+          {selected.kind === 'collection' && canEdit && seriesItems.length > 0 && (
+            <p className="mb-3 text-xs text-gray-300">{t('collections.removeHint')}</p>
+          )}
           {loading && seriesItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-komgaPrimary" />
@@ -117,7 +120,7 @@ export function CollectionDetailPanel({
                           onClick={(e) => { e.stopPropagation(); onRemoveSeries(item.series_id); }}
                           title={t('common.remove')}
                           aria-label={t('common.remove')}
-                          className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 text-white/60 hover:text-red-400 hover:bg-red-900/80 opacity-0 group-hover:opacity-100 transition-all"
+                          className="absolute top-2 right-2 p-2.5 rounded-full bg-black/70 text-white/60 hover:text-red-400 hover:bg-red-900/80 transition-colors"
                         >
                           <X className="w-3 h-3" />
                         </button>
