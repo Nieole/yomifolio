@@ -178,63 +178,32 @@ function DashboardContent() {
                         style={{ scrollbarWidth: 'none' }}
                     >
                         {recentReads.map((item) => {
-                            const isSequel = item.is_sequel_suggestion;
-                            const progress = !isSequel && item.page_count > 0 && item.last_read_page !== null
-                                ? Math.round((item.last_read_page / item.page_count) * 100) : 0;
-                            const coverUrl = item.cover_path ? `/api/thumbnails/${item.cover_path}` : '';
-                            const keyStr = isSequel ? `sequel-${item.series_id}` : `${item.series_id}-${item.book_id}`;
-
+                            const page = item.last_read_page ?? 0;
+                            const progress = page > 0 && item.page_count > 0 ? Math.round(page / item.page_count * 100) : null;
                             return (
-                                <div
-                                    key={keyStr}
-                                    onClick={() => navigate(isSequel ? `/series/${item.series_id}` : `/reader/${item.book_id}`)}
-                                    className="group shrink-0 w-40 snap-start cursor-pointer"
-                                >
-                                    <div className={`relative aspect-2/3 rounded-xl overflow-hidden bg-gray-900 border border-gray-800 transition-all duration-300 shadow-lg ${isSequel ? 'group-hover:border-purple-500/50 group-hover:shadow-purple-500/10' : 'group-hover:border-komgaPrimary/50 group-hover:shadow-komgaPrimary/10'}`}>
-                                        {coverUrl ? (
-                                            <img
-                                                src={coverUrl}
-                                                alt={item.series_name}
-                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                            />
-                                        ) : (
-                                            <div className="w-full h-full flex items-center justify-center text-gray-700">
-                                                <BookOpen className="w-10 h-10" />
-                                            </div>
-                                        )}
-
-                                        {isSequel && (
-                                            <div className="absolute top-2 right-2 bg-purple-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded shadow-sm uppercase tracking-wide">
-                                                {t(`series.relations.type.${item.relation_type}`, undefined, item.relation_type)}
-                                            </div>
-                                        )}
-
-                                        {!isSequel && (
-                                            <div className="absolute bottom-0 inset-x-0 h-1 bg-gray-900/80">
-                                                <div className="h-full bg-komgaPrimary transition-all" style={{ width: `${progress}%` }} />
-                                            </div>
-                                        )}
-
-                                        <div className="absolute inset-0 bg-linear-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-3">
-                                            <span className="text-xs text-white font-medium">
-                                                {isSequel 
-                                                    ? t('series.continue.start', { book: item.series_name })
-                                                    : t('dashboard.continueReading.resumeToPage', { page: item.last_read_page ?? 1 })
-                                                }
-                                            </span>
+                                <div key={item.series_id} className="shrink-0 w-40 snap-start">
+                                    <Link to={`/series/${item.series_id}`} className="group block">
+                                        <div className="relative aspect-2/3 rounded-xl overflow-hidden bg-gray-900 border border-gray-800 group-hover:border-komgaPrimary/50">
+                                            {item.cover_path ? (
+                                                <img src={`/api/thumbnails/${item.cover_path}`} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                                            ) : (
+                                                <div className="w-full h-full flex items-center justify-center text-gray-700">
+                                                    <BookOpen className="w-10 h-10" />
+                                                </div>
+                                            )}
+                                            {progress !== null && (
+                                                <div className="absolute bottom-0 inset-x-0 bg-black/75">
+                                                    <span className="px-2 text-xs text-white">{t('dashboard.continueReading.readPercent', { percent: progress })}</span>
+                                                    <div className="h-1 bg-komgaPrimary" style={{ width: `${progress}%` }} />
+                                                </div>
+                                            )}
                                         </div>
-                                    </div>
-
-                                    <div className="mt-2 px-1">
-                                        <p className="text-sm font-medium text-gray-200 truncate group-hover:text-komgaPrimary transition-colors">{item.series_name}</p>
-                                        <p className="text-xs text-gray-500 truncate mt-0.5">
-                                            {isSequel 
-                                                ? t('series.franchise.description')
-                                                : (item.book_title ?? item.book_name)
-                                            }
-                                        </p>
-                                        {!isSequel && <p className="text-[10px] text-gray-600 mt-1">{t('dashboard.continueReading.readPercent', { percent: progress })}</p>}
-                                    </div>
+                                        <p className="mt-2 text-sm font-medium text-gray-200 truncate group-hover:text-komgaPrimary">{item.series_name}</p>
+                                    </Link>
+                                    <p className="text-xs text-gray-400 truncate mt-0.5">{item.book_title ?? item.book_name}</p>
+                                    <Link to={`/reader/${item.book_id}`} className="mt-2 flex min-h-11 items-center justify-center rounded-lg bg-komgaPrimary text-sm font-semibold text-black hover:brightness-110">
+                                        {page > 0 ? t('dashboard.continueReading.resumeToPage', { page }) : t('dashboard.continueReading.next')}
+                                    </Link>
                                 </div>
                             );
                         })}
@@ -326,14 +295,14 @@ function DashboardContent() {
             </div>
             {/* 继续阅读横向轮播：原位置内容已移动到 Hero 区 */}
 
-            {/* 猜你喜欢 - AI 推荐 */}
+            {/* 猜你喜欢 */}
             <div ref={recommendationsRef}>
             <InsightNotice panel={recommendationsPanel} label={t('insights.recommendations')} />
                 <div>
                     <h2 className="text-lg font-semibold text-white flex items-center gap-2 mb-4">
                         <Sparkles className="w-5 h-5 text-amber-400" />
                         {t('dashboard.recommendations.title')}
-                        <span className="text-xs text-gray-500 font-normal ml-1">{t('dashboard.recommendations.subtitle')}</span>
+                        <span className="hidden sm:inline text-xs text-gray-500 font-normal ml-1">{t('dashboard.recommendations.subtitle')}</span>
 
                         <div className="flex-1" />
 
@@ -367,14 +336,14 @@ function DashboardContent() {
                     ) : recommendationsPanel.data?.length === 0 && !recommendationsPanel.failed ? (
                         <p className="text-sm text-gray-500">{t('insights.emptyRecommendations')}</p>
                     ) : (
-                        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                             {recommendations.map(item => {
                                 const coverUrl = item.cover_path ? `/api/thumbnails/${item.cover_path}` : '';
                                 return (
-                                    <div key={item.series_id} onClick={() => navigate(`/series/${item.series_id}`)} className="group cursor-pointer flex bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-amber-500/40 transition-all shadow-lg">
+                                    <Link key={item.series_id} to={`/series/${item.series_id}`} className="group cursor-pointer flex bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-amber-500/40 transition-all shadow-lg">
                                         <div className="w-24 shrink-0 aspect-2/3 relative bg-black">
                                             {coverUrl ? (
-                                                <img src={coverUrl} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                                                <img src={coverUrl} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                                             ) : (
                                                 <div className="w-full h-full flex items-center justify-center text-gray-700"><BookOpen className="w-8 h-8" /></div>
                                             )}
@@ -384,9 +353,16 @@ function DashboardContent() {
                                         </div>
                                         <div className="p-3 flex flex-col min-w-0">
                                             <p className="text-sm font-medium text-gray-200 truncate group-hover:text-amber-400 transition-colors">{item.title}</p>
-                                            <p className="text-xs text-gray-400 mt-2 line-clamp-3 leading-relaxed">{item.reason}</p>
+                                            <p className="text-xs text-gray-400 mt-2 line-clamp-3 leading-relaxed">
+                                                {item.relation_type && item.source_series_name
+                                                    ? t('dashboard.recommendations.related', {
+                                                        relation: t(`series.relations.type.${item.relation_type}`, undefined, item.relation_type),
+                                                        source: item.source_series_name,
+                                                    })
+                                                    : item.reason}
+                                            </p>
                                         </div>
-                                    </div>
+                                    </Link>
                                 );
                             })}
                         </div>

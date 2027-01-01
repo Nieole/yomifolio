@@ -1060,6 +1060,8 @@ export const messages: MessageCatalog = {
     'dashboard.activity.range.13weeks': 'Last 3 Months',
     'dashboard.activity.range.26weeks': 'Last 6 Months',
     'dashboard.activity.range.52weeks': 'Last Year',
+    'dashboard.continueReading.next': 'Read next book',
+    'dashboard.recommendations.related': '{{relation}} to {{source}}',
     'dashboard.continueReading.title': 'Continue reading',
     'dashboard.continueReading.resumeToPage': 'Resume → page {{page}}',
     'dashboard.continueReading.readPercent': '{{percent}}% read',

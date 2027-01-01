@@ -155,12 +155,19 @@ func readingProjectionMatrix(t *testing.T, pageCount int64) {
 					t.Fatalf("mihon=%+v", mihon)
 				}
 				recentRead := (&typedRoute{status: http.StatusOK, serve: func(_ http.ResponseWriter, r *http.Request) (any, error) { return c.reader.getRecentReadAll(r) }}).ServeHTTP
-				for _, endpoint := range []http.HandlerFunc{recentRead, c.reader.mihonContinueReading} {
+				wantCards := wantRecent
+				if wantCompleted {
+					wantCards = 0
+				}
+				for _, endpoint := range []struct {
+					handler http.HandlerFunc
+					want    int
+				}{{recentRead, wantCards}, {c.reader.mihonContinueReading, wantRecent}} {
 					var items []json.RawMessage
-					if err = json.Unmarshal(run(endpoint, user, "", 0, "/?limit=10"), &items); err != nil {
+					if err = json.Unmarshal(run(endpoint.handler, user, "", 0, "/?limit=10"), &items); err != nil {
 						t.Fatal(err)
 					}
-					if len(items) != wantRecent {
+					if len(items) != endpoint.want {
 						t.Fatalf("recent subject=%d: %s", user.ID, items)
 					}
 				}

@@ -4,7 +4,6 @@ package api
 
 import (
 	"fmt"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -39,30 +38,27 @@ type ActivityDay struct {
 	PageCount int    `json:"page_count"`
 }
 
-// ContinueReadingItem is one card of the dashboard's continue reading row: a book the reader is
-// reading, or, with IsSequelSuggestion, a series that follows a series read to the end, which has
-// no book, title, page or time.
+// ContinueReadingItem identifies a resumable book or the next unread book.
 type ContinueReadingItem struct {
-	SeriesID           int64      `json:"series_id"`
-	SeriesName         string     `json:"series_name"`
-	BookID             int64      `json:"book_id"`
-	BookName           string     `json:"book_name"`
-	BookTitle          *string    `json:"book_title"`
-	CoverPath          string     `json:"cover_path"`
-	LastReadPage       *int64     `json:"last_read_page"`
-	LastReadAt         *time.Time `json:"last_read_at"`
-	PageCount          int64      `json:"page_count"`
-	IsSequelSuggestion bool       `json:"is_sequel_suggestion,omitempty"`
-	RelationType       string     `json:"relation_type,omitempty"`
-	SourceSeriesName   string     `json:"source_series_name,omitempty"`
+	SeriesID     int64      `json:"series_id"`
+	SeriesName   string     `json:"series_name"`
+	BookID       int64      `json:"book_id"`
+	BookName     string     `json:"book_name"`
+	BookTitle    *string    `json:"book_title"`
+	CoverPath    string     `json:"cover_path"`
+	LastReadPage *int64     `json:"last_read_page"`
+	LastReadAt   *time.Time `json:"last_read_at"`
+	PageCount    int64      `json:"page_count"`
 }
 
-// Recommendation is a series the configured AI picked for the reader, with its reason.
+// Recommendation is a related series or a personalized pick.
 type Recommendation struct {
-	SeriesID  int64  `json:"series_id"`
-	Reason    string `json:"reason"`
-	Title     string `json:"title"`
-	CoverPath string `json:"cover_path"`
+	RelationType     string `json:"relation_type,omitempty"`
+	SourceSeriesName string `json:"source_series_name,omitempty"`
+	SeriesID         int64  `json:"series_id"`
+	Reason           string `json:"reason"`
+	Title            string `json:"title"`
+	CoverPath        string `json:"cover_path"`
 }
 
 // ReadingStreak is the reader's current and longest run of consecutive reading days.
@@ -233,9 +229,6 @@ func (c *ReaderHTTP) getPeriodStats(r *http.Request) (PeriodStats, error) {
 	return out, nil
 }
 
-// getRecentReadAll answers the reader's most recently read books (limit, 1 to maxListLimit, 20 when
-// not given), followed by sequels of series read to the end. Sequels follow the library's
-// completion, not one reader's.
 func (c *ReaderHTTP) getRecentReadAll(r *http.Request) ([]ContinueReadingItem, error) {
 	limit, err := parseQueryInt(r, "limit", 20, 1, maxListLimit)
 	if err != nil {
@@ -245,16 +238,11 @@ func (c *ReaderHTTP) getRecentReadAll(r *http.Request) ([]ContinueReadingItem, e
 	if err != nil {
 		return nil, err
 	}
-	recent, err := reading.RecentBooks(r.Context(), c.store, subject, int64(limit))
+	recent, err := reading.Continuations(r.Context(), c.store, subject, int64(limit))
 	if err != nil {
-		return nil, fmt.Errorf("load recent reading: %w", err)
+		return nil, fmt.Errorf("load continuations: %w", err)
 	}
-	sequels, err := c.store.GetContinueReadingSequels(r.Context())
-	if err != nil {
-		// The books still stand without their sequels.
-		slog.WarnContext(r.Context(), "Failed to load sequels to continue reading", "error", err)
-	}
-	out := make([]ContinueReadingItem, 0, len(recent.Items)+len(sequels))
+	out := make([]ContinueReadingItem, 0, len(recent.Items))
 	for _, item := range recent.Items {
 		out = append(out, ContinueReadingItem{
 			SeriesID:     item.SeriesID,
@@ -268,21 +256,9 @@ func (c *ReaderHTTP) getRecentReadAll(r *http.Request) ([]ContinueReadingItem, e
 			PageCount:    item.PageCount,
 		})
 	}
-	for _, sequel := range sequels {
-		out = append(out, ContinueReadingItem{
-			SeriesID:           sequel.SeriesID,
-			SeriesName:         sequel.SeriesName,
-			CoverPath:          sequel.CoverPath.String,
-			IsSequelSuggestion: true,
-			RelationType:       sequel.RelationType,
-			SourceSeriesName:   sequel.SourceSeriesName,
-		})
-	}
 	return out, nil
 }
 
-// getRecommendations answers the AI's picks for the reader in the interface language, from the
-// cache unless refresh=true asks for new ones.
 func (c *ReaderHTTP) getRecommendations(r *http.Request) ([]Recommendation, error) {
 	refresh, err := parseQueryBool(r, "refresh")
 	if err != nil {
@@ -300,7 +276,7 @@ func (c *ReaderHTTP) getRecommendations(r *http.Request) ([]Recommendation, erro
 	}
 	out := make([]Recommendation, 0, len(items))
 	for _, item := range items {
-		out = append(out, Recommendation{SeriesID: item.SeriesID, Reason: item.Reason, Title: item.Title, CoverPath: item.CoverPath})
+		out = append(out, Recommendation{SeriesID: item.SeriesID, Title: item.Title, CoverPath: item.CoverPath, Reason: item.Reason, RelationType: item.RelationType, SourceSeriesName: item.SourceSeriesName})
 	}
 	return out, nil
 }

@@ -1060,6 +1060,8 @@ export const messages: MessageCatalog = {
     'dashboard.activity.range.13weeks': '近 3 个月',
     'dashboard.activity.range.26weeks': '近半年',
     'dashboard.activity.range.52weeks': '近一年',
+    'dashboard.continueReading.next': '阅读下一本',
+    'dashboard.recommendations.related': '《{{source}}》的{{relation}}',
     'dashboard.continueReading.title': '继续阅读',
     'dashboard.continueReading.resumeToPage': '继续 → 第 {{page}} 页',
     'dashboard.continueReading.readPercent': '{{percent}}% 已读',
