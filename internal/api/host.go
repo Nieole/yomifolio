@@ -61,6 +61,7 @@ type RunDependencies struct {
 
 // LibraryDependencies supplies library and disk-use cases to their transport family.
 type LibraryDependencies struct {
+	Preferences LibraryPreferences
 	Removal     BookRemovalStore
 	Initials    interface{ BackfillSeriesInitials(context.Context) error }
 	Queries     LibraryQueries

@@ -15,6 +15,8 @@ The binary embeds the web UI. End users do not need Node, Go, a cloud database, 
 
 On **Home**, select a name under **My libraries** to browse its series. For larger collections, search by part of a library name or choose **Show all**. **View all** and **more...** in the storage chart open the complete library list. Only administrators can add a library using **+**.
 
+Use the pin in the full list to pin or unpin a library. Clear the search to move libraries within each group with the arrows. Home and the sidebar share this order. Refresh on another device signed into the same account to see changes. With more than six libraries, frequently read libraries come first until you set a custom order.
+
 On phones, tap **Manga** for all manga, libraries or collections. **Saved** opens your reading lists. **Me** includes offline books, reading statistics and account actions. Administrators can expand **Administration** there for maintenance and settings. Tap **Home** to return to the dashboard. The bottom bar disappears while reading.
 
 In the sidebar, **Libraries** and its folder icon open the full list. Use the arrow to hide or show library names. Select a name to browse, or use **…** beside it for administrator actions. **Administration** at the bottom starts closed and remembers your choice in this browser.

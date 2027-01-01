@@ -33,6 +33,7 @@ type ComicInfoQueries interface {
 }
 
 type libraryHTTP struct {
+	preferences       LibraryPreferences
 	store             LibraryQueries
 	libraryManagement *libraries.Service
 	scans             *scanning.Service
@@ -117,7 +118,7 @@ type httpFamilies struct {
 func bindHTTPFamilies(d LibraryDependencies, content *bookcontent.Service, snapshot func() config.Config, projection *taskEngine, databasePath func() string, invalidate func(string)) httpFamilies {
 	return httpFamilies{
 		removal:     &removalHTTP{store: d.Removal, engine: d.Runs.Engine, databasePath: databasePath, invalidateDashboardStatsCache: invalidate},
-		library:     &libraryHTTP{store: d.Queries, libraryManagement: d.Management, scans: d.Scans},
+		library:     &libraryHTTP{preferences: d.Preferences, store: d.Queries, libraryManagement: d.Management, scans: d.Scans},
 		maintenance: &maintenanceHTTP{initials: d.Initials, maintenance: d.Maintenance},
 		disk:        &diskHTTP{store: d.ComicInfo, diskJobs: d.Disk, external: d.External, content: content, engine: d.Runs.Engine},
 		relocation:  &relocationHTTP{store: d.Queries, moves: d.Moves, relocation: d.Relocation},
