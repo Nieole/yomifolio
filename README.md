@@ -46,6 +46,7 @@ Click a library name to browse all its series with your preferred sort order and
 ### Read comfortably on desktop or phone
 
 - On Home, open a series from its cover or title. Use the reading button to resume or open the next book in series order. After you finish the series, look for sequels under You may like.
+- In Reading statistics, open a series from your year or month in review, or choose Read on the all-time book ranking. Back restores your selected period and position. Administrators can expand Library Storage Usage at the bottom of Home and select a library.
 - **Choose your rhythm:** page turns, double-page spreads, or continuous Webtoon scrolling; left-to-right or right-to-left in paged mode.
 - **Make the page fit:** width/height/screen fitting, paged zoom and pan, themes, warm eye-comfort overlay, automatic border cropping, and image resampling.
 - **Keep your place:** bookmarks with notes, saved progress, and whole-book downloads to the current browser. Offline progress queues for synchronization when you reconnect.

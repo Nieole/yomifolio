@@ -258,9 +258,9 @@ function DashboardContent() {
 
 
 
-            {/* 阅读进度、存储空间与热力图 */}
+            {/* 阅读进度与热力图 */}
             {stats && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <>
                     {/* 完读进度环 */}
                     <div className="bg-komgaSurface border border-gray-800 rounded-2xl p-6 flex items-center gap-6 h-full">
                         <div className="relative w-28 h-28 shrink-0">
@@ -287,9 +287,7 @@ function DashboardContent() {
                         </div>
                     </div>
 
-                    {/* 物理存储占用图 */}
-                    <StoragePieChart librarySizes={stats.library_sizes} />
-                </div>
+                </>
             )}
 
             <div>
@@ -372,6 +370,15 @@ function DashboardContent() {
                     )}
                 </div>
             </div>
+
+            {isAdmin && stats && (
+                <details className="rounded-2xl border border-gray-800 bg-komgaSurface"
+                    open={entry?.storageOpen}
+                    onToggle={event => { if (entry) entry.storageOpen = event.currentTarget.open; }}>
+                    <summary className="cursor-pointer p-4 text-sm font-medium text-gray-300">{t('dashboard.storage.title')}</summary>
+                    <StoragePieChart librarySizes={stats.library_sizes} />
+                </details>
+            )}
         </div>
     );
 }
@@ -387,13 +394,13 @@ function StatCard({ icon, label, value, subtitle, color, borderColor, iconColor 
     iconColor: string;
 }) {
     return (
-        <div className={`bg-linear-to-br ${color} border ${borderColor} rounded-2xl p-5 relative overflow-hidden group hover:scale-[1.02] transition-transform duration-300`}>
+        <div className={`bg-linear-to-br ${color} border ${borderColor} rounded-2xl p-5 relative overflow-hidden`}>
             <div className={`${iconColor} mb-3 opacity-80`}>{icon}</div>
             <p className="text-2xl font-bold text-white mb-1">{value}</p>
             <p className="text-sm text-gray-400">{label}</p>
             {subtitle && <p className="text-xs text-gray-500 mt-1">{subtitle}</p>}
             {/* 装饰光斑 */}
-            <div className={`absolute -top-8 -right-8 w-24 h-24 rounded-full bg-linear-to-br ${color} opacity-30 blur-2xl group-hover:opacity-50 transition-opacity`} />
+            <div className={`absolute -top-8 -right-8 w-24 h-24 rounded-full bg-linear-to-br ${color} opacity-30 blur-2xl`} />
         </div>
     );
 }
@@ -525,7 +532,7 @@ function ActivityHeatmap({ data, activeDays7, weeks, onChangeWeeks }: { data: Ac
                                     return (
                                         <div
                                             key={colIdx}
-                                            className={`w-[13px] h-[13px] rounded-xs ${levelColors[level]} transition-all duration-200 hover:ring-1 hover:ring-white/30 cursor-pointer`}
+                                            className={`w-[13px] h-[13px] rounded-xs ${levelColors[level]} transition-all duration-200 hover:ring-1 hover:ring-white/30`}
                                             onMouseEnter={(e) => {
                                                 const rect = e.currentTarget.getBoundingClientRect();
                                                 setTooltip({
@@ -664,9 +671,7 @@ function StoragePieChart({ librarySizes }: { librarySizes: LibrarySize[] }) {
     });
 
     return (
-        <div className="bg-komgaSurface border border-gray-800 rounded-2xl p-6 relative h-full">
-            <h3 className="text-lg font-semibold text-white mb-4">{t('dashboard.storage.title')}</h3>
-
+        <div className="px-6 pb-6 relative">
             <div className="flex flex-col sm:flex-row items-center gap-6">
                 {/* 环形图 */}
                 <div className="relative w-28 h-28 shrink-0">
@@ -680,7 +685,7 @@ function StoragePieChart({ librarySizes }: { librarySizes: LibrarySize[] }) {
                                 strokeWidth="4.5"
                                 strokeDasharray={segment.strokeDasharray}
                                 strokeDashoffset={segment.strokeDashoffset}
-                                className="transition-all duration-1000 ease-out cursor-pointer hover:stroke-[5.5px]"
+                                className="transition-all duration-1000 ease-out hover:stroke-[5.5px]"
                                 onMouseEnter={(e) => {
                                     const rect = e.currentTarget.getBoundingClientRect();
                                     setTooltip({
@@ -703,12 +708,12 @@ function StoragePieChart({ librarySizes }: { librarySizes: LibrarySize[] }) {
                 {/* 图例列表 */}
                 <div className="flex-1 w-full space-y-2.5">
                     {segments.slice(0, 5).map((segment) => (
-                        <div key={segment.library_id} className="flex items-center justify-between group">
+                        <div key={segment.library_id} className="flex items-center justify-between">
                             <div className="flex items-center gap-2.5 min-w-0">
                                 <div className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs" style={{ backgroundColor: segment.color }} />
-                                <Link to={`/library/${segment.library_id}`} className="text-xs text-gray-300 wrap-anywhere hover:underline group-hover:text-white">{segment.library_name}</Link>
+                                <Link to={`/library/${segment.library_id}`} className="inline-flex min-h-11 items-center text-sm text-sky-300 wrap-anywhere underline underline-offset-4 hover:text-white">{segment.library_name}</Link>
                             </div>
-                            <span className="text-xs font-medium text-gray-400 shrink-0 ml-3 group-hover:text-white transition-colors">{formatBytes(segment.total_size)}</span>
+                            <span className="text-xs font-medium text-gray-400 shrink-0 ml-3">{formatBytes(segment.total_size)}</span>
                         </div>
                     ))}
                     {segments.length > 5 && (

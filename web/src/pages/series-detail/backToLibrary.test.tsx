@@ -76,12 +76,11 @@ function LibraryRoute() {
       isSelected={false}
       rescanning={rescanningId === CARD_SERIES.id}
       scrapingActive={false}
-      scrapeMenuOpen={false}
+      onRead={() => {}}
+      onAuthor={() => {}}
       onCardClick={handleCardClick}
       onToggleFavorite={handleToggleFavorite}
       onRescan={handleRescanSeries}
-      onOpenScrapeMenu={() => {}}
-      onCloseScrapeMenu={() => {}}
       onChooseScrapeProvider={() => {}}
       externalSessionActive={false}
       canManage

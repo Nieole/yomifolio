@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 
 import { fetchStub } from '../../test/fetchStub';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
@@ -42,7 +42,11 @@ async function renderPage(role: 'admin' | 'regular') {
     .on('GET', /^\/api\//, [])
     .on('POST', /^\/api\//, {})
     .on('GET', '/api/auth/status', status)
-    .on('GET', '/api/series/search', page);
+    .on('GET', '/api/series/search', page)
+    .on('GET', '/api/series/1/continue', {
+      next_unread_book_id: 101, last_read_book_id: null, last_read_at: null, last_read_page: null,
+      total_books: 1, read_books: 0, read_pages: 0, total_pages: 10,
+    });
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
@@ -51,6 +55,7 @@ async function renderPage(role: 'admin' | 'regular') {
             <AuthProbe />
             <Routes>
               <Route path="/library/:libId" element={<ApplicationSessionScope><LibraryPage /></ApplicationSessionScope>} />
+              <Route path="/reader/:bookId" element={<ReaderDestination />} />
             </Routes>
           </AuthProvider>
         </MemoryRouter>
@@ -85,8 +90,11 @@ describe('资料库页的管理员动作', () => {
   it('普通用户的卡片上没有刮削、重扫与收藏', async () => {
     await renderPage('regular');
 
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+    expect(action('标记收藏')).toBeNull();
     expect(action('刮削元数据')).toBeNull();
     expect(action('重新扫描该系列')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     // 反向判据：系列本身照旧列得出来，进得去。
     expect(screen.getByRole('link', { name: /测试系列/ })).toBeTruthy();
   });
@@ -107,8 +115,12 @@ describe('资料库页的管理员动作', () => {
   it('管理员一切照旧：卡片动作与整条批量操作栏都在', async () => {
     await renderPage('admin');
 
-    expect(action('刮削元数据')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '标记收藏' }));
+    await screen.findByTitle('移除收藏');
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+    expect(screen.getByText('刮削元数据')).toBeTruthy();
     expect(action('重新扫描该系列')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
     enterSelection();
     expect(action('标记收藏')).toBeTruthy();
@@ -116,4 +128,24 @@ describe('资料库页的管理员动作', () => {
     expect(action('批量编辑')).toBeTruthy();
     expect(action('标记已读')).toBeTruthy();
   });
+});
+
+it('复选框直接进入批量选择，封面和标题仍指向系列', async () => {
+  await renderPage('regular');
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择 测试系列' }));
+  expect(action('标记已读')).toBeTruthy();
+  for (const name of ['封面', '测试系列']) {
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe('/series/1');
+  }
+});
+
+function ReaderDestination() {
+  const { bookId } = useParams();
+  return <p>Reading {bookId}</p>;
+}
+
+it('卡片阅读按钮直接打开当前读者应读的书', async () => {
+  await renderPage('regular');
+  fireEvent.click(screen.getByRole('button', { name: '阅读' }));
+  await screen.findByText('Reading 101');
 });
