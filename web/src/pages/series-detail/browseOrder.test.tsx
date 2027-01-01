@@ -306,3 +306,50 @@ describe('系列详情页浏览排序', () => {
     expect(screen.getByTestId('reader-volume').textContent).toBe('201,202');
   });
 });
+
+it('跨卷搜索卷名、标题与话数，找不到时给出反馈', async () => {
+  mockSeriesApi(2, MULTI_VOLUME_CONTEXT);
+  await renderSeriesPage('/series/2?volume=第1卷');
+  const input = screen.getByLabelText('搜索书名、卷名或话数');
+  fireEvent.change(input, { target: { value: '第2卷' } });
+  expect(bookCardHrefs()).toEqual(['/reader/203', '/reader/204']);
+  fireEvent.change(input, { target: { value: '番外1' } });
+  expect(bookCardHrefs()).toEqual(['/reader/205']);
+  fireEvent.change(input, { target: { value: '3' } });
+  expect(bookCardHrefs()).toEqual(['/reader/203']);
+  fireEvent.change(input, { target: { value: '404' } });
+  expect(screen.getByText('没有匹配的书')).toBeTruthy();
+});
+
+it('倒序千话目录按展示分段，清除筛选后定位服务端书序中的第一个未读及上次阅读', async () => {
+  const context = seriesContext(1, {
+    books: Array.from({ length: 1000 }, (_, i) => bookView(i + 1, { is_read: i < 2 })),
+  });
+  context.continue.last_read_book_id = 2;
+  context.continue.next_unread_book_id = 3;
+  mockSeriesApi(1, context);
+  await renderSeriesPage('/series/1');
+  fireEvent.click(screen.getByRole('button', { name: '切换为倒序' }));
+  const range = screen.getByLabelText('跳至分段');
+  expect(bookCardHrefs()[1]).toBe('/reader/1000');
+  fireEvent.change(range, { target: { value: '1' } });
+  expect(bookCardHrefs()[1]).toBe('/reader/950');
+  fireEvent.change(screen.getByLabelText('搜索书名、卷名或话数'), { target: { value: '999' } });
+  fireEvent.click(screen.getByText('第一个未读'));
+  expect(document.activeElement?.getAttribute('href')).toBe('/reader/3');
+  fireEvent.click(screen.getByText('上次阅读'));
+  expect(document.activeElement?.getAttribute('href')).toBe('/reader/2');
+});
+
+it('无历史和全部读完时说明原因', async () => {
+  const context = seriesContext(2, {
+    books: [VOL1_A, VOL2_A].map(book => ({ ...book, is_read: true })),
+  });
+  context.continue.read_books = 2;
+  mockSeriesApi(2, context);
+  await renderSeriesPage('/series/2');
+  fireEvent.click(screen.getByText('上次阅读'));
+  expect(screen.getByText('暂无阅读记录')).toBeTruthy();
+  fireEvent.click(screen.getByText('第一个未读'));
+  expect(screen.getByText('本系列已全部读完')).toBeTruthy();
+});

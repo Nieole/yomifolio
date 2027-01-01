@@ -3,6 +3,7 @@ import { SeriesBookCard } from './SeriesBookCard';
 
 interface SeriesBookGridProps {
   books: BookView[];
+  showVolume?: boolean;
   isSelectionMode: boolean;
   selectedBooks: number[];
   onCardClick: (book: BookView) => void;
@@ -14,6 +15,7 @@ interface SeriesBookGridProps {
 
 export function SeriesBookGrid({
   books,
+  showVolume,
   isSelectionMode,
   selectedBooks,
   onCardClick,
@@ -29,6 +31,7 @@ export function SeriesBookGrid({
         <SeriesBookCard
           key={book.id}
           book={book}
+          showVolume={showVolume}
           isSelectionMode={isSelectionMode}
           isSelected={selectedBooks.includes(book.id)}
           onCardClick={onCardClick}
