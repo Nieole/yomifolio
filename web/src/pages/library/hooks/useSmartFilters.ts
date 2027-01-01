@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { SmartFilter } from '../../../api/generated';
 import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
@@ -28,6 +28,8 @@ interface CurrentFilterState {
 }
 
 interface UseSmartFiltersResult {
+  listState: 'loading' | 'ready' | 'error';
+  legacy: SavedSmartFilter[];
   savedSmartFilters: SavedSmartFilter[];
   saveSmartFilter: (rawName: string, current: CurrentFilterState) => Promise<void>;
   deleteSmartFilter: (id: string) => Promise<void>;
@@ -44,12 +46,9 @@ function smartFilterMigrationKey(libraryId: string) {
   return `lib_smart_filters_migrated_${libraryId}`;
 }
 
-function smartFilterCacheKey(libraryId: string) {
-  return `lib_smart_filters_cache_${libraryId}`;
-}
-
 function readSavedSmartFilters(libraryId: string): SavedSmartFilter[] {
   try {
+    if (localStorage.getItem(smartFilterMigrationKey(libraryId)) === 'true') return [];
     const saved = localStorage.getItem(smartFilterStorageKey(libraryId));
     if (!saved) return [];
     const parsed = JSON.parse(saved) as unknown;
@@ -69,26 +68,6 @@ function readSavedSmartFilters(libraryId: string): SavedSmartFilter[] {
   }
 }
 
-function readCachedSmartFilters(libraryId: string): SavedSmartFilter[] {
-  try {
-    const saved = localStorage.getItem(smartFilterCacheKey(libraryId));
-    if (!saved) return [];
-    const parsed = JSON.parse(saved) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed as SavedSmartFilter[];
-  } catch {
-    return [];
-  }
-}
-
-function writeCachedSmartFilters(libraryId: string, items: SavedSmartFilter[]) {
-  try {
-    localStorage.setItem(smartFilterCacheKey(libraryId), JSON.stringify(items));
-  } catch {
-    // 配额或隐私模式下写入失败不影响 UI
-  }
-}
-
 // createSmartFilter 按名字新建或覆盖一个视图，返回服务端存下的那一份。没给 signal 时按默认超时。
 function createSmartFilter(libraryId: string, filter: SavedSmartFilter, signal?: AbortSignal): Promise<SmartFilter> {
   return sendJSON<SmartFilter>('POST', `/api/libraries/${libraryId}/smart-filters/`, { body: smartFilterRequestBody(filter), signal });
@@ -100,37 +79,26 @@ export function useSmartFilters({
   onSaved,
   onApplied,
 }: UseSmartFiltersParams): UseSmartFiltersResult {
-  // 挂载时只用本地缓存即时填充，不发网络请求。
-  const [savedSmartFilters, setSavedSmartFilters] = useState<SavedSmartFilter[]>(() => (libId ? readCachedSmartFilters(libId) : []));
-  const loadedRef = useRef(false);
-  const listRequest = useLatestRequest();
+  const [listState, setListState] = useState<UseSmartFiltersResult['listState']>('loading');
+  const [legacy] = useState(() => libId ? readSavedSmartFilters(libId) : []);
+  const [savedSmartFilters, setSavedSmartFilters] = useState<SavedSmartFilter[]>([]);
+  const listRequest = useLatestRequest({
+    refresh: { area: 'collections' },
+    onRefresh: () => ensureLoaded(),
+  });
 
-  // ensureLoaded：在用户真正展开"智能筛选视图"面板时再去拉服务端列表。只取一次：取过或正在取就直接返回，失败了下次展开再取。
-  // 迁移旧视图是写请求，不接原语的 signal、按默认超时：离页只丢弃结果，已经发出的迁移照常走完。
   const ensureLoaded = useCallback(() => {
-    if (!libId || loadedRef.current) return;
-    loadedRef.current = true;
+    if (!libId) return;
     void listRequest.run(
-      async (signal) => {
-        const legacyItems = readSavedSmartFilters(libId);
-        const migrated = localStorage.getItem(smartFilterMigrationKey(libId)) === 'true';
-        if (!migrated && legacyItems.length > 0) {
-          await Promise.all(legacyItems.map((item) => createSmartFilter(libId, item)));
-          localStorage.setItem(smartFilterMigrationKey(libId), 'true');
-        }
-
-        const items = await sendJSON<SmartFilter[]>('GET', `/api/libraries/${libId}/smart-filters/`, { signal });
-        return items.map(normalizeRemoteSmartFilter);
-      },
+      (signal) => sendJSON<SmartFilter[]>('GET', `/api/libraries/${libId}/smart-filters/`, { signal }),
       {
-        onSuccess: (normalized) => {
-          setSavedSmartFilters(normalized);
-          writeCachedSmartFilters(libId, normalized);
+        onSuccess: items => {
+          setSavedSmartFilters(items.map(normalizeRemoteSmartFilter));
+          setListState('ready');
         },
-        onError: (err) => {
-          console.error('Failed to load smart filters', err);
-          loadedRef.current = false;
-          setSavedSmartFilters(readSavedSmartFilters(libId));
+        onError: () => {
+          setSavedSmartFilters([]);
+          setListState('error');
         },
       },
     );
@@ -155,17 +123,12 @@ export function useSmartFilters({
         createdAt: new Date().toISOString(),
       };
       setSavedSmartFilters((prev) =>
-        [filter, ...prev.filter((item) => item.name !== name)].slice(0, 20),
+        [filter, ...prev.filter((item) => item.name !== name)],
       );
       await listRequest.write((signal) => createSmartFilter(libId, filter, signal), {
         onSuccess: (stored) => {
           const saved = normalizeRemoteSmartFilter(stored);
-          setSavedSmartFilters((current) => {
-            const next = [saved, ...current.filter((item) => item.name !== saved.name)].slice(0, 20);
-            writeCachedSmartFilters(libId, next);
-            return next;
-          });
-          localStorage.setItem(smartFilterMigrationKey(libId), 'true');
+          setSavedSmartFilters(current => [saved, ...current.filter(item => item.name !== saved.name)]);
           onSaved();
         },
         onError: (err) => {
@@ -184,16 +147,11 @@ export function useSmartFilters({
     async (id: string) => {
       if (!libId) return;
       const previous = savedSmartFilters;
-      setSavedSmartFilters((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        writeCachedSmartFilters(libId, next);
-        return next;
-      });
+      setSavedSmartFilters(prev => prev.filter(item => item.id !== id));
       await listRequest.write((signal) => sendJSON('DELETE', `/api/smart-filters/${id}`, { signal }), {
         onError: (err) => {
           console.error('Failed to delete smart filter', err);
           setSavedSmartFilters(previous);
-          writeCachedSmartFilters(libId, previous);
           onError(getApiErrorMessage(err, 'home.smartFilters.deleteFailed'));
         },
       });
@@ -224,5 +182,5 @@ export function useSmartFilters({
     });
   }, [onApplied]);
 
-  return { savedSmartFilters, saveSmartFilter, deleteSmartFilter, applySmartFilter, resetSmartFilters, ensureLoaded };
+  return { listState, legacy, savedSmartFilters, saveSmartFilter, deleteSmartFilter, applySmartFilter, resetSmartFilters, ensureLoaded };
 }

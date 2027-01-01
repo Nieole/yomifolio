@@ -1,20 +1,24 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { HomeAdmin } from './HomeAdmin';
+import type { HomeLayout } from '../api/generated';
+import { HomeEditor } from './HomeEditor';
+import { homeModules, type HomeModule } from './homeModules';
+import { Fragment, useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { RecentShelf } from './RecentShelf';
 import { LibraryDirectory } from './LibraryDirectory';
 import { useInsightPanel } from './insights/useInsightPanel';
 import { InsightNotice } from './insights/InsightNotice';
-import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon, ClipboardCheck, ArrowRight } from 'lucide-react';
+import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
-import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation, ReviewInboxSummary } from '../api/generated';
+import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation } from '../api/generated';
 import { useBrowseEntry } from '../session/BrowseHistoryProvider';
-import { REVIEW_BANNER_REFRESH, STATS_REFRESH } from '../session/refreshScopes';
+import { STATS_REFRESH } from '../session/refreshScopes';
 
 export default function Dashboard() {
-    const { user } = useAuth();
-    return <DashboardContent key={user?.id ?? 'anonymous'} />;
+    const { user, isAdmin } = useAuth();
+    return <DashboardContent key={`${user?.id}:${isAdmin}`} />;
 }
 
 function DashboardContent() {
@@ -29,20 +33,26 @@ function DashboardContent() {
     const recommendationsRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
 
+    const layout = useInsightPanel<HomeLayout>('/api/preferences/home');
+    const [saved, setSaved] = useState<HomeLayout>();
+    const defaults = homeModules.filter(id => id !== 'admin');
+    const visible = (saved?.modules ?? layout.data?.modules ?? defaults)
+        .filter((id): id is HomeModule => homeModules.some(key => key === id) && (isAdmin || id !== 'admin'));
+    const showAdmin = visible.includes('admin');
+    const showRecs = !layout.pending && visible.includes('recommendations');
+
     const statsPanel = useInsightPanel<DashboardStats>('/api/stats/dashboard', { refresh: STATS_REFRESH });
     const librariesPanel = useInsightPanel<LibraryView[]>('/api/libraries', { refresh: STATS_REFRESH });
     const recentPanel = useInsightPanel<ContinueReadingItem[]>('/api/stats/recent-read?limit=20', { refresh: STATS_REFRESH });
-    const reviewPanel = useInsightPanel<ReviewInboxSummary>('/api/reviews/inbox/summary', { refresh: REVIEW_BANNER_REFRESH, enabled: isAdmin });
     const heatmapPanel = useInsightPanel<ActivityDay[]>(`/api/stats/activity-heatmap?weeks=${heatmapWeeks}`, { refresh: STATS_REFRESH });
     // 推荐只在用户要时取，也只随「换一批」重取，不跟随统计刷新。
-    const recommendationsPanel = useInsightPanel<Recommendation[]>(recommendationsForced ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', { enabled: recommendationsRequested });
+    const recommendationsPanel = useInsightPanel<Recommendation[]>(recommendationsForced ? '/api/stats/recommendations?limit=10&refresh=true' : '/api/stats/recommendations?limit=10', { enabled: showRecs && recommendationsRequested });
     const stats = statsPanel.data;
     const libraries = librariesPanel.data;
     const recentReads = recentPanel.data ?? [];
     const recommendations = recommendationsPanel.data ?? [];
     const heatmapData = heatmapPanel.data;
-    const reviewPending = reviewPanel.data?.counts?.total ?? 0;
-    const loading = librariesPanel.pending && !libraries;
+    const loading = layout.pending || librariesPanel.pending;
     const recsLoading = recommendationsRequested && recommendationsPanel.pending;
     const retryRecommendations = recommendationsPanel.retry;
     const loadRecommendations = useCallback((forceRefresh = false) => {
@@ -54,7 +64,7 @@ function DashboardContent() {
     }, [recommendationsForced, retryRecommendations]);
 
     useEffect(() => {
-        if (loading || recommendationsRequested) return;
+        if (!showRecs || loading || recommendationsRequested) return;
         const target = recommendationsRef.current;
         if (!target) return;
         const observer = new IntersectionObserver((entries) => {
@@ -64,7 +74,7 @@ function DashboardContent() {
         }, { rootMargin: '320px 0px' });
         observer.observe(target);
         return () => observer.disconnect();
-    }, [loadRecommendations, loading, recommendationsRequested]);
+    }, [showRecs, loadRecommendations, loading, recommendationsRequested]);
 
     const scrollCarousel = (dir: 'left' | 'right') => {
         if (!scrollRef.current) return;
@@ -74,91 +84,13 @@ function DashboardContent() {
 
     const readPercent = stats ? (stats.total_books > 0 ? Math.round((stats.read_books / stats.total_books) * 100) : 0) : 0;
 
-    if (loading) {
-        return (
-            <div className="flex items-center justify-center h-full min-h-[60vh]">
-                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-komgaPrimary"></div>
-            </div>
-        );
-    }
-
-    if (libraries?.length === 0) {
-        return (
-            <div className="p-4 sm:p-8 max-w-5xl mx-auto space-y-6">
-                <h1 className="text-2xl font-bold text-white tracking-tight">{t('dashboard.title')}</h1>
-                <LibraryDirectory libraries={libraries} />
-                <InsightNotice panel={librariesPanel} label={t('insights.libraries')} />
-                {isAdmin && <div className="rounded-[28px] border border-gray-800 bg-linear-to-br from-komgaSurface to-gray-950 p-8 sm:p-10 shadow-2xl">
-                    <div className="max-w-3xl space-y-6">
-                        <div className="inline-flex items-center gap-2 rounded-full border border-komgaPrimary/30 bg-komgaPrimary/10 px-3 py-1 text-sm text-komgaPrimary">
-                            <Sparkles className="w-4 h-4" />
-                            {t('dashboard.onboarding.badge')}
-                        </div>
-                        <div>
-                            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">{t('dashboard.onboarding.title')}</h2>
-                            <p className="mt-3 text-gray-400 leading-7">
-                                {t('dashboard.onboarding.description')}
-                            </p>
-                        </div>
-
-                        <div className="grid gap-4 md:grid-cols-3">
-                            <OnboardingCard
-                                title={t('dashboard.onboarding.step1.title')}
-                                description={t('dashboard.onboarding.step1.description')}
-                                actionLabel={t('dashboard.onboarding.step1.action')}
-                                onClick={() => window.dispatchEvent(new Event('yomifolio:open-add-library'))}
-                                icon={<FolderPlus className="w-5 h-5 text-komgaPrimary" />}
-                            />
-                            <OnboardingCard
-                                title={t('dashboard.onboarding.step2.title')}
-                                description={t('dashboard.onboarding.step2.description')}
-                                actionLabel={t('dashboard.onboarding.step2.action')}
-                                onClick={() => navigate('/settings')}
-                                icon={<SettingsIcon className="w-5 h-5 text-amber-400" />}
-                            />
-                            <OnboardingCard
-                                title={t('dashboard.onboarding.step3.title')}
-                                description={t('dashboard.onboarding.step3.description')}
-                                actionLabel={t('dashboard.onboarding.step3.action')}
-                                onClick={() => navigate('/settings')}
-                                icon={<Library className="w-5 h-5 text-blue-400" />}
-                            />
-                        </div>
-                    </div>
-                </div>}
-            </div>
-        );
-    }
-
-    return (
-        <div className="p-4 sm:p-8 max-w-6xl mx-auto space-y-8">
-            {/* 标题 */}
-            <div className="flex items-center gap-3">
-                <TrendingUp className="w-7 h-7 text-komgaPrimary" />
-                <h1 className="text-2xl font-bold text-white tracking-tight">{t('dashboard.title')}</h1>
-            </div>
-
-            <InsightNotice panel={librariesPanel} label={t('insights.libraries')} />
-            <InsightNotice panel={statsPanel} label={t('insights.overview')} />
+    const empty = libraries?.length === 0;
+    const sections: Record<HomeModule, React.ReactNode> = {
+        continue: !empty && <>
             <InsightNotice panel={recentPanel} label={t('insights.recent')} />
-            <InsightNotice panel={reviewPanel} label={t('insights.review')} />
-            {/* 待审核提示行（仅有挂起项时显示）。审核中心是管理员专属，别把普通用户往守卫上送 */}
-            {reviewPending > 0 && isAdmin && (
-                <button
-                    type="button"
-                    onClick={() => navigate('/reviews')}
-                    className="flex items-center gap-3 w-full sm:w-auto px-4 py-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15 transition-colors"
-                >
-                    <ClipboardCheck className="w-4 h-4" />
-                    <span className="text-sm">{t('dashboard.reviewPending.label', { count: reviewPending })}</span>
-                    <ArrowRight className="w-3.5 h-3.5 ml-auto" />
-                </button>
-            )}
-
             {recentPanel.data?.length === 0 && !recentPanel.failed && !recentPanel.pending && (
                 <p className="text-sm text-gray-500">{t('insights.emptyRecent')}</p>
             )}
-            {/* 继续阅读 Hero —— 提至首屏 */}
             {recentReads.length > 0 && (
                 <div>
                     <div className="flex items-center justify-between mb-4">
@@ -215,12 +147,56 @@ function DashboardContent() {
                 </div>
             )}
 
-            {libraries && <>
-                <LibraryDirectory libraries={libraries} />
-                <RecentShelf kind="updated" libraries={libraries} />
-                <RecentShelf kind="added" libraries={libraries} />
-            </>}
 
+        </>,
+        libraries: <>
+            <InsightNotice panel={librariesPanel} label={t('insights.libraries')} />
+            {libraries && <LibraryDirectory libraries={libraries} />}
+            {empty && isAdmin && <div className="rounded-[28px] border border-gray-800 bg-linear-to-br from-komgaSurface to-gray-950 p-8 sm:p-10 shadow-2xl">
+                    <div className="max-w-3xl space-y-6">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-komgaPrimary/30 bg-komgaPrimary/10 px-3 py-1 text-sm text-komgaPrimary">
+                            <Sparkles className="w-4 h-4" />
+                            {t('dashboard.onboarding.badge')}
+                        </div>
+                        <div>
+                            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">{t('dashboard.onboarding.title')}</h2>
+                            <p className="mt-3 text-gray-400 leading-7">
+                                {t('dashboard.onboarding.description')}
+                            </p>
+                        </div>
+
+                        <div className="grid gap-4 md:grid-cols-3">
+                            <OnboardingCard
+                                title={t('dashboard.onboarding.step1.title')}
+                                description={t('dashboard.onboarding.step1.description')}
+                                actionLabel={t('dashboard.onboarding.step1.action')}
+                                onClick={() => window.dispatchEvent(new Event('yomifolio:open-add-library'))}
+                                icon={<FolderPlus className="w-5 h-5 text-komgaPrimary" />}
+                            />
+                            <OnboardingCard
+                                title={t('dashboard.onboarding.step2.title')}
+                                description={t('dashboard.onboarding.step2.description')}
+                                actionLabel={t('dashboard.onboarding.step2.action')}
+                                onClick={() => navigate('/settings')}
+                                icon={<SettingsIcon className="w-5 h-5 text-amber-400" />}
+                            />
+                            <OnboardingCard
+                                title={t('dashboard.onboarding.step3.title')}
+                                description={t('dashboard.onboarding.step3.description')}
+                                actionLabel={t('dashboard.onboarding.step3.action')}
+                                onClick={() => navigate('/settings')}
+                                icon={<Library className="w-5 h-5 text-blue-400" />}
+                            />
+                        </div>
+                    </div>
+                </div>}
+
+        </>,
+        updated: !empty && <RecentShelf kind="updated" libraries={libraries ?? []} />,
+        added: !empty && <RecentShelf kind="added" libraries={libraries ?? []} />,
+        reading: !empty && <>
+            <h2 className="text-lg font-semibold text-white"><Link to="/stats">{t('dashboard.reading')}</Link></h2>
+            <InsightNotice panel={statsPanel} label={t('insights.overview')} />
             {/* 统计卡片网格 */}
             {stats && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -308,9 +284,9 @@ function DashboardContent() {
                 <InsightNotice panel={heatmapPanel} label={t('insights.activity')} />
                 <ActivityHeatmap data={heatmapData} activeDays7={stats?.active_days_7} weeks={heatmapWeeks} onChangeWeeks={setHeatmapWeeks} />
             </div>
-            {/* 继续阅读横向轮播：原位置内容已移动到 Hero 区 */}
 
-            {/* 猜你喜欢 */}
+        </>,
+        recommendations: !empty && !(recommendationsPanel.data?.length === 0 && !recommendationsPanel.failed) && <>
             <div ref={recommendationsRef}>
             <InsightNotice panel={recommendationsPanel} label={t('insights.recommendations')} />
                 <div>
@@ -348,8 +324,6 @@ function DashboardContent() {
                         <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-5 text-sm text-gray-500">
                             {t('dashboard.recommendations.deferred')}
                         </div>
-                    ) : recommendationsPanel.data?.length === 0 && !recommendationsPanel.failed ? (
-                        <p className="text-sm text-gray-500">{t('insights.emptyRecommendations')}</p>
                     ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                             {recommendations.map(item => {
@@ -385,7 +359,11 @@ function DashboardContent() {
                 </div>
             </div>
 
-            {isAdmin && stats && (
+        </>,
+        admin: showAdmin && <>
+            <HomeAdmin />
+            {!visible.includes('reading') && <InsightNotice panel={statsPanel} label={t('dashboard.storage.title')} />}
+            {stats && (
                 <details className="rounded-2xl border border-gray-800 bg-komgaSurface"
                     open={entry?.storageOpen}
                     onToggle={event => { if (entry) entry.storageOpen = event.currentTarget.open; }}>
@@ -393,6 +371,22 @@ function DashboardContent() {
                     <StoragePieChart librarySizes={stats.library_sizes} />
                 </details>
             )}
+
+        </>,
+    };
+
+    if (layout.pending) return <InsightNotice panel={layout} label={t('dashboard.edit')} />;
+    return (
+        <div className="p-4 sm:p-8 max-w-6xl mx-auto space-y-8">
+            <div className="flex flex-wrap items-center gap-3">
+                <TrendingUp className="w-7 h-7 text-komgaPrimary" />
+                <h1 className="text-2xl font-bold text-white tracking-tight">{t('dashboard.title')}</h1>
+                {!layout.failed && <HomeEditor visible={visible} onSaved={setSaved} />}
+            </div>
+            <InsightNotice panel={layout} label={t('dashboard.edit')} />
+            {visible.map(id => <Fragment key={id}>{sections[id]}</Fragment>)}
+            {!!visible.length && visible.every(id => !sections[id]) && <p className="text-gray-400">{t('dashboard.empty')}</p>}
+            {!visible.length && <p className="text-gray-400">{t('dashboard.hidden')}</p>}
         </div>
     );
 }

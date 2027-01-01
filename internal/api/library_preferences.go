@@ -12,6 +12,8 @@ import (
 type LibraryPreferences interface {
 	LibraryRanks(context.Context, int64) (map[int64]database.LibraryRank, error)
 	SaveLibraryOrder(context.Context, int64, []int64, int) error
+	HomeModules(context.Context, int64) ([]string, error)
+	SaveHomeModules(context.Context, int64, []string) error
 }
 
 type LibraryOrder struct {

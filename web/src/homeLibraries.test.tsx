@@ -25,6 +25,13 @@ async function home(names: string[], role = 'regular', path = '/', state?: Empty
       user: { id: 1, username: role, role, display_name: role, must_change_password: false },
     })
     .on('GET', '/api/libraries', libraries)
+    .on('GET', '/api/health/report', jsonResponse({}, { status: 503 }))
+    .on('GET', '/api/identification/pending', { total: 7, items: [] })
+    .on('GET', '/api/reviews/inbox/summary', { counts: { metadata: 3, total: 3 } })
+    .on('GET', '/api/system/tasks/summary', [{ last_run: { status: 'failed' } }, { last_run: { status: 'interrupted' } }, { last_run: { status: 'completed' } }])
+    .on('GET', '/api/preferences/home', { modules: ['continue', 'libraries', 'updated', 'added', 'recommendations', 'reading'] })
+    .on('PUT', '/api/preferences/home', ({ body }) => (body as { reset?: boolean }).reset
+      ? { modules: ['continue', 'libraries', 'updated', 'added', 'recommendations', 'reading'] } : body)
     .on('GET', '/api/books/search', ({ query }) => query.get('q') === '不存在' ? { items: [], total: 0 } : { total: 1, items: [{ id: 101, name: '01.cbz', title: '晨光', volume: '第二卷', series_id: 51, series_name: 'Prism', library_id: 11, library_name: '南' }] })
     .on('GET', '/api/series/99/context', jsonResponse(refusal('series_not_found', '系列不存在。'), { status: 404 }))
     .on('GET', '/api/series/search', ({ query }) => {
@@ -59,6 +66,16 @@ it('读者首页仅通过库卡片进库，不展示存储诊断', async () => {
 it('查看全部和图例的更多打开完整列表，可展开并按长名称末尾查找、清除', async () => {
   const names = Array.from({ length: 24 }, (_, i) => '同前缀'.repeat(12) + (i + 1));
   const page = await home(names, 'admin');
+  const edit = await page.findByRole('button', { name: '自定义首页' });
+  expect(page.queryByText('资料库物理存储占用')).toBeNull();
+  fireEvent.click(edit);
+  fireEvent.click(page.getByRole('checkbox', { name: '管理概况' }));
+  fireEvent.click(page.getByRole('button', { name: '保存' }));
+  await page.findByText('资料库问题：暂不可用。');
+  expect(page.getByRole('link', { name: /待识别.*7/ }).getAttribute('href')).toBe('/reviews?tab=identification');
+  expect(page.getByRole('link', { name: /待审核.*3/ }).getAttribute('href')).toBe('/reviews?tab=metadata');
+  expect(page.getByRole('link', { name: /异常任务.*2/ }).getAttribute('href')).toBe('/ops?tab=tasks');
+  expect(page.getByRole('link', { name: /资料库问题.*暂不可用/ }).getAttribute('href')).toBe('/organize');
   const storage = await page.findByText('资料库物理存储占用');
   expect(storage.closest('details')?.open).toBe(false);
   fireEvent.click(storage);
@@ -169,4 +186,20 @@ it('首页统计明细分别打开已开始和未读的书', async () => {
   fireEvent.click(unread);
   await page.findByRole('link', { name: /晨光/ });
   expect(page.getByText('未读')).toBeTruthy();
+});
+
+it('自定义首页可调整顺序、隐藏资料库并恢复默认，普通用户没有管理选项', async () => {
+  const page = await home(['North']);
+  const edit = await page.findByRole('button', { name: '自定义首页' });
+  fireEvent.click(edit);
+  expect(page.queryByRole('checkbox', { name: '管理概况' })).toBeNull();
+  fireEvent.click(page.getByRole('checkbox', { name: '我的资料库' }));
+  fireEvent.click(page.getByRole('button', { name: '上移 最近添加' }));
+  fireEvent.click(page.getByRole('button', { name: '保存' }));
+  await vi.waitFor(() => expect(page.queryByRole('region', { name: '我的资料库' })).toBeNull());
+  expect(page.getAllByRole('heading', { name: /最近/ }).map(h => h.textContent)).toEqual(['最近添加', '最近更新']);
+  fireEvent.click(edit);
+  fireEvent.click(page.getByRole('button', { name: '恢复默认' }));
+  await page.findByRole('region', { name: '我的资料库' });
+  expect(page.getAllByRole('heading', { name: /最近/ }).map(h => h.textContent)).toEqual(['最近更新', '最近添加']);
 });

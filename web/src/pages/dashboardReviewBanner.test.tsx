@@ -29,6 +29,7 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   stub = fetchStub()
     .on('GET', /^\/api\//, [])
+    .on('GET', '/api/preferences/home', { modules: ['admin'] })
     .on('GET', SUMMARY, () => reviewInboxSummary(pending))
     .on('GET', '/api/stats/dashboard', { total_series: 4, total_books: 17, read_books: 3, total_pages: 230, active_days_7: 2, library_sizes: [] })
     .on('GET', '/api/libraries', [{ id: 1, name: 'Library', series_count: 4, book_count: 17 }]);
@@ -50,7 +51,7 @@ it.each([
   await renderDashboard();
   pending = 2;
   push(frame);
-  expect(await screen.findByText(banner(2))).toBeTruthy();
+  expect(await screen.findByTitle(banner(2))).toBeTruthy();
   expect(stub.requests('GET', SUMMARY)).toHaveLength(2);
 });
 
@@ -61,6 +62,6 @@ it('the pending review banner ignores refreshes of other pages', async () => {
   push('refresh:{"areas":["reading-lists"]}');
   // A refresh of the review queues comes after them: once its reread lands, the two before it were handled.
   push('refresh:{"areas":["reviews"]}');
-  expect(await screen.findByText(banner(2))).toBeTruthy();
+  expect(await screen.findByTitle(banner(2))).toBeTruthy();
   expect(stub.requests('GET', SUMMARY)).toHaveLength(2);
 });

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFolderMode } from './hooks/useFolderMode';
 import { FolderBrowser } from './FolderBrowser';
 import type { LayoutOutletContext } from '../../components/layout/types';
@@ -113,6 +113,9 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
       }
     },
   });
+
+  const loadShelves = smartFilters.ensureLoaded;
+  useEffect(() => { loadShelves(); }, [loadShelves]);
 
   const hasAnyFilter =
     Boolean(activeTag || activeAuthor || activeStatus || (isAdmin && activeIdentification) || activeLetter || keyword.trim()) || hasAdvancedFilters(advanced);
@@ -255,12 +258,14 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
       />
 
       {!allManga && <LibrarySavedViews
+        listState={smartFilters.listState}
+        legacy={smartFilters.legacy}
         views={smartFilters.savedSmartFilters}
-        hasAnyFilter={hasAnyFilter}
+        hasAnyFilter={hasAnyFilter && !keyword.trim() && !activeIdentification}
         onSave={(name) => smartFilters.saveSmartFilter(name, viewOf(query))}
         onApply={smartFilters.applySmartFilter}
         onDelete={smartFilters.deleteSmartFilter}
-        onExpand={smartFilters.ensureLoaded}
+        onRetry={smartFilters.ensureLoaded}
         canManage={isAdmin}
       />}
 

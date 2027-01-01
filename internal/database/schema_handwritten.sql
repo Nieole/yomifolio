@@ -254,3 +254,8 @@ CREATE TABLE IF NOT EXISTS reading_history_sources (
     PRIMARY KEY(user_id, book_id)
 );
 CREATE INDEX IF NOT EXISTS idx_history_sources_book ON reading_history_sources(book_id);
+
+CREATE TABLE IF NOT EXISTS user_home_layout (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    modules TEXT NOT NULL
+);

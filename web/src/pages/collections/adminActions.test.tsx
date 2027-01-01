@@ -14,11 +14,11 @@ import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { fetchStub } from '../../test/fetchStub';
-import { seriesListItem, seriesPage, collectionSeriesItem, collectionView, franchiseState, smartCollectionView, smartFilter } from '../../test/fixtures';
+import { seriesListItem, seriesPage, collectionSeriesItem, collectionView, franchiseState, smartCollectionPage, smartCollectionView, smartFilter } from '../../test/fixtures';
 import Collections from './index';
 
 const MANUAL_VIEW = collectionView(3, { name: '手工精选', series_count: 1 });
-const SMART_VIEW = smartCollectionView(smartFilter(7, { name: '高分书架' }), { series_count: 1 });
+const SMART_VIEW = smartCollectionView(smartFilter(7, { name: '高分书架' }), { series_count: 0 });
 
 // 探针消费真的 useAuth，把「鉴权已落地」变成一条可等待的判据：普通用户那侧全是「找不到」，
 // 不等这一步的话，鉴权还没回来时用例就跑完了，任何实现都能通过。
@@ -37,6 +37,7 @@ async function renderPage(role: 'admin' | 'regular') {
   fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])
+    .on('GET', '/api/collection-views/smart/7/series', smartCollectionPage(smartFilter(7, { name: '高分书架' }), []))
     .on('GET', '/api/series/search', seriesPage([seriesListItem(42, { name: '跨库推荐', is_favorite: true })]))
     .on('GET', '/api/collections/3/series', [collectionSeriesItem(201, { series_name: '手工系列 甲' })])
     .on('GET', '/api/franchise-state', franchiseState());
@@ -51,7 +52,7 @@ async function renderPage(role: 'admin' | 'regular') {
     </BrowserRouter>,
   );
   await screen.findByText(role === 'admin' ? '管理员' : '普通用户');
-  await screen.findByText('手工精选');
+  await screen.findByText('高分书架');
 }
 
 // 左栏里某个合集所在的那一行，好把「有没有删除按钮」问到具体一行头上。
@@ -119,4 +120,22 @@ it('读者能区分精选、人工合集与智能书架，切换时不残留其�
   fireEvent.click(screen.getByRole('button', { name: /人工合集/ }));
   expect(screen.getByText('手工精选')).toBeTruthy();
   expect(screen.queryByText('高分书架')).toBeNull();
+});
+
+it('从资料库的智能书架入口只看到智能书架', async () => {
+  window.history.replaceState(null, '', '/collections?tab=smart');
+  try {
+    await renderPage('regular');
+    expect(screen.queryByText('手工精选')).toBeNull();
+    expect(screen.getByRole('button', { name: /^智能书架/ }).getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('智能书架空结果不引导读者手工添加', async () => {
+  await renderPage('regular');
+  fireEvent.click(screen.getByText('高分书架'));
+  await screen.findByText('暂无符合书架规则的系列');
+  expect(screen.queryByText(zhCN['collections.noSeriesHint'])).toBeNull();
 });

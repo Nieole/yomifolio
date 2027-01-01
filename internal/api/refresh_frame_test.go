@@ -619,3 +619,22 @@ func TestCatalogueWritesRefreshWhatTheyChanged(t *testing.T) {
 		})
 	}
 }
+
+func TestSmartShelfWritesRefreshReaders(t *testing.T) {
+	rig := newSSEAudienceRig(t)
+	lib := rig.seedScannableLibrary(t)
+	reader := openEventStream(t, rig.loginClient(t, "member"), rig.server.URL)
+	reader.waitReady(t, rig.controller)
+	admin, csrf := rig.loginAdmin(t)
+	want := map[string]any{"areas": []any{"collections"}}
+	body := rig.send(t, admin, csrf, http.MethodPost, smartFiltersPath(lib.ID), map[string]any{"name": "Shelf", "readState": "unread"})
+	var shelf SmartFilter
+	if err := json.Unmarshal(body, &shelf); err != nil {
+		t.Fatal(err)
+	}
+	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), want)
+	rig.send(t, admin, csrf, http.MethodPut, smartFilterPath(shelf.ID), map[string]any{"name": "Finished", "readState": "completed"})
+	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), want)
+	rig.send(t, admin, csrf, http.MethodDelete, smartFilterPath(shelf.ID), nil)
+	expectOnlyRefresh(t, reader.collectUntilSentinel(t, rig.controller), want)
+}

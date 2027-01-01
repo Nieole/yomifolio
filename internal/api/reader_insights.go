@@ -124,8 +124,10 @@ func (c *ReaderHTTP) getDashboardStats(r *http.Request) (DashboardStats, error) 
 		return DashboardStats{}, fmt.Errorf("load dashboard stats: %w", err)
 	}
 	sizes := make([]LibrarySize, 0, len(stats.LibrarySizes))
-	for _, size := range stats.LibrarySizes {
-		sizes = append(sizes, LibrarySize(size))
+	if user, ok := userFromContext(r.Context()); ok && user.IsAdmin() {
+		for _, size := range stats.LibrarySizes {
+			sizes = append(sizes, LibrarySize(size))
+		}
 	}
 	return DashboardStats{TotalSeries: stats.TotalSeries, TotalBooks: stats.TotalBooks, ReadBooks: stats.ReadBooks, TotalPages: stats.TotalPages, ActiveDays7: stats.ActiveDays7, LibrarySizes: sizes}, nil
 }
