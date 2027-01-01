@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/database"
+	"yomifolio/internal/scanner"
 	"yomifolio/internal/task"
 )
 
@@ -20,6 +21,7 @@ func (c *libraryHTTP) mountLibraries(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/preferences/home", http.StatusOK, libraryRefusals, c.homePreferences)
 	jsonBodyRoute(r, http.MethodPut, "/preferences/home", http.StatusOK, libraryRefusals, c.saveHomePreferences)
 	jsonBodyRoute(r, http.MethodPost, "/libraries", http.StatusCreated, libraryRefusals, c.createLibrary)
+	jsonBodyRoute(r, http.MethodPost, "/libraries/preview", http.StatusOK, libraryPreviewRefusals, c.previewLibrary)
 	jsonBodyRoute(r, http.MethodPut, "/libraries/{libraryId}", http.StatusOK, libraryRefusals, c.updateLibrary)
 	jsonRoute(r, http.MethodDelete, "/libraries/{libraryId}", http.StatusOK, libraryDeleteRefusals, c.deleteLibrary)
 	jsonRoute(r, http.MethodPost, "/libraries/{libraryId}/scan", http.StatusAccepted, libraryRefusals, c.scanLibrary)
@@ -278,4 +280,24 @@ func (c *libraryHTTP) cleanupLibrary(r *http.Request) (LibraryRunStart, error) {
 		return LibraryRunStart{}, err
 	}
 	return libraryRunStart(launched), nil
+}
+
+// LibraryPreviewInput selects the proposed root and archive extensions.
+type LibraryPreviewInput struct {
+	Path        string `json:"path"`
+	ScanFormats string `json:"scan_formats"`
+}
+
+// LibraryPreview describes directory assignments in scanner discovery order.
+type LibraryPreview scanner.PreviewResult
+
+func (c *libraryHTTP) previewLibrary(r *http.Request, in LibraryPreviewInput) (LibraryPreview, error) {
+	result, err := scanner.Preview(r.Context(), in.Path, in.ScanFormats)
+	if r.Context().Err() != nil {
+		return LibraryPreview{}, r.Context().Err()
+	}
+	if err != nil {
+		return LibraryPreview{}, &libraries.ValidationError{Issues: []libraries.ValidationIssue{{Field: "path", Code: "library.validation.path_missing"}}}
+	}
+	return LibraryPreview(result), nil
 }
