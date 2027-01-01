@@ -29,6 +29,7 @@ interface UseLibrarySelectionResult {
   selectMatching: (query: ReturnType<typeof searchConditions>) => void;
   selecting: boolean;
   clearSelection: () => void;
+  keepFailed: (ids: number[]) => void;
   bulkFavorite: (isFav: boolean) => Promise<void>;
   bulkProgress: (isRead: boolean) => Promise<void>;
 }
@@ -166,6 +167,11 @@ export function useLibrarySelection({
     toggleSelectSeries,
     toggleSelectCurrentPage,
     clearSelection,
+    keepFailed: ids => {
+      stopMatching();
+      setSelectedSet(new Set(ids));
+      setIsSelectionMode(ids.length > 0);
+    },
     selecting,
     selectMatching,
     bulkFavorite,

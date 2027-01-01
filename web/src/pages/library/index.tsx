@@ -456,11 +456,15 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
       {showBulkEditModal && selection.selectedSeries.length > 0 && (
         <BulkEditSeriesModal
           seriesIds={selection.selectedSeries}
-          onClose={() => setShowBulkEditModal(false)}
+          scope={libId}
+          libraryName={layout?.libraries.find(lib => lib.id === Number(libId))?.name}
+          onClose={failed => {
+            setShowBulkEditModal(false);
+            if (failed) selection.keepFailed(failed);
+          }}
           onError={(msg) => showToast(msg, 'error')}
           onSuccess={(updated) => {
             showToast(t('bulkEdit.success', { count: updated }), 'success');
-            selection.clearSelection();
             refreshLoadedSeries();
           }}
         />

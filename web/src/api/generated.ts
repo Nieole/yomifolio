@@ -1179,6 +1179,12 @@ export interface MaintenanceNotice {
   message: string;
 }
 
+export interface MaintenanceTarget {
+  id: number;
+  name: string;
+  library_id: number;
+}
+
 export interface MatchEvidence {
   summary: string;
   query: string;
@@ -2127,6 +2133,23 @@ export interface SeriesListItem {
   last_read_at: string | null;
   last_read_book_id: number | null;
   last_read_page: number | null;
+}
+
+export interface SeriesMaintenanceRequest {
+  series_ids: number[];
+  add_tags: string[];
+  remove_tags: string[];
+  status: string | null;
+  publisher: string | null;
+  execute: boolean;
+}
+
+export interface SeriesMaintenanceResult {
+  targets: MaintenanceTarget[];
+  saved: number[];
+  failed: number[];
+  skipped: number[];
+  refresh_failed: number[];
 }
 
 export interface SeriesManualBookOrderRequest {

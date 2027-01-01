@@ -1,11 +1,16 @@
 package database
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 // SelectedSeries is an existing series of a selection and the library holding it.
 type SelectedSeries struct {
-	ID        int64
-	LibraryID int64
+	ID           int64
+	LibraryID    int64
+	Name         string
+	LockedFields sql.NullString
 }
 
 // ExistingSeries returns each selected existing series once with its library, using batched SQL.
@@ -13,14 +18,14 @@ func (q *Queries) ExistingSeries(ctx context.Context, ids []int64) ([]SelectedSe
 	result := make([]SelectedSeries, 0, len(ids))
 	seen := make(map[int64]bool, len(ids))
 	err := sqlInBatches(ids, func(placeholders string, args []interface{}) error {
-		rows, err := q.db.QueryContext(ctx, `SELECT id, library_id FROM series WHERE id IN (`+placeholders+`) ORDER BY id`, args...)
+		rows, err := q.db.QueryContext(ctx, `SELECT id, library_id, name, locked_fields FROM series WHERE id IN (`+placeholders+`) ORDER BY id`, args...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var series SelectedSeries
-			if err := rows.Scan(&series.ID, &series.LibraryID); err != nil {
+			if err := rows.Scan(&series.ID, &series.LibraryID, &series.Name, &series.LockedFields); err != nil {
 				return err
 			}
 			if !seen[series.ID] {
@@ -63,4 +68,19 @@ func (q *Queries) UnlinkSeriesTagByNameBatch(ctx context.Context, ids []int64, n
 		_, err := q.db.ExecContext(ctx, `DELETE FROM series_tags WHERE series_id IN (`+placeholders+`) AND tag_id IN (SELECT id FROM tags WHERE name = ?)`, append(args, name)...)
 		return err
 	})
+}
+
+// TrySeriesEdit isolates one target. A broken savepoint must abort the outer transaction.
+func (q *Queries) TrySeriesEdit(ctx context.Context, edit func() error) (bool, error) {
+	if _, err := q.db.ExecContext(ctx, "SAVEPOINT series_edit"); err != nil {
+		return false, err
+	}
+	ok := edit() == nil
+	if !ok {
+		if _, err := q.db.ExecContext(ctx, "ROLLBACK TO series_edit"); err != nil {
+			return false, err
+		}
+	}
+	_, err := q.db.ExecContext(ctx, "RELEASE series_edit")
+	return ok, err
 }

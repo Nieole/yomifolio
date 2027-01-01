@@ -64,3 +64,9 @@ func EditSelection(ctx context.Context, q SelectionQueries, ids []int64, input S
 	}
 	return nil
 }
+
+// BlockedByLock protects the whole target if any requested field is locked.
+func (in SelectionInput) BlockedByLock(target database.SelectedSeries) bool {
+	locks := lockedFields(target.LockedFields)
+	return in.Status != nil && locks["status"] || in.Publisher != nil && locks["publisher"] || (len(in.AddTags)+len(in.RemoveTags) > 0) && locks["tags"]
+}
