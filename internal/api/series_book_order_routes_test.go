@@ -172,6 +172,13 @@ func TestSeriesBookOrderModeSwitchUpdatesContextReaderContinueReadingListAndCove
 	// Switch auto -> manual again: restores preserved manual_order (modified_at snapshot).
 	switchMode(SeriesBookSortModeManual)
 	assertDownstream(SeriesBookSortModeManual, []database.Book{bCh160, bCh4, bCh5, bAlpha})
+
+	readPage(t, admin, bCh160.ID, bCh160.PageCount)
+	var cards []ContinueReadingItem
+	admin.call(http.MethodGet, "/api/stats/recent-read?limit=1", nil, http.StatusOK, &cards)
+	if len(cards) != 1 || cards[0].BookID != bCh4.ID || cards[0].LastReadPage != nil || cards[0].LastReadAt != nil {
+		t.Fatalf("want next manual book %d without invented progress, got %+v", bCh4.ID, cards)
+	}
 }
 
 func TestSeriesBookOrderModeAuthCSRFAndValidationRefusals(t *testing.T) {

@@ -225,7 +225,7 @@ func TestInsightQueryParametersOutOfRangeAreRefused(t *testing.T) {
 	}
 }
 
-func TestContinueReadingListsTheReadersBooksThenSequelsOfFinishedSeries(t *testing.T) {
+func TestContinueReadingSeparatesReaderSpecificSequels(t *testing.T) {
 	c, store, _, dir := newTestController(t)
 	ctx := context.Background()
 	lib, finished, last := seedBookFixture(t, store, dir, "Lib", "Finished", "finished.cbz", 6)
@@ -239,7 +239,7 @@ func TestContinueReadingListsTheReadersBooksThenSequelsOfFinishedSeries(t *testi
 	}
 	untitled, sequel := newSeries("Reading"), newSeries("Sequel")
 	reading := createSeriesBook(t, store, lib, untitled, "reading-01.cbz")
-	createSeriesBook(t, store, lib, sequel, "sequel-01.cbz")
+	sequelBook := createSeriesBook(t, store, lib, sequel, "sequel-01.cbz")
 	for _, series := range []database.Series{finished, untitled, sequel} {
 		if err := store.UpdateSeriesStatistics(ctx, database.UpdateSeriesStatisticsParams{SeriesID: series.ID, SeriesID_2: series.ID, SeriesID_3: series.ID, ID: series.ID}); err != nil {
 			t.Fatal(err)
@@ -248,9 +248,10 @@ func TestContinueReadingListsTheReadersBooksThenSequelsOfFinishedSeries(t *testi
 	if _, err := store.CreateSeriesRelation(ctx, database.CreateSeriesRelationParams{SourceSeriesID: finished.ID, TargetSeriesID: sequel.ID, RelationType: "sequel"}); err != nil {
 		t.Fatal(err)
 	}
-	// Sequels follow the library's completion: the finished series is read to its end without an account.
-	reportPageAs(t, c, nil, last.ID, last.PageCount)
-	session, _ := readerAt(t, newRouteServer(t, c), store, "reader")
+	server := newRouteServer(t, c)
+	session, _ := readerAt(t, server, store, "reader")
+	other, _ := readerAt(t, server, store, "other")
+	readPage(t, session, last.ID, last.PageCount)
 	readPage(t, session, reading.ID, 7)
 
 	data := session.call(http.MethodGet, "/api/stats/recent-read?limit=10", nil, http.StatusOK, nil)
@@ -258,10 +259,10 @@ func TestContinueReadingListsTheReadersBooksThenSequelsOfFinishedSeries(t *testi
 	if err := json.Unmarshal(data, &items); err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 {
-		t.Fatalf("continue reading lists %s, want the book being read and the sequel", data)
+	if len(items) != 1 {
+		t.Fatalf("continue reading lists %s, want only the book being read", data)
 	}
-	book, suggestion := items[0], items[1]
+	book := items[0]
 	if book["book_id"] != float64(reading.ID) || book["book_title"] != nil || book["last_read_page"] != float64(7) || book["page_count"] != float64(reading.PageCount) || book["last_read_at"] == nil {
 		t.Fatalf("the book being read is listed as %v", book)
 	}
@@ -270,15 +271,33 @@ func TestContinueReadingListsTheReadersBooksThenSequelsOfFinishedSeries(t *testi
 			t.Fatalf("the book being read carries %s: %v", field, book)
 		}
 	}
-	if suggestion["series_id"] != float64(sequel.ID) || suggestion["is_sequel_suggestion"] != true || suggestion["relation_type"] != "sequel" || suggestion["source_series_name"] != "Finished" ||
-		suggestion["book_id"] != float64(0) || suggestion["book_title"] != nil || suggestion["last_read_page"] != nil || suggestion["last_read_at"] != nil {
-		t.Fatalf("the sequel of the finished series is listed as %v", suggestion)
+	var recs []map[string]any
+	session.call(http.MethodGet, "/api/stats/recommendations", nil, http.StatusOK, &recs)
+	if len(recs) != 1 || recs[0]["series_id"] != float64(sequel.ID) || recs[0]["source_series_name"] != "Finished" || recs[0]["relation_type"] != "sequel" {
+		t.Fatalf("expected sequel with source, got %v", recs)
+	}
+	other.call(http.MethodGet, "/api/stats/recommendations", nil, http.StatusOK, &recs)
+	if len(recs) != 0 {
+		t.Fatalf("other reader saw %v", recs)
+	}
+	var history struct{ Items []map[string]any }
+	session.call(http.MethodGet, "/api/series/recent-read?libraryId="+strconv.FormatInt(lib.ID, 10), nil, http.StatusOK, &history)
+	if len(history.Items) != 2 {
+		t.Fatalf("want both series in history, got %v", history)
 	}
 
+	// Unavailable personalized suggestions cannot take down local recommendations or reading.
+	c.reader.store = failedReaderFacts{store}
+	session.call(http.MethodGet, "/api/stats/recommendations?refresh=true", nil, http.StatusOK, &recs)
+	if len(recs) != 1 || recs[0]["series_id"] != float64(sequel.ID) {
+		t.Fatalf("missing local sequel: %v", recs)
+	}
+	readPage(t, session, sequelBook.ID, 3)
+	session.refused(http.MethodGet, "/api/stats/recommendations?refresh=true", nil, http.StatusInternalServerError, "internal")
 	var limited []ContinueReadingItem
 	session.call(http.MethodGet, "/api/stats/recent-read?limit=1", nil, http.StatusOK, &limited)
-	if len(limited) != 2 || limited[0].BookID != reading.ID || !limited[1].IsSequelSuggestion {
-		t.Fatalf("with limit=1 continue reading lists %+v, want one book and the sequel", limited)
+	if len(limited) != 1 || limited[0].BookID != sequelBook.ID || limited[0].LastReadPage == nil || *limited[0].LastReadPage != 3 {
+		t.Fatalf("want latest book despite unavailable recommendations, got %+v", limited)
 	}
 }
 
