@@ -1,3 +1,4 @@
+import { MangaScope } from './MangaScope';
 import { ArrowDown, ArrowUp, Grid3x3, HardDrive, LayoutGrid, LayoutList, Search, GitBranch } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { LayoutOutletContext } from '../../components/layout/types';
@@ -76,14 +77,7 @@ export function LibraryHeader({
           <p className="text-gray-400 text-xs sm:text-sm">{t(onLibraryChange ? 'home.pagination.totalSeries' : 'home.toolbar.resultCount', { count: totalSeries })}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full justify-start">
-          {onLibraryChange && (
-            <select aria-label={t('layout.sidebar.libraries')} value={libraryId}
-              onChange={event => onLibraryChange(event.target.value)}
-              className="max-w-full rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-white">
-              <option value="0">{t('organize.filters.allLibraries')}</option>
-              {layout?.libraries.map(lib => <option key={lib.id} value={lib.id}>{lib.name}</option>)}
-            </select>
-          )}
+          {onLibraryChange && <MangaScope libraryId={libraryId} onLibraryChange={onLibraryChange} />}
           <div className="relative w-full sm:flex-1 sm:min-w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
             <input

@@ -10,6 +10,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 
 import { LibraryFilterBar } from './LibraryFilterBar';
 import { LibraryGrid } from './LibraryGrid';
+import { BookBrowser } from './BookBrowser';
 import { LibraryHeader } from './LibraryHeader';
 import { LibraryPagination } from './LibraryPagination';
 import { LibrarySavedViews } from './LibrarySavedViews';
@@ -47,6 +48,7 @@ export default function LibraryPage({ allManga = false }: { allManga?: boolean }
   if (!scope || !/^(0|[1-9]\d*)$/.test(scope) || (!allManga && scope === '0')) {
     return <Link to="/libraries">{t('navigation.browse')}</Link>;
   }
+  if (allManga && params.get('view') === 'books') return <BookBrowser libId={scope} />;
   return <SeriesBrowser key={scope} libId={scope} allManga={allManga} />;
 }
 

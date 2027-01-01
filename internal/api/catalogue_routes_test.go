@@ -443,3 +443,54 @@ func TestSeriesByLibraryIsGone(t *testing.T) {
 		t.Fatalf("GET /api/series/{libraryId}: %d %s want 404", resp.StatusCode, body)
 	}
 }
+
+func TestBookCatalogue(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	_, _, first := seedBookFixture(t, store, root, "North", "Prism", "01.cbz", 10)
+	south, series, second := seedBookFixture(t, store, root, "South", "Prism", "01.cbz", 10)
+	server := newRouteServer(t, c)
+	reader, _ := readerAt(t, server, store, "reader")
+	var page struct {
+		Total int
+		Items []struct {
+			ID          int64
+			SeriesID    int64  `json:"series_id"`
+			LibraryID   int64  `json:"library_id"`
+			LibraryName string `json:"library_name"`
+			SeriesName  string `json:"series_name"`
+			Name        string
+		}
+	}
+	reader.call(http.MethodGet, "/api/books/search?libraryId=0&page=2&limit=1", nil, http.StatusOK, &page)
+	if page.Total != 2 || len(page.Items) != 1 {
+		t.Fatalf("want second of two books: %+v", page)
+	}
+	b := page.Items[0]
+	if b.ID != second.ID || b.SeriesID != series.ID || b.LibraryID != south.ID || b.LibraryName != "South" || b.SeriesName != "Prism" || b.Name != first.Name {
+		t.Fatalf("wrong copy: %+v", b)
+	}
+}
+
+func TestBookCatalogueScope(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	north, _, first := seedBookFixture(t, store, root, "North", "Prism", "01.cbz", 10)
+	_, _, second := seedBookFixture(t, store, root, "South", "Prism", "01.cbz", 10)
+	server := newRouteServer(t, c)
+	reader, _ := readerAt(t, server, store, "alice")
+	for _, tc := range []struct {
+		query string
+		total int
+		id    int64
+	}{
+		{"libraryId=0&q=absent", 0, 0},
+		{"libraryId=0&q=prism&dir=desc", 2, second.ID},
+		{"libraryId=" + strconv.FormatInt(north.ID, 10) + "&q=01", 1, first.ID},
+	} {
+		var page BookCataloguePage
+		reader.call(http.MethodGet, "/api/books/search?limit=1&"+tc.query, nil, http.StatusOK, &page)
+		if page.Total != tc.total || (tc.total == 0 && len(page.Items) != 0) || (tc.total > 0 && (len(page.Items) != 1 || page.Items[0].ID != tc.id)) {
+			t.Errorf("%s: %+v", tc.query, page)
+		}
+	}
+	reader.refused(http.MethodGet, "/api/books/search?libraryId=0&dir=bad", nil, http.StatusBadRequest, "invalid_query")
+}
