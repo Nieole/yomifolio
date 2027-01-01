@@ -8,6 +8,7 @@ interface Entry {
   searchBatches?: number;
   storageOpen?: boolean;
   review?: { year: number; month: number };
+  staffPicksPage?: number;
   collection?: { id: string; tab: 'all' | 'smart' | 'manual'; count: number };
   readingList?: number;
   directory?: { query: string; segment: number };

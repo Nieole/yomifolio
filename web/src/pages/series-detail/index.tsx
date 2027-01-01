@@ -331,6 +331,7 @@ export default function SeriesDetailPage() {
           }
           badgeSlot={
             <>
+              {!isAdmin && ctx.series.is_favorite && <span className="text-sm text-amber-400">{t('series.header.siteFavorite')}</span>}
               {isAdmin && (
                 <>
                   <button
