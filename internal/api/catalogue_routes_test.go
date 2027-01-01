@@ -58,6 +58,10 @@ func TestShelfPageAnswersSeriesListItems(t *testing.T) {
 	mkTestUser(t, store, "reader", database.RoleRegular)
 	mkTestUser(t, store, "other", database.RoleRegular)
 	server := newRouteServer(t, c)
+	mkTestUser(t, store, "owner", database.RoleAdmin)
+	server.signIn("owner").call(http.MethodPut, "/api/series/info/"+strconv.FormatInt(series.ID, 10), map[string]any{
+		"authors": []map[string]string{{"name": "Writer A", "role": "story"}},
+	}, http.StatusOK, nil)
 	reader := server.signIn("reader")
 	reader.call(http.MethodPost, "/api/books/"+strconv.FormatInt(book.ID, 10)+"/progress", map[string]any{"page": 4}, http.StatusOK, nil)
 
@@ -76,7 +80,11 @@ func TestShelfPageAnswersSeriesListItems(t *testing.T) {
 	assertKeys(t, "item", item,
 		"id", "library_id", "name", "title", "summary", "publisher", "status", "rating", "language", "locked_fields",
 		"name_initial", "path", "created_at", "updated_at", "is_favorite", "volume_count", "book_count", "total_pages", "book_sort_mode",
-		"cover_path", "read_pages", "last_read_at", "last_read_book_id", "last_read_page")
+		"cover_path", "read_pages", "last_read_at", "last_read_book_id", "last_read_page", "author_names")
+	names, _ := item["author_names"].([]any)
+	if len(names) != 1 || names[0] != "Writer A" {
+		t.Fatalf("authors %v", names)
+	}
 	want := map[string]any{
 		"id": float64(series.ID), "name": "Series", "title": nil, "summary": nil, "rating": nil, "cover_path": nil,
 		"book_count": float64(1), "total_pages": float64(10), "read_pages": float64(4),

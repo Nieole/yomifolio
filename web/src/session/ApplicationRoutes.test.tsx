@@ -186,6 +186,38 @@ it.each([
   await screen.findByText(title);
 });
 
+it('库名标识当前页，面包屑能回到完整资料库列表', async () => {
+  renderApp('/library/1', []);
+  await screen.findByRole('heading', { level: 1, name: 'My library 1' });
+  const trail = within(screen.getByRole('navigation', { name: '面包屑' }));
+  expect(trail.getByRole('link', { name: '首页' }).getAttribute('href')).toBe('/');
+  fireEvent.click(trail.getByRole('link', { name: '资料库' }));
+  await screen.findByText('全部资料库');
+});
+
+it('切换浏览密度保留搜索与阅读进度，点作者可以筛选', async () => {
+  renderApp('/library/1?q=Moon', [], url => {
+    if (!url.startsWith('/api/series/search?')) return commonReply(url);
+    const filter = new URL(url, 'http://localhost').searchParams;
+    return seriesPage([seriesListItem(1, {
+      name: filter.get('authors') === 'Lin' ? 'Moon by Lin' : 'Moon',
+      author_names: ['Lin'], book_count: 3, total_pages: 100, read_pages: 40, publisher: 'Green Press',
+    })]);
+  });
+  await screen.findByText('Moon');
+  expect(screen.getByText('40%')).toBeTruthy();
+  expect(screen.getByText('Lin')).toBeTruthy();
+  fireEvent.click(screen.getByTitle('紧凑'));
+  expect(screen.queryByText('Lin')).toBeNull();
+  expect(screen.getByText('Moon')).toBeTruthy();
+  fireEvent.click(screen.getByTitle('列表'));
+  expect(screen.getByText('Green Press')).toBeTruthy();
+  expect(screen.getByText('40%')).toBeTruthy();
+  expect(screen.getByDisplayValue('Moon')).toBeTruthy();
+  fireEvent.click(screen.getByText('Lin'));
+  await screen.findByText('Moon by Lin');
+});
+
 function renderReading(path: string) {
   // jsdom 没有 Object URL；页图换成一张空图，不走接口桩。
   vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:page'; } static revokeObjectURL() {} });

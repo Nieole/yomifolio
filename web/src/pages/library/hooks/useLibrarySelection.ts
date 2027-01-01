@@ -63,6 +63,7 @@ export function useLibrarySelection({
   }, []);
 
   const toggleSelectSeries = useCallback((id: number) => {
+    setIsSelectionMode(true);
     setSelectedSet((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
