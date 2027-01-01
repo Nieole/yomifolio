@@ -8,7 +8,7 @@ import { useLibraryManagement } from '../features/libraries/useLibraryManagement
 import type { LibraryRunStart } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { Activity, LibraryBig, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
+import { Activity, LibraryBig, BookOpen, ClipboardCheck, FolderOpen, Pin, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
 import { useGlobalSearch } from './layout/useGlobalSearch';
@@ -417,7 +417,7 @@ export default function Layout() {
                         ) : libraries.length === 0 ? (
                             <div className="text-gray-500 px-3 text-sm">{t('layout.sidebar.noLibraries')}</div>
                         ) : (() => {
-                            const q = librariesQuery.trim().toLowerCase();
+                            const q = libraries.length > 6 ? librariesQuery.trim().toLowerCase() : '';
                             const filtered = q
                                 ? libraries.filter((lib) => lib.name.toLowerCase().includes(q))
                                 : libraries;
@@ -437,7 +437,7 @@ export default function Layout() {
                                             }`}
                                     >
                                         <div className="flex items-center space-x-3 overflow-hidden min-w-0">
-                                            <FolderOpen className="w-5 h-5 shrink-0" />
+                                            {lib.pinned ? <Pin className="size-5 shrink-0 text-komgaPrimary" /> : <FolderOpen className="size-5 shrink-0" />}
                                             <div className="min-w-0">
                                                 <span className="truncate block">{lib.name}</span>
                                                 <span className={`text-[10px] ${lib.koreader_sync_enabled ?? true ? 'text-sky-400/80' : 'text-gray-500'}`}>

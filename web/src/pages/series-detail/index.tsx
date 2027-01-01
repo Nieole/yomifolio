@@ -351,10 +351,10 @@ export default function SeriesDetailPage() {
                   >
                     {t('series.header.siteFavorite')}
                   </button>
-                  <SeriesListAction seriesId={ctx.series.id} />
                   <SeriesIdentificationBadge seriesId={ctx.series.id} onOpen={() => openSidePanel('identification')} />
                 </>
               )}
+              <SeriesListAction seriesId={ctx.series.id} />
               <SeriesSidePanelBadge
                 pendingMetadata={pendingMetadataCount}
                 failedCount={failedTaskCount}

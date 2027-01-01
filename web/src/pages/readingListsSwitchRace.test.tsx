@@ -283,3 +283,20 @@ describe('切换清单之后迟到的写', () => {
     expect(screen.getByText('乙的系列')).toBeTruthy();
   });
 });
+
+it('读者可以编辑私人清单的备注，切到公共清单后只有阅读入口', async () => {
+  fetchStub()
+    .on('GET', '/api/reading-lists/', [{ ...LIST_A, private: true }, LIST_B])
+    .on('GET', '/api/reading-lists/1/items', [{ ...item(1, '私人系列'), note: '从第二册开始' }])
+    .on('GET', '/api/reading-lists/2/items', [item(2, '公共系列')]);
+  renderPage();
+  await screen.findByText('私人系列');
+  fireEvent.click(screen.getByRole('button', { name: '编辑备注' }));
+  expect(screen.getByDisplayValue('从第二册开始')).toBeTruthy();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: zhCN['modal.cancel'] }));
+  fireEvent.click(screen.getByText('清单乙'));
+  await screen.findByText('公共系列');
+  expect(screen.queryByRole('button', { name: '编辑备注' })).toBeNull();
+  expect(screen.queryByTitle(zhCN['common.edit'])).toBeNull();
+  expect(screen.queryByText('从第二册开始')).toBeNull();
+});

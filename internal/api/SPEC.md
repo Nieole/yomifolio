@@ -43,6 +43,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 按书明细仅从会话取得读者身份，在计数和分页之前应用 `metric`。首页 `started` 与 `unread` 不接受年月，回顾 `touched` 与 `completed` 要求 `year`，省略 `month` 或传零查全年。计量口径见阅读契约。
 
+资料库列表 `GET /api/libraries` 按当前账号的顺序返回，`pinned` 表示置顶。登录用户用 `PUT /api/preferences/libraries` 提交完整可见库 ID 排列 `order` 和开头置顶数量 `pinned_count`。保存仅影响本人，新库追加，删除和改名不改变其余库的相对顺序。
+
 文件夹目录 `GET /api/books/folder` 沿用登录读者的目录权限，要求正数 `libraryId`。`folder` 为空表示根目录，否则是正斜线分隔的库内相对目录。仅按此库已收录书的路径推导直接子项，按名称稳定排序后分页（`page` 从 1 起，`limit` 默认 60）。`FolderPage` 返回总数和各项的名称、目录标记、封面书与对应系列 ID。拒绝越界输入，缺失目录返回 404。
 
 从系列定位时传正数 `locateSeries`，不指定目录或后续页。校验资料库、系列与已收录书的归属及文件可访问性。系列目录返回相对目录 `folder`，根目录散书返回目标页 `page` 与文件标识 `focus_book_id`。目标缺失时返回 404。

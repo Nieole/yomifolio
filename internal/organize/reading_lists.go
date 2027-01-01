@@ -14,6 +14,7 @@ import (
 const MaxReadingListReorderItems = 1000
 
 var (
+	ErrPublicListDenied         = errors.New("administrator required for public lists")
 	ErrReadingListMissing       = errors.New("Reading list not found")
 	ErrReadingListSeriesMissing = errors.New("Series not found")
 	ErrReadingListItemMissing   = errors.New("Reading list item not found")
@@ -26,7 +27,7 @@ var (
 type ReadingListStore interface {
 	reading.BookQueryStore
 	WithReadingListWrite(context.Context, func(database.ReadingListWrite) error) error
-	ListReadingLists(context.Context) ([]database.ListReadingListsRow, error)
+	ListReadingLists(context.Context, sql.NullInt64) ([]database.ListReadingListsRow, error)
 	GetReadingList(context.Context, int64) (database.ReadingList, error)
 	ListReadingListItems(context.Context, int64) ([]database.ListReadingListItemsRow, error)
 	CountReadingListSeries(context.Context, int64) (int64, error)
@@ -37,23 +38,61 @@ type ReadingListStore interface {
 type ReadingLists struct {
 	store   ReadingListStore
 	reading *reading.Queries
+	owner   sql.NullInt64
+	admin   bool
 }
 
 func NewReadingLists(store ReadingListStore) *ReadingLists {
-	return &ReadingLists{store: store, reading: reading.NewQueries(store)}
+	return &ReadingLists{admin: true, store: store, reading: reading.NewQueries(store)}
+}
+
+// ForReader binds a copy to the authenticated web account. Protocol feeds use the public scope.
+func (s ReadingLists) ForReader(id int64, admin bool) *ReadingLists {
+	s.owner = sql.NullInt64{Int64: id, Valid: id > 0}
+	s.admin = admin
+	return &s
+}
+
+func (s *ReadingLists) write(ctx context.Context, id int64, apply func(database.ReadingListWrite) error) error {
+	return s.store.WithReadingListWrite(ctx, func(q database.ReadingListWrite) error {
+		row, err := q.GetReadingList(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) || row.OwnerID.Valid && row.OwnerID != s.owner {
+			return ErrReadingListMissing
+		}
+		if err != nil {
+			return err
+		}
+		if !row.OwnerID.Valid && !s.admin {
+			return ErrPublicListDenied
+		}
+		return apply(q)
+	})
 }
 
 func (s *ReadingLists) List(ctx context.Context) ([]database.ListReadingListsRow, error) {
-	return s.store.ListReadingLists(ctx)
+	return s.store.ListReadingLists(ctx, s.owner)
 }
 func (s *ReadingLists) Get(ctx context.Context, id int64) (database.ReadingList, error) {
 	row, err := s.store.GetReadingList(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || row.OwnerID.Valid && row.OwnerID != s.owner {
+		row = database.ReadingList{}
 		err = ErrReadingListMissing
 	}
 	return row, err
 }
 func (s *ReadingLists) Create(ctx context.Context, name, description string) (database.ReadingList, error) {
+	if !s.admin {
+		return database.ReadingList{}, ErrPublicListDenied
+	}
+	return s.create(ctx, name, description, sql.NullInt64{})
+}
+func (s *ReadingLists) CreatePrivate(ctx context.Context, name, description string) (database.ReadingList, error) {
+	if !s.owner.Valid {
+		return database.ReadingList{}, reading.ErrInvalidSubject
+	}
+	return s.create(ctx, name, description, s.owner)
+}
+func (s *ReadingLists) create(ctx context.Context, name, description string, owner sql.NullInt64) (database.ReadingList, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return database.ReadingList{}, ErrReadingListNameRequired
@@ -61,7 +100,7 @@ func (s *ReadingLists) Create(ctx context.Context, name, description string) (da
 	var row database.ReadingList
 	err := s.store.WithReadingListWrite(ctx, func(q database.ReadingListWrite) error {
 		var err error
-		row, err = q.CreateReadingList(ctx, database.CreateReadingListParams{Name: name, Description: strings.TrimSpace(description)})
+		row, err = q.CreateReadingList(ctx, database.CreateReadingListParams{OwnerID: owner, Name: name, Description: strings.TrimSpace(description)})
 		return err
 	})
 	return row, err
@@ -72,7 +111,7 @@ func (s *ReadingLists) Update(ctx context.Context, id int64, name, description s
 		return database.ReadingList{}, ErrReadingListNameRequired
 	}
 	var row database.ReadingList
-	err := s.store.WithReadingListWrite(ctx, func(q database.ReadingListWrite) error {
+	err := s.write(ctx, id, func(q database.ReadingListWrite) error {
 		var err error
 		row, err = q.UpdateReadingList(ctx, database.UpdateReadingListParams{ID: id, Name: name, Description: strings.TrimSpace(description)})
 		return err
@@ -83,7 +122,7 @@ func (s *ReadingLists) Update(ctx context.Context, id int64, name, description s
 	return row, err
 }
 func (s *ReadingLists) Delete(ctx context.Context, id int64) error {
-	return s.store.WithReadingListWrite(ctx, func(q database.ReadingListWrite) error {
+	return s.write(ctx, id, func(q database.ReadingListWrite) error {
 		n, err := q.DeleteReadingList(ctx, id)
 		if err == nil && n == 0 {
 			return ErrReadingListMissing
@@ -93,13 +132,7 @@ func (s *ReadingLists) Delete(ctx context.Context, id int64) error {
 }
 func (s *ReadingLists) Add(ctx context.Context, id, seriesID int64, note string) (database.ReadingListItem, error) {
 	var item database.ReadingListItem
-	err := s.store.WithReadingListWrite(ctx, func(q database.ReadingListWrite) error {
-		if _, err := q.GetReadingList(ctx, id); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrReadingListMissing
-			}
-			return err
-		}
+	err := s.write(ctx, id, func(q database.ReadingListWrite) error {
 		if _, err := q.GetSeries(ctx, seriesID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrReadingListSeriesMissing
@@ -113,7 +146,7 @@ func (s *ReadingLists) Add(ctx context.Context, id, seriesID int64, note string)
 	return item, err
 }
 func (s *ReadingLists) Remove(ctx context.Context, id, itemID int64) error {
-	return s.store.WithReadingListWrite(ctx, func(q database.ReadingListWrite) error {
+	return s.write(ctx, id, func(q database.ReadingListWrite) error {
 		n, err := q.RemoveReadingListItem(ctx, database.RemoveReadingListItemParams{ReadingListID: id, ID: itemID})
 		if err == nil && n == 0 {
 			return ErrReadingListItemMissing
@@ -130,13 +163,7 @@ func (s *ReadingLists) Reorder(ctx context.Context, id int64, itemIDs []int64) e
 	if len(itemIDs) > MaxReadingListReorderItems {
 		return ErrReadingListTooManyItems
 	}
-	return s.store.WithReadingListWrite(ctx, func(q database.ReadingListWrite) error {
-		if _, err := q.GetReadingList(ctx, id); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrReadingListMissing
-			}
-			return err
-		}
+	return s.write(ctx, id, func(q database.ReadingListWrite) error {
 		for i, itemID := range itemIDs {
 			n, err := q.UpdateReadingListItemSortOrder(ctx, database.UpdateReadingListItemSortOrderParams{ReadingListID: id, ID: itemID, SortOrder: int64((i + 1) * 10)})
 			if err != nil {
@@ -160,9 +187,11 @@ type ReadingListItem struct {
 }
 
 func (s *ReadingLists) Items(ctx context.Context, subject reading.Subject, id int64) ([]ReadingListItem, error) {
-	if _, err := subject.UserID(); err != nil {
+	uid, err := subject.UserID()
+	if err != nil {
 		return nil, err
 	}
+	s = s.ForReader(uid, false)
 	if _, err := s.Get(ctx, id); err != nil {
 		return nil, err
 	}

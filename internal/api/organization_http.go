@@ -40,12 +40,8 @@ type ShelvesCapability interface {
 type ReadingListsCapability interface {
 	Page(context.Context, reading.Subject, int64, int64, int64) (organize.ReadingListPage, error)
 	List(ctx context.Context) ([]database.ListReadingListsRow, error)
+	ForReader(int64, bool) *organize.ReadingLists
 	Create(ctx context.Context, name, description string) (database.ReadingList, error)
-	Update(ctx context.Context, id int64, name, description string) (database.ReadingList, error)
-	Delete(ctx context.Context, id int64) error
-	Add(ctx context.Context, id, seriesID int64, note string) (database.ReadingListItem, error)
-	Remove(ctx context.Context, id, itemID int64) error
-	Reorder(ctx context.Context, id int64, itemIDs []int64) error
 	Items(ctx context.Context, subject reading.Subject, id int64) ([]organize.ReadingListItem, error)
 }
 

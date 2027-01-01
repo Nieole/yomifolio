@@ -10,8 +10,11 @@ import (
 	"yomifolio/internal/organize"
 )
 
-// mountReadingLists serves the site's ordered reading lists. Browsing and continuing are open to
-// every signed-in reader; authGate keeps the edits to administrators.
+func (c *organizationHTTP) webLists(r *http.Request) *organize.ReadingLists {
+	u, _ := userFromContext(r.Context())
+	return c.lists.ForReader(u.ID, u.IsAdmin())
+}
+
 func (c *organizationHTTP) mountReadingLists(r chi.Router) {
 	r.Route("/reading-lists", func(r chi.Router) {
 		refusals := readingListRefusals
@@ -28,6 +31,7 @@ func (c *organizationHTTP) mountReadingLists(r chi.Router) {
 
 // CreateReadingListRequest names a list and describes it; both are trimmed, and the name must remain.
 type CreateReadingListRequest struct {
+	Private     bool   `json:"private"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
@@ -47,6 +51,7 @@ type ReorderReadingListItemsRequest struct {
 
 // ReadingListView is one reading list.
 type ReadingListView struct {
+	Private     bool      `json:"private"`
 	ID          int64     `json:"id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
@@ -101,7 +106,7 @@ type ReadingListItemRef struct {
 func (c *organizationHTTP) readingLists() ReadingListsCapability { return c.lists }
 
 func readingListViewOf(row database.ReadingList) ReadingListView {
-	return ReadingListView{ID: row.ID, Name: row.Name, Description: row.Description, SortOrder: row.SortOrder, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	return ReadingListView{Private: row.OwnerID.Valid, ID: row.ID, Name: row.Name, Description: row.Description, SortOrder: row.SortOrder, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 
 func readingListMembershipOf(row database.ReadingListItem) ReadingListMembership {
@@ -118,14 +123,14 @@ func readingListItemViewOf(item organize.ReadingListItem) ReadingListItemView {
 }
 
 func (c *organizationHTTP) listReadingLists(r *http.Request) ([]ReadingListSummary, error) {
-	rows, err := c.lists.List(r.Context())
+	rows, err := c.webLists(r).List(r.Context())
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ReadingListSummary, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, ReadingListSummary{
-			ReadingListView: ReadingListView{ID: row.ID, Name: row.Name, Description: row.Description, SortOrder: row.SortOrder, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt},
+			ReadingListView: ReadingListView{Private: row.OwnerID.Valid, ID: row.ID, Name: row.Name, Description: row.Description, SortOrder: row.SortOrder, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt},
 			ItemCount:       row.ItemCount,
 		})
 	}
@@ -133,7 +138,15 @@ func (c *organizationHTTP) listReadingLists(r *http.Request) ([]ReadingListSumma
 }
 
 func (c *organizationHTTP) createReadingList(r *http.Request, in CreateReadingListRequest) (ReadingListView, error) {
-	row, err := c.lists.Create(r.Context(), in.Name, in.Description)
+	lists := c.webLists(r)
+	if in.Private {
+		if _, ok := userFromContext(r.Context()); !ok {
+			return ReadingListView{}, errLoginRequired
+		}
+		row, err := lists.CreatePrivate(r.Context(), in.Name, in.Description)
+		return readingListViewOf(row), err
+	}
+	row, err := lists.Create(r.Context(), in.Name, in.Description)
 	return readingListViewOf(row), err
 }
 
@@ -142,7 +155,7 @@ func (c *organizationHTTP) updateReadingList(r *http.Request, in CreateReadingLi
 	if err != nil {
 		return ReadingListView{}, err
 	}
-	row, err := c.lists.Update(r.Context(), id, in.Name, in.Description)
+	row, err := c.webLists(r).Update(r.Context(), id, in.Name, in.Description)
 	return readingListViewOf(row), err
 }
 
@@ -151,7 +164,7 @@ func (c *organizationHTTP) deleteReadingList(r *http.Request) (ReadingListRef, e
 	if err != nil {
 		return ReadingListRef{}, err
 	}
-	return ReadingListRef{ID: id}, c.lists.Delete(r.Context(), id)
+	return ReadingListRef{ID: id}, c.webLists(r).Delete(r.Context(), id)
 }
 
 // listReadingListItems answers a list's members in order, with the signed-in reader's progress.
@@ -183,7 +196,7 @@ func (c *organizationHTTP) addReadingListItem(r *http.Request, in AddReadingList
 	if in.SeriesID <= 0 {
 		return ReadingListMembership{}, fmt.Errorf("%w: no series_id", errInvalidBody)
 	}
-	row, err := c.lists.Add(r.Context(), id, in.SeriesID, in.Note)
+	row, err := c.webLists(r).Add(r.Context(), id, in.SeriesID, in.Note)
 	return readingListMembershipOf(row), err
 }
 
@@ -196,7 +209,7 @@ func (c *organizationHTTP) removeReadingListItem(r *http.Request) (ReadingListIt
 	if err != nil {
 		return ReadingListItemRef{}, err
 	}
-	return ReadingListItemRef{ID: itemID}, c.lists.Remove(r.Context(), id, itemID)
+	return ReadingListItemRef{ID: itemID}, c.webLists(r).Remove(r.Context(), id, itemID)
 }
 
 func (c *organizationHTTP) reorderReadingListItems(r *http.Request, in ReorderReadingListItemsRequest) (ReadingListRef, error) {
@@ -204,5 +217,5 @@ func (c *organizationHTTP) reorderReadingListItems(r *http.Request, in ReorderRe
 	if err != nil {
 		return ReadingListRef{}, err
 	}
-	return ReadingListRef{ID: id}, c.lists.Reorder(r.Context(), id, in.ItemIDs)
+	return ReadingListRef{ID: id}, c.webLists(r).Reorder(r.Context(), id, in.ItemIDs)
 }

@@ -66,7 +66,7 @@ function mockApi(role: 'admin' | 'regular') {
   fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/metadata/providers', [])
-    .on('GET', '/api/reading-lists/', [readingList(3, { name: '暑假书单' })])
+    .on('GET', '/api/reading-lists/', [readingList(3, { name: '暑假书单', private: role === 'regular' }), readingList(4, { name: '公共书单' })])
     .on('GET', '/api/reading-lists/3/items', [])
     .on('POST', '/api/reading-lists/3/items', { id: 1, series_id: 1, reading_list_id: 3, sort_order: 1, note: '', created_at: '2026-01-01T00:00:00Z' })
     .on('GET', '/api/series/1/context', CONTEXT)
@@ -138,7 +138,7 @@ describe('系列详情页的管理员动作', () => {
     await renderPage('regular');
 
     expect(action('编辑元数据')).toBeNull();
-    expect(action('加入阅读清单')).toBeNull();
+    expect(action('加入阅读清单')).toBeTruthy();
     expect(action('全站精选')).toBeNull();
     expect(action('管理系列')).toBeNull();
     expect(action('添加到合集')).toBeNull();
@@ -250,11 +250,20 @@ it('管理员可从识别提示直接检查结论', async () => {
 it('管理员在系列页加入已有清单', async () => {
   await renderPage('admin');
   fireEvent.click(screen.getByRole('button', { name: '加入阅读清单' }));
-  fireEvent.click(await screen.findByRole('button', { name: '暑假书单' }));
+  fireEvent.click(await screen.findByRole('button', { name: '公共 · 暑假书单' }));
   expect(await screen.findByText('已加入阅读清单')).toBeTruthy();
 });
 
 it('管理员能明确辨认全站精选', async () => {
   await renderPage('admin');
   expect(screen.getByRole('button', { name: '全站精选' }).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('普通用户在系列页只能加入自己的私人清单', async () => {
+  await renderPage('regular');
+  fireEvent.click(screen.getByRole('button', { name: '加入阅读清单' }));
+  const option = await screen.findByRole('button', { name: /私人.*暑假书单/ });
+  expect(screen.queryByRole('button', { name: /公共书单/ })).toBeNull();
+  fireEvent.click(option);
+  expect(await screen.findByText('已加入阅读清单')).toBeTruthy();
 });

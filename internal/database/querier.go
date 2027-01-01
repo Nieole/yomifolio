@@ -143,7 +143,7 @@ type Querier interface {
 	ListReadingListItems(ctx context.Context, readingListID int64) ([]ListReadingListItemsRow, error)
 	// Reader continuation is projected by organize.ReadingLists; next_book_id preserves the result shape.
 	ListReadingListSeriesPage(ctx context.Context, arg ListReadingListSeriesPageParams) ([]ListReadingListSeriesPageRow, error)
-	ListReadingLists(ctx context.Context) ([]ListReadingListsRow, error)
+	ListReadingLists(ctx context.Context, ownerID sql.NullInt64) ([]ListReadingListsRow, error)
 	ListRecentAddedSeries(ctx context.Context, arg ListRecentAddedSeriesParams) ([]ListRecentAddedSeriesRow, error)
 	ListRecentRejectedMetadataReviewsBySeries(ctx context.Context, arg ListRecentRejectedMetadataReviewsBySeriesParams) ([]MetadataReview, error)
 	ListReverseSeriesRelations(ctx context.Context, targetSeriesID int64) ([]ListReverseSeriesRelationsRow, error)

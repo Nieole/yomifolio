@@ -64,6 +64,7 @@ func Migrate(dbPath string) error {
 	}{
 		{table: "libraries", name: "koreader_sync_enabled", definition: "BOOLEAN NOT NULL DEFAULT TRUE"},
 		{table: "libraries", name: "scan_mode", definition: "TEXT NOT NULL DEFAULT 'none'"},
+		{table: "reading_lists", name: "owner_id", definition: "INTEGER REFERENCES users(id) ON DELETE CASCADE"},
 		{table: "books", name: "file_hash", definition: "TEXT"},
 		{table: "books", name: "quick_hash", definition: "TEXT"},
 		{table: "books", name: "path_fingerprint", definition: "TEXT"},

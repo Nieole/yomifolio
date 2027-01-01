@@ -502,6 +502,7 @@ export interface CreateKOReaderAccountRequest {
 }
 
 export interface CreateReadingListRequest {
+  private: boolean;
   name: string;
   description: string;
 }
@@ -1001,6 +1002,11 @@ export interface LibraryOccupancy {
   conflicts: LibraryConflict[];
 }
 
+export interface LibraryOrder {
+  order: number[];
+  pinned_count: number;
+}
+
 export interface LibraryRelocationProtection {
   library_id: number;
   operation_id: number;
@@ -1048,6 +1054,7 @@ export interface LibraryStoragePolicy {
 }
 
 export interface LibraryView {
+  pinned: boolean;
   id: number;
   name: string;
   path: string;
@@ -1440,6 +1447,7 @@ export interface ReadingListRef {
 }
 
 export interface ReadingListSummary {
+  private: boolean;
   id: number;
   name: string;
   description: string;
@@ -1450,6 +1458,7 @@ export interface ReadingListSummary {
 }
 
 export interface ReadingListView {
+  private: boolean;
   id: number;
   name: string;
   description: string;

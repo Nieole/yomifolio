@@ -225,12 +225,13 @@ type ReadingBookmark struct {
 }
 
 type ReadingList struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	SortOrder   int64     `json:"sort_order"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          int64         `json:"id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	SortOrder   int64         `json:"sort_order"`
+	CreatedAt   time.Time     `json:"created_at"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+	OwnerID     sql.NullInt64 `json:"owner_id"`
 }
 
 type ReadingListItem struct {
