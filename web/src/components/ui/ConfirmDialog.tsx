@@ -9,6 +9,7 @@ type ConfirmTone = 'primary' | 'warning' | 'danger';
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
+  wrapTitle?: boolean;
   description?: string;
   confirmLabel?: string;
   cancelLabel?: string;
@@ -39,6 +40,7 @@ const toneMap: Record<ConfirmTone, { icon: ReactNode; buttonClass: string }> = {
 export function ConfirmDialog({
   open,
   title,
+  wrapTitle,
   description,
   confirmLabel,
   cancelLabel,
@@ -56,6 +58,7 @@ export function ConfirmDialog({
       open={open}
       onClose={loading ? () => {} : onClose}
       title={title}
+      wrapTitle={wrapTitle}
       description={description}
       icon={toneConfig.icon}
       size="compact"

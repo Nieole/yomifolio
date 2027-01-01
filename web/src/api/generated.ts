@@ -798,6 +798,10 @@ export interface HistoryPage {
   items: HistorySeries[];
 }
 
+export interface HistoryRemoved {
+  book_id: number;
+}
+
 export interface HistorySeries {
   id: number;
   name: string;

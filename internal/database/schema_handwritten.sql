@@ -246,6 +246,14 @@ CREATE TABLE IF NOT EXISTS user_library_order (
 );
 CREATE INDEX IF NOT EXISTS idx_library_order_library ON user_library_order(library_id);
 
+CREATE TABLE IF NOT EXISTS reading_history_removals (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    through_ns INTEGER NOT NULL,
+    PRIMARY KEY(user_id, book_id)
+);
+CREATE INDEX IF NOT EXISTS idx_history_removals_book ON reading_history_removals(book_id);
+
 CREATE TABLE IF NOT EXISTS reading_history_sources (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,

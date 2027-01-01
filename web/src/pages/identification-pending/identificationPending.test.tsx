@@ -174,7 +174,7 @@ describe('IdentificationPending', () => {
     // A note offers closing, and says closing keeps the same category from being reported again.
     expect(within(card(8)).getByText('标签问题')).toBeTruthy();
     expect(within(card(8)).getByText(zhCN['identification.pending.closeNoteHint'])).toBeTruthy();
-    expect(within(card(8)).queryByRole('button', { name: '确认是这部' })).toBeNull();
+    expect(within(card(8)).queryByRole('button', { name: '确认系列' })).toBeNull();
     // A system recheck is explained in the page's language, with the raw fact kept beside it.
     expect(within(card(9)).getByText('新加入的书带的 ComicInfo 系列名「Other」，与这个系列所有来源的识别标题、原名和别名都对不上。')).toBeTruthy();
     expect(within(card(9)).getByText(/Other 01\.cbz/)).toBeTruthy();
@@ -190,7 +190,7 @@ describe('IdentificationPending', () => {
     serve((call) => listOr(call, () => ({ data: { identification: identified, operation_id: 'op1' } })));
     renderPage();
 
-    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
+    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认系列' }));
     expect(await within(card(7)).findByText('已处理，当前识别状态：已识别')).toBeTruthy();
     expect(lastDecision()).toEqual({ method: 'post', url: '/api/identification/series/7/identify', body: { candidate_ids: ['bangumi:1'] } });
     expect(screen.getByText(zhCN['identification.pending.picked'])).toBeTruthy();
@@ -286,7 +286,7 @@ describe('IdentificationPending', () => {
     }));
     renderPage();
 
-    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
+    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认系列' }));
     expect(await screen.findByText('这个系列已在别处处理，不再等这个决定。')).toBeTruthy();
     expect(within(card(7)).getByText('已处理，当前识别状态：已识别')).toBeTruthy();
     expect(lastDecision()).toEqual({ method: 'get', url: '/api/identification/series/7', body: undefined });
@@ -299,7 +299,7 @@ describe('IdentificationPending', () => {
     }));
     renderPage();
 
-    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
+    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认系列' }));
     expect(await screen.findByText('这个候选已不在这个系列的证据包里。')).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId('pending-candidate-bangumi:1')).toBeNull());
     expect(lastDecision()).toEqual({ method: 'get', url: '/api/identification/series/7', body: undefined });
@@ -309,7 +309,7 @@ describe('IdentificationPending', () => {
     serve((call) => listOr(call, () => ({ status: 500, data: { code: 'internal' } })));
     renderPage();
 
-    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认是这部' }));
+    fireEvent.click(within(await screen.findByTestId('pending-candidate-bangumi:1')).getByRole('button', { name: '确认系列' }));
     expect(await screen.findByText(zhCN['identification.pending.actionFailed'])).toBeTruthy();
     expect(within(card(7)).getByRole('button', { name: '判为查无此作' })).toBeTruthy();
     expect(within(card(7)).queryByText(/已处理/)).toBeNull();
@@ -322,7 +322,7 @@ describe('IdentificationPending', () => {
     const series = await screen.findByTestId('pending-series-9');
     // A recheck is answered by keeping the identification or replacing it on the series page, not by
     // picking or concluding here.
-    expect(within(series).queryByRole('button', { name: '确认是这部' })).toBeNull();
+    expect(within(series).queryByRole('button', { name: '确认系列' })).toBeNull();
     expect(within(series).queryByRole('button', { name: '判为查无此作' })).toBeNull();
     expect(within(series).getByRole('button', { name: '设为已审定' })).toBeTruthy();
     expect(within(series).getByRole('button', { name: '重搜' })).toBeTruthy();

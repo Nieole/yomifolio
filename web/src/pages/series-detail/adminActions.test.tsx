@@ -142,10 +142,10 @@ describe('系列详情页的管理员动作', () => {
     expect(action('全站精选')).toBeNull();
     expect(action('管理系列')).toBeNull();
     expect(action('添加到合集')).toBeNull();
-    expect(action('写入 ComicInfo 到所有归档')).toBeNull();
+    expect(action('写入漫画文件（整个系列）')).toBeNull();
     expect(action('打开系统目录')).toBeNull();
     expect(action('重新扫描该系列')).toBeNull();
-    expect(action('刮削元数据')).toBeNull();
+    expect(action('搜索元数据')).toBeNull();
     // 反向判据：只读的导出照旧留着，动作条不是整条消失。
     expect(action('导出本系列 ComicInfo.zip')).toBeTruthy();
   });
@@ -154,7 +154,7 @@ describe('系列详情页的管理员动作', () => {
     await renderPage('regular');
     openBookMenu();
 
-    expect(action('写入 ComicInfo 到文件')).toBeNull();
+    expect(action('写入漫画文件（单本）')).toBeNull();
     expect(action('上传封面')).toBeNull();
     // 反向判据：只读的导出、下载与复制识别码照旧。
     expect(action('导出 ComicInfo.xml')).toBeTruthy();
@@ -206,13 +206,13 @@ describe('系列详情页的管理员动作', () => {
     expect(action('重新扫描该系列')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '管理系列' }));
     expect(action('添加到合集')).toBeTruthy();
-    expect(action('写入 ComicInfo 到所有归档')).toBeTruthy();
+    expect(action('写入漫画文件（整个系列）')).toBeTruthy();
     expect(action('打开系统目录')).toBeTruthy();
     expect(action('重新扫描该系列')).toBeTruthy();
-    expect(action('刮削元数据')).toBeTruthy();
+    expect(action('搜索元数据')).toBeTruthy();
 
     openBookMenu();
-    expect(action('写入 ComicInfo 到文件')).toBeTruthy();
+    expect(action('写入漫画文件（单本）')).toBeTruthy();
     expect(action('上传封面')).toBeTruthy();
 
     openSidePanel('系列关系');

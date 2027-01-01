@@ -11,7 +11,9 @@ import { AuthProvider } from './auth/AuthProvider';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
-it('阅读历史按系列展开，来源未知的书仍可直达阅读器', async () => {
+async function openHistory() {
+  let removed = false;
+  let fail = true;
   vi.stubGlobal('EventSource', class { close() {} });
   fetchStub()
     .on('GET', /^\/api\//, [])
@@ -19,7 +21,15 @@ it('阅读历史按系列展开，来源未知的书仍可直达阅读器', asyn
       setup_required: false, authenticated: true, csrf_token: 'csrf',
       user: { id: 1, username: 'reader', role: 'regular', display_name: 'Reader', must_change_password: false },
     })
-    .on('GET', '/api/history', ({ query }) => query.get('status') === 'completed'
+    .on('DELETE', '/api/history/12', () => {
+      if (fail) {
+        fail = false;
+        return new Response('{}', { status: 500 });
+      }
+      removed = true;
+      return { book_id: 12 };
+    })
+    .on('GET', '/api/history', ({ query }) => removed || query.get('status') === 'completed'
       ? { total: 0, items: [] }
       : { total: 1, items: [{ id: 3, name: 'Prism', library: 'North', completed: false,
         books: [{ id: 12, name: '01.cbz', at: '2026-10-20T12:00:00Z', read: null, marked: null }] }] });
@@ -30,9 +40,31 @@ it('阅读历史按系列展开，来源未知的书仍可直达阅读器', asyn
   });
   const page = within(screen.getByRole('main'));
   fireEvent.click(await page.findByRole('button', { name: /Prism/ }));
+  return page;
+}
+
+it('阅读历史按系列展开，来源未知的书仍可直达阅读器', async () => {
+  const page = await openHistory();
   expect(page.getByRole('link', { name: '01.cbz' }).getAttribute('href')).toBe('/reader/12');
   expect(page.getByText(/来源未知/)).toBeTruthy();
   fireEvent.change(page.getByRole('combobox', { name: '阅读状态' }), { target: { value: 'completed' } });
   expect(await page.findByText('没有匹配的阅读记录')).toBeTruthy();
   expect(page.queryByText('01.cbz')).toBeNull();
+});
+
+it('确认只移除自己的单本历史，失败后仍可打开并重试', async () => {
+  const page = await openHistory();
+  const remove = () => fireEvent.click(page.getByRole('button', { name: /移除.*01.cbz/ }));
+  const confirm = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '移除' }));
+  remove();
+  expect(screen.getByText(/保留阅读进度/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  remove();
+  confirm();
+  expect(await page.findByText(/移除失败/)).toBeTruthy();
+  expect(page.getByRole('link', { name: '01.cbz' }).getAttribute('href')).toBe('/reader/12');
+  remove();
+  confirm();
+  expect(await page.findByText('还没有阅读记录')).toBeTruthy();
+  expect(page.queryByText('Prism')).toBeNull();
 });

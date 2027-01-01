@@ -66,6 +66,7 @@ it('searches with the saved locks and rereads the series after a pick is recorde
 
   fireEvent.click(await screen.findByRole('button', { name: '管理系列' }));
   fireEvent.click(await screen.findByRole('button', { name: zhCN['series.header.scrape'] }));
+  expect(screen.getByText(/外部来源.*模型.*提案.*原文件/)).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Bangumi' }));
 
   const apply = await screen.findByRole('button', { name: zhCN['series.searchModal.identifyApply'] });

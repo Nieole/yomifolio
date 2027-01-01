@@ -108,6 +108,7 @@ func (c *ReaderHTTP) mountInsights(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/stats/activity-heatmap", http.StatusOK, readerRefusals, c.getActivityHeatmap)
 	jsonRoute(r, http.MethodGet, "/stats/recent-read", http.StatusOK, readerRefusals, c.getRecentReadAll)
 	jsonRoute(r, http.MethodGet, "/history", http.StatusOK, readerRefusals, c.history)
+	jsonRoute(r, http.MethodDelete, "/history/{bookId}", http.StatusOK, readerRefusals, c.removeHistoryBook)
 	jsonRoute(r, http.MethodGet, "/stats/recommendations", http.StatusOK, readerRefusals, c.getRecommendations)
 	jsonRoute(r, http.MethodGet, "/stats/streak", http.StatusOK, readerRefusals, c.getReadingStreak)
 	jsonRoute(r, http.MethodGet, "/stats/reading-time", http.StatusOK, readerRefusals, c.getReadingTimeStats)
@@ -304,4 +305,20 @@ func (c *ReaderHTTP) history(r *http.Request) (reading.HistoryPage, error) {
 		return reading.HistoryPage{}, errInvalidQuery
 	}
 	return reading.History(r.Context(), c.store, subject, strings.TrimSpace(q.Get("q")), status, limit, (page-1)*limit)
+}
+
+type HistoryRemoved struct {
+	BookID int64 `json:"book_id"`
+}
+
+func (c *ReaderHTTP) removeHistoryBook(r *http.Request) (HistoryRemoved, error) {
+	bookID, err := parseID(r, "bookId")
+	if err != nil {
+		return HistoryRemoved{}, err
+	}
+	subject, err := c.currentReadingSubject(r)
+	if err != nil {
+		return HistoryRemoved{}, err
+	}
+	return HistoryRemoved{BookID: bookID}, reading.RemoveHistoryBook(r.Context(), c.store, subject, bookID)
 }

@@ -665,6 +665,7 @@ export default function Layout() {
                     }
                 }}
                 title={confirmDialog.title}
+                wrapTitle
                 description={confirmDialog.description}
                 confirmLabel={confirmDialog.confirmLabel}
                 tone={confirmDialog.tone}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { LibraryView } from '../api/generated';
 import { getApiErrorMessage, sendJSON, type QueryValue } from '../api/http';
+import { scrapeNotice, scrapeSeries } from '../features/series-metadata/scrape';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { BookOpen, ChevronDown, ChevronRight, Fingerprint, FileQuestion, ImageOff, Library, ListChecks, RefreshCw, Search, Tags } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
@@ -180,7 +181,18 @@ export default function Organize() {
     const key = `${issue.type}-${issue.series_id}`;
     let action: { path: string; query?: Record<string, QueryValue>; queued: string } | null = null;
     if (issue.type === 'missing_metadata' && issue.series_id) {
-      action = { path: `/api/series/${issue.series_id}/scrape`, queued: 'organize.toast.scrapeQueued' };
+      const id = issue.series_id;
+      setActionKey(key);
+      void reportRequest.write((signal) => scrapeSeries(id, 'bangumi', signal), {
+        invalidates: { areas: ['organize', 'reviews'] },
+        onSuccess: (result) => {
+          const notice = scrapeNotice(result);
+          showToast(t(notice.key, notice.params), notice.level);
+        },
+        onError: reportActionFailure,
+        onSettled: () => setActionKey(null),
+      });
+      return;
     } else if ((issue.type === 'empty_pages' || issue.type === 'missing_cover') && issue.series_id) {
       action = { path: `/api/series/${issue.series_id}/rescan`, query: { force: true }, queued: 'organize.toast.rescanQueued' };
     }
@@ -382,6 +394,9 @@ export default function Organize() {
                         <p className="text-xs text-gray-500 truncate">
                           {[issue.library_name, issue.series_name, issue.detail].filter(Boolean).join(' / ')}
                         </p>
+                        {isAdmin && issue.type === 'missing_metadata' && (
+                          <p className="mt-1 text-xs text-gray-400">{t('organize.issue.missing_metadata.hint')}</p>
+                        )}
                         {issue.path && <p className="truncate text-[10px] text-gray-600">{issue.path}</p>}
                       </button>
 

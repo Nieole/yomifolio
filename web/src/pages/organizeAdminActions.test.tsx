@@ -92,6 +92,13 @@ describe('整理工作台的管理员动作', () => {
     expect(screen.queryByText(zhCN['dedup.title'] as string)).toBeTruthy();
   });
 
+  it('搜索无结果时明确提示，不误报提案入队', async () => {
+    renderOrganize(true);
+    stub.on('POST', '/api/series/7/scrape', scrapeResult('not_found'));
+    fireEvent.click(await screen.findByText(zhCN['organize.action.scrape']));
+    expect(await screen.findByText(zhCN['series.toast.metadataNotFound'])).toBeTruthy();
+  });
+
   it('从库内进入保留目标资料库，全站指纹重建需另行确认，取消不提交', async () => {
     renderOrganize(true, '/organize?library_id=1');
     await screen.findByText('缺元数据的系列');
@@ -123,7 +130,7 @@ describe('整理工作台的管理员动作', () => {
     stub.on('POST', '/api/series/7/scrape', scrapeResult('queued'));
     fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
 
-    expect(await screen.findByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeTruthy();
+    expect(await screen.findByText('已加入元数据审核队列，待确认字段 3 项')).toBeTruthy();
     expect(stub.requests('POST', '/api/series/7/scrape')).toHaveLength(1);
     expect(stub.requests('GET', '/api/health/report').filter(req => req.query.get('scope') !== 'site')).toHaveLength(2);
   });
@@ -139,7 +146,7 @@ describe('整理工作台的管理员动作', () => {
     fireEvent.click(await screen.findByText(zhCN['organize.action.scrape'] as string));
 
     expect(await screen.findByText(shown)).toBeTruthy();
-    expect(screen.queryByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeNull();
+    expect(screen.queryByText('已加入元数据审核队列，待确认字段 3 项')).toBeNull();
   });
 
   it('修复的答复在切库之后才到：不弹提示，失效照发，重取的是切过去的那个库的报告', async () => {
@@ -163,7 +170,7 @@ describe('整理工作台的管理员动作', () => {
       await responseHandled(late);
     });
     // 切过库了，迟到的答复不再提示；刮削已经提交，声明的失效照发，报告重取一次，取的是下拉框里现在的副库。
-    expect(screen.queryByText(zhCN['organize.toast.scrapeQueued'] as string)).toBeNull();
+    expect(screen.queryByText('已加入元数据审核队列，待确认字段 3 项')).toBeNull();
     await waitFor(() => expect(stub.requests('GET', '/api/health/report').filter(req => req.query.get('scope') !== 'site')).toHaveLength(reads + 1));
     const refetch = stub.requests('GET', '/api/health/report').filter(req => req.query.get('scope') !== 'site').at(-1)!;
     expect(refetch.query.get('library_id')).toBe('2');

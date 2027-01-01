@@ -19,7 +19,7 @@ export function ScanHistory({ library, close }: { library: LibraryView; close: (
   }, [request, library.id]);
   useEffect(load, [load]);
 
-  return <ModalShell open onClose={close} title={t('layout.libraryActions.scans') + ' · ' + library.name}
+  return <ModalShell open wrapTitle onClose={close} title={t('layout.libraryActions.scans') + ' · ' + library.name}
     description={t('layout.libraryActions.recentScans')}>
     {runs === undefined && <p role="status">{t('common.loading')}</p>}
     {runs === null && <p role="alert">{t('settings.maintenance.taskCenterLoadFailed')}{' '}

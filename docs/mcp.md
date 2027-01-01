@@ -111,7 +111,7 @@ Retired tools are neither listed nor answered: `library_search_sources`, `librar
 
 The agent's job is to say which source catalogue entry each series is. The server keeps that answer per series and source, derives an **identification status** from it (`unprocessed`, `identified`, `awaiting_owner`, `needs_recheck`, `not_found`, `owner_reviewed`), and fills the metadata itself.
 
-Before the first claim, the server needs **evidence packets**: it searches the sources itself, with terms cleaned from the directory name and ComicInfo. Start **Prefetch identification evidence** from the library sidebar actions or **Settings → Maintenance**; it runs in the task center, can be paused or cancelled, and starting it again continues with the series not ready yet. After that, every scan prepares packets for the series it created.
+Before the first claim, the server needs **evidence packets**: it searches the sources itself, with terms cleaned from the directory name and ComicInfo. Start **Prepare series evidence** from the library sidebar actions or **Settings → Maintenance**; it runs in the task center, can be paused or cancelled, and starting it again continues with the series not ready yet. After that, every scan prepares packets for the series it created.
 
 With `metadata_write`, the loop is:
 
@@ -131,7 +131,7 @@ Outside the loop:
 - **Inspection** (`read`): `library_find_duplicate_series`, `library_count_tags` and `library_report_series` let a read-only credential inspect the library and leave notes without changing anything; it is not offered the dispute.
 - **Relations**: `library_add_series_relation` adds a franchise relation such as a sequel between two series, with an undoable receipt; existing relations are never edited.
 
-The owner handles escalations and rechecks on **Review center → Awaiting you**, and sees each series' identifications on its detail page.
+The owner handles escalations and rechecks on **Review center → Series identification**, and sees each series' identifications on its detail page.
 
 ## 6. Verify in order
 

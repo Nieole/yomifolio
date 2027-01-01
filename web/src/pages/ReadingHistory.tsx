@@ -1,7 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, History } from 'lucide-react';
-import type { HistoryPage } from '../api/generated';
+import { sendJSON } from '../api/http';
+import { useLatestRequest } from '../hooks/useLatestRequest';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import type { HistoryPage, HistoryRemoved } from '../api/generated';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useBrowseEntry } from '../session/BrowseHistoryProvider';
 import { STATS_REFRESH } from '../session/refreshScopes';
@@ -21,7 +24,32 @@ export default function ReadingHistory() {
   const params = new URLSearchParams({ page: String(page), limit: String(limit), q, status });
   const panel = useInsightPanel<HistoryPage>(`/api/history?${params}`, { refresh: STATS_REFRESH });
   const result = panel.data;
+  const request = useLatestRequest();
+  const [target, setTarget] = useState<{ id: number; label: string }>();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const lastPage = result && Math.max(1, Math.ceil(result.total / limit));
+  useEffect(() => {
+    if (lastPage && page > lastPage) {
+      const next = { ...state, page: lastPage, expanded: undefined };
+      if (entry) entry.readingHistory = next;
+      setState(next);
+    }
+  }, [lastPage, page, entry, state]);
+  function remove() {
+    if (!target || saving) return;
+    setSaving(true);
+    void request.write(signal => sendJSON<HistoryRemoved>('DELETE', `/api/history/${target.id}`, { signal }), {
+      invalidates: { areas: ['stats'] },
+      onError: () => setFailed(true),
+      onSettled: () => {
+        setSaving(false);
+        setTarget(undefined);
+      },
+    });
+  }
   function update(next: typeof state) {
+    setFailed(false);
     if (entry) entry.readingHistory = next;
     setState(next);
   }
@@ -45,6 +73,7 @@ export default function ReadingHistory() {
         </select>
         {(q || status) && <button className={control} onClick={clear}>{t('common.clear')}</button>}
       </div>
+      {failed && <p role="alert" className="text-red-300">{t('history.removeFailed')}</p>}
       <InsightNotice panel={panel} label={t('history.title')} />
       {result?.total === 0 && <div className="py-10 text-center text-gray-400">
         <p>{t(q || status ? 'history.none' : 'history.empty')}</p>
@@ -70,6 +99,13 @@ export default function ReadingHistory() {
                   {book.marked && <p>{t('history.marked')} · {formatDateTime(book.marked)}</p>}
                   {!book.read && !book.marked && <p>{t('history.unknown')} · {formatDateTime(book.at)}</p>}
                 </div>
+                <button className={control} aria-label={t('history.removeBook', { name: book.name })}
+                  onClick={() => {
+                    setFailed(false);
+                    setTarget({ id: book.id, label: [series.library, series.name, book.name].join(' / ') });
+                  }}>
+                  {t('common.remove')}
+                </button>
               </li>
             ))}
           </ul>}
@@ -78,6 +114,11 @@ export default function ReadingHistory() {
       {result && (result.total > limit || page > 1) && <LibraryPagination paginationMode="paged"
         totalSeries={result.total} page={page} pageSize={limit}
         onChangePage={page => change({ page })} onChangePageSize={limit => change({ limit })} />}
+      <ConfirmDialog open={!!target} title={t('history.removeTitle')} tone="warning" loading={saving}
+        description={t('history.removeScope')} confirmLabel={t('common.remove')}
+        onClose={() => setTarget(undefined)} onConfirm={remove}>
+        <p className="wrap-anywhere text-gray-200">{target?.label}</p>
+      </ConfirmDialog>
     </section>
   );
 }
