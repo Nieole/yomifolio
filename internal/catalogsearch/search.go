@@ -11,6 +11,7 @@ import (
 )
 
 type Store interface {
+	SearchAuthorBatch(context.Context, string, int32, *database.GlobalSearchKey) ([]database.AuthorSearchHit, error)
 	SearchGlobalBatch(context.Context, string, string, int32, *database.GlobalSearchKey) ([]database.BookSearchHit, []database.SeriesSearchHit, error)
 }
 type Search struct{ store Store }
@@ -25,13 +26,14 @@ type Result struct {
 	NextCursor string
 }
 type Hit struct {
+	LibraryID                          int64
 	ID                                 string
 	Score                              float64
 	Title, SeriesName, Kind, CoverPath string
 	Key                                SortKey
 }
 
-// SortKey is the complete total order. Kind is 0 for book and 1 for series;
+// SortKey is the complete total order. Kind is 0 for book, 1 for series and 2 for author;
 // it breaks ties only, never groups results. No unbounded text enters the key.
 type SortKey database.GlobalSearchKey
 
@@ -64,7 +66,7 @@ func (c *Search) Query(ctx context.Context, subject reading.Subject, query, targ
 	if target == "title" {
 		target = "book"
 	}
-	if target != "all" && target != "book" && target != "series" {
+	if target != "all" && target != "book" && target != "series" && target != "author" {
 		return nil, ErrTarget
 	}
 	if limit == 0 {
@@ -81,31 +83,42 @@ func (c *Search) Query(ctx context.Context, subject reading.Subject, query, targ
 			return nil, err
 		}
 	}
-	books, series, err := c.store.SearchGlobalBatch(ctx, query, target, limit+1, (*database.GlobalSearchKey)(after))
-	if err != nil {
-		return nil, err
-	}
 	res := &Result{Hits: make([]*Hit, 0)}
-	if target != "series" {
-		for _, r := range books {
-			title := r.Name
-			if r.Title.Valid && r.Title.String != "" {
-				title = r.Title.String
-			}
-			series := r.SeriesName
-			if r.SeriesTitle.Valid && r.SeriesTitle.String != "" {
-				series = r.SeriesTitle.String
-			}
-			res.Hits = append(res.Hits, &Hit{ID: "b_" + strconv.FormatInt(r.ID, 10), Score: r.Rank.Score(), Title: title, SeriesName: series, Kind: "book", CoverPath: r.CoverPath.String, Key: SortKey{SearchMatchRank: r.Rank, Kind: 0, ID: r.ID}})
+	if target == "author" {
+		authors, err := c.store.SearchAuthorBatch(ctx, query, limit+1, (*database.GlobalSearchKey)(after))
+		if err != nil {
+			return nil, err
 		}
-	}
-	if target != "book" {
-		for _, r := range series {
-			title := r.Name
-			if r.Title.Valid && r.Title.String != "" {
-				title = r.Title.String
+		for _, r := range authors {
+			res.Hits = append(res.Hits, &Hit{ID: "a_" + strconv.FormatInt(r.ID, 10), Score: r.Rank.Score(), Title: r.Name, Kind: "author", Key: SortKey{SearchMatchRank: r.Rank, Kind: 2, ID: r.ID}})
+		}
+	} else {
+		books, series, err := c.store.SearchGlobalBatch(ctx, query, target, limit+1, (*database.GlobalSearchKey)(after))
+		if err != nil {
+			return nil, err
+		}
+
+		if target != "series" {
+			for _, r := range books {
+				title := r.Name
+				if r.Title.Valid && r.Title.String != "" {
+					title = r.Title.String
+				}
+				series := r.SeriesName
+				if r.SeriesTitle.Valid && r.SeriesTitle.String != "" {
+					series = r.SeriesTitle.String
+				}
+				res.Hits = append(res.Hits, &Hit{LibraryID: r.LibraryID, ID: "b_" + strconv.FormatInt(r.ID, 10), Score: r.Rank.Score(), Title: title, SeriesName: series, Kind: "book", CoverPath: r.CoverPath.String, Key: SortKey{SearchMatchRank: r.Rank, Kind: 0, ID: r.ID}})
 			}
-			res.Hits = append(res.Hits, &Hit{ID: "s_" + strconv.FormatInt(r.ID, 10), Score: r.Rank.Score(), Title: title, SeriesName: r.Name, Kind: "series", CoverPath: r.CoverPath.String, Key: SortKey{SearchMatchRank: r.Rank, Kind: 1, ID: r.ID}})
+		}
+		if target != "book" {
+			for _, r := range series {
+				title := r.Name
+				if r.Title.Valid && r.Title.String != "" {
+					title = r.Title.String
+				}
+				res.Hits = append(res.Hits, &Hit{LibraryID: r.LibraryID, ID: "s_" + strconv.FormatInt(r.ID, 10), Score: r.Rank.Score(), Title: title, SeriesName: r.Name, Kind: "series", CoverPath: r.CoverPath.String, Key: SortKey{SearchMatchRank: r.Rank, Kind: 1, ID: r.ID}})
+			}
 		}
 	}
 	sort.Slice(res.Hits, func(i, j int) bool { return res.Hits[i].Key.Less(res.Hits[j].Key) })

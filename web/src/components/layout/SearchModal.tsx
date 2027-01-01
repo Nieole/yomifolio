@@ -70,6 +70,11 @@ export function SearchModal({ session }: { session: GlobalSearchSession }) {
           </button>
         </div>
 
+        {searchQuery.trim() && (
+          <button onClick={session.openResults} className="shrink-0 py-3 text-sm font-medium text-komgaPrimary hover:underline">
+            {t('searchModal.full')}
+          </button>
+        )}
         <div ref={session.resultsPane} className="overflow-y-auto flex-1 p-2">
           <div role="status" aria-live="polite" aria-atomic="true" className="text-center text-gray-500 text-sm">
             {searchStatus === 'debouncing' ? <p className="py-14">{t('searchModal.waiting')}</p>

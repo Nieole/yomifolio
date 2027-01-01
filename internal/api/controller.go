@@ -59,6 +59,7 @@ type SearchHit struct {
 }
 
 type SearchHitFields struct {
+	LibraryID  int64  `json:"library_id,omitempty"`
 	ID         string `json:"id"`
 	Title      string `json:"title"`
 	SeriesName string `json:"series_name"`

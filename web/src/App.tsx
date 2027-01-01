@@ -12,6 +12,7 @@ import { useToast } from './components/ToastProvider';
 import { useI18n } from './i18n/LocaleProvider';
 
 const Home = lazy(() => import('./pages/library'));
+const SearchResults = lazy(() => import('./pages/SearchResults'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Libraries = lazy(() => import('./pages/LibraryDirectory'));
 const Stats = lazy(() => import('./pages/Stats'));
@@ -140,6 +141,7 @@ function App() {
           <Route index element={withRouteFallback(<Dashboard />)} />
           <Route path="libraries" element={withRouteFallback(<Libraries />)} />
           <Route path="manga" element={withRouteFallback(<Home allManga />)} />
+          <Route path="search" element={withRouteFallback(<SearchResults />)} />
           {/* 选择具体 Library 后的系列浏览 */}
           <Route path="library/:libId" element={withPageInstance(<Home />)} />
           {/* 点击特定系列后展示其中的电子书/卷册 */}

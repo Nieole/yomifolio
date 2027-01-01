@@ -486,6 +486,11 @@ export const messages: MessageCatalog = {
 
     'searchModal.title': '全局搜索',
     'searchModal.description': '检索系列和单册，支持键盘导航和即时跳转。',
+    'searchModal.full': '查看完整结果',
+    'searchModal.heading': '搜索结果',
+    'searchModal.authors': '作者',
+    'searchModal.mixed': '系列和书',
+    'searchModal.change': '修改关键词或切换分类再试。',
     'searchModal.placeholder': '输入关键字搜索...',
     'searchModal.scope': '范围:',
     'searchModal.scope.all': '全部',

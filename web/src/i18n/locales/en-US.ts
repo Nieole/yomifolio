@@ -486,6 +486,11 @@ export const messages: MessageCatalog = {
 
     'searchModal.title': 'Global search',
     'searchModal.description': 'Search across series and books with keyboard navigation and quick jump.',
+    'searchModal.full': 'View full results',
+    'searchModal.heading': 'Search results',
+    'searchModal.authors': 'Authors',
+    'searchModal.mixed': 'Series and books',
+    'searchModal.change': 'Try another keyword or category.',
     'searchModal.placeholder': 'Type to search...',
     'searchModal.scope': 'Scope:',
     'searchModal.scope.all': 'All',
