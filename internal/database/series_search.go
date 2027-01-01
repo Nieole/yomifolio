@@ -23,6 +23,8 @@ import (
 const sqliteDatetimeLayout = "2006-01-02 15:04:05"
 
 type SearchSeriesPagedRow struct {
+	ArrivalCount int64
+	ArrivalUnit  string
 	Series
 	CoverPath       sql.NullString  `json:"cover_path"`
 	TagsString      *string         `json:"tags_string"`
@@ -393,11 +395,13 @@ func fts5PhraseQuery(keyword string) string {
 // 阅读状态 / 评分区间 / 进度区间 / 加入天数为 2026-07 新增（对齐智能合集筛选维度）；
 // 零值字段（空串 / nil 指针 / 0）表示“不筛选该维度”。
 type SeriesListFilters struct {
-	Keyword string
-	Letter  string
-	Status  string
-	Tags    []string
-	Authors []string
+	StaffPicks bool
+	Recent     string
+	Keyword    string
+	Letter     string
+	Status     string
+	Tags       []string
+	Authors    []string
 	// ReadState 是 SeriesReadState 之一；空串不限。
 	ReadState string
 	// 评分区间（series.rating，NULL 评分不满足任一边界，天然被排除）。
@@ -417,7 +421,7 @@ type SeriesListFilters struct {
 
 // hasAny 报告是否存在任一筛选条件，用于决定计数是否走无筛选快路径。
 func (f SeriesListFilters) hasAny() bool {
-	return f.Keyword != "" || f.Letter != "" || f.Status != "" || len(f.Tags) > 0 || len(f.Authors) > 0 ||
+	return f.StaffPicks || f.Recent != "" || f.Keyword != "" || f.Letter != "" || f.Status != "" || len(f.Tags) > 0 || len(f.Authors) > 0 ||
 		f.ReadState != "" || f.MinRating != nil || f.MaxRating != nil || f.MinProgress != nil || f.MaxProgress != nil ||
 		f.AddedWithinDays > 0 || f.Identification != ""
 }
@@ -440,8 +444,13 @@ func buildSeriesSearchQuery(libraryID int64, f SeriesListFilters) (baseQuery, pr
 		progressJoin = `LEFT JOIN series_stats ss ON ss.series_id = s.id`
 	}
 
+	arrival := "0, ''"
+	if f.Recent != "" {
+		arrival = "(SELECT quantity FROM series_arrivals WHERE series_id=s.id AND kind=?), (SELECT unit FROM series_arrivals WHERE series_id=s.id AND kind=?)"
+		leadingArgs = append([]interface{}{f.Recent, f.Recent}, leadingArgs...)
+	}
 	baseQuery = `
-		SELECT
+        SELECT ` + arrival + `,
             s.id, s.library_id, s.name, s.title, s.summary, s.publisher, s.status, s.rating, s.language, s.locked_fields, s.name_initial, s.path, s.created_at, s.updated_at, s.is_favorite, s.volume_count, s.book_count, s.total_pages, s.book_sort_mode,
             sc.cover_path,
             COALESCE(sc.tag_names_cache, '') as tags_string,
@@ -450,17 +459,24 @@ func buildSeriesSearchQuery(libraryID int64, f SeriesListFilters) (baseQuery, pr
             NULLIF(ss.last_read_book_id, 0) AS last_read_book_id,
             ` + lastReadPageExpr + ` AS last_read_page
 		FROM series s
-		LEFT JOIN series_stats sc ON sc.series_id = s.id
-		` + progressJoin + `
+        LEFT JOIN series_stats sc ON sc.series_id = s.id
+        ` + progressJoin + `
 	`
 
 	filters := make([]string, 0, 8)
+	if f.StaffPicks {
+		filters = append(filters, "s.is_favorite = 1")
+	}
 	args := make([]interface{}, 0, 12)
 	if libraryID != 0 {
 		filters = append(filters, `s.library_id = ?`)
 		args = append(args, libraryID)
 	}
 
+	if f.Recent != "" {
+		filters = append(filters, "EXISTS (SELECT 1 FROM series_arrivals a WHERE a.series_id=s.id AND a.kind=?)")
+		args = append(args, f.Recent)
+	}
 	if f.Keyword != "" {
 		filter, filterArgs := normalizedSeriesFilter(f.Keyword)
 		filters = append(filters, filter)
@@ -577,7 +593,7 @@ func scanSearchSeriesPagedRows(rows *sql.Rows) ([]SearchSeriesPagedRow, error) {
 	var items []SearchSeriesPagedRow
 	for rows.Next() {
 		var i SearchSeriesPagedRow
-		if err := rows.Scan(
+		if err := rows.Scan(&i.ArrivalCount, &i.ArrivalUnit,
 			&i.ID,
 			&i.LibraryID,
 			&i.Name,
@@ -754,6 +770,10 @@ func parseSeriesSearchSort(sortBy string) seriesSearchSort {
 	spec.Field = field
 	spec.Dir = dir
 	switch SeriesSortField(field) {
+	case SortByLastRead:
+		spec.Expr = "ss.last_read_at"
+	case SortByContent:
+		spec.Expr = "(SELECT occurred FROM series_arrivals WHERE series_id=s.id AND kind='updated')"
 	case SortByRating:
 		spec.Expr = "s.rating"
 	case SortByBooks:
@@ -808,6 +828,8 @@ func seriesSearchSortKey(s seriesSearchSort) string {
 
 func seriesSearchOffsetOrderClause(s seriesSearchSort) string {
 	switch s.Field {
+	case "content", "lastread":
+		return fmt.Sprintf("%s %s NULLS LAST, s.name ASC, s.id ASC", s.Expr, s.Dir)
 	case "rating", "books", "volumes", "pages", "read", "created", "updated":
 		return fmt.Sprintf("%s %s, s.name ASC, s.id ASC", s.Expr, s.Dir)
 	case "favorite":

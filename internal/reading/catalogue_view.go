@@ -9,6 +9,8 @@ import (
 
 // CatalogueFilters describes list selection independently of the selected reader.
 type CatalogueFilters struct {
+	StaffPicks      bool
+	Recent          string
 	Keyword         string
 	Letter          string
 	Status          string
@@ -50,7 +52,8 @@ func (q *CatalogueQueries) Search(ctx context.Context, subject Subject, input Ca
 	}
 	filters := input.Filters
 	storedFilters := database.SeriesListFilters{
-		Keyword: filters.Keyword, Letter: filters.Letter, Status: filters.Status, Tags: filters.Tags, Authors: filters.Authors,
+		StaffPicks: filters.StaffPicks,
+		Recent:     filters.Recent, Keyword: filters.Keyword, Letter: filters.Letter, Status: filters.Status, Tags: filters.Tags, Authors: filters.Authors,
 		ReadState: filters.ReadState, MinRating: filters.MinRating, MaxRating: filters.MaxRating,
 		MinProgress: filters.MinProgress, MaxProgress: filters.MaxProgress, AddedWithinDays: filters.AddedWithinDays,
 		Identification: filters.Identification, UserID: subject.userID,

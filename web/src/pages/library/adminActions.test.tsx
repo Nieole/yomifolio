@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守资料库页「后端会拒的动作不摆给普通用户」：收藏写的是 series.is_favorite（站点级标记，不是
+ * 守资料库页「后端会拒的动作不摆给普通用户」：精选写的是 series.is_favorite（站点级标记，不是
  * 每用户收藏），与重扫、刮削、批量编辑、加入合集、智能视图存删一样在后端都要管理员。批量标记
  * 已读/未读走每用户的进度端点，必须原样留着（反向判据），管理员那侧也必须一切照旧。
  */
@@ -87,11 +87,11 @@ afterEach(() => {
 });
 
 describe('资料库页的管理员动作', () => {
-  it('普通用户的卡片上没有刮削、重扫与收藏', async () => {
+  it('普通用户的卡片上没有刮削、重扫与精选', async () => {
     await renderPage('regular');
 
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
-    expect(action('标记收藏')).toBeNull();
+    expect(action('加入精选')).toBeNull();
     expect(action('刮削元数据')).toBeNull();
     expect(action('重新扫描该系列')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
@@ -103,8 +103,8 @@ describe('资料库页的管理员动作', () => {
     await renderPage('regular');
     enterSelection();
 
-    expect(action('标记收藏')).toBeNull();
-    expect(action('移除收藏')).toBeNull();
+    expect(action('加入精选')).toBeNull();
+    expect(action('移出精选')).toBeNull();
     expect(action('加入合集')).toBeNull();
     expect(action('批量编辑')).toBeNull();
     // 反向判据：阅读进度是每用户写操作，后端放行，界面也必须留着。
@@ -115,15 +115,15 @@ describe('资料库页的管理员动作', () => {
   it('管理员一切照旧：卡片动作与整条批量操作栏都在', async () => {
     await renderPage('admin');
 
-    fireEvent.click(screen.getByRole('button', { name: '标记收藏' }));
-    await screen.findByTitle('移除收藏');
+    fireEvent.click(screen.getByRole('button', { name: '加入精选' }));
+    await screen.findByTitle('移出精选');
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     expect(screen.getByText('刮削元数据')).toBeTruthy();
     expect(action('重新扫描该系列')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
     enterSelection();
-    expect(action('标记收藏')).toBeTruthy();
+    expect(action('加入精选')).toBeTruthy();
     expect(action('加入合集')).toBeTruthy();
     expect(action('批量编辑')).toBeTruthy();
     expect(action('标记已读')).toBeTruthy();

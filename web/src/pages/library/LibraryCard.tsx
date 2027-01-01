@@ -1,8 +1,9 @@
+import { ArrivalCount } from '../RecentShelf';
 import { mangaFilterTo } from './hooks/libraryQuery';
 import { memo, useState } from 'react';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { Link } from 'react-router-dom';
-import { BookOpen, Heart, ImageIcon, MoreHorizontal } from 'lucide-react';
+import { BookOpen, Star, ImageIcon, MoreHorizontal } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
 import type { SeriesListItem } from '../../api/generated';
 import type { ExternalSeriesCoverage, ViewMode } from './types';
@@ -24,8 +25,7 @@ interface LibraryCardProps {
   scrapeProviders?: ScrapeProvider[];
   externalStatus?: ExternalSeriesCoverage;
   externalSessionActive: boolean;
-  // canManage 为假时不渲染刮削/重扫/收藏：三者在后端都是管理员专属（收藏写的是 series 表的
-  // is_favorite，是站点级标记而非每用户收藏）。已收藏仍以一个静态心形标出来，只是点不动。
+  // 精选由管理员维护，读者只能看到已入选的标记。
   canManage: boolean;
 }
 
@@ -146,6 +146,7 @@ export const LibraryCard = memo(function LibraryCard({
         {source && <p className="text-xs text-gray-400 [overflow-wrap:anywhere]">
           <span>{source}</span>{s.name !== displayName && <> · {s.name}</>}{s.language && <> · {s.language}</>}
         </p>}
+        <ArrivalCount item={s} />
         {details}
         {externalSessionActive && (
           <div className="mt-3 rounded-lg border border-gray-800 bg-gray-950/70 px-1 py-2">
@@ -179,10 +180,10 @@ export const LibraryCard = memo(function LibraryCard({
           <div className={list ? '' : 'absolute right-1 top-1 rounded-full bg-black/65'}>
             {canManage ? (
               <button title={favorite} aria-pressed={s.is_favorite} onClick={e => onToggleFavorite(e, s)}
-                className="flex size-10 items-center justify-center rounded-full text-white hover:text-red-400">
-                <Heart className={s.is_favorite ? 'size-5 fill-red-500 text-red-500' : 'size-5'} />
+                className="flex size-10 items-center justify-center rounded-full text-white hover:text-amber-400">
+                <Star className={s.is_favorite ? 'size-5 fill-amber-400 text-amber-400' : 'size-5'} />
               </button>
-            ) : <Heart className="m-2.5 size-5 fill-red-500 text-red-500" />}
+            ) : <Star role="img" aria-label={t('series.header.siteFavorite')} className="m-2.5 size-5 fill-amber-400 text-amber-400" />}
           </div>
         )}
         {s.book_count > 0 && (

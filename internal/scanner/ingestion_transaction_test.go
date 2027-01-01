@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"yomifolio/internal/config"
+	"yomifolio/internal/database"
 )
 
 func TestScanRecoversNextBatchAfterSeriesCreationRollsBack(t *testing.T) {
@@ -40,6 +41,10 @@ func TestScanRecoversNextBatchAfterSeriesCreationRollsBack(t *testing.T) {
 	}
 	if len(books) != 1 || filepath.Base(books[0].Path) != "100.cbz" {
 		t.Fatalf("rolled-back series leaked into next batch: books=%+v", books)
+	}
+	arrivals, total, err := store.SearchSeriesPaged(context.Background(), lib.ID, database.SeriesListFilters{Recent: "added"}, 10, 0, "created_desc")
+	if err != nil || total != 1 || len(arrivals) != 1 || arrivals[0].ArrivalCount != 1 || arrivals[0].ArrivalUnit != "book" {
+		t.Fatalf("committed imports %+v err=%v", arrivals, err)
 	}
 	report := observer.lastMetrics()
 	if report.FailedArchives != 100 {

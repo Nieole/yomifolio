@@ -114,6 +114,12 @@ func shelfFilters(r *http.Request) (reading.CatalogueFilters, error) {
 		filters.Authors = strings.Split(authors, ",")
 	}
 	var err error
+	if filters.StaffPicks, err = parseQueryBool(r, "staffPicks"); err != nil {
+		return filters, err
+	}
+	if filters.Recent, err = parseQueryChoice(r, "recent", "added", "updated"); err != nil {
+		return filters, err
+	}
 	// Only an administrator filters by identification status: identification is the owner's
 	// maintenance view.
 	if filters.Identification, err = parseQueryChoice(r, "identification", identification.Statuses()...); err != nil {

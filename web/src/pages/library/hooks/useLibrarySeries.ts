@@ -106,6 +106,7 @@ function searchConditions(libId: string, query: LibraryQuery): SearchParams {
   const { advanced } = query;
   return {
     libraryId: libId,
+    recent: query.recent,
     limit: query.pageSize,
     tag: query.activeTag || undefined,
     author: query.activeAuthor || undefined,

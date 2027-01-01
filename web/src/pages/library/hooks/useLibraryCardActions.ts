@@ -18,7 +18,7 @@ export function useLibraryCardActions({
   showToast,
   t,
 }: UseLibraryCardActionsParams) {
-  // 离开资料库页之后才答复的写不改卡片、不提示；已提交的收藏照样失效目录。
+  // 离开资料库页之后才答复的写不改卡片、不提示；已提交的精选照样失效目录。
   const actions = useLatestRequest();
   const [rescanningId, setRescanningId] = useState<number | null>(null);
 

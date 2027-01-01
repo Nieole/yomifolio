@@ -578,3 +578,23 @@ it('断网时从首页进入本机书架，不挂在线导航，重连确认身�
   await waitFor(() => expect(requests).toContain('/api/books/bulk-progress/sync'));
   await waitFor(() => expect(screen.queryByText('离线作品')).toBeNull());
 });
+
+it('读者从系列定位到分页中的散书，阅读与查看所属系列各有入口', async () => {
+  const requests = renderApp('/series/8', [], url => {
+    if (url === '/api/series/8/context') return seriesContext(8, {
+      series: { library_id: 2 }, books: [bookView(17, { series_id: 8 })],
+    });
+    if (!url.startsWith('/api/books/folder?')) return commonReply(url);
+    const query = new URL(url, 'http://localhost').searchParams;
+    if (query.get('libraryId') !== '2' || query.get('locateSeries') !== '8') return { total: 0, items: [] };
+    return { total: 61, page: 2, focus_book_id: 17, items: [{ name: 'Z.cbz', directory: false, book_id: 17, series_id: 8 }] };
+  });
+  fireEvent.click(await screen.findByRole('link', { name: '在文件夹中定位' }));
+  const book = await screen.findByRole('link', { name: 'Z.cbz' });
+  expect(book.getAttribute('href')).toBe('/reader/17');
+  expect(document.activeElement).toBe(book);
+  expect(screen.getByText('上一页').closest('a')?.getAttribute('href')).toBe('/library/2?view=folders');
+  fireEvent.click(screen.getByRole('link', { name: '查看所属系列 Z.cbz' }));
+  await screen.findByText('所在资料库');
+  expect(requests.some(url => url.endsWith('/open-dir'))).toBe(false);
+});

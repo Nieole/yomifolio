@@ -225,3 +225,14 @@ CREATE TABLE IF NOT EXISTS metadata_cover_materials (
  PRIMARY KEY(operation_id,path)
 );
 CREATE INDEX IF NOT EXISTS idx_metadata_cover_materials_path ON metadata_cover_materials(path);
+
+-- No backfill: historical scans cannot be distinguished from edits or renames.
+CREATE TABLE IF NOT EXISTS series_arrivals (
+    series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    scan TEXT NOT NULL,
+    occurred INTEGER NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit TEXT NOT NULL,
+    PRIMARY KEY (series_id, kind)
+);
