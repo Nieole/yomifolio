@@ -1,6 +1,6 @@
 import { useCallback, useState, useEffect, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GitCompareArrows, Layers3, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
+import { GitCompareArrows, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { PageShell, PageHeader } from '../components/PageShell';
 import { useI18n } from '../i18n/LocaleProvider';
 import { sendJSON } from '../api/http';
@@ -8,17 +8,15 @@ import type { AwaitingPage, ReviewInboxSummary } from '../api/generated';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 
 const MetadataReviews = lazy(() => import('./MetadataReviews'));
-const AIGroupingReviews = lazy(() => import('./AIGroupingReviews'));
 const IdentificationPending = lazy(() => import('./identification-pending'));
 
-type TabKey = 'metadata' | 'ai-grouping' | 'identification';
+type TabKey = 'metadata' | 'identification';
 
 export default function ReviewCenter() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = (searchParams.get('tab') as TabKey) || 'metadata';
+  const activeTab = searchParams.get('tab') === 'identification' ? 'identification' : 'metadata';
   const [metadataCount, setMetadataCount] = useState<number>(0);
-  const [aiGroupingCount, setAiGroupingCount] = useState<number>(0);
   const [pendingCount, setPendingCount] = useState<number>(0);
 
   const setTab = (tab: TabKey) => {
@@ -34,7 +32,6 @@ export default function ReviewCenter() {
     void summaryRequest.run((signal) => sendJSON<ReviewInboxSummary>('GET', '/api/reviews/inbox/summary', { signal }), {
       onSuccess: (data) => {
         setMetadataCount(data?.counts?.metadata ?? 0);
-        setAiGroupingCount(data?.counts?.ai_grouping ?? 0);
       },
     });
     void pendingRequest.run((signal) => sendJSON<AwaitingPage>('GET', '/api/identification/pending', { query: { limit: 0 }, signal }), {
@@ -49,7 +46,6 @@ export default function ReviewCenter() {
 
   const tabs: { key: TabKey; label: string; icon: typeof GitCompareArrows; count: number }[] = [
     { key: 'metadata', label: t('reviewCenter.tab.metadata'), icon: GitCompareArrows, count: metadataCount },
-    { key: 'ai-grouping', label: t('reviewCenter.tab.aiGrouping'), icon: Layers3, count: aiGroupingCount },
     { key: 'identification', label: t('reviewCenter.tab.identification'), icon: UserCheck, count: pendingCount },
   ];
 
@@ -104,10 +100,8 @@ export default function ReviewCenter() {
       >
         {activeTab === 'metadata' ? (
           <MetadataReviews onReviewChange={refreshCounts} />
-        ) : activeTab === 'identification' ? (
-          <IdentificationPending onChange={refreshCounts} />
         ) : (
-          <AIGroupingReviews onReviewChange={refreshCounts} />
+          <IdentificationPending onChange={refreshCounts} />
         )}
       </Suspense>
     </PageShell>

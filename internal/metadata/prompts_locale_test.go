@@ -1,10 +1,3 @@
-// 本文件守卫三个提示词构造器的语言分支与结构占位：提示词错了不会报错，模型照样
-// 返回东西，只是质量下降或格式不对，最终表现为「刮削结果全是空的」「AI 分组一条
-// 都出不来」，排查时很难想到是语言分支写反了。
-//
-// 断言只钉语言判别的锚句与结构占位（候选 ID、limit 数字、无标题占位文案），
-// 不断言整段文案——那样每次润色措辞都要跟着改测试。
-
 package metadata
 
 import (
@@ -77,33 +70,6 @@ func TestBuildRecommendationsPromptSwitchesLocale(t *testing.T) {
 			t.Errorf("%s 提示词里缺少 limit", name)
 		}
 		if !strings.Contains(prompt, "7") || !strings.Contains(prompt, "9") {
-			t.Errorf("%s 提示词里缺少候选 ID", name)
-		}
-	}
-}
-
-func TestBuildGroupingPromptSwitchesLocale(t *testing.T) {
-	zh := BuildGroupingPrompt(context.Background(), localeCandidates)
-	if !strings.Contains(zh, "标题: 海贼王") {
-		t.Fatalf("中文提示词的候选清单不对：\n%s", zh)
-	}
-	if strings.Contains(zh, "professional librarian") {
-		t.Fatal("默认语言下走了英文分支")
-	}
-
-	en := BuildGroupingPrompt(WithLocale(context.Background(), "en-US"), localeCandidates)
-	if !strings.Contains(en, "professional librarian") {
-		t.Fatalf("en-US 下没走英文分支：\n%s", en)
-	}
-	// 候选清单也要跟着切语言：英文提示词里塞中文表头会让模型的输出语言飘忽不定。
-	if !strings.Contains(en, "Title: 海贼王") {
-		t.Fatalf("英文提示词的候选清单没切语言：\n%s", en)
-	}
-	if !strings.Contains(en, "Unknown title (ID: 9)") {
-		t.Fatalf("英文提示词里无标题候选的占位文案不对：\n%s", en)
-	}
-	for name, prompt := range map[string]string{"zh": zh, "en": en} {
-		if !strings.Contains(prompt, "ID: 7") {
 			t.Errorf("%s 提示词里缺少候选 ID", name)
 		}
 	}

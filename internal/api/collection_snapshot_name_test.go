@@ -125,3 +125,13 @@ func TestSnapshotSmartCollectionRejectsDuplicateName(t *testing.T) {
 		}
 	})
 }
+
+func countCollectionsNamed(t *testing.T, store database.Store, name string) int {
+	t.Helper()
+	var count int
+	row := store.(*database.SqlStore).DB().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM collections WHERE name = ?`, name)
+	if err := row.Scan(&count); err != nil {
+		t.Fatalf("count collections named %q: %v", name, err)
+	}
+	return count
+}

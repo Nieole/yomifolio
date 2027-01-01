@@ -36,7 +36,7 @@ The default `config.yaml` is created in the **working directory**, not inside `d
 ### Find a book, then give it a place
 
 - **Search across libraries** by series or book name and title; narrow the library view with author, tag, rating, publication status, and reading-progress filters.
-- **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list. After an upgrade, previously applied AI groupings appear as manual collections. Their links and member order stay the same.
+- **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list. After an upgrade, previously applied AI groupings appear as manual collections. Their links and member order stay the same. AI grouping is retired. Pending suggestions remain in the database and grouping runs stay in task history without a retry option.
 - **Keep a series together:** view books, authors, tags, descriptions, and progress in one place. Link prequels, sequels, and spinoffs, then explore relationships in a graph.
 
 ![Pepper&Carrot series details in Yomifolio, with real artwork, author, tags, and reading progress](images/yomifolio-series.png)
@@ -58,7 +58,7 @@ Offline reading requires Service Worker / Cache Storage support, normally HTTPS 
 
 Connect optional sources such as Bangumi, AniList, MangaDex, MyAnimeList, and Comic Vine. Compare suggested fields with current values, inspect sources and confidence, then apply or reject proposals individually or in batches. Lock fields you want to preserve.
 
-Optional LLM assistance can suggest metadata, themed collections, and recommendations based on reading preferences. Suggestions remain subject to review; basic library use needs no AI service. Embedded `ComicInfo.xml` can be imported, and edited metadata can be written back to **ZIP/CBZ** archives; RAR/CBR write-back is not supported.
+Optional LLM assistance can suggest metadata and recommendations based on reading preferences. Suggestions remain subject to review; basic library use needs no AI service. Embedded `ComicInfo.xml` can be imported, and edited metadata can be written back to **ZIP/CBZ** archives; RAR/CBR write-back is not supported.
 
 ### Share the library, keep personal reading records
 

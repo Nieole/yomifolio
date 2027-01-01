@@ -5,7 +5,7 @@ import { useLibraryManagement } from '../features/libraries/useLibraryManagement
 import type { LibraryRunStart } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, Sparkles, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
+import { Activity, BookOpen, ClipboardCheck, FolderOpen, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
 import { useGlobalSearch } from './layout/useGlobalSearch';
@@ -38,7 +38,7 @@ interface ConfirmDialogState {
 }
 
 export default function Layout() {
-    // 资料库的增删改、扫描、AI 分组与系统设置在后端都是管理员专属（见 isRegularWritablePath：
+    // 资料库的增删改、扫描与系统设置在后端都是管理员专属（见 isRegularWritablePath：
     // 普通账号的写权限只有阅读进度、书签与短评）；任务与日志更连读都要管理员（见 isAdminOnlyPath：
     // /api/system/ 整片划归管理员）。这些入口必须只对管理员渲染，否则普通用户点了只会吃一个
     // 403 再弹一句泛化的失败提示，或者整屏加载失败——看起来像系统坏了，而不是没权限。
@@ -108,7 +108,7 @@ export default function Layout() {
     const location = useLocation();
     const { showToast } = useToast();
     const startPrefetch = useEvidencePrefetch();
-    // 侧栏的扫描、清理与 AI 分组各报各的结果；会话结束之后才答复的不提示。界面随后端推送的运行与刷新更新。
+    // 侧栏的扫描与清理各报各的结果；会话结束之后才答复的不提示。界面随后端推送的运行与刷新更新。
     const libraryActions = useLatestRequest();
 
     const openConfirmDialog = (next: Omit<ConfirmDialogState, 'open'>) => {
@@ -167,16 +167,6 @@ export default function Layout() {
             onError: (error) => {
                 console.error("Trigger cleanup failed", error);
                 showToast(getApiErrorMessage(error, t('layout.toast.cleanupFailed')), 'error');
-            },
-        });
-    };
-
-    const handleAIGrouping = async (id: number) => {
-        await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/ai-grouping`, { signal }), {
-            onSuccess: () => showToast(t('layout.toast.aiGroupingQueued'), 'success'),
-            onError: (error) => {
-                console.error("Trigger AI grouping failed", error);
-                showToast(getApiErrorMessage(error, t('layout.toast.aiGroupingFailed')), 'error');
             },
         });
     };
@@ -509,24 +499,6 @@ export default function Layout() {
                                                 >
                                                     <Eraser className="w-4 h-4 mr-2" />
                                                     {t('layout.libraryActions.cleanup')}
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        openConfirmDialog({
-                                                            title: t('layout.libraryActions.confirmAiGroupingTitle'),
-                                                            description: t('layout.libraryActions.confirmAiGroupingDescription'),
-                                                            confirmLabel: t('layout.libraryActions.startCompute'),
-                                                            tone: 'warning',
-                                                            onConfirm: () => handleAIGrouping(lib.id),
-                                                        });
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-komgaPrimary hover:bg-komgaPrimary hover:text-white transition-colors"
-                                                >
-                                                    <Sparkles className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.aiGrouping')}
                                                 </button>
                                                 <div className="border-t border-gray-700"></div>
                                                 <button

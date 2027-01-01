@@ -21,7 +21,7 @@ Yomifolio 的 Go 模块为 `yomifolio`。单进程 Go 服务使用 chi 接收 HT
 - `seriesmeta` 持有各来源的系列元数据写入策略；`proposal` 组合 `metadata` 候选与 `seriesmeta` 完成裁决。`scanner` 通过 `seriesmeta` 导入内嵌元数据，并使用 `parser`、`images` 和 `bookidentity` 的内容/路径证据能力，不依赖 KOReader 协议。
 - `bookidentity` 向扫描与设备匹配提供已有书身份的证据，兼容规则及补建契约归 `mm-bookidentity`。`bookcontent` 组合 `parser` 的归档借用与发布、`images` 的加工和 `storageio` 的读取许可；API、扫描与回写消费者共用内容访问边界，契约归 `mm-bookcontent`。
 - `koreader` 持有设备账号、协议记录、设备文档匹配与进度对账，使用 `bookidentity` 的证据匹配已有书身份，命中的书位置交给 `reading`；身份补建及其运行生命周期不归本包。`external` 管传输会话，不成为扫描资料库。
-- `application` 拥有完整的同步用例与后台协作链，后台工作使用 `task.Engine` 的统一发起口。维护调用扫描完成重建；扫描收尾经注入出口串联维护，扫描实现不反向导入维护编排。配置发布组合 `config.Manager`，系列编辑组合 `seriesmeta` 与事务；`organize` 拥有分组候选生成和裁决，应用智能生成编排仅持有运行策略。`application/runtime` 装配应用能力与重启注册表，拥有恢复、后台输入和停止等待。
+- `application` 拥有完整的同步用例与后台协作链，后台工作使用 `task.Engine` 的统一发起口。维护调用扫描完成重建；扫描收尾经注入出口串联维护，扫描实现不反向导入维护编排。配置发布组合 `config.Manager`，系列编辑组合 `seriesmeta` 与事务。`application/runtime` 装配应用能力与重启注册表，拥有恢复、后台输入和停止等待。
 - `relocation` 持有持久映射、补偿、配置协调与保护；应用迁移编排负责独占访问、监听、阅读缓存与外部会话交接。它不是一个与 IO、任务和数据库无关的纯领域包。
 
 ## 基础能力的实际边

@@ -111,7 +111,7 @@ func TestBuildCandidatesTextSwitchesLocale(t *testing.T) {
 	if !strings.Contains(en, "Title: 海贼王") || !strings.Contains(en, "Unknown title (ID: 2)") {
 		t.Fatalf("英文提示词内容不对：\n%s", en)
 	}
-	// 两种语言都必须带上 ID：分组/推荐的结果是靠 ID 回填的，丢了 ID 整个功能就废了。
+	// 两种语言都必须带上 ID：推荐的结果是靠 ID 回填的，丢了 ID 整个功能就废了。
 	for _, text := range []string{zh, en} {
 		if !strings.Contains(text, "ID: 1") || !strings.Contains(text, "ID: 2") {
 			t.Fatalf("提示词里缺少候选 ID：\n%s", text)

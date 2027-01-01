@@ -4,9 +4,6 @@
  */
 
 import type {
-  AIGroupingCollectionView,
-  AIGroupingReviewPage,
-  AIGroupingReviewView,
   BookView,
   CollectionSeriesItem,
   CollectionSummary,
@@ -498,47 +495,6 @@ export function duplicateGroup(hash: string, books: DuplicateBook[]): DuplicateG
   return { file_hash: hash, books };
 }
 
-/** aiGroupingCollection 是审核 reviewId 里一条待裁决的候选合集，只提了系列 1。 */
-export function aiGroupingCollection(id: number, reviewId: number, fields: Partial<AIGroupingCollectionView> = {}): AIGroupingCollectionView {
-  return {
-    id,
-    review_id: reviewId,
-    name: `候选合集 ${id}`,
-    description: '',
-    series_ids: [1],
-    series: [{ id: 1, name: '系列一', title: '' }],
-    series_count: 1,
-    status: 'pending',
-    created_collection_id: null,
-    ...fields,
-  };
-}
-
-/** aiGroupingReview 是资料库 1（主库）里一条待裁决的 AI 分组审核，带一条候选合集。 */
-export function aiGroupingReview(id: number, fields: Partial<AIGroupingReviewView> = {}): AIGroupingReviewView {
-  return {
-    id,
-    library_id: 1,
-    library_name: '主库',
-    provider: 'ollama',
-    status: 'pending',
-    summary: '',
-    candidate_count: 1,
-    collection_count: 1,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    applied_at: null,
-    rejected_at: null,
-    collections: [aiGroupingCollection(id * 100, id)],
-    ...fields,
-  };
-}
-
-/** aiGroupingReviewPage 是从第一条起、一页 20 条的审核列表，总数就是 items 的条数。 */
-export function aiGroupingReviewPage(items: AIGroupingReviewView[], fields: Partial<AIGroupingReviewPage> = {}): AIGroupingReviewPage {
-  return { items, total: items.length, limit: 20, offset: 0, ...fields };
-}
-
 /** metadataReviewInboxItem 是系列 id 上一条待裁决、只提了标题、没有锁定字段的元数据提案。 */
 export function metadataReviewInboxItem(id: number, fields: Partial<MetadataReviewInboxItem> = {}): MetadataReviewInboxItem {
   return {
@@ -586,9 +542,8 @@ export function metadataReviewBatch(fields: Partial<MetadataReviewBatchResult> =
   return { mode: 'all', total, ...buckets };
 }
 
-/** reviewInboxSummary 是各审核队列的待办数，total 只加元数据提案与 AI 分组两类。 */
-export function reviewInboxSummary(metadata: number, aiGrouping = 0, koreaderUnmatched = 0): ReviewInboxSummary {
-  return { counts: { metadata, ai_grouping: aiGrouping, koreader_unmatched: koreaderUnmatched, total: metadata + aiGrouping } };
+export function reviewInboxSummary(metadata: number, koreaderUnmatched = 0): ReviewInboxSummary {
+  return { counts: { metadata, koreader_unmatched: koreaderUnmatched, total: metadata } };
 }
 
 /** seriesSelectionEdit 是一次提交了的批量编辑：committed 里的系列都存在，统计都刷新了。 */

@@ -95,7 +95,7 @@ func TestFranchiseCollectionRejectsManualEdits(t *testing.T) {
 		admin.call(http.MethodDelete, collectionPath(collectionID, ""), nil, http.StatusOK, nil)
 	})
 
-	// 智能书架快照（smart_snapshot）与 AI 分组（ai_grouping）是一次性固化的产物，
+	// 智能书架快照（smart_snapshot）是一次性固化的产物，
 	// 落地后归用户所有、没有任何重建会覆盖它们——闸门不能顺手把它们一起锁上。
 	t.Run("一次性固化的快照合集仍可编辑", func(t *testing.T) {
 		controller, admin, rootDir := collectionRoutes(t)

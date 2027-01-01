@@ -86,7 +86,7 @@ func TestOrganizationHTTPThroughProductionHost(t *testing.T) {
 	if !strings.Contains(tags.Body.String(), "Host tag") {
 		t.Fatalf("selection not committed: %s", tags.Body.String())
 	}
-	for _, path := range []string{"/metadata/reviews", "/reviews/inbox/summary", "/ai-grouping/reviews", "/reading-lists/", "/collection-views", fmt.Sprintf("/series/%d/relations", series.ID), fmt.Sprintf("/libraries/%d/smart-filters/", lib.ID)} {
+	for _, path := range []string{"/metadata/reviews", "/reviews/inbox/summary", "/reading-lists/", "/collection-views", fmt.Sprintf("/series/%d/relations", series.ID), fmt.Sprintf("/libraries/%d/smart-filters/", lib.ID)} {
 		request(http.MethodGet, path, "", http.StatusOK)
 	}
 	// A logged-in administrator still needs the very same host CSRF token.

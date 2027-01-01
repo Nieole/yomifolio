@@ -238,28 +238,6 @@ func (o *OpenAIProvider) GenerateRecommendations(ctx context.Context, userTags [
 	return result.Recommendations, nil
 }
 
-// GenerateGrouping 请求LLM对系列分类归档
-func (o *OpenAIProvider) GenerateGrouping(ctx context.Context, seriesList []CandidateSeries) ([]AIGroupCollection, error) {
-	if len(seriesList) == 0 {
-		return nil, nil
-	}
-
-	prompt := BuildGroupingPrompt(ctx, seriesList)
-
-	content, err := o.sendRequest(ctx, prompt, true)
-	if err != nil {
-		return nil, err
-	}
-	content = extractJSONString(content)
-
-	var result AIGroupingResult
-	if err := json.Unmarshal([]byte(content), &result); err != nil {
-		return nil, fmt.Errorf("openai: grouping response is not valid JSON: %w\nRaw: %s", err, content)
-	}
-
-	return result.NormalizedCollections(), nil
-}
-
 func (o *OpenAIProvider) TestLLM(ctx context.Context, prompt string) (string, error) {
 	return o.sendRequest(ctx, prompt, false)
 }

@@ -118,7 +118,6 @@ func mountTypedFamilies(r chi.Router) {
 		(*organizationHTTP)(nil).mountSmartFilters(r)
 		(*organizationHTTP)(nil).mountCollectionViews(r)
 		(*organizationHTTP)(nil).mountReviews(r)
-		(*maintenanceHTTP)(nil).mountAIGrouping(r)
 	})
 }
 

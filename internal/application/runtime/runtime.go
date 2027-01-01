@@ -11,7 +11,6 @@ import (
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/diskjobs"
 	"yomifolio/internal/application/identification"
-	"yomifolio/internal/application/intelligence"
 	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/application/maintenance"
 	"yomifolio/internal/application/relocating"
@@ -45,7 +44,6 @@ type Effects struct {
 	StopEvents                func()
 	TrimPageCache             func()
 	ObserveIdentity           func(context.Context, task.Identity) error
-	Sources                   intelligence.Sources
 	// Catalogue opens a catalogue source for the evidence prefetch; nil uses the production factory.
 	Catalogue func(config.Config, string) metadata.Provider
 }
@@ -75,7 +73,6 @@ type Runtime struct {
 	Scans             *scanning.Service
 	Maintenance       *maintenance.Service
 	Disk              *diskjobs.Service
-	Intelligence      *intelligence.Service
 	Prefetch          *identification.Prefetcher
 	Moves             *relocating.Service
 	KOReader          *koreader.Service
@@ -168,14 +165,6 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 	r.Scanner.SetBatchCallback(func(libraryID int64, action string) { r.Scans.BatchEvent(libraryID, action) })
 	r.Scanner.SetCoverRunLauncher(func(ctx context.Context, batch *scanner.CoverBatch) { r.Scans.DispatchCoverBatch(ctx, batch) })
 	r.Disk = diskjobs.New(r.Runs, store, r.External, diskjobs.Effects{Publish: e.Publish, PurgeReadingPaths: e.PurgeReadingPaths})
-	sources := e.Sources
-	if sources.Grouping == nil {
-		sources.Grouping = func() intelligence.GroupingProvider {
-			c := cfg.Snapshot()
-			return metadata.NewAIProvider(c.LLM.Provider, c.LLM.APIMode, c.LLM.BaseURL, c.LLM.RequestPath, c.LLM.Model, c.LLM.APIKey, c.LLM.Timeout)
-		}
-	}
-	r.Intelligence = intelligence.New(r.Runs, store, organize.NewAIGrouping(store, nil), sources, e.Publish)
 	catalogue := e.Catalogue
 	if catalogue == nil {
 		catalogue = metadata.NewConfiguredProvider
@@ -199,7 +188,7 @@ func New(store database.Store, cfg *config.Manager, options Options) (*Runtime, 
 		if e.InvalidateRecommendations != nil {
 			e.InvalidateRecommendations()
 		}
-		// Deleting a library also drops its pending metadata and AI grouping reviews.
+		// Deleting a library also drops its pending metadata reviews.
 		e.Publish(application.Refresh{LibraryID: id, Areas: []application.RefreshArea{application.RefreshCatalog, application.RefreshStats, application.RefreshReviews}})
 	}})
 	r.Moves = relocating.New(r.Relocation, r.Runs, r.Engine, r.Tasks, store, relocating.Effects{PurgeReadingPaths: e.PurgeReadingPaths, InvalidateStats: e.InvalidateStats, InvalidateExternal: r.External.InvalidateLibrary, Watcher: func() (relocating.Watcher, error) {
