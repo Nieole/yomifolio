@@ -7,6 +7,7 @@ interface Entry {
   quickSearch?: { query: string; target: string; batches: number; hit?: string; scroll: number };
   searchBatches?: number;
   storageOpen?: boolean;
+  readingHistory?: { q: string; status: string; page: number; limit: number; expanded?: number };
   review?: { year: number; month: number };
   staffPicksPage?: number;
   collection?: { id: string; tab: 'all' | 'smart' | 'manual'; count: number };

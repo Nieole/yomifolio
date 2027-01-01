@@ -41,6 +41,8 @@ var schemaSQL = schemaCoreSQL + "\n" + schemaHandwrittenSQL + "\n" + schemaModel
 type Store interface {
 	LibraryRanks(context.Context, int64) (map[int64]LibraryRank, error)
 	SaveLibraryOrder(context.Context, int64, []int64, int) error
+	HomeModules(context.Context, int64) ([]string, error)
+	SaveHomeModules(context.Context, int64, []string) error
 	SearchAuthorBatch(context.Context, string, int32, *GlobalSearchKey) ([]AuthorSearchHit, error)
 	SearchGlobalBatch(context.Context, string, string, int32, *GlobalSearchKey) ([]BookSearchHit, []SeriesSearchHit, error)
 	WithAccountPassword(context.Context, func(AccountPasswordWrite) error) error
@@ -148,6 +150,7 @@ type Store interface {
 	GetUserBookProgress(ctx context.Context, userID, bookID int64) (UserBookProgress, bool, error)
 	GetUserBookProgressMap(ctx context.Context, userID int64, bookIDs []int64) (map[int64]UserBookProgress, error)
 	GetUserRecentReadAll(ctx context.Context, userID, limit int64) ([]GetRecentReadAllRow, error)
+	HistoryPage(context.Context, int64, string, string, int, int) ([]HistoryRow, int, error)
 	GetUserContinuations(context.Context, int64, int64) ([]GetRecentReadAllRow, error)
 	GetUserSequels(context.Context, int64) ([]Sequel, error)
 	GetUserRecentReadSeries(ctx context.Context, userID, libraryID, limit int64) ([]GetRecentReadSeriesRow, error)

@@ -10,12 +10,14 @@ import { fetchStub } from '../test/fetchStub';
 
 const mocks = vi.hoisted(() => ({ user: { id: 1 }, refresh: 0 }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: mocks.user, isAdmin: true }) }));
-vi.mock('../session/ApplicationSessionProvider', async (importOriginal) => ({ ...(await importOriginal<object>()), useLibraryRefresh: () => mocks.refresh }));
+vi.mock('../session/ApplicationSessionProvider', async (importOriginal) => ({ ...(await importOriginal<object>()), useLibraryRefresh: () => mocks.refresh, useSessionRunPush: () => {} }));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 function page(Component: typeof Dashboard) {
   return <LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Component /></MemoryRouter></LocaleProvider>;
 }
 // respond 按请求的路径加查询串应答；返回 Promise 的由用例决定何时兑现，抛错即请求失败。
+const defaultModules = ['continue', 'libraries', 'updated', 'added', 'recommendations', 'reading'];
+let modules: string[] | undefined;
 let respond: (url: string) => unknown;
 function offline(): never {
   throw new TypeError('Failed to fetch');
@@ -24,10 +26,25 @@ beforeEach(() => {
   mocks.user = { id: 1 };
   mocks.refresh = 0;
   respond = offline;
-  fetchStub().on('GET', /^\/api\//, (req) => respond(req.path + req.url.search));
+  modules = defaultModules;
+  fetchStub().on('GET', /^\/api\//, (req) => respond(req.path + req.url.search))
+    .on('GET', '/api/preferences/home', () => modules ? { modules } : offline());
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('Dashboard uses reader defaults while preferences are unavailable and retries the saved layout', async () => {
+  modules = undefined;
+  respond = success;
+  render(page(Dashboard));
+  expect(await screen.findByText('17')).toBeTruthy();
+  expect(screen.queryByText('Admin overview')).toBeNull();
+  modules = ['libraries'];
+  fireEvent.click(screen.getByRole('button', { name: 'Retry Customize home' }));
+  await screen.findByRole('button', { name: 'Customize home' });
+  expect(screen.queryByText('17')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Comics' })).toBeTruthy();
+});
 
 it('Dashboard reports unavailable libraries instead of false onboarding and can recover to a real empty library', async () => {
   render(page(Dashboard));
@@ -87,10 +104,11 @@ it('Dashboard preserves labelled stale overview while optional failures are retr
 });
 
 it('Dashboard optional panels fail independently of the overview, and recommendations recover', async () => {
+  modules = [...defaultModules, 'admin'];
   respond = (url) => (url === '/api/libraries' || url === '/api/stats/dashboard' ? success(url) : offline());
   render(page(Dashboard));
   expect(await screen.findByText('17')).toBeTruthy();
-  for (const panel of ['Continue reading', 'Review inbox', 'Reading activity']) {
+  for (const panel of ['Continue reading', 'Pending reviews', 'Pending identification', 'Tasks needing attention', 'Library issues', 'Reading activity']) {
     expect(await screen.findByText(`${panel}: unavailable.`)).toBeTruthy();
   }
   fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
@@ -203,6 +221,8 @@ it('Dashboard shows genuine zero totals and explicitly empty lists after success
   expect(await screen.findByText('No recent reading yet.')).toBeTruthy();
   expect(screen.getAllByText('0').length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
-  expect(await screen.findByText('No recommendations available yet.')).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('button', { name: messages['dashboard.recommendations.refresh'] })).toBeNull());
+  expect(screen.queryByText('Recommendations: unavailable.')).toBeNull();
+  expect(screen.queryByText('Admin overview')).toBeNull();
   expect(screen.queryByText('Overview: unavailable.')).toBeNull();
 });

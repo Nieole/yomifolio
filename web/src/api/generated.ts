@@ -785,6 +785,36 @@ export interface HealthReport {
   limit: number;
 }
 
+export interface HistoryBook {
+  id: number;
+  name: string;
+  at: string;
+  read: string | null;
+  marked: string | null;
+}
+
+export interface HistoryPage {
+  total: number;
+  items: HistorySeries[];
+}
+
+export interface HistorySeries {
+  id: number;
+  name: string;
+  library: string;
+  completed: boolean;
+  books: HistoryBook[];
+}
+
+export interface HomeLayout {
+  modules: string[];
+}
+
+export interface HomeLayoutRequest {
+  modules?: string[];
+  reset?: boolean;
+}
+
 export interface IdentificationBasis {
   entries: IdentifiedEntry[];
   placeholder_title?: boolean;

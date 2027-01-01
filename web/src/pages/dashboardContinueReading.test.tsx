@@ -60,3 +60,22 @@ it('distinguishes additions from supplements and opens each complete shelf', asy
   expect(screen.getByRole('link', { name: 'Recently updated' }).getAttribute('href')).toBe('/manga?recent=updated&sort=content&dir=desc');
   expect(screen.getByRole('link', { name: 'Recently added' }).getAttribute('href')).toBe('/manga?recent=added&sort=created&dir=desc');
 });
+
+it('hides an empty recommendation shelf and keeps the rest of home usable', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    callback: (entries: { isIntersecting: boolean }[]) => void;
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
+  const stub = fetchStub()
+    .on('GET', /^\/api\//, [])
+    .on('GET', '/api/preferences/home', { modules: ['recommendations', 'libraries'] })
+    .on('GET', '/api/libraries', [libraryView({ name: 'North' })]);
+  render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Dashboard /></MemoryRouter></LocaleProvider>);
+  expect(await screen.findByRole('link', { name: 'North' })).toBeTruthy();
+  await vi.waitFor(() => {
+    expect(stub.requests('GET', '/api/stats/recommendations').length).toBeGreaterThan(0);
+    expect(screen.queryByText('You may like')).toBeNull();
+  });
+});
