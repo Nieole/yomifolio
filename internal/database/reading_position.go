@@ -23,6 +23,7 @@ type ReadingPositionState struct {
 
 // ReadingPositionMutation is the decision applied within the locked transaction.
 type ReadingPositionMutation struct {
+	Manual     bool
 	Snapshot   ReadingPositionState
 	Duplicate  bool
 	IsRead     bool
@@ -168,6 +169,17 @@ func persistReadingPosition(ctx context.Context, q *Queries, userID, bookID int6
 		page := sql.NullInt64{Int64: m.Page, Valid: !m.Clear && m.Page > 0}
 		at := sql.NullTime{Time: LocalWallClock(m.OccurredAt), Valid: !m.Clear}
 		if err := q.UpdateBookProgress(ctx, UpdateBookProgressParams{ID: bookID, LastReadPage: page, LastReadAt: at, IsRead: m.IsRead}); err != nil {
+			return err
+		}
+	}
+	if userID > 0 && !m.Clear {
+		var read, marked sql.NullInt64
+		if m.Manual {
+			marked = sql.NullInt64{Int64: m.OccurredAt.UnixNano(), Valid: true}
+		} else {
+			read = sql.NullInt64{Int64: m.OccurredAt.UnixNano(), Valid: true}
+		}
+		if _, err := q.db.ExecContext(ctx, `INSERT INTO reading_history_sources(user_id,book_id,read_ns,marked_ns) VALUES(?,?,?,?) ON CONFLICT(user_id,book_id) DO UPDATE SET read_ns=COALESCE(excluded.read_ns,read_ns),marked_ns=COALESCE(excluded.marked_ns,marked_ns)`, userID, bookID, read, marked); err != nil {
 			return err
 		}
 	}

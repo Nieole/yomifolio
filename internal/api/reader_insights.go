@@ -5,6 +5,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -106,6 +107,7 @@ func (c *ReaderHTTP) mountInsights(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/stats/dashboard", http.StatusOK, readerRefusals, c.getDashboardStats)
 	jsonRoute(r, http.MethodGet, "/stats/activity-heatmap", http.StatusOK, readerRefusals, c.getActivityHeatmap)
 	jsonRoute(r, http.MethodGet, "/stats/recent-read", http.StatusOK, readerRefusals, c.getRecentReadAll)
+	jsonRoute(r, http.MethodGet, "/history", http.StatusOK, readerRefusals, c.history)
 	jsonRoute(r, http.MethodGet, "/stats/recommendations", http.StatusOK, readerRefusals, c.getRecommendations)
 	jsonRoute(r, http.MethodGet, "/stats/streak", http.StatusOK, readerRefusals, c.getReadingStreak)
 	jsonRoute(r, http.MethodGet, "/stats/reading-time", http.StatusOK, readerRefusals, c.getReadingTimeStats)
@@ -281,4 +283,25 @@ func (c *ReaderHTTP) getRecommendations(r *http.Request) ([]Recommendation, erro
 		out = append(out, Recommendation{SeriesID: item.SeriesID, Title: item.Title, CoverPath: item.CoverPath, Reason: item.Reason, RelationType: item.RelationType, SourceSeriesName: item.SourceSeriesName})
 	}
 	return out, nil
+}
+
+func (c *ReaderHTTP) history(r *http.Request) (reading.HistoryPage, error) {
+	subject, err := c.currentReadingSubject(r)
+	if err != nil {
+		return reading.HistoryPage{}, err
+	}
+	page, err := parseQueryInt(r, "page", 1, 1, 10000000)
+	if err != nil {
+		return reading.HistoryPage{}, err
+	}
+	limit, err := parseQueryInt(r, "limit", 20, 1, 100)
+	if err != nil {
+		return reading.HistoryPage{}, err
+	}
+	q := r.URL.Query()
+	status := q.Get("status")
+	if status != "" && status != "reading" && status != "completed" {
+		return reading.HistoryPage{}, errInvalidQuery
+	}
+	return reading.History(r.Context(), c.store, subject, strings.TrimSpace(q.Get("q")), status, limit, (page-1)*limit)
 }

@@ -88,7 +88,7 @@ func (s *Service) MarkBooks(ctx context.Context, input MarkBooksInput) (MarkResu
 			if page <= 0 {
 				page = 0
 			}
-			return database.ReadingPositionMutation{IsRead: input.IsRead && state.PageCount <= 0, Apply: true, Clear: !input.IsRead, Page: page, OccurredAt: at}
+			return database.ReadingPositionMutation{Manual: true, IsRead: input.IsRead && state.PageCount <= 0, Apply: true, Clear: !input.IsRead, Page: page, OccurredAt: at}
 		})
 		if err != nil {
 			return result, err
