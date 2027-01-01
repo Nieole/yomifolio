@@ -28,8 +28,7 @@ type RunSpec struct {
 	// StartCode 与 StartParams 是起始文案的 i18n 码与占位参数。消息词汇只有 i18n 码一种。
 	//
 	// 名字必须与 Metadata 拉开距离：它落进运行行的文案占位参数，而 Metadata 落进重启入参那张
-	// 侧表。两者接反不会有编译错误，后果是**重启函数**读不回原始入参，静默回落到默认值
-	// （AI 分组的语言设置正是这样一处）。
+	// 侧表。两者接反不会有编译错误，后果是**重启函数**读不回原始入参，静默回落到默认值。
 	StartCode   string
 	StartParams map[string]string
 

@@ -12,7 +12,7 @@ import (
 type ExternalSources struct {
 	// Metadata serves source-keyed fetch/search, including LLM metadata aliases.
 	Metadata func(config.Config, string) metadata.Provider
-	// AI serves grouping, recommendations and connection tests with their resolved inputs.
+	// AI serves recommendations and connection tests with their resolved inputs.
 	AI func(provider, apiMode, baseURL, requestPath, model, apiKey string, timeout int) metadata.AIProvider
 	// Covers carries candidate cover downloads. It only moves bytes: the server still decides
 	// which hosts and redirects are allowed and checks size and content around it.

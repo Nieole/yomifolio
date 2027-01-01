@@ -477,7 +477,14 @@ func (e *taskEngine) clear(ctx context.Context, filters taskFilters) (int64, err
 // setTaskDisabled 翻转人工禁用开关，**按任务 id 寻址**（规格关键决定 15：禁用作用在**任务**上）。
 // 它一条运行都不动——禁用一个正在跑的任务，那次运行照常跑到底。
 func (e *taskEngine) setTaskDisabled(ctx context.Context, taskID int64, disabled bool) error {
-	_, err := e.engine.SetTaskDisabled(ctx, taskID, disabled)
+	owners, err := e.runStore.LoadTasks(ctx, []int64{taskID})
+	if err != nil {
+		return err
+	}
+	if owners[taskID].Identity.Type == "ai_grouping" {
+		return errTaskNotRetryable
+	}
+	_, err = e.engine.SetTaskDisabled(ctx, taskID, disabled)
 	return taskControlError(err)
 }
 

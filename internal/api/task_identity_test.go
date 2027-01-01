@@ -6,10 +6,8 @@
 package api
 
 import (
-	"fmt"
 	"testing"
 
-	"yomifolio/internal/database"
 	"yomifolio/internal/task"
 )
 
@@ -55,34 +53,6 @@ func TestExternalLibraryTasksDeclareTheirLibraryScope(t *testing.T) {
 					task.Scope, task.ScopeID, rig.libraryID)
 			}
 		})
-	}
-}
-
-// TestAIGroupingDeclaresItsLibraryScope 守 AI 分组落在它那个资料库上。
-//
-// 它从前落在**系统**作用域却带着库 id：类型名 `ai_grouping` 里没有 library 二字，而键的末段
-// 恰好是库 id。后台能力只登记不执行——观测的是任务诞生那一帧，任务体（要调 LLM）跑不跑无关。
-func TestAIGroupingDeclaresItsLibraryScope(t *testing.T) {
-	const libraryID = int64(3)
-	engine, snapshots := newBackgroundTestEngine(t, func(func()) {}, nil)
-	c := &apiFixture{Host: &Host{},
-		taskEngine: engine,
-		store:      &externalTaskStore{lib: database.Library{ID: libraryID, Name: "Library C"}},
-	}
-
-	c.assembleIntelligenceUseCases()
-	if err := c.launchAIGroupingTask(libraryID, "zh-CN", task.TriggerManual); err != nil {
-		t.Fatalf("启动 AI 分组失败: %v", err)
-	}
-
-	aiGroupingKey := fmt.Sprintf("ai_grouping_library_%d", libraryID)
-	rememberTaskKey(aiGroupingKey, libraryTask("ai_grouping", libraryID, variantSole))
-	task := firstPublishedTask(t, snapshots(), aiGroupingKey)
-	if task.Scope != taskScopeLibrary || task.ScopeID == nil || *task.ScopeID != libraryID {
-		t.Fatalf("作用域为 %q / %v, want library + %d", task.Scope, task.ScopeID, libraryID)
-	}
-	if task.ScopeName != "Library C" {
-		t.Fatalf("作用域名为 %q, want Library C", task.ScopeName)
 	}
 }
 

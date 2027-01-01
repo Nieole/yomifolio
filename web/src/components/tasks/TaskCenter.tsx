@@ -872,7 +872,7 @@ function RunCard({
       </div>
       <RunProgressBar run={run} />
       {hasRunTelemetry(run) && <RunTelemetry run={run} />}
-      {isInterruptedRun(run) && (
+      {run.retryable && isInterruptedRun(run) && (
         <p className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">{t('logs.task.interruptedHint')}</p>
       )}
       {run.error && !expanded && (
@@ -1114,7 +1114,7 @@ function TaskRow({
         </button>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {/* 禁用作用在**任务**上，与重试并排：它关掉的是自动发起，手动发起（重试）照旧可用。 */}
-          {onToggleTaskAuto && (
+          {onToggleTaskAuto && task.type !== 'ai_grouping' && (
             <button
               type="button"
               onClick={() => onToggleTaskAuto(task)}

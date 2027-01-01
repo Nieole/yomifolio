@@ -107,7 +107,7 @@ export function SidebarTaskBubble({ tasks, onDismiss, onClearFinished }: TaskBub
   return (
     <div
       ref={containerRef}
-      className="fixed bottom-4 left-4 z-[60] w-[300px] sm:w-[340px]"
+      className="fixed bottom-4 left-4 md:left-auto md:right-4 z-30 w-[300px] sm:w-[340px]"
     >
       {open && (
         <div className="mb-2 max-h-[60dvh] overflow-y-auto rounded-2xl border border-gray-700 bg-gray-950/95 shadow-2xl backdrop-blur-sm">

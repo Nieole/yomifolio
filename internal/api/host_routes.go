@@ -22,7 +22,6 @@ func (c *Host) SetupRoutes(r chi.Router) {
 		f.library.mountLibraries(r)
 		f.relocation.mountRelocation(r)
 		f.disk.mountExternalLibraries(r)
-		f.maintenance.mountAIGrouping(r)
 		c.providers.mountMetadataSources(r)
 
 		r.Route("/series", func(r chi.Router) {

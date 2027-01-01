@@ -312,7 +312,7 @@ func TestFranchiseRebuildDropsEveryCollectionWhenLastRelationGone(t *testing.T) 
 
 // TestFranchiseRebuildTouchesUpdatedAtOnlyWhenMembersChange 钉住 updated_at 的语义。
 //
-// 站内其他三处成员变动（合集详情、合集视图、AI 分组落地）都在写完成员后 TouchCollection。
+// 站内其他成员变动（合集详情、合集视图）都在写完成员后 TouchCollection。
 // 旧实现整体删行重建，行是新建的、updated_at 天然是新的；换成差集之后若不补这一下，
 // franchise 合集就能增删成员而 updated_at 原地不动——而它是对外可见的
 // （OPDS 的 <updated> 与 Mihon 的 updated_at 都读它）。

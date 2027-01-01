@@ -60,15 +60,6 @@ type RelationsCapability interface {
 	RetryFranchiseRepair(ctx context.Context) error
 }
 
-type GroupingCapability interface {
-	Review(ctx context.Context, id int64) (organize.AIGroupingReview, error)
-	EditCollection(ctx context.Context, reviewID, collectionID int64, req organize.EditAIGroupingCollection) (database.AiGroupingReviewCollection, error)
-	ApplyCollection(ctx context.Context, reviewID, collectionID int64) (organize.AIGroupingOutcome, error)
-	ApplyReview(ctx context.Context, reviewID int64) (organize.AIGroupingOutcome, error)
-	RejectCollection(ctx context.Context, reviewID, collectionID int64) (organize.AIGroupingOutcome, error)
-	RejectReview(ctx context.Context, reviewID int64) (organize.AIGroupingOutcome, error)
-}
-
 type MetadataEditor interface {
 	Save(context.Context, int64, seriesmeta.ManualInput) (seriesediting.Result, error)
 }
@@ -83,13 +74,6 @@ type ProposalCapability interface {
 	Reject(context.Context, int64) (proposal.RejectResult, error)
 }
 
-// GroupingQueries retains batch hydration and pagination without granting arbitrary SQL.
-type GroupingQueries interface {
-	CountAIGroupingReviews(context.Context, database.CountAIGroupingReviewsParams) (int64, error)
-	ListAIGroupingReviews(context.Context, database.ListAIGroupingReviewsParams) ([]database.ListAIGroupingReviewsRow, error)
-	ListAIGroupingReviewCollectionsByReviews(context.Context, []int64) ([]database.AiGroupingReviewCollection, error)
-	GetSeriesNamesByIDs(context.Context, []int64) ([]database.GetSeriesNamesByIDsRow, error)
-}
 type OrganizationSeriesQuery interface {
 	GetSeries(context.Context, int64) (database.Series, error)
 }
@@ -107,10 +91,8 @@ type OrganizationDependencies struct {
 	Relations         RelationsCapability
 	Proposals         ProposalCapability
 	ProposalQueue     ProposalQueue
-	Grouping          GroupingCapability
 	Metadata          MetadataEditor
 	Selection         SelectionEditor
-	GroupingQueries   GroupingQueries
 	Series            OrganizationSeriesQuery
 	StaticCollections StaticCollectionQueries
 	UnmatchedCount    func(context.Context) (int64, error)
@@ -124,10 +106,8 @@ type organizationHTTP struct {
 	lists             ReadingListsCapability
 	relations         RelationsCapability
 	proposals         ProposalCapability
-	grouping          GroupingCapability
 	metadata          MetadataEditor
 	selection         SelectionEditor
-	groupingQueries   GroupingQueries
 	staticCollections StaticCollectionQueries
 	unmatchedCount    func(context.Context) (int64, error)
 	koreaderEnabled   func() bool
@@ -137,8 +117,8 @@ type organizationHTTP struct {
 func newOrganizationHTTP(d OrganizationDependencies) *organizationHTTP {
 	return &organizationHTTP{
 		collections: d.Collections, shelves: d.Shelves, lists: d.ReadingLists,
-		relations: d.Relations, proposals: d.Proposals, grouping: d.Grouping,
-		metadata: d.Metadata, selection: d.Selection, groupingQueries: d.GroupingQueries,
+		relations: d.Relations, proposals: d.Proposals,
+		metadata: d.Metadata, selection: d.Selection,
 		staticCollections: d.StaticCollections, unmatchedCount: d.UnmatchedCount,
 		koreaderEnabled: d.KOReaderEnabled, publish: d.Publish,
 	}

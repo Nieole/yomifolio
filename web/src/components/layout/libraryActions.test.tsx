@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 守侧栏「资料库操作」里外壳自己发的三个请求：扫描（增量与强制）、清理、AI 分组；以及删掉资料库之后侧栏列表随之刷新。
+ * 守侧栏「资料库操作」里外壳自己发的请求：扫描（增量与强制）、清理；以及删掉资料库之后侧栏列表随之刷新。
  * 清理被迁移保护挡下时要说明原因，而不是一句笼统的「清理失败」。
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -103,25 +103,6 @@ it('reports an unexpected cleanup failure generically', async () => {
   await chooseAction('清理失效资源');
   await confirm('确认清理');
   expect(await screen.findByText('清理指令下发失败')).toBeTruthy();
-});
-
-it('queues AI grouping after confirmation', async () => {
-  stub.on('POST', '/api/libraries/1/ai-grouping', jsonResponse({ run_id: 9, outcome: 'started' } satisfies LibraryRunStart, { status: 202 }));
-  mount();
-  await chooseAction('AI 智能分组');
-  await confirm('开始计算');
-  expect(await screen.findByText('AI 智能分组审核任务已提交后台计算。')).toBeTruthy();
-  expect(stub.requests('POST', '/api/libraries/1/ai-grouping')).toHaveLength(1);
-});
-
-it('explains an AI grouping refused because one is already running in the server\'s words', async () => {
-  const explanation = '同样的任务已在运行，等它结束后再试。';
-  stub.on('POST', '/api/libraries/1/ai-grouping', jsonResponse(refusal('task_already_running', explanation), { status: 409 }));
-  mount();
-  await chooseAction('AI 智能分组');
-  await confirm('开始计算');
-  expect(await screen.findByText(explanation)).toBeTruthy();
-  expect(screen.queryByText(zhCN['layout.toast.aiGroupingFailed'])).toBeNull();
 });
 
 it('drops a deleted library from the sidebar after confirmation', async () => {

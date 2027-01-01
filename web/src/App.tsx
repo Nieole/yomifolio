@@ -1,5 +1,6 @@
 import { BrowseHistory, useBrowseEntry } from './session/BrowseHistoryProvider';
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ReviewRoute } from './pages/ReviewRoute';
 import { Loader2 } from 'lucide-react';
 import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
@@ -138,8 +139,8 @@ function App() {
           {/* 向后兼容旧路由 */}
           <Route path="organize/tasks" element={<Navigate to="/ops?tab=tasks" replace />} />
           <Route path="logs" element={<Navigate to="/ops?tab=logs" replace />} />
-          {/* 审核中心（合并元数据审核 + AI 分组审核）：整屏只有裁决提案这一件事，全要管理员 */}
-          <Route path="reviews" element={<RequireAdmin>{withRouteFallback(<ReviewCenter />)}</RequireAdmin>} />
+          {/* 审核中心：整屏只有裁决提案这一件事，全要管理员 */}
+          <Route path="reviews" element={<ReviewRoute><RequireAdmin>{withRouteFallback(<ReviewCenter />)}</RequireAdmin></ReviewRoute>} />
           {/* 向后兼容旧路由 */}
           <Route path="metadata-reviews" element={<Navigate to="/reviews?tab=metadata" replace />} />
           <Route path="ai-grouping-reviews" element={<Navigate to="/reviews?tab=ai-grouping" replace />} />

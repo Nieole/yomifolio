@@ -4,5 +4,4 @@
 // 发现的抢先均归为 ApplyConflict。提案生命周期及裁决事务由本包持有。
 // HTTP 编解码、字段标签与提示文案归 internal/api，SQL 归 internal/database，
 // 已裁决的系列字段写入归 internal/seriesmeta。本包只认字段名。
-// AI 分组的合集成员建议不属于提案。
 package proposal

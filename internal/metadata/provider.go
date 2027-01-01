@@ -24,12 +24,6 @@ type Recommender interface {
 	GenerateRecommendations(context.Context, []string, []CandidateSeries, int) ([]AIRecommendation, error)
 }
 
-// Grouper generates collection suggestions without applying them.
-type Grouper interface {
-	Name() string
-	GenerateGrouping(context.Context, []CandidateSeries) ([]AIGroupCollection, error)
-}
-
 // ConnectionTester checks the configured model connection.
 type ConnectionTester interface {
 	TestLLM(context.Context, string) (string, error)
@@ -45,7 +39,6 @@ type Provider interface {
 type AIProvider interface {
 	Provider
 	Recommender
-	Grouper
 	ConnectionTester
 }
 
@@ -81,13 +74,6 @@ func NewAIProvider(provider, apiMode, baseURL, requestPath, model, apiKey string
 type AIRecommendation struct {
 	SeriesID int64  `json:"series_id"`
 	Reason   string `json:"reason"`
-}
-
-// AIGroupCollection 单个分类
-type AIGroupCollection struct {
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	SeriesIDs   []int64 `json:"series_ids"`
 }
 
 // CandidateSeries 候选漫画信息

@@ -3,7 +3,6 @@ package api
 import (
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/diskjobs"
-	"yomifolio/internal/application/intelligence"
 	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/application/maintenance"
 	"yomifolio/internal/application/relocating"
@@ -39,7 +38,6 @@ type apiFixture struct {
 	koreader       *koreader.Service
 	external       *external.Manager
 	diskJobs       *diskjobs.Service
-	intelligence   *intelligence.Service
 	proposals      *proposal.Service
 	relocation     *relocation.Service
 	configPath     string

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守审核中心标签上的待办计数：元数据与分组的计数取自收件箱汇总，待人工的取自待人工列表的总数；
+ * 守审核中心标签上的待办计数：元数据的计数取自收件箱汇总，待人工的取自待人工列表的总数；
  * 取不到时留着上一次的计数，不清零冒充「已处理完」；离开审核中心时中止还在途的计数读取。
  */
 
@@ -15,12 +15,13 @@ import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, networkError } from '../test/fetchStub';
 import { LayoutOutlet } from '../test/layoutOutlet';
 import ReviewCenter from './ReviewCenter';
+import { ReviewRoute } from './ReviewRoute';
 import { metadataReviewInboxPage, reviewInboxSummary } from '../test/fixtures';
 
-// 三个标签页都是懒加载的，渲染前先把模块载好：等待期限只该覆盖计数与列表的请求，不该替测试环境等 Vite
+// 两个标签页都是懒加载的，渲染前先把模块载好：等待期限只该覆盖计数与列表的请求，不该替测试环境等 Vite
 // 现场转换并执行整个标签页——机器一忙，单这一步就耗光 findBy 的期限，页面一直停在加载中。
 beforeAll(async () => {
-  await Promise.all([import('./MetadataReviews'), import('./AIGroupingReviews'), import('./identification-pending')]);
+  await Promise.all([import('./MetadataReviews'), import('./identification-pending')]);
 });
 
 beforeEach(() => {
@@ -32,12 +33,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage() {
+function renderPage(path = '/reviews') {
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>
-        <MemoryRouter>
-          <LayoutOutlet><ReviewCenter /></LayoutOutlet>
+        <MemoryRouter initialEntries={[path]}>
+          <ReviewRoute><LayoutOutlet><ReviewCenter /></LayoutOutlet></ReviewRoute>
         </MemoryRouter>
       </ToastProvider>
     </LocaleProvider>,
@@ -50,7 +51,7 @@ function tab(key: string) {
 
 it('shows the pending count of each tab', async () => {
   const stub = fetchStub()
-    .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(3, 2))
+    .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(3))
     .on('GET', '/api/identification/pending', { items: [], total: 4, categories: [] })
     .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
   renderPage();
@@ -60,7 +61,6 @@ it('shows the pending count of each tab', async () => {
   await screen.findByText('4');
   expect(within(tab('reviewCenter.tab.identification')).getByText('4')).toBeTruthy();
   expect(within(tab('reviewCenter.tab.metadata')).getByText('3')).toBeTruthy();
-  expect(within(tab('reviewCenter.tab.aiGrouping')).getByText('2')).toBeTruthy();
   expect(stub.requests('GET', '/api/identification/pending').map((req) => Object.fromEntries(req.query))).toEqual([{ limit: '0' }]);
 });
 
@@ -74,7 +74,7 @@ it('shows no made-up count when the counts cannot be read', async () => {
   await screen.findByText(zhCN['metadataReviews.empty']);
   expect(stub.requests('GET', '/api/reviews/inbox/summary')).toHaveLength(1);
   expect(stub.requests('GET', '/api/identification/pending')).toHaveLength(1);
-  for (const key of ['reviewCenter.tab.metadata', 'reviewCenter.tab.aiGrouping', 'reviewCenter.tab.identification']) {
+  for (const key of ['reviewCenter.tab.metadata', 'reviewCenter.tab.identification']) {
     expect(tab(key).textContent).toBe(zhCN[key]);
   }
 });
@@ -98,4 +98,13 @@ it('aborts the count reads still in flight when the review center is left', asyn
 
   const counts = [...stub.requests('GET', '/api/reviews/inbox/summary'), ...stub.requests('GET', '/api/identification/pending')];
   expect(counts.map((req) => req.signal?.aborted)).toEqual([true, true]);
+});
+
+it('explains the retired tab and links to collections', () => {
+  fetchStub()
+    .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(0))
+    .on('GET', '/api/identification/pending', { items: [], total: 0, categories: [] });
+  renderPage('/reviews?tab=ai-grouping');
+  expect(screen.getByText(/AI 智能分组已移除/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: '查看合集' }).getAttribute('href')).toBe('/collections');
 });
