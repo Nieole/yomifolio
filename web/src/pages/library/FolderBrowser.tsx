@@ -1,11 +1,12 @@
 import { Folder, ArrowUp } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import type { FolderPage } from '../../api/generated';
 import { sendJSON } from '../../api/http';
 import type { LayoutOutletContext } from '../../components/layout/types';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
+import { useBrowseEntry } from '../../session/BrowseHistoryProvider';
 import { folderURL, useModeKey } from './hooks/useFolderMode';
 import { writePreference } from '../../utils/browserPreferences';
 
@@ -33,18 +34,28 @@ export function FolderBrowser({ id }: { id: string }) {
   const layout = useOutletContext<LayoutOutletContext | null>();
   const { t } = useI18n();
   const [params] = useSearchParams();
-  const folder = params.get('folder') ?? '';
-  const page = Number(params.get('page') ?? 1);
+  const entry = useBrowseEntry();
+  const target = useRef<HTMLAnchorElement>(null);
+  const locateSeries = params.get('locateSeries');
+  const path = params.get('folder') ?? '';
+  const requestedPage = Number(params.get('page') ?? 1);
   const [result, setResult] = useState<FolderPage | null>();
   const request = useLatestRequest({
     scope: id, refresh: [{ libraryId: id }], onRefresh: () => load(),
   });
   const load = useCallback(() => {
     void request.run(signal => sendJSON<FolderPage>('GET', '/api/books/folder', {
-      query: { libraryId: id, folder, page, limit }, signal,
+      query: { libraryId: id, folder: path, page: requestedPage, limit, locateSeries }, signal,
     }), { onSuccess: setResult, onError: () => setResult(null) });
-  }, [folder, id, page, request]);
+  }, [path, id, requestedPage, locateSeries, request]);
   useEffect(load, [load]);
+
+  const folder = result?.folder ?? path;
+  const page = result?.page ?? requestedPage;
+  const focus = result?.focus_book_id;
+  useEffect(() => {
+    if (focus && !entry?.scroll) target.current?.focus();
+  }, [focus, entry]);
 
   const parts = result && folder ? folder.split('/') : [];
   const pages = Math.ceil((result?.total ?? 0) / limit);
@@ -72,14 +83,22 @@ export function FolderBrowser({ id }: { id: string }) {
         <Link className={link} to={folderURL(id, folder)}>{t('navigation.firstPage')}</Link>}</p>}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {result?.items.map(item => (
-          <Link key={item.name} className="group min-w-0 text-sm text-white hover:text-komgaPrimary"
-            to={item.directory ? folderURL(id, [...parts, item.name].join('/')) : `/reader/${item.book_id}`}>
-            <div className="relative mb-2 overflow-hidden rounded-lg bg-gray-900 group-hover:ring-2 group-hover:ring-komgaPrimary">
-              <img loading="lazy" alt="" src={`/api/covers/${item.book_id}`} className="aspect-2/3 w-full object-cover" />
-              {item.directory && <span className="absolute bottom-2 left-2 rounded-lg bg-gray-950/90 p-2 text-amber-300"><Folder fill="currentColor" /></span>}
-            </div>
-            {item.name}
-          </Link>
+          <div key={item.name} className="min-w-0 text-sm">
+            <Link className={`group block rounded-lg text-white hover:text-komgaPrimary ${item.book_id === focus ? 'ring-2 ring-komgaPrimary' : ''}`}
+              ref={item.book_id === focus ? target : undefined}
+              to={item.directory ? folderURL(id, [...parts, item.name].join('/')) : `/reader/${item.book_id}`}>
+              <div className="relative mb-2 overflow-hidden rounded-lg bg-gray-900 group-hover:ring-2 group-hover:ring-komgaPrimary">
+                <img loading="lazy" alt="" src={`/api/covers/${item.book_id}`} className="aspect-2/3 w-full object-cover" />
+                {item.directory && <span className="absolute bottom-2 left-2 rounded-lg bg-gray-950/90 p-2 text-amber-300"><Folder fill="currentColor" /></span>}
+              </div>
+              {item.name}
+            </Link>
+            {!item.directory && (
+              <Link aria-label={`${t('folder.series')} ${item.name}`} className={link} to={`/series/${item.series_id}`}>
+                {t('folder.series')}
+              </Link>
+            )}
+          </div>
         ))}
       </div>
       {pages > 1 && <div className="my-6 flex flex-wrap items-center justify-center gap-5">

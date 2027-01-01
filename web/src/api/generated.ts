@@ -728,6 +728,9 @@ export interface FolderItem {
 }
 
 export interface FolderPage {
+  page?: number;
+  focus_book_id?: number;
+  folder?: string;
   items: FolderItem[];
   total: number;
 }
