@@ -1,3 +1,4 @@
+import { LibraryMode } from './FolderBrowser';
 import { MangaScope } from './MangaScope';
 import { ArrowDown, ArrowUp, Grid3x3, HardDrive, LayoutGrid, LayoutList, Search, GitBranch } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -78,6 +79,7 @@ export function LibraryHeader({
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full justify-start">
           {onLibraryChange && <MangaScope libraryId={libraryId} onLibraryChange={onLibraryChange} />}
+          {!onLibraryChange && <LibraryMode id={libraryId} />}
           <div className="relative w-full sm:flex-1 sm:min-w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
             <input

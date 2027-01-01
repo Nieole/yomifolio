@@ -23,6 +23,8 @@ On a series page, search across volumes in **Contents**. Open a volume with its 
 
 ## Series and volume folders
 
+Select **Folders** in a library to browse indexed books and their parent folders. Open a book by its cover or use the breadcrumbs and **Up one level** to navigate. Each account remembers its view per library on this device. Opening a library starts at the root or all series. Returning from the reader restores your position. Switching views preserves series, volumes, metadata and reading order.
+
 Choose the folder **directly above your series folders** as the library root. Each first-level folder defines one series. Its books share series metadata such as the title, authors, tags, and cover. The second folder level defines the volume. Deeper folders stay in that series and volume.
 
 Each row shows a separate example relative to a library root named `Manga/`.

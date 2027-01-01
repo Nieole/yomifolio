@@ -509,6 +509,24 @@ it('library search accepts slash as soon as the field appears', async () => {
   await expect(focused).resolves.toBe(true);
 });
 
+it('文件夹按库记忆模式，主动重进从根开始，筛选链接打开系列', async () => {
+  renderApp('/library/1', ['/library/1', '/library/1?q=shared'], url => {
+    if (url.startsWith('/api/series/search?')) return seriesPage([seriesListItem(1, { name: 'Prism' })]);
+    if (!url.startsWith('/api/books/folder?')) return commonReply(url);
+    const directory = !new URL(url, 'http://localhost').searchParams.get('folder');
+    return { total: 1, items: [{ name: directory ? 'Forest' : '01.cbz', directory, book_id: 17, series_id: 1 }] };
+  });
+  await screen.findByText('Prism');
+  fireEvent.click(screen.getByText('按文件夹'));
+  fireEvent.click(await screen.findByText('Forest'));
+  expect((await screen.findByText('01.cbz')).closest('a')?.getAttribute('href')).toBe('/reader/17');
+  fireEvent.click(screen.getByText('go /library/1'));
+  await screen.findByText('Forest');
+  await waitFor(() => expect(screen.queryByText('01.cbz')).toBeNull());
+  fireEvent.click(screen.getByText('go /library/1?q=shared'));
+  await screen.findByText('Prism');
+});
+
 it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操作', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   renderApp('/library/1', []);
