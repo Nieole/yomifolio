@@ -1,3 +1,5 @@
+import { ScanHistory } from '../features/libraries/ScanHistory';
+import { LibraryActionsButton } from './layout/LibraryActionsButton';
 import { useDevicePreferences } from '../session/devicePreferences';
 import { MobileNavigation } from './layout/MobileNavigation';
 import { useBrowseScroll } from '../session/BrowseHistoryProvider';
@@ -9,7 +11,7 @@ import { useLibraryManagement } from '../features/libraries/useLibraryManagement
 import type { LibraryRunStart } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
 import { useLatestRequest } from '../hooks/useLatestRequest';
-import { Activity, LibraryBig, BookOpen, ClipboardCheck, FolderOpen, Pin, Plus, X, Loader2, RefreshCw, Search, Trash2, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, Download, Eraser, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Heart, History, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
+import { Activity, LibraryBig, BookOpen, ClipboardCheck, FolderOpen, Pin, Plus, X, Loader2, Search, Settings as SettingsIcon, Menu, LayoutDashboard, FolderHeart, PanelLeftClose, PanelLeftOpen, Heart, History, ListOrdered, GitCompareArrows, HardDriveDownload, ChevronDown, Wrench, HelpCircle, BarChart3 } from 'lucide-react';
 import type { LayoutOutletContext, Library } from './layout/types';
 import { RelocationEntry } from './layout/RelocationEntry';
 import { useGlobalSearch } from './layout/useGlobalSearch';
@@ -21,7 +23,7 @@ import { SidebarTaskBubble } from './SidebarTaskBubble';
 import { SidebarGroup, SidebarLink } from './layout/SidebarNav';
 import { useDesktopSidebar, useIconLabel } from './layout/useSidebar';
 import { UserMenu } from './layout/UserMenu';
-import { LibraryActionsPopover } from './layout/LibraryActionsPopover';
+import { LibraryActions } from './layout/LibraryActions';
 import { useTaskBubbles } from '../features/task-observation/useTaskBubbles';
 import { useEvidencePrefetch } from '../features/identification/useEvidencePrefetch';
 import { useLayoutShortcuts } from './layout/useLayoutShortcuts';
@@ -49,6 +51,7 @@ export default function Layout() {
     const { readPreference, writePreference } = useDevicePreferences();
     const { isAdmin, user, offerFirstLibrary, dismissFirstLibrary } = useAuth();
     const { t } = useI18n();
+    const [historyLibrary, setHistoryLibrary] = useState<Library | null>(null);
     const [deleteLibraryTarget, setDeleteLibraryTarget] = useState<Library | null>(null);
     const [relocationTarget, setRelocationTarget] = useState<string | undefined>();
     const [relocationLibraryID, setRelocationLibraryID] = useState<number | null>(null);
@@ -113,6 +116,17 @@ export default function Layout() {
     const { libId } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
+    // Layout 跨页面保留。浏览器前进、后退也会切库，不能带着上一页的管理弹窗。
+    const [actionPage, setActionPage] = useState(location.pathname);
+    if (actionPage !== location.pathname) {
+        setActionPage(location.pathname);
+        setOpenLibraryMenu(null);
+        setHistoryLibrary(null);
+        setShowEditModal(false);
+        setRelocationLibraryID(null);
+        setDeleteLibraryTarget(null);
+        setConfirmDialog(prev => ({ ...prev, open: false, onConfirm: null }));
+    }
     useEffect(() => {
         if (!isAdmin || !offerFirstLibrary || loading || librariesError) return;
         if (!libraries.length) setShowAddModal(true);
@@ -175,7 +189,7 @@ export default function Layout() {
             },
         });
     }, [libraries, libraryActions, showToast, t]);
-    const outletContext = useMemo<LayoutOutletContext>(() => ({ libraries, scanLibrary: isAdmin ? handleScanLibrary : undefined }), [libraries, isAdmin, handleScanLibrary]);
+    const outletContext = useMemo<LayoutOutletContext>(() => ({ libraries, actionAnchor: openLibraryMenu?.anchor.id, showActions: isAdmin ? setOpenLibraryMenu : undefined, scanLibrary: isAdmin ? handleScanLibrary : undefined }), [libraries, isAdmin, handleScanLibrary, openLibraryMenu]);
 
     const handleCleanupLibrary = async (id: number) => {
         await libraryActions.write((signal) => sendJSON<LibraryRunStart>('POST', `/api/libraries/${id}/cleanup`, { signal }), {
@@ -188,6 +202,7 @@ export default function Layout() {
     };
 
 
+    const lib = libraries.find(item => item.id === openLibraryMenu?.library.id);
     const management = isAdmin && (
         <div className="mt-auto border-t border-gray-800 pt-3">
             <SidebarGroup
@@ -452,148 +467,7 @@ export default function Layout() {
                                             </div>
                                         </div>
                                     </Link>
-                                    {isAdmin && (
-                                    <div>
-                                        <button
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                if (openLibraryMenu?.library.id === lib.id) {
-                                                    setOpenLibraryMenu(null);
-                                                } else {
-                                                    setOpenLibraryMenu({ library: lib, anchor: e.currentTarget });
-                                                }
-                                            }}
-                                            className="text-gray-400 hover:text-white p-2.5 rounded-sm hover:bg-gray-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-komgaPrimary"
-                                            title={t('common.details')}
-                                            aria-label={`${lib.name}: ${t('common.details')}`}
-                                            aria-expanded={openLibraryMenu?.library.id === lib.id}
-                                        >
-                                            <MoreHorizontal className="w-5 h-5" />
-                                        </button>
-
-                                        {openLibraryMenu?.library.id === lib.id && (
-                                            <LibraryActionsPopover
-                                                anchor={openLibraryMenu.anchor}
-                                                label={t('layout.libraryActions.title')}
-                                                onClose={() => setOpenLibraryMenu(null)}
-                                            >
-                                                <div className="px-3 py-2 text-xs font-semibold text-gray-400 border-b border-gray-700 bg-gray-900">
-                                                    {t('layout.libraryActions.title')}
-                                                </div>
-                                                {lib.relocation_protected && <p className="px-3 py-2 text-xs text-amber-200">{t('relocation.protection.active')}</p>}
-                                                {lib.relocation_protected && <button
-                                                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpenLibraryMenu(null); navigate(`/library/${lib.id}?restoration=1`); }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-amber-200 hover:bg-komgaPrimary hover:text-white transition-colors"
-                                                >{t('restoration.open')}</button>}
-                                                <button
-                                                    onClick={(e) => {
-                                                        setOpenLibraryMenu(null);
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        openEditLibraryModal(lib.id);
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-blue-500 hover:text-white transition-colors"
-                                                >
-                                                    <SettingsIcon className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.edit')}
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        setRelocationTarget(undefined);
-                                                        setRelocationLibraryID(lib.id);
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-komgaPrimary hover:text-white transition-colors"
-                                                >
-                                                    <FolderOpen className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.relocate')}
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        handleScanLibrary(lib.id, false);
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-komgaPrimary hover:text-white transition-colors"
-                                                >
-                                                    <RefreshCw className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.scanIncremental')}
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        openConfirmDialog({
-                                                            title: t('layout.libraryActions.confirmFullScanTitle'),
-                                                            description: t('layout.libraryActions.confirmFullScanDescription'),
-                                                            confirmLabel: t('layout.libraryActions.confirmRun'),
-                                                            tone: 'warning',
-                                                            onConfirm: () => handleScanLibrary(lib.id, true),
-                                                        });
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-orange-500 hover:text-white transition-colors"
-                                                >
-                                                    <RefreshCw className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.scanFull')}
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        openConfirmDialog({
-                                                            title: t('layout.libraryActions.confirmPrefetchTitle'),
-                                                            description: t('layout.libraryActions.confirmPrefetchDescription'),
-                                                            confirmLabel: t('layout.libraryActions.startPrefetch'),
-                                                            tone: 'primary',
-                                                            onConfirm: () => { void startPrefetch(lib.id); },
-                                                        });
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-green-500 hover:text-white transition-colors"
-                                                >
-                                                    <Download className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.prefetch')}
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        openConfirmDialog({
-                                                            title: t('layout.libraryActions.confirmCleanupTitle'),
-                                                            description: t('layout.libraryActions.confirmCleanupDescription'),
-                                                            confirmLabel: t('layout.libraryActions.confirmCleanup'),
-                                                            tone: 'warning',
-                                                            onConfirm: () => handleCleanupLibrary(lib.id),
-                                                        });
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-yellow-500 hover:text-white transition-colors"
-                                                >
-                                                    <Eraser className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.cleanup')}
-                                                </button>
-                                                <div className="border-t border-gray-700"></div>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setOpenLibraryMenu(null);
-                                                        setDeleteLibraryTarget(lib);
-                                                    }}
-                                                    className="w-full flex items-center px-4 py-2 text-sm text-gray-200 hover:bg-red-500 hover:text-white transition-colors"
-                                                >
-                                                    <Trash2 className="w-4 h-4 mr-2" />
-                                                    {t('layout.libraryActions.delete')}
-                                                </button>
-                                            </LibraryActionsPopover>
-                                        )}
-                                    </div>
-                                    )}
+                                    <LibraryActionsButton sidebar={outletContext} library={lib} />
                                 </div>
                             ));
                         })()}
@@ -735,6 +609,39 @@ export default function Layout() {
                 </Suspense>
             ) : null}
 
+            {lib && isAdmin && openLibraryMenu && (
+                <LibraryActions anchor={openLibraryMenu.anchor} library={lib}
+                    dismiss={() => setOpenLibraryMenu(null)}
+                    history={() => setHistoryLibrary(lib)}
+                    close={() => { setOpenLibraryMenu(null); setIsSidebarOpen(false); }}
+                    scan={() => void handleScanLibrary(lib.id)}
+                    force={() => openConfirmDialog({
+                        title: t('layout.libraryActions.confirmFullScanTitle') + ' · ' + lib.name,
+                        description: t('layout.libraryActions.confirmFullScanDescription'),
+                        confirmLabel: t('layout.libraryActions.confirmRun'),
+                        tone: 'warning',
+                        onConfirm: () => handleScanLibrary(lib.id, true),
+                    })}
+                    edit={() => openEditLibraryModal(lib.id)}
+                    prepare={() => openConfirmDialog({
+                        title: t('layout.libraryActions.confirmPrefetchTitle') + ' · ' + lib.name,
+                        description: t('layout.libraryActions.confirmPrefetchDescription'),
+                        confirmLabel: t('layout.libraryActions.startPrefetch'),
+                        tone: 'primary',
+                        onConfirm: () => { void startPrefetch(lib.id); },
+                    })}
+                    cleanup={() => openConfirmDialog({
+                        title: t('layout.libraryActions.confirmCleanupTitle') + ' · ' + lib.name,
+                        description: t('layout.libraryActions.confirmCleanupDescription'),
+                        confirmLabel: t('layout.libraryActions.confirmCleanup'),
+                        tone: 'danger',
+                        onConfirm: () => handleCleanupLibrary(lib.id),
+                    })}
+                    relocate={() => { setRelocationTarget(undefined); setRelocationLibraryID(lib.id); }}
+                    remove={() => setDeleteLibraryTarget(lib)}
+                />
+            )}
+            {isAdmin && historyLibrary && <ScanHistory key={historyLibrary.id} library={historyLibrary} close={() => setHistoryLibrary(null)} />}
             <DeleteLibraryDialog library={deleteLibraryTarget} onClose={() => setDeleteLibraryTarget(null)} onDeleted={(library, warnings) => {
                 setDeleteLibraryTarget(null);
                 showToast(t(warnings.length ? 'libraryDelete.deletedWarning' : 'layout.toast.libraryDeleted', { name: library.name }), warnings.length ? 'error' : 'success');

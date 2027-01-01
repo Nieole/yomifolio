@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { CheckCircle2, HardDrive, Loader2, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { DirectoryPicker } from '../../features/libraries/DirectoryPicker';
@@ -6,6 +7,7 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import type { ExternalSession } from './types';
 
 interface ExternalLibraryDrawerProps {
+  libraryName?: string;
   open: boolean;
   onClose: () => void;
   externalPath: string;
@@ -30,6 +32,7 @@ interface ExternalLibraryDrawerProps {
 }
 
 export function ExternalLibraryDrawer({
+  libraryName,
   open,
   onClose,
   externalPath,
@@ -54,10 +57,14 @@ export function ExternalLibraryDrawer({
 }: ExternalLibraryDrawerProps) {
   const { t } = useI18n();
 
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) closeButton.current?.focus({ preventScroll: true });
+  }, [open]);
   if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className={`fixed inset-0 z-80 ${open ? '' : 'pointer-events-none'}`} aria-hidden={!open}>
+    <div className={`fixed inset-0 z-80 ${open ? '' : 'pointer-events-none'}`} aria-hidden={!open} inert={!open}>
       <div
         role="presentation"
         onClick={onClose}
@@ -76,11 +83,12 @@ export function ExternalLibraryDrawer({
           <header className="flex items-center justify-between border-b border-gray-800 px-5 py-4">
             <div className="flex items-center gap-2 text-white">
               <HardDrive className="h-5 w-5 text-komgaPrimary" />
-              <h3 className="text-lg font-semibold">{t('home.external.title')}</h3>
+              <h3 className="text-lg font-semibold wrap-anywhere">{t('home.external.title')}{libraryName && ' · ' + libraryName}</h3>
               {externalSession?.status === 'scanning' && <Loader2 className="ml-1 h-4 w-4 animate-spin text-blue-400" />}
               {externalSession?.status === 'ready' && <CheckCircle2 className="ml-1 h-4 w-4 text-emerald-400" />}
             </div>
             <button
+              ref={closeButton}
               onClick={onClose}
               className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white"
               aria-label={t('common.close')}

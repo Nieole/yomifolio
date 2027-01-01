@@ -3,9 +3,10 @@
  * 守侧栏「资料库操作」里外壳自己发的请求：扫描（增量与强制）、清理；以及删掉资料库之后侧栏列表随之刷新。
  * 清理被迁移保护挡下时要说明原因，而不是一句笼统的「清理失败」。
  */
+import { runSnapshot } from '../../test/fixtures';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import Layout from '../Layout';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
@@ -35,16 +36,22 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+function PreviousPage() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>Back</button>;
+}
+
 function mount() {
-  render(<MemoryRouter><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>
+  render(<MemoryRouter initialEntries={['/library/2', '/library/1']}><LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}><ToastProvider><AuthProvider>
     <ApplicationSessionProvider identity="admin-1" isAdmin>
-      <Routes><Route element={<Layout />}><Route path="*" element={<div>Page</div>} /></Route></Routes>
+      <Routes><Route element={<Layout />}><Route path="*" element={<PreviousPage />} /></Route></Routes>
     </ApplicationSessionProvider>
   </AuthProvider></ToastProvider></LocaleProvider></MemoryRouter>);
 }
 
 async function chooseAction(label: string) {
   fireEvent.click(await screen.findByRole('button', { name: 'Comics: 详情' }));
+  if (label === '清理失效记录') fireEvent.click(screen.getByRole('button', { name: '更多维护操作' }));
   fireEvent.click(await screen.findByRole('button', { name: label }));
 }
 
@@ -81,7 +88,7 @@ it('reports a failed scan', async () => {
 it('queues a cleanup after confirmation', async () => {
   stub.on('POST', '/api/libraries/1/cleanup', jsonResponse({ run_id: 6, outcome: 'started' } satisfies LibraryRunStart, { status: 202 }));
   mount();
-  await chooseAction('清理失效资源');
+  await chooseAction('清理失效记录');
   await confirm('确认清理');
   expect(await screen.findByText('清理任务已提交后台处理。')).toBeTruthy();
   expect(stub.requests('POST', '/api/libraries/1/cleanup')).toHaveLength(1);
@@ -91,7 +98,7 @@ it('explains a cleanup refused by relocation protection in the server\'s words',
   const explanation = '这个资料库处于迁移保护中，保留着缺失的记录；要恢复自动处理，请先显式恢复。';
   stub.on('POST', '/api/libraries/1/cleanup', jsonResponse(refusal('relocation_protected', explanation), { status: 409 }));
   mount();
-  await chooseAction('清理失效资源');
+  await chooseAction('清理失效记录');
   await confirm('确认清理');
   expect(await screen.findByText(explanation)).toBeTruthy();
   expect(screen.queryByText('清理指令下发失败')).toBeNull();
@@ -100,7 +107,7 @@ it('explains a cleanup refused by relocation protection in the server\'s words',
 it('reports an unexpected cleanup failure generically', async () => {
   stub.on('POST', '/api/libraries/1/cleanup', jsonResponse(refusal('internal'), { status: 500 }));
   mount();
-  await chooseAction('清理失效资源');
+  await chooseAction('清理失效记录');
   await confirm('确认清理');
   expect(await screen.findByText('清理指令下发失败')).toBeTruthy();
 });
@@ -113,9 +120,44 @@ it('drops a deleted library from the sidebar after confirmation', async () => {
     return libraryDeletion({ deleted: true, library_id: 1 });
   });
   mount();
-  await chooseAction('删除此资料库');
+  await chooseAction('移除资料库');
   await confirm('确认删除');
   expect(await screen.findByText('资料库「Comics」已删除')).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Comics: 详情' })).toBeNull());
   expect(stub.requests('DELETE', '/api/libraries/1')).toHaveLength(1);
+});
+
+it('puts restoration before browsing and keeps cleanup unavailable under protection', async () => {
+  stub.on('GET', '/api/libraries', [libraryView({ id: 1, name: 'Comics', relocation_protected: true })]);
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Comics: 详情' }));
+  expect(screen.getByText(zhCN['relocation.protection.explanation'])).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '查看异常并恢复自动处理' }));
+  fireEvent.click(screen.getByRole('button', { name: '更多维护操作' }));
+  expect(screen.queryByRole('button', { name: '清理失效记录' })).toBeNull();
+  expect(screen.getByRole('button', { name: '迁移路径' })).toBeTruthy();
+});
+
+it('links each library scan to its own run', async () => {
+  stub.on('GET', '/api/system/tasks', ({ query }) => {
+    if (query.get('scope') !== 'library' || query.get('scope_id') !== '1' || query.get('type') !== 'scan_library') return [];
+    return [83, 71].map(id => runSnapshot(id, { type: 'scan_library', scope: 'library', scope_id: 1 }));
+  });
+  mount();
+  await chooseAction('扫描记录');
+  for (const id of [83, 71]) {
+    const link = await screen.findByRole('link', { name: new RegExp('#' + id) });
+    expect(link.getAttribute('href')).toBe('/ops?tab=tasks&run_id=' + id);
+  }
+});
+
+it('dismisses a pending confirmation on history navigation to another library', async () => {
+  stub.on('GET', '/api/libraries', [...LIBRARIES, libraryView({ id: 2, name: 'Other' })]);
+  mount();
+  const back = await screen.findByText('Back');
+  await chooseAction('强制全量读取');
+  expect(await screen.findByRole('button', { name: '确认执行' })).toBeTruthy();
+  fireEvent.click(back);
+  expect(screen.queryByRole('button', { name: '确认执行' })).toBeNull();
+  expect(stub.requests('POST', /\/scan$/)).toEqual([]);
 });

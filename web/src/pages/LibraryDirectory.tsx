@@ -1,3 +1,4 @@
+import { LibraryActionsButton } from '../components/layout/LibraryActionsButton';
 import { ArrowDown, ArrowUp, Library, Pin, PinOff, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { sendJSON } from '../api/http';
@@ -108,6 +109,7 @@ export function LibraryDirectory({ libraries, full = false, refreshing = false }
                 {control(t('dashboard.libraries.up'), ArrowUp, index - 1, pinned, index === 0 || index === pinned)}
                 {control(t('dashboard.libraries.down'), ArrowDown, index + 1, pinned, index === libraries.length - 1 || index === pinned - 1)}
               </>}
+              {isAdmin && <LibraryActionsButton library={library} />}
             </div>}
           </div>;
         })}
