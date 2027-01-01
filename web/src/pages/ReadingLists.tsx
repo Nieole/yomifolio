@@ -19,8 +19,6 @@ const READING_LISTS_CHANGED: LibraryChange = { areas: ['reading-lists'] };
 export default function ReadingLists() {
   const { t } = useI18n();
   const { showToast } = useToast();
-  // 阅读清单是站点级数据（表里没有 user_id），增删改与排序在后端一律要管理员；浏览与「继续阅读」
-  // 是读操作，普通用户照旧。
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
   const entry = useBrowseEntry();
@@ -30,6 +28,10 @@ export default function ReadingLists() {
   const [items, setItems] = useState<ReadingListItemView[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [privateList, setPrivateList] = useState(true);
+  const [editingNote, setEditingNote] = useState<ReadingListItemView | null>(null);
+  const [note, setNote] = useState('');
+  const editable = selected?.private || isAdmin;
   const [showEdit, setShowEdit] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -118,6 +120,7 @@ export default function ReadingLists() {
   const openCreate = () => {
     setName('');
     setDescription('');
+    setPrivateList(true);
     setShowCreate(true);
   };
 
@@ -141,12 +144,21 @@ export default function ReadingLists() {
 
   const saveCreate = () => {
     if (!name.trim()) return;
-    write((signal) => sendJSON<ReadingListView>('POST', '/api/reading-lists/', { body: { name, description }, signal }), 'readingLists.toast.createFailed', {
+    write((signal) => sendJSON<ReadingListView>('POST', '/api/reading-lists/', { body: { name, description, private: privateList }, signal }), 'readingLists.toast.createFailed', {
       invalidates: READING_LISTS_CHANGED,
       onSuccess: (created) => {
         setShowCreate(false);
         setSelected(created);
       },
+    });
+  };
+
+  const saveNote = () => {
+    if (!editingNote || editingNote.reading_list_id !== selected?.id) return;
+    const body = { series_id: editingNote.series_id, note };
+    write((signal) => sendJSON('POST', `/api/reading-lists/${selected.id}/items`, { body, signal }), 'readingLists.toast.updateFailed', {
+      invalidates: READING_LISTS_CHANGED,
+      onSuccess: () => setEditingNote(null),
     });
   };
 
@@ -178,6 +190,10 @@ export default function ReadingLists() {
     if (!selected) return;
     const id = Number((hit.id || hit.fields?.id || '').replace('s_', ''));
     if (!id) return;
+    if (items.some(item => item.series_id === id)) {
+      showToast(t('series.header.inList'), 'success');
+      return;
+    }
     write((signal) => sendJSON('POST', `/api/reading-lists/${selected.id}/items`, { body: { series_id: id }, signal }), 'readingLists.toast.addFailed', {
       invalidates: READING_LISTS_CHANGED,
       onSuccess: () => {
@@ -226,12 +242,10 @@ export default function ReadingLists() {
             <p className="text-sm text-gray-500">{t('readingLists.subtitle')}</p>
           </div>
         </div>
-        {isAdmin && (
-          <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-komgaPrimary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-komgaPrimaryHover">
+        <button onClick={openCreate} className="flex shrink-0 items-center gap-2 rounded-lg bg-komgaPrimary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-komgaPrimaryHover">
             <Plus className="h-4 w-4" />
             {t('readingLists.create')}
-          </button>
-        )}
+        </button>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -252,7 +266,8 @@ export default function ReadingLists() {
                 onClick={() => setSelected(list)}
                 className={`w-full rounded-xl border p-4 text-left transition ${selected?.id === list.id ? 'border-komgaPrimary/50 bg-komgaPrimary/10' : 'border-gray-800 bg-komgaSurface hover:border-gray-700'}`}
               >
-                <div className="font-medium text-white">{list.name}</div>
+                <div className="mb-1 text-xs text-gray-400">{t(list.private ? 'readingLists.private' : 'readingLists.public')}</div>
+                <div className="font-medium text-white [overflow-wrap:anywhere]">{list.name}</div>
                 <div className="mt-1 text-xs text-gray-500">{t('readingLists.itemCount', { count: list.item_count })}</div>
                 {selected?.id === list.id && total > 0 && (
                   <div className="mt-3">
@@ -276,10 +291,11 @@ export default function ReadingLists() {
               <div className="rounded-2xl border border-gray-800 bg-komgaSurface p-5">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <h2 className="text-xl font-semibold text-white">{selected.name}</h2>
+                    <p className="mb-1 text-xs text-gray-400">{t(selected.private ? 'readingLists.onlyMe' : 'readingLists.shared')}</p>
+                    <h2 className="text-xl font-semibold text-white [overflow-wrap:anywhere]">{selected.name}</h2>
                     {selected.description && <p className="mt-1 text-sm text-gray-500">{selected.description}</p>}
                   </div>
-                  {isAdmin && (
+                  {editable && (
                     <div className="flex gap-2">
                       <button onClick={openEdit} className="rounded-lg border border-gray-700 p-2 text-gray-300 hover:text-white" title={t('common.edit')}>
                         <Pencil className="h-4 w-4" />
@@ -291,7 +307,7 @@ export default function ReadingLists() {
                   )}
                 </div>
 
-                {isAdmin && (
+                {editable && (
                 <div className="relative mt-5">
                   <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
                   <input
@@ -333,7 +349,7 @@ export default function ReadingLists() {
                           {item.cover_path ? <img src={`/api/thumbnails/${item.cover_path}`} alt={title} className="h-full w-full object-cover" loading="lazy" /> : <BookOpen className="m-5 h-6 w-6 text-gray-700" />}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <button onClick={() => navigate(`/series/${item.series_id}`)} className="truncate text-left font-medium text-white hover:text-komgaPrimary">{title}</button>
+                          <button onClick={() => navigate(`/series/${item.series_id}`)} className="max-w-full truncate text-left font-medium text-white hover:text-komgaPrimary">{title}</button>
                           <p className="mt-1 text-xs text-gray-500">{t('common.books', { count: item.book_count })}</p>
                           {total > 0 && (
                             <div className="mt-2">
@@ -346,17 +362,18 @@ export default function ReadingLists() {
                               </div>
                             </div>
                           )}
-                          {item.note && <p className="mt-2 text-xs text-gray-400">{item.note}</p>}
+                          {item.note && <p className="mt-2 whitespace-pre-wrap text-xs text-gray-400 [overflow-wrap:anywhere]">{item.note}</p>}
                           <div className="mt-3 flex flex-wrap gap-2">
                             <button disabled={!item.next_book_id} onClick={() => navigate(`/reader/${item.next_book_id}`)} className="inline-flex items-center gap-1 rounded-lg bg-komgaPrimary px-3 py-1.5 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-gray-800 disabled:text-gray-500">
                               <Play className="h-3 w-3" />
                               {t('readingLists.readNext')}
                             </button>
-                            {isAdmin && (
+                            {editable && (
                               <>
-                                <button onClick={() => reorder(index, -1)} disabled={index === 0} className="rounded-lg border border-gray-800 p-1.5 text-gray-400 disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
-                                <button onClick={() => reorder(index, 1)} disabled={index === items.length - 1} className="rounded-lg border border-gray-800 p-1.5 text-gray-400 disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
-                                <button onClick={() => removeItem(item)} className="rounded-lg border border-red-900/50 p-1.5 text-red-300"><X className="h-3.5 w-3.5" /></button>
+                                <button aria-label={t('readingLists.up')} onClick={() => reorder(index, -1)} disabled={index === 0} className="rounded-lg border border-gray-800 p-1.5 text-gray-400 disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+                                <button aria-label={t('readingLists.down')} onClick={() => reorder(index, 1)} disabled={index === items.length - 1} className="rounded-lg border border-gray-800 p-1.5 text-gray-400 disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+                                <button aria-label={t('readingLists.remove')} onClick={() => removeItem(item)} className="rounded-lg border border-red-900/50 p-1.5 text-red-300"><X className="h-3.5 w-3.5" /></button>
+                                <button onClick={() => { setNote(item.note); setEditingNote(item); }} className="rounded-lg border border-gray-800 px-2 py-1 text-xs text-gray-300">{t('readingLists.note')}</button>
                               </>
                             )}
                           </div>
@@ -388,9 +405,31 @@ export default function ReadingLists() {
         }
       >
         <div className="space-y-4">
+          {showCreate && (isAdmin ? (
+            <select className={modalInputClass} value={privateList ? 'private' : 'public'} aria-label={t('readingLists.title')} onChange={event => setPrivateList(event.target.value === 'private')}>
+              <option value="private">{t('readingLists.private')} · {t('readingLists.onlyMe')}</option>
+              <option value="public">{t('readingLists.public')} · {t('readingLists.shared')}</option>
+            </select>
+          ) : <p className="text-sm text-gray-300">{t('readingLists.private')} · {t('readingLists.onlyMe')}</p>)}
           <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('readingLists.namePlaceholder')} className={modalInputClass} autoFocus />
           <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t('readingLists.descriptionPlaceholder')} rows={4} className={modalTextareaClass} />
         </div>
+      </ModalShell>
+
+      <ModalShell
+        open={!!editingNote}
+        onClose={() => setEditingNote(null)}
+        title={t('readingLists.note')}
+        description={editingNote?.series_title || editingNote?.series_name}
+        size="compact"
+        footer={
+          <div className="flex justify-end gap-3">
+            <button onClick={() => setEditingNote(null)} className={modalGhostButtonClass}>{t('modal.cancel')}</button>
+            <button onClick={saveNote} className={modalPrimaryButtonClass}>{t('common.save')}</button>
+          </div>
+        }
+      >
+        <textarea aria-label={t('readingLists.note')} className={modalTextareaClass} rows={4} autoFocus value={note} onChange={event => setNote(event.target.value)} />
       </ModalShell>
 
       <ConfirmDialog

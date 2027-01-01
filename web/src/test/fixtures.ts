@@ -233,6 +233,7 @@ function volumesOf(books: BookView[]): SeriesVolumeSummary[] {
 export function readingList(id: number, fields: Partial<ReadingListSummary> = {}): ReadingListSummary {
   return {
     id,
+    private: false,
     name: `清单${id}`,
     description: '',
     sort_order: id * 10,

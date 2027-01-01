@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useAuth } from '../../auth/AuthProvider';
 import type { ReadingListItemView, ReadingListSummary } from '../../api/generated';
 import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useToast } from '../../components/ToastProvider';
@@ -7,6 +7,8 @@ import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
 
 export function SeriesListAction({ seriesId }: { seriesId: number }) {
+  const { isAdmin } = useAuth();
+  const [name, setName] = useState('');
   const { t } = useI18n();
   const { showToast } = useToast();
   const [lists, setLists] = useState<ReadingListSummary[] | null>(null);
@@ -17,16 +19,22 @@ export function SeriesListAction({ seriesId }: { seriesId: number }) {
     if (lists) return setLists(null);
     setBusy(true);
     void request.run(signal => sendJSON<ReadingListSummary[]>('GET', '/api/reading-lists/', { signal }), {
-      onSuccess: setLists,
+      onSuccess: rows => setLists(rows.filter(row => isAdmin || row.private)),
       onError: err => showToast(getApiErrorMessage(err, t('readingLists.toast.listFailed')), 'error'),
       onSettled: () => setBusy(false),
     });
   }
 
-  function add(id: number) {
-    const url = `/api/reading-lists/${id}/items`;
+  function add(id?: number) {
     setBusy(true);
     void request.write(async signal => {
+      if (!id) {
+        const created = await sendJSON<{ id: number }>('POST', '/api/reading-lists/', { signal, body: { name, private: true } });
+        id = created.id;
+        setLists(null);
+        setName('');
+      }
+      const url = `/api/reading-lists/${id}/items`;
       // 重复提交会覆盖已有备注。
       const items = await sendJSON<ReadingListItemView[]>('GET', url, { signal });
       if (items.some(item => item.series_id === seriesId)) return 'series.header.inList';
@@ -52,10 +60,16 @@ export function SeriesListAction({ seriesId }: { seriesId: number }) {
         <div className="flex max-h-52 basis-full flex-wrap gap-2 overflow-auto rounded-xl bg-gray-950/70 p-3 text-sm text-white">
           {lists.map(list => (
             <button key={list.id} disabled={busy} onClick={() => add(list.id)} className="rounded-lg bg-white/10 px-3 py-2 hover:bg-white/20 [overflow-wrap:anywhere]">
-              {list.name}
+              {t(list.private ? 'readingLists.private' : 'readingLists.public')} · {list.name}
             </button>
           ))}
-          {!lists.length && <Link to="/reading-lists" className="text-komgaPrimary">{t('readingLists.create')}</Link>}
+          <form className="flex basis-full flex-wrap gap-2" onSubmit={event => {
+            event.preventDefault();
+            if (!busy && name.trim()) add();
+          }}>
+            <input className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2" placeholder={t('readingLists.namePlaceholder')} value={name} onChange={event => setName(event.target.value)} />
+            <button className="rounded-lg bg-komgaPrimary px-3 py-2 disabled:opacity-50" disabled={!name.trim() || busy}>{t('readingLists.createAdd')}</button>
+          </form>
         </div>
       )}
     </>

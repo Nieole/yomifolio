@@ -119,10 +119,11 @@ func TestPasswordChangeGateAllowsOnlySelfServiceEndpoints(t *testing.T) {
 // TestRegularWritablePathsAreOnlyPerUserWrites 锁住「哪些写操作不需要管理员」这条线。
 //
 // 前端按它决定系列详情、资料库、合集等页面上的动作渲不渲染给普通用户；这条线一旦漂移而前端
-// 不跟，用户看到的就是一排点下去吃 403 的按钮。名字里带 favorite / collection / reading-list
-// 的都不是每用户数据——那几张表没有 user_id，写的是站点级共享内容。
+// 不跟，用户看到的就是一排点下去吃 403 的按钮。清单路径共用，公共清单的写入限制由
+// TestReadingListRoutesKeepSharedListsAdminEditable 经真实请求验证。
 func TestRegularWritablePathsAreOnlyPerUserWrites(t *testing.T) {
 	perUser := []string{
+		"/api/reading-lists/1/items",
 		"/api/books/1/progress",
 		"/api/books/1/reading-time",
 		"/api/books/1/bookmarks",
@@ -153,7 +154,6 @@ func TestRegularWritablePathsAreOnlyPerUserWrites(t *testing.T) {
 		"/api/metadata/reviews/1/apply",
 		"/api/metadata/reviews/1/reject",
 		"/api/collections/1/series",
-		"/api/reading-lists/1/items",
 		"/api/smart-filters/1",
 	}
 	for _, p := range adminOnlyWrites {
