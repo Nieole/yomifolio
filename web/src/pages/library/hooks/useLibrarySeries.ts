@@ -152,7 +152,7 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
   // 屏幕上已有的范围，不动查询与选择。
   const request = useLatestRequest({
     scope: [cursorScope, page, enabled],
-    refresh: { libraryId: libId },
+    refresh: { libraryId: libId === '0' ? undefined : libId },
     onRefresh: () => { if (enabled) refreshLoadedSeries(); },
   });
 

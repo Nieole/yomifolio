@@ -219,14 +219,16 @@ function DashboardContent() {
             {/* 统计卡片网格 */}
             {stats && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <StatCard
-                        icon={<Library className="w-5 h-5" />}
-                        label={t('dashboard.stats.series')}
-                        value={stats.total_series}
-                        color="from-purple-500/20 to-purple-600/5"
-                        borderColor="border-purple-500/30"
-                        iconColor="text-purple-400"
-                    />
+                    <Link to="/manga" className="rounded-xl hover:brightness-125">
+                        <StatCard
+                            icon={<Library className="w-5 h-5" />}
+                            label={t('dashboard.stats.series')}
+                            value={stats.total_series}
+                            color="from-purple-500/20 to-purple-600/5"
+                            borderColor="border-purple-500/30"
+                            iconColor="text-purple-400"
+                        />
+                    </Link>
                     <StatCard
                         icon={<BookOpen className="w-5 h-5" />}
                         label={t('dashboard.stats.books')}

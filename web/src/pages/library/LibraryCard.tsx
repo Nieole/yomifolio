@@ -9,6 +9,7 @@ import type { ScrapeProvider } from '../../hooks/useScrapeProviders';
 
 interface LibraryCardProps {
   series: SeriesListItem;
+  source?: string;
   isSelectionMode: boolean;
   isSelected: boolean;
   rescanning: boolean;
@@ -32,6 +33,7 @@ interface LibraryCardProps {
 // series/externalStatus/布尔项均为稳定引用或原始值）。
 export const LibraryCard = memo(function LibraryCard({
   series: s,
+  source,
   isSelectionMode,
   isSelected,
   rescanning,
@@ -110,8 +112,8 @@ export const LibraryCard = memo(function LibraryCard({
       {list && <div className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]">
         <span>{t('library.card.updated', { date: formatDateTime(s.updated_at, { dateStyle: 'medium' }) })}</span>
         {s.publisher && <span>{s.publisher}</span>}
-        {s.language && <span>{s.language}</span>}
-        {s.name !== displayName && <span>{s.name}</span>}
+        {!source && s.language && <span>{s.language}</span>}
+        {!source && s.name !== displayName && <span>{s.name}</span>}
       </div>}
       {totalPages > 0 && (
         <div className="flex max-w-xs items-center gap-2">
@@ -142,6 +144,9 @@ export const LibraryCard = memo(function LibraryCard({
       <div className={list ? 'min-w-0 flex-1' : 'p-2'}>
         <Link to={seriesUrl} title={displayName}
           className="line-clamp-2 text-sm font-bold text-gray-200 hover:text-komgaPrimary [overflow-wrap:anywhere]">{displayName}</Link>
+        {source && <p className="text-xs text-gray-400 [overflow-wrap:anywhere]">
+          <span>{source}</span>{s.name !== displayName && <> · {s.name}</>}{s.language && <> · {s.language}</>}
+        </p>}
         {details}
         {externalSessionActive && (
           <div className="mt-3 rounded-lg border border-gray-800 bg-gray-950/70 px-1 py-2">

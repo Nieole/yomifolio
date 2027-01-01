@@ -372,6 +372,7 @@ export const messages: MessageCatalog = {
     'taskBubble.status.failed': 'Failed',
     'taskBubble.status.cancelled': 'Cancelled',
     'taskBubble.status.interrupted': 'Interrupted',
+    'layout.sidebar.allManga': 'All manga',
     'layout.sidebar.libraries': 'Libraries',
     'layout.sidebar.dashboard': 'Dashboard',
     'layout.sidebar.collections': 'Collections',

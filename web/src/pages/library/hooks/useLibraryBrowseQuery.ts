@@ -40,6 +40,7 @@ export interface LibraryBrowseQuery {
 
 interface UseLibraryBrowseQueryParams {
   libId: string | undefined;
+  allManga?: boolean;
   /** 能否按识别状态筛选（管理员）。不能时 URL 与存档里的识别状态照旧保留，只是不发给服务端。 */
   canFilterIdentification: boolean;
 }
@@ -52,10 +53,10 @@ function readPaginationMode(): PaginationMode {
  * useLibraryBrowseQuery 持有资料库页的浏览查询。挂载时恢复：URL 里只要出现一个筛选键就整体以 URL 为准，否则读
  * 这个资料库的本地存档，都没有就是默认值；分页模式读设备偏好。之后查询每变一次，URL 只写非默认值，本地只记排序与每页数量，关键词防抖之后才发请求。
  */
-export function useLibraryBrowseQuery({ libId, canFilterIdentification }: UseLibraryBrowseQueryParams): LibraryBrowseQuery {
+export function useLibraryBrowseQuery({ libId, allManga, canFilterIdentification }: UseLibraryBrowseQueryParams): LibraryBrowseQuery {
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState<LibraryQuery>(() => ({
-    ...(parseFiltersFromSearch(searchParams) ?? (libId ? readStoredQuery(libId) : null) ?? DEFAULT_PERSISTED_QUERY),
+    ...(parseFiltersFromSearch(searchParams) ?? (libId && !allManga ? readStoredQuery(libId) : null) ?? DEFAULT_PERSISTED_QUERY),
     paginationMode: readPaginationMode(),
   }));
 
@@ -67,9 +68,9 @@ export function useLibraryBrowseQuery({ libId, canFilterIdentification }: UseLib
   }, [libId, query, searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (!libId) return;
+    if (!libId || allManga) return;
     writeStoredQuery(libId, query);
-  }, [libId, query]);
+  }, [allManga, libId, query]);
 
   // 分页模式是设备偏好，所有资料库共用一份。
   useEffect(() => {
