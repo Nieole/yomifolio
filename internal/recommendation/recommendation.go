@@ -12,10 +12,12 @@ import (
 )
 
 type Item struct {
-	SeriesID                 int64
-	Reason, Title, CoverPath string
+	SeriesID                       int64
+	Reason, Title, CoverPath       string
+	RelationType, SourceSeriesName string
 }
 type Store interface {
+	GetUserSequels(context.Context, int64) ([]database.Sequel, error)
 	GetTopReadingTags(context.Context, int64) ([]database.GetTopReadingTagsRow, error)
 	GetUserTopReadingTags(context.Context, int64, int64) ([]database.GetTopReadingTagsRow, error)
 	SampleCandidateSeriesForAI(context.Context, int64, int64) ([]database.CandidateSeriesForAI, error)
@@ -27,6 +29,36 @@ func (c *Service) Load(ctx context.Context, store Store, subject reading.Subject
 	if err != nil {
 		return nil, err
 	}
+	// Only personalized picks are cached. Reading a volume can change related titles immediately.
+	sequels, err := store.GetUserSequels(ctx, uid)
+	if err != nil {
+		return nil, fmt.Errorf("load sequels: %w", err)
+	}
+	picks, err := c.personalized(ctx, store, uid, locale, force, source)
+	if len(sequels) == 0 {
+		return picks, err
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "Showing related series only", "error", err)
+	}
+	out := make([]Item, 0, len(sequels)+len(picks))
+	seen := make(map[int64]bool)
+	for _, s := range sequels {
+		if seen[s.SeriesID] {
+			continue
+		}
+		seen[s.SeriesID] = true
+		out = append(out, Item{SeriesID: s.SeriesID, Title: s.Title, CoverPath: s.CoverPath, RelationType: s.RelationType, SourceSeriesName: s.SourceSeriesName})
+	}
+	for _, item := range picks {
+		if !seen[item.SeriesID] {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (c *Service) personalized(ctx context.Context, store Store, uid int64, locale string, force bool, source func() metadata.Recommender) ([]Item, error) {
 	key := Key(locale, uid)
 	if !force {
 		if cached := c.Cached(key); cached != nil {

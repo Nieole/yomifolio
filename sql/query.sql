@@ -1570,26 +1570,6 @@ LEFT JOIN series_stats ss1 ON ss1.series_id = s1.id
 LEFT JOIN series_stats ss2 ON ss2.series_id = s2.id
 WHERE sr.source_series_id IN connected AND sr.target_series_id IN connected;
 
--- name: GetContinueReadingSequels :many
-SELECT 
-    s2.id AS series_id,
-    s2.name AS series_name,
-    ss2.cover_path AS cover_path,
-    s2.book_count AS total_books,
-    ss2.completed_book_count AS read_books,
-    sr.relation_type,
-    s1.name AS source_series_name
-FROM series_relations sr
-JOIN series s1 ON sr.source_series_id = s1.id
-JOIN series_stats ss1 ON ss1.series_id = s1.id
-JOIN series s2 ON sr.target_series_id = s2.id
-LEFT JOIN series_stats ss2 ON ss2.series_id = s2.id
-WHERE (sr.relation_type = 'sequel' OR sr.relation_type = 'spinoff' OR sr.relation_type = 'side_story')
-  AND s1.book_count > 0 
-  AND ss1.completed_book_count >= s1.book_count
-  AND (s2.book_count > 0 AND (ss2.completed_book_count IS NULL OR ss2.completed_book_count < s2.book_count))
-LIMIT 10;
-
 -- name: GetAllSeriesRelations :many
 SELECT * FROM series_relations;
 

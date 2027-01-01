@@ -29,3 +29,20 @@ func RecentBooks(ctx context.Context, store RecentStore, subject Subject, limit 
 	}
 	return RecentBooksView{Subject: subject, Items: items}, nil
 }
+
+type ContinuationStore interface {
+	GetUserContinuations(context.Context, int64, int64) ([]database.GetRecentReadAllRow, error)
+}
+
+// Continuations excludes finished titles and preserves the target book's own position.
+func Continuations(ctx context.Context, store ContinuationStore, subject Subject, limit int64) (RecentBooksView, error) {
+	uid, err := subject.UserID()
+	if err != nil {
+		return RecentBooksView{}, err
+	}
+	items, err := store.GetUserContinuations(ctx, uid, limit)
+	if err != nil {
+		return RecentBooksView{}, err
+	}
+	return RecentBooksView{Subject: subject, Items: items}, nil
+}

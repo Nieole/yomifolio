@@ -1365,68 +1365,6 @@ func (q *Queries) GetConnectedSeriesRelations(ctx context.Context, startSeriesID
 	return items, nil
 }
 
-const getContinueReadingSequels = `-- name: GetContinueReadingSequels :many
-SELECT 
-    s2.id AS series_id,
-    s2.name AS series_name,
-    ss2.cover_path AS cover_path,
-    s2.book_count AS total_books,
-    ss2.completed_book_count AS read_books,
-    sr.relation_type,
-    s1.name AS source_series_name
-FROM series_relations sr
-JOIN series s1 ON sr.source_series_id = s1.id
-JOIN series_stats ss1 ON ss1.series_id = s1.id
-JOIN series s2 ON sr.target_series_id = s2.id
-LEFT JOIN series_stats ss2 ON ss2.series_id = s2.id
-WHERE (sr.relation_type = 'sequel' OR sr.relation_type = 'spinoff' OR sr.relation_type = 'side_story')
-  AND s1.book_count > 0 
-  AND ss1.completed_book_count >= s1.book_count
-  AND (s2.book_count > 0 AND (ss2.completed_book_count IS NULL OR ss2.completed_book_count < s2.book_count))
-LIMIT 10
-`
-
-type GetContinueReadingSequelsRow struct {
-	SeriesID         int64          `json:"series_id"`
-	SeriesName       string         `json:"series_name"`
-	CoverPath        sql.NullString `json:"cover_path"`
-	TotalBooks       int64          `json:"total_books"`
-	ReadBooks        sql.NullInt64  `json:"read_books"`
-	RelationType     string         `json:"relation_type"`
-	SourceSeriesName string         `json:"source_series_name"`
-}
-
-func (q *Queries) GetContinueReadingSequels(ctx context.Context) ([]GetContinueReadingSequelsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getContinueReadingSequels)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []GetContinueReadingSequelsRow
-	for rows.Next() {
-		var i GetContinueReadingSequelsRow
-		if err := rows.Scan(
-			&i.SeriesID,
-			&i.SeriesName,
-			&i.CoverPath,
-			&i.TotalBooks,
-			&i.ReadBooks,
-			&i.RelationType,
-			&i.SourceSeriesName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getDashboardCoreStats = `-- name: GetDashboardCoreStats :one
 SELECT
     (SELECT COUNT(*) FROM series) AS total_series,
