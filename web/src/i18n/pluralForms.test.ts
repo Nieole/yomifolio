@@ -155,8 +155,8 @@ describe('n=1 时的真实渲染', () => {
   });
 
   it('比值按分母定形态，分母是格式化后的字符串也算得出来', () => {
-    expect(translateInLocale('en-US', 'dashboard.readingProgress.summary', { read: 0, total: 1 })).toBe('Read 0 / 1 book');
-    expect(translateInLocale('en-US', 'dashboard.readingProgress.summary', { read: 1, total: 5 })).toBe('Read 1 / 5 books');
+    expect(translateInLocale('en-US', 'dashboard.readingProgress.summary', { read: 0, total: 1 })).toBe('Started 0 / 1 book');
+    expect(translateInLocale('en-US', 'dashboard.readingProgress.summary', { read: 1, total: 5 })).toBe('Started 1 / 5 books');
     expect(translateInLocale('en-US', 'dashboard.readingProgress.pages', { pages: '1' })).toBe('1 page in total');
     expect(translateInLocale('en-US', 'dashboard.readingProgress.pages', { pages: '1,024' })).toBe('1,024 pages in total');
     expect(translateInLocale('en-US', 'series.continue.resume', { volume: 'Vol.1', page: 1, total: '?' }))

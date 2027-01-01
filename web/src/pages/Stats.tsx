@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useBrowseEntry } from '../session/BrowseHistoryProvider';
 import { useMemo, useState } from 'react';
 import { Flame, Clock, CalendarRange, BookCheck, Trophy, BarChart3 } from 'lucide-react';
@@ -22,7 +22,14 @@ function StatsContent() {
   const { t, formatNumber } = useI18n();
   const currentYear = new Date().getFullYear();
   const entry = useBrowseEntry();
-  const [{ year, month }, setPeriod] = useState(entry?.review ?? { year: currentYear, month: 0 });
+  const [params] = useSearchParams();
+  const [{ year, month }, setPeriod] = useState(() => {
+    const year = Number(params.get('year'));
+    const month = Number(params.get('month'));
+    if (entry?.review) return entry.review;
+    return Number.isInteger(year) && year > 0 && year <= 9999 && Number.isInteger(month) && month >= 0 && month <= 12
+      ? { year, month } : { year: currentYear, month: 0 };
+  });
   function selectPeriod(period: { year: number; month: number }) {
     if (entry) entry.review = period;
     setPeriod(period);
@@ -30,6 +37,7 @@ function StatsContent() {
   const streakPanel = useInsightPanel<ReadingStreak>('/api/stats/streak', { refresh: STATS_REFRESH });
   const timePanel = useInsightPanel<ReadingTimeStats>('/api/stats/reading-time?limit=10', { refresh: STATS_REFRESH });
   const q = month > 0 ? `year=${year}&month=${month}` : `year=${year}`;
+  const periodName = t('stats.review.year', { year }) + (month ? ' · ' + t('stats.review.month', { month }) : '');
   const periodPanel = useInsightPanel<PeriodStats>(`/api/stats/period?${q}`, { refresh: STATS_REFRESH });
   const streak = streakPanel.data;
   const readingTime = timePanel.data;
@@ -42,7 +50,10 @@ function StatsContent() {
     return t('stats.duration.hoursMinutes', { hours: Math.floor(totalMinutes / 60), minutes: totalMinutes % 60 });
   };
 
-  const years = useMemo(() => Array.from({ length: 6 }, (_, i) => currentYear - i), [currentYear]);
+  const years = useMemo(() => {
+    const recent = Array.from({ length: 6 }, (_, i) => currentYear - i);
+    return recent.includes(year) ? recent : [...recent, year];
+  }, [currentYear, year]);
   const maxTop = Math.max(1, ...(readingTime?.top ?? []).map((book) => book.total_seconds));
 
   return (
@@ -66,11 +77,13 @@ function StatsContent() {
           <div className="mt-2 text-3xl font-bold text-white">{readingTime ? formatDuration(readingTime.total_seconds) : '—'}</div>
           <div className="mt-1 text-xs text-gray-500">{t('stats.readingTime.hint')}</div>
         </div>
-        <div className={cardClass}>
-          <div className="flex items-center gap-2 text-emerald-400"><BookCheck className="h-4 w-4" /><span className="text-sm text-gray-400">{t('stats.period.booksCompleted')}</span></div>
-          <div className="mt-2 text-3xl font-bold text-white">{period ? formatNumber(period.books_completed) : '—'}</div>
-          <div className="mt-1 text-xs text-gray-500">{month > 0 ? t('stats.period.thisMonth') : t('stats.period.thisYear')}</div>
-        </div>
+        {period ? (
+          <Link to={`/manga?view=books&metric=completed&${q}`} className={cardClass + ' hover:border-sky-400'}>
+            <div className="flex items-center gap-2 text-sky-300 underline underline-offset-4"><BookCheck className="h-4 w-4" />{t('stats.period.booksCompleted')}</div>
+            <div className="mt-2 text-3xl font-bold text-white">{formatNumber(period.books_completed)}</div>
+            <div className="mt-1 text-xs text-gray-400">{periodName} · {t('stats.period.completedHint')}</div>
+          </Link>
+        ) : <div className={cardClass}>{t('stats.period.booksCompleted')} —</div>}
       </div>
 
       {/* 年度/月度回顾 */}
@@ -98,7 +111,10 @@ function StatsContent() {
               <ReviewStat label={t('stats.review.pages')} value={formatNumber(period.pages)} />
               <ReviewStat label={t('stats.review.readingTime')} value={formatDuration(period.read_seconds)} />
               <ReviewStat label={t('stats.review.activeDays')} value={formatNumber(period.active_days)} />
-              <ReviewStat label={t('stats.review.booksTouched')} value={formatNumber(period.books_touched)} />
+              <Link to={`/manga?view=books&metric=touched&${q}`} className="rounded-xl border border-gray-800 bg-gray-900/40 p-3 hover:border-sky-400">
+                <div className="text-xs text-sky-300 underline underline-offset-4">{t('stats.review.booksTouched')}</div>
+                <div className="mt-1 text-xl font-semibold text-white">{formatNumber(period.books_touched)}</div>
+              </Link>
             </div>
             {period.top_series.length > 0 && (
               <div className="mt-5">
@@ -114,7 +130,7 @@ function StatsContent() {
                 </ol>
               </div>
             )}
-            {period.pages === 0 && period.read_seconds === 0 && (
+            {period.books_touched === 0 && period.books_completed === 0 && period.read_seconds === 0 && (
               <div className="mt-4 text-center text-sm text-gray-400">
                 <p>{t('stats.review.empty')}</p>
                 <Link className={linkClass} to="/libraries">{t('navigation.browse')}</Link>
