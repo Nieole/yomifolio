@@ -23,6 +23,7 @@ func (c *libraryHTTP) mountLibraries(r chi.Router) {
 	jsonBodyRoute(r, http.MethodPost, "/libraries", http.StatusCreated, libraryRefusals, c.createLibrary)
 	jsonBodyRoute(r, http.MethodPost, "/libraries/preview", http.StatusOK, libraryPreviewRefusals, c.previewLibrary)
 	jsonBodyRoute(r, http.MethodPut, "/libraries/{libraryId}", http.StatusOK, libraryRefusals, c.updateLibrary)
+	jsonRoute(r, http.MethodGet, "/libraries/{libraryId}/removal-impact", http.StatusOK, libraryRefusals, c.removalImpact)
 	jsonRoute(r, http.MethodDelete, "/libraries/{libraryId}", http.StatusOK, libraryDeleteRefusals, c.deleteLibrary)
 	jsonRoute(r, http.MethodPost, "/libraries/{libraryId}/scan", http.StatusAccepted, libraryRefusals, c.scanLibrary)
 	jsonRoute(r, http.MethodPost, "/libraries/{libraryId}/cleanup", http.StatusAccepted, libraryRefusals, c.cleanupLibrary)
@@ -300,4 +301,28 @@ func (c *libraryHTTP) previewLibrary(r *http.Request, in LibraryPreviewInput) (L
 		return LibraryPreview{}, &libraries.ValidationError{Issues: []libraries.ValidationIssue{{Field: "path", Code: "library.validation.path_missing"}}}
 	}
 	return LibraryPreview(result), nil
+}
+
+// LibraryRemovalImpact is the current scope of a library removal, without reader identities.
+type LibraryRemovalImpact struct {
+	LibraryID           int64  `json:"library_id"`
+	Name                string `json:"name"`
+	Path                string `json:"path"`
+	RelocationProtected bool   `json:"relocation_protected"`
+	Series              int64  `json:"series"`
+	Books               int64  `json:"books"`
+	CustomFields        int64  `json:"custom_fields"`
+	Progress            int64  `json:"progress"`
+}
+
+func (c *libraryHTTP) removalImpact(r *http.Request) (LibraryRemovalImpact, error) {
+	id, err := parseID(r, "libraryId")
+	if err != nil {
+		return LibraryRemovalImpact{}, err
+	}
+	row, err := c.store.LibraryRemovalImpact(r.Context(), id)
+	if err != nil {
+		return LibraryRemovalImpact{}, err
+	}
+	return LibraryRemovalImpact{LibraryID: row.ID, Name: row.Name, Path: row.Path, RelocationProtected: row.Protected, Series: row.Series, Books: row.Books, CustomFields: row.CustomFields, Progress: row.Progress}, nil
 }

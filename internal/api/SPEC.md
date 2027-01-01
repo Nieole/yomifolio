@@ -49,6 +49,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 资料库列表 `GET /api/libraries` 按当前账号的顺序返回，`pinned` 表示置顶。登录用户用 `PUT /api/preferences/libraries` 提交完整可见库 ID 排列 `order` 和开头置顶数量 `pinned_count`。保存仅影响本人，新库追加，删除和改名不改变其余库的相对顺序。
 
+管理员通过 `GET /api/libraries/{libraryId}/removal-impact` 查看当前索引数量。自定义字段按系列键值对计，进度按读者与书的组合计，不返回读者身份。移除按库 ID 操作，提交前检查迁移保护与占用。已恢复文件监听时返回 `watcher_restored`，恢复失败时警告含 `watcher_restore_failed`。
+
 首页布局 `GET /api/preferences/home` 只返回本人的可见模块顺序。用 `PUT` 提交 `modules` 数组（空数组表示全部隐藏），或仅提交 `reset: true` 删除自定义排列。拒绝重复、未知和越权模块，读取按当前角色过滤。`GET /api/stats/dashboard` 的 `library_sizes` 仅向管理员提供数据，普通账号收到空数组。
 
 文件夹目录 `GET /api/books/folder` 沿用登录读者的目录权限，要求正数 `libraryId`。`folder` 为空表示根目录，否则是正斜线分隔的库内相对目录。仅按此库已收录书的路径推导直接子项，按名称稳定排序后分页（`page` 从 1 起，`limit` 默认 60）。`FolderPage` 返回总数和各项的名称、目录标记、封面书与对应系列 ID。拒绝越界输入，缺失目录返回 404。

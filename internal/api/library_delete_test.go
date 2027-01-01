@@ -267,3 +267,61 @@ func TestDeleteLibraryWaitsForActualBookDownloadClosure(t *testing.T) {
 		t.Fatalf("download bytes removed: %q %v", data, err)
 	}
 }
+
+func TestDeleteLibraryProtectedBeforeCancellation(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, _, book := seedBookFixture(t, store, root, "Managed", "Series", "book.cbz", 1)
+	protectLibrary(t, store, lib.ID)
+	libraryAdmin(t, c).refused(http.MethodDelete, fmt.Sprintf("/api/libraries/%d", lib.ID), nil, http.StatusConflict, "relocation_protected")
+	if _, err := store.GetBook(context.Background(), book.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteLibraryImpactWithStorageOffline(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, series, book := seedBookFixture(t, store, root, "Managed", "Series", "book.cbz", 1)
+	seedBookArchivePages(t, c, book, []byte("original"))
+	original, err := os.ReadFile(book.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedBookFixture(t, store, root, "Other", "Series", "book.cbz", 1)
+	admin := libraryAdmin(t, c)
+	if _, err := store.DB().Exec("INSERT INTO series_custom_fields VALUES(?, 'source', 'manual')", series.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().Exec("INSERT INTO user_book_progress(user_id,book_id,last_read_page) SELECT id,?,1 FROM users WHERE username='library-admin'", book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(lib.Path, lib.Path+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/libraries/%d", lib.ID)
+	var got map[string]any
+	mkTestUser(t, store, "impact-reader", database.RoleRegular)
+	newRouteServer(t, c).signIn("impact-reader").refused(http.MethodGet, path+"/removal-impact", nil, http.StatusForbidden, "admin_required")
+	admin.call(http.MethodGet, path+"/removal-impact", nil, http.StatusOK, &got)
+	for _, key := range []string{"series", "books", "custom_fields", "progress"} {
+		if got[key] != float64(1) {
+			t.Fatalf("impact %v", got)
+		}
+	}
+	admin.call(http.MethodDelete, path, nil, http.StatusOK, &got)
+	for _, query := range []string{"SELECT COUNT(*) FROM series WHERE id=?", "SELECT COUNT(*) FROM series_custom_fields WHERE series_id=?", "SELECT COUNT(*) FROM books WHERE series_id=?"} {
+		var count int
+		if err := store.DB().QueryRow(query, series.ID).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s: %d %v", query, count, err)
+		}
+	}
+	var count int
+	if err := store.DB().QueryRow("SELECT COUNT(*) FROM user_book_progress WHERE book_id=?", book.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("progress %d %v", count, err)
+	}
+	if err := os.Rename(lib.Path+".offline", lib.Path); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(book.Path); err != nil || !bytes.Equal(data, original) {
+		t.Fatalf("archive changed %v", err)
+	}
+}

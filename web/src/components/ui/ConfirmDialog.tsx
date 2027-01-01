@@ -15,6 +15,7 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   tone?: ConfirmTone;
   loading?: boolean;
+  confirmDisabled?: boolean;
   onClose: () => void;
   onConfirm: () => void;
   children?: ReactNode;
@@ -46,6 +47,7 @@ export function ConfirmDialog({
   cancelLabel,
   tone = 'primary',
   loading = false,
+  confirmDisabled = false,
   onClose,
   onConfirm,
   children,
@@ -68,7 +70,7 @@ export function ConfirmDialog({
           <button onClick={onClose} className={modalGhostButtonClass} disabled={loading}>
             {cancelLabel || t('modal.cancel')}
           </button>
-          <button onClick={onConfirm} className={toneConfig.buttonClass} disabled={loading}>
+          <button onClick={onConfirm} className={toneConfig.buttonClass} disabled={loading || confirmDisabled}>
             {confirmLabel || t('modal.confirm')}
           </button>
         </div>

@@ -1032,6 +1032,7 @@ export interface LibraryDeletion {
   library_id: number;
   warnings?: string[];
   drain_timed_out?: boolean;
+  watcher_restored?: boolean;
 }
 
 export interface LibraryInput {
@@ -1080,6 +1081,17 @@ export interface LibraryRelocationProtection {
   scan_mode: string;
   scan_interval: number;
   scan_formats: string;
+}
+
+export interface LibraryRemovalImpact {
+  library_id: number;
+  name: string;
+  path: string;
+  relocation_protected: boolean;
+  series: number;
+  books: number;
+  custom_fields: number;
+  progress: number;
 }
 
 export type LibraryRunOutcome = "started" | "coalesced";
