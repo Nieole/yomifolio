@@ -87,8 +87,8 @@ describe('查询从哪里恢复', () => {
 
     expect(result.current.browse.query).toMatchObject({ activeAuthor: 'url', activeTag: null, sortByField: 'name', page: 1 });
     expect(searches()).toHaveLength(1);
-    expect(lastSearch().get('authors')).toBe('url');
-    expect(lastSearch().get('tags')).toBeNull();
+    expect(lastSearch().get('author')).toBe('url');
+    expect(lastSearch().get('tag')).toBeNull();
     expect(lastSearch().get('sortBy')).toBe('name_asc');
   });
 
@@ -243,7 +243,7 @@ describe('视图', () => {
 
     expect(result.current.browse.query).toMatchObject({ activeTag: null, activeAuthor: 'ONE', advanced, activeIdentification: null, keyword: '', page: 1, paginationMode: 'infinite' });
     expect(result.current.search).toBe('?author=ONE&sort=updated&rmin=8&days=30');
-    expect(Object.fromEntries(lastSearch())).toEqual({ libraryId: LIB, limit: '30', authors: 'ONE', minRating: '8', addedWithinDays: '30', sortBy: 'updated_asc', page: '1' });
+    expect(Object.fromEntries(lastSearch())).toEqual({ libraryId: LIB, limit: '30', author: 'ONE', minRating: '8', addedWithinDays: '30', sortBy: 'updated_asc', page: '1' });
   });
 
   it('重置后筛选键从 URL 上全部去掉，别的键留着，分页模式不动', async () => {
@@ -391,14 +391,14 @@ describe('刷新已加载的范围', () => {
   });
 
   it('改了查询，旧查询在飞的请求随之中止，结果只来自新查询', async () => {
-    stub.on('GET', SEARCH, (req) => (req.query.get('tags') === 'slow' ? hang()(req) : seriesPage([seriesListItem(1)])));
+    stub.on('GET', SEARCH, (req) => (req.query.get('tag') === 'slow' ? hang()(req) : seriesPage([seriesListItem(1)])));
     const { result } = renderBrowse('/library/7?tag=slow');
     await settle();
 
     act(() => result.current.browse.update({ activeTag: 'fast' }));
     await settle();
 
-    const slow = stub.requests('GET', SEARCH).find((req) => req.query.get('tags') === 'slow')!;
+    const slow = stub.requests('GET', SEARCH).find((req) => req.query.get('tag') === 'slow')!;
     expect(slow.signal?.aborted).toBe(true);
     expect(idsOf(result.current.browse.result.allSeries)).toEqual([1]);
   });

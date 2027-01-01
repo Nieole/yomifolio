@@ -103,10 +103,14 @@ func (c *ReaderHTTP) searchSeriesPaged(r *http.Request) (SeriesPage, error) {
 func shelfFilters(r *http.Request) (reading.CatalogueFilters, error) {
 	query := r.URL.Query()
 	filters := reading.CatalogueFilters{Keyword: query.Get("q"), Letter: query.Get("letter"), Status: query.Get("status")}
-	if tags := query.Get("tags"); tags != "" {
+	if tag := query.Get("tag"); tag != "" {
+		filters.Tags = []string{tag}
+	} else if tags := query.Get("tags"); tags != "" {
 		filters.Tags = strings.Split(tags, ",")
 	}
-	if authors := query.Get("authors"); authors != "" {
+	if author := query.Get("author"); author != "" {
+		filters.Authors = []string{author}
+	} else if authors := query.Get("authors"); authors != "" {
 		filters.Authors = strings.Split(authors, ",")
 	}
 	var err error

@@ -29,7 +29,6 @@ function renderCard(series: SeriesListItem) {
           rescanning={false}
           scrapingActive={false}
           onRead={noop}
-          onAuthor={noop}
           onCardClick={noop}
           onToggleFavorite={noop}
           onRescan={noop}

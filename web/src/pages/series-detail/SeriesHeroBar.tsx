@@ -1,6 +1,7 @@
 import { bookCountKey } from './bookCountKey';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { mangaFilterTo } from '../library/hooks/libraryQuery';
 import {
   ArrowLeft,
   BookImage,
@@ -35,13 +36,6 @@ interface SeriesHeroBarProps {
   badgeSlot?: React.ReactNode;
 }
 
-function libraryFilterTo(libraryId: number | undefined, key: 'tag' | 'author', value: string) {
-  if (!libraryId) return '#';
-  const params = new URLSearchParams();
-  params.set(key, value);
-  return `/library/${libraryId}?${params.toString()}`;
-}
-
 function statusDotColor(status: string) {
   const normalized = normalizeSeriesStatus(status);
   if (normalized === 'ongoing') return 'bg-emerald-400 shadow-emerald-400/50';
@@ -66,8 +60,6 @@ export function SeriesHeroBar({
   badgeSlot,
 }: SeriesHeroBarProps) {
   const { t } = useI18n();
-  const navigate = useNavigate();
-
 
   const title = series?.title || series?.name || t('series.header.seriesOverview');
   const status = series?.status ?? '';
@@ -172,15 +164,14 @@ export function SeriesHeroBar({
                 {authors.length > 0 && (
                   <span className="inline-flex items-center flex-wrap gap-1 text-sm font-medium text-gray-300">
                     {authors.slice(0, 3).map((a, i) => (
-                      <button
+                      <Link
                         key={a.id}
-                        type="button"
-                        onClick={() => navigate(libraryFilterTo(series?.library_id, 'author', a.name))}
+                        to={mangaFilterTo('author', a.name)}
                         className="text-white hover:text-komgaPrimary transition-colors drop-shadow-md"
                       >
                         {a.name}
                         {i < Math.min(authors.length, 3) - 1 ? <span className="text-gray-500 mx-1.5 font-normal">/</span> : null}
-                      </button>
+                      </Link>
                     ))}
                     {authors.length > 3 && <span className="text-gray-500">+{authors.length - 3}</span>}
                   </span>
@@ -328,13 +319,12 @@ export function SeriesDetails({ series, tags, links, authors }: {
   authors: AuthorView[];
 }) {
   const { t } = useI18n();
-  const navigate = useNavigate();
   const [tagsExpanded, setTagsExpanded] = useState(false);
   return (
     <section className="space-y-4 rounded-2xl bg-gray-950/50 p-5 text-gray-200 [overflow-wrap:anywhere]">
       <h2 className="font-bold text-white">{series.name}</h2>
       {authors.map(author => (
-        <Link key={author.id} className="mr-3 text-komgaPrimary hover:underline" to={libraryFilterTo(series.library_id, 'author', author.name)}>
+        <Link key={author.id} className="mr-3 text-komgaPrimary hover:underline" to={mangaFilterTo('author', author.name)}>
           {author.name}
         </Link>
       ))}
@@ -343,16 +333,15 @@ export function SeriesDetails({ series, tags, links, authors }: {
       {tags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 mb-3 justify-center sm:justify-start">
           {(tagsExpanded ? tags : tags.slice(0, 10)).map((tag) => (
-            <button
+            <Link
               key={tag.id}
-              type="button"
-              onClick={() => navigate(libraryFilterTo(series?.library_id, 'tag', tag.name))}
+              to={mangaFilterTo('tag', tag.name)}
               className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-komgaSecondary/10 text-komgaSecondary border border-komgaSecondary/30 hover:bg-komgaSecondary/20 hover:border-komgaSecondary/50 transition-colors max-w-full shrink-0"
               title={tag.name}
             >
               <Tag className="w-3 h-3 shrink-0" />
               <span className="truncate max-w-56">{tag.name}</span>
-            </button>
+            </Link>
           ))}
           {tags.length > 10 && (
             <button

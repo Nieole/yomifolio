@@ -201,7 +201,7 @@ it('切换浏览密度保留搜索与阅读进度，点作者可以筛选', asyn
     if (!url.startsWith('/api/series/search?')) return commonReply(url);
     const filter = new URL(url, 'http://localhost').searchParams;
     return seriesPage([seriesListItem(1, {
-      name: filter.get('authors') === 'Lin' ? 'Moon by Lin' : 'Moon',
+      name: filter.get('author') === 'Lin' && filter.get('libraryId') === '0' && !filter.has('q') ? 'Moon by Lin' : 'Moon',
       author_names: ['Lin'], book_count: 3, total_pages: 100, read_pages: 40, publisher: 'Green Press',
     })]);
   });
@@ -391,6 +391,27 @@ it('累计时长榜区分系列和书，书名缺标题时仍可进入阅读器�
   expect(await screen.findByText('Book 2')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(await screen.findByText('每本累计阅读时长排行')).toBeTruthy();
+});
+
+it('详情作者和标签链接保留特殊字符并打开全部漫画', async () => {
+  renderApp('/series/7', [], url => {
+    if (url === '/api/series/7/context') return seriesContext(7, {
+      authors: [{ id: 1, name: 'A & B', role: 'story' }],
+      tags: [{ id: 2, name: 'C++ #1' }],
+    });
+    if (url.startsWith('/api/series/search?')) {
+      const query = new URL(url, 'http://localhost').searchParams;
+      return seriesPage(query.get('libraryId') === '0' && query.get('tag') === 'C++ #1'
+        ? [seriesListItem(8, { name: '同标签系列' })] : []);
+    }
+    return commonReply(url);
+  });
+  fireEvent.click(await screen.findByText('详细信息'));
+  const tag = await screen.findByText('C++ #1');
+  const links = screen.getAllByRole('link', { name: 'A & B' });
+  for (const link of links) expect(link.getAttribute('href')).toBe('/manga?author=A+%26+B');
+  fireEvent.click(tag);
+  await screen.findByText('同标签系列');
 });
 
 it('drops the search return when the same reader changes role', async () => {
