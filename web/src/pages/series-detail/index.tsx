@@ -6,7 +6,8 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useBrowseBack } from '../../session/BrowseHistoryProvider';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useSeriesDirectory } from './hooks/useSeriesDirectory';
+import { useParams } from 'react-router-dom';
 import { BookImage, List, Grid, FolderOpen, ArrowLeft } from 'lucide-react';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import { useToast } from '../../components/ToastProvider';
@@ -67,18 +68,20 @@ export default function SeriesDetailPage() {
   const openVolumes = useSeriesOpenVolumes({ seriesId, knownVolumes: volumes.map((v) => v.name) });
   const browseOrder = useSeriesBrowseOrder(seriesId);
 
-  const displayedVolumes = useMemo(
+  const orderedVolumes = useMemo(
     () => sortVolumesByBrowseOrder(volumes, browseOrder.order, locale),
     [volumes, browseOrder.order, locale],
   );
 
-  const displayedStandaloneBooks = useMemo(
+  const orderedStandalone = useMemo(
     () => sortBooksByBrowseOrder(standaloneBooks, browseOrder.order, locale),
     [standaloneBooks, browseOrder.order, locale],
   );
 
-  const [searchParams, setSearchParams] = useSearchParams();
-  const activeVolumeName = searchParams.get('volume');
+  const directory = useSeriesDirectory(orderedVolumes, orderedStandalone);
+  const { term, activeVolumeName } = directory;
+  const displayedVolumes = useMemo(() => term ? [] : orderedVolumes, [term, orderedVolumes]);
+  const displayedStandaloneBooks = directory.books;
 
   const [volumeViewMode, setVolumeViewMode] = useState<'accordion' | 'grid'>(() => {
     try {
@@ -98,11 +101,7 @@ export default function SeriesDetailPage() {
     }
   }, []);
 
-  // 选择拿到的是此刻渲染的书与卷：卷视图只渲染当前卷的书、不渲染卷，总览渲染全部卷与独立书。
-  const activeVolumeBooks = useMemo(
-    () => (activeVolumeName ? (displayedVolumes.find((v) => v.name === activeVolumeName)?.books ?? []) : []),
-    [activeVolumeName, displayedVolumes],
-  );
+  const activeVolumeBooks = directory.books;
   const renderedSelectables = useMemo(
     () =>
       activeVolumeName
@@ -337,18 +336,45 @@ export default function SeriesDetailPage() {
             <h3 className="text-xl font-bold text-gray-200">{t('series.content.empty')}</h3>
           </div>
         ) : (
-          <div className="space-y-8">
+          <div className="space-y-8 pb-20">
+            <fieldset disabled={selection.isSelectionMode} className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-gray-200 disabled:opacity-60">
+              <input
+                data-page-search
+                type="search"
+                className="min-w-0 grow basis-full sm:basis-64 rounded-xl border border-white/10 bg-gray-950/50 px-4 py-2 text-white"
+                aria-label={t('series.directory.search')}
+                placeholder={t('series.directory.search')}
+                value={directory.query}
+                onChange={event => directory.update(event.target.value)}
+              />
+              {directory.ranges.length > 1 && (
+                <select
+                  aria-label={t('series.directory.range')}
+                  className="rounded-xl border border-white/10 bg-gray-900 px-3 py-2"
+                  value={directory.segment}
+                  onChange={event => directory.update(directory.query, Number(event.target.value))}
+                >
+                  {directory.ranges.map((label, i) => <option key={i} value={i}>{label}</option>)}
+                </select>
+              )}
+              <button className="rounded-xl bg-white/5 px-3 py-2 hover:bg-white/10"
+                onClick={() => directory.locate(ctx.continueInfo?.last_read_book_id, t('series.directory.noHistory'), t('series.directory.missing'))}>
+                {t('series.directory.last')}
+              </button>
+              <button className="rounded-xl bg-white/5 px-3 py-2 hover:bg-white/10"
+                onClick={() => directory.locate(ctx.continueInfo?.next_unread_book_id, t('series.directory.complete'), t('series.directory.missing'))}>
+                {t('series.directory.first')}
+              </button>
+            </fieldset>
+            {directory.notice && <p role="status">{directory.notice}</p>}
+            {term && !displayedStandaloneBooks.length && <p role="status">{t('series.directory.empty')}</p>}
             {activeVolumeName ? (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-4">
                     <button
-                      onClick={() => {
-                        const newParams = new URLSearchParams(searchParams);
-                        newParams.delete('volume');
-                        // 退出卷视图同样用 replace（卷视图是页内状态），保持历史里系列页只占一条。
-                        setSearchParams(newParams, { replace: true });
-                      }}
+                      aria-label={t('series.directory.back')}
+                      onClick={() => directory.openVolume(null)}
                       className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition-colors border border-white/5 shadow-xs"
                     >
                       <ArrowLeft className="w-5 h-5" />
@@ -428,13 +454,7 @@ export default function SeriesDetailPage() {
                         isSelectionMode={selection.isSelectionMode}
                         selectedVolumes={selection.selectedVolumes}
                         onToggleVolumeSelection={selection.toggleVolume}
-                        onCardClick={(vName) => {
-                          const newParams = new URLSearchParams(searchParams);
-                          newParams.set('volume', vName);
-                          // 卷子视图是系列页内的状态而非独立页面，用 replace 不压历史——否则「进卷→退卷→返回」
-                          // 会因多压了历史项而退回到卷视图（与已修复的阅读器返回 bug 同类）。
-                          setSearchParams(newParams, { replace: true });
-                        }}
+                        onCardClick={directory.openVolume}
                         onQuickToggleVolumeRead={handleQuickToggleVolumeRead}
                         seriesUpdatedAt={ctx.series?.updated_at}
                       />
@@ -447,9 +467,9 @@ export default function SeriesDetailPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3 mb-4 ml-1">
                       <h3 className="text-sm font-extrabold text-white tracking-widest uppercase flex items-center gap-2 drop-shadow-md">
                         <BookImage className="w-5 h-5 text-cyan-400 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
-                        {t('series.content.standalone')}
+                        {term ? t('series.directory.results') : t('series.content.standalone')}
                       </h3>
-                      {volumes.length === 0 && (
+                      {(term || volumes.length === 0) && (
                         <div className="flex flex-wrap items-center gap-2">
                           {orderControls}
                         </div>
@@ -457,6 +477,7 @@ export default function SeriesDetailPage() {
                     </div>
                     <SeriesBookGrid
                       books={displayedStandaloneBooks}
+                      showVolume={!!term}
                       isSelectionMode={selection.isSelectionMode}
                       selectedBooks={selection.selectedBooks}
                       onCardClick={(b) => selection.toggleBook(b.id)}

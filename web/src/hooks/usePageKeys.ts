@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { isAnyModalOpen } from '../components/ui/openModals';
 import { isImeComposing, isEditable } from '../utils/keyboard';
 
 export function usePageKeys(first?: () => void, last?: () => void) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!first || !last) return;
     const handleKey = (event: KeyboardEvent) => {
       if (event.key !== 'Home' && event.key !== 'End') return;
