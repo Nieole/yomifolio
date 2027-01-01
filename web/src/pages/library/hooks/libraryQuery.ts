@@ -54,6 +54,7 @@ export interface LibraryView {
 
 /** LibraryQuery 是资料库页的整个查询：视图条件，加上识别状态、关键词、页码与分页模式。 */
 export interface LibraryQuery extends LibraryView {
+  recent?: 'added' | 'updated';
   /** 识别状态；只有管理员按它筛选，别的账号即便 URL 里带着也不发给服务端。 */
   activeIdentification: string | null;
   /** 输入框里的原文；请求带的是防抖之后去掉首尾空白的那一份。 */
@@ -128,13 +129,15 @@ function setOrDelete(params: URLSearchParams, key: string, value: string | null)
 
 export function parseFiltersFromSearch(params: URLSearchParams): PersistedQuery | null {
   // 出现任意一个筛选键，URL 就是完整意图；一个都没有时返回 null，由调用方改读本地存档
-  const hasAny = ['tag', 'author', 'status', 'ident', 'letter', 'q', 'sort', 'dir', 'size', 'page', 'read', 'rmin', 'rmax', 'pmin', 'pmax', 'days'].some((k) =>
+  const recent = params.get('recent');
+  const hasAny = ['recent', 'tag', 'author', 'status', 'ident', 'letter', 'q', 'sort', 'dir', 'size', 'page', 'read', 'rmin', 'rmax', 'pmin', 'pmax', 'days'].some((k) =>
     params.has(k),
   );
   if (!hasAny) return null;
   const sizeRaw = parseInt(params.get('size') || '', 10);
   const pageRaw = parseInt(params.get('page') || '', 10);
   return {
+    ...(recent === 'added' || recent === 'updated' ? { recent } : {}),
     activeTag: params.get('tag') || null,
     activeAuthor: params.get('author') || null,
     activeStatus: params.get('status') || null,
@@ -160,6 +163,7 @@ export function parseFiltersFromSearch(params: URLSearchParams): PersistedQuery 
 export function writeFiltersToSearch(base: URLSearchParams, filters: PersistedQuery): URLSearchParams {
   const { advanced } = filters;
   const next = new URLSearchParams(base);
+  setOrDelete(next, 'recent', filters.recent ?? null);
   setOrDelete(next, 'tag', filters.activeTag);
   setOrDelete(next, 'author', filters.activeAuthor);
   setOrDelete(next, 'status', filters.activeStatus);
@@ -194,10 +198,10 @@ type StoredLibrarySettings = Pick<LibraryView, 'sortByField' | 'sortDir' | 'page
 const settingsStorageKey = (libId: string) => `library:${libId}:settings`;
 
 /** readStoredQuery 读出这个资料库的本地存档，缺的项按默认补齐；没有存档或读不出来时为 null。 */
-export function readStoredQuery(libId: string): PersistedQuery | null {
+export function readStoredQuery(libId: string, read: (key: string) => string | null): PersistedQuery | null {
   let stored: StoredLibrarySettings;
   try {
-    const raw = window.localStorage.getItem(settingsStorageKey(libId));
+    const raw = read(settingsStorageKey(libId));
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
@@ -214,13 +218,9 @@ export function readStoredQuery(libId: string): PersistedQuery | null {
 }
 
 /** 设备只记显示偏好。临时条件随浏览器历史条目恢复。 */
-export function writeStoredQuery(libId: string, { sortByField, sortDir, pageSize }: PersistedQuery): void {
+export function writeStoredQuery(libId: string, { sortByField, sortDir, pageSize }: PersistedQuery, write: (key: string, value: string) => void): void {
   const stored: StoredLibrarySettings = { sortByField, sortDir, pageSize };
-  try {
-    window.localStorage.setItem(settingsStorageKey(libId), JSON.stringify(stored));
-  } catch {
-    // 存不进去不影响浏览
-  }
+  write(settingsStorageKey(libId), JSON.stringify(stored));
 }
 
 export function mangaFilterTo(key: 'author' | 'tag', name: string) {

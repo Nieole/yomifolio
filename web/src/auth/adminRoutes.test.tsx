@@ -13,8 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { libraryView } from '../test/libraryFixtures';
 import App from '../App';
+import { PreferenceScope } from '../session/PreferenceScope';
 import { AuthProvider } from './AuthProvider';
-import { LocaleProvider } from '../i18n/LocaleProvider';
+import { loadLocaleMessages } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub, type FetchStub } from '../test/fetchStub';
@@ -41,7 +42,7 @@ function statusOf(role: 'admin' | 'regular') {
     setup_required: false,
     authenticated: true,
     csrf_token: 'csrf',
-    user: { id: 1, username: role, role, display_name: role, must_change_password: false },
+    user: { id: role === 'admin' ? 1 : 2, username: role, role, display_name: role, must_change_password: false },
   };
 }
 
@@ -59,17 +60,18 @@ function mockApi(role: 'admin' | 'regular') {
 // 渲染放进 async act：act 等 React 把读桩、解析懒加载路由这些能做完的都做完才返回，冷 worker 里首次渲染整个
 // 外壳的 CPU 因此不再挤在随后 findBy 的期限里——机器一忙，那一段就能耗光它。
 async function renderApp(path: string) {
+  await loadLocaleMessages('zh-CN');
   await act(async () => {
     render(
-      <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
-        <ToastProvider>
-          <MemoryRouter initialEntries={[path]}>
-            <AuthProvider>
+      <AuthProvider>
+        <PreferenceScope>
+          <ToastProvider>
+            <MemoryRouter initialEntries={[path]}>
               <App />
-            </AuthProvider>
-          </MemoryRouter>
-        </ToastProvider>
-      </LocaleProvider>,
+            </MemoryRouter>
+          </ToastProvider>
+        </PreferenceScope>
+      </AuthProvider>,
     );
   });
 }
@@ -80,6 +82,7 @@ function sidebarLink(label: string) {
 }
 
 beforeEach(() => {
+  vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
   vi.stubGlobal('EventSource', FakeEventSource);
   localStorage.clear();
 });
@@ -87,7 +90,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('管理端点撑起来的页面', () => {
@@ -198,4 +201,55 @@ it('未知地址保留提示并可打开资料库', async () => {
   expect(screen.getByRole('alert').textContent).toContain('地址无效');
   fireEvent.click(screen.getByRole('link', { name: '浏览资料库' }));
   expect(await screen.findByText('directory-page')).toBeTruthy();
+});
+
+it('普通用户从账户菜单调整浏览与阅读偏好，系统设置只给管理员', async () => {
+  mockApi('regular');
+  await renderApp('/');
+  fireEvent.click(await screen.findByRole('button', { name: '账户' }));
+  expect(sidebarLink('系统设置')).toHaveLength(0);
+  await act(async () => { fireEvent.click(screen.getByRole('link', { name: '个人偏好' })); });
+  expect(await screen.findByRole('heading', { name: '个人偏好' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('资料库视图'), { target: { value: 'compact' } });
+  fireEvent.change(screen.getByLabelText('阅读模式'), { target: { value: 'paged' } });
+  cleanup();
+  await renderApp('/preferences');
+  expect(await screen.findByDisplayValue('紧凑')).toBeTruthy();
+  expect(screen.getByDisplayValue('翻页')).toBeTruthy();
+});
+
+it('旧设备偏好只随首次登录的用户恢复，换人后不会覆盖', async () => {
+  localStorage.setItem('manga_manager_library_view_mode', 'compact');
+  localStorage.setItem('yomifolio_read_mode', '"paged"');
+  localStorage.setItem('yomifolio_theme', 'paper');
+  mockApi('regular');
+  await renderApp('/preferences');
+  expect(await screen.findByDisplayValue('紧凑')).toBeTruthy();
+  expect(screen.getByDisplayValue('翻页')).toBeTruthy();
+  expect(screen.getByDisplayValue('Paper')).toBeTruthy();
+  cleanup();
+
+  mockApi('admin');
+  await renderApp('/preferences');
+  expect(await screen.findByDisplayValue('大图')).toBeTruthy();
+  expect(screen.getByDisplayValue('瀑布流')).toBeTruthy();
+  expect(screen.getByDisplayValue('Midnight')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('界面语言'), { target: { value: 'en-US' } });
+  expect(await screen.findByText('Personal preferences')).toBeTruthy();
+  cleanup();
+
+  mockApi('regular');
+  await renderApp('/preferences');
+  expect(await screen.findByDisplayValue('紧凑')).toBeTruthy();
+  expect(screen.getByDisplayValue('Paper')).toBeTruthy();
+  expect(screen.getByText('个人偏好')).toBeTruthy();
+});
+
+it('阅读分组的折叠选择在同账号重载后保留', async () => {
+  mockApi('regular');
+  await renderApp('/');
+  fireEvent.click(await screen.findByRole('button', { name: '我的阅读', expanded: true }));
+  cleanup();
+  await renderApp('/');
+  expect(screen.getByRole('button', { name: '我的阅读' }).getAttribute('aria-expanded')).toBe('false');
 });

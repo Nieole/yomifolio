@@ -395,7 +395,11 @@ ON CONFLICT(path) DO UPDATE SET
     volume_count = excluded.volume_count,
     book_count = excluded.book_count,
     total_pages = excluded.total_pages,
-    updated_at = CURRENT_TIMESTAMP
+    updated_at = CASE WHEN series.title IS NOT excluded.title OR series.summary IS NOT excluded.summary
+        OR series.publisher IS NOT excluded.publisher OR series.status IS NOT excluded.status
+        OR series.rating IS NOT excluded.rating OR series.language IS NOT excluded.language
+        OR series.locked_fields IS NOT excluded.locked_fields
+        THEN CURRENT_TIMESTAMP ELSE series.updated_at END
 RETURNING *;
 
 -- name: UpdateSeriesMetadata :one
@@ -590,8 +594,7 @@ UPDATE series
 SET 
     volume_count = (SELECT COUNT(DISTINCT NULLIF(b.volume, '')) FROM books b WHERE b.series_id = ?),
     book_count = (SELECT COUNT(*) FROM books b WHERE b.series_id = ?),
-    total_pages = (SELECT COALESCE(SUM(page_count), 0) FROM books b WHERE b.series_id = ?),
-    updated_at = CURRENT_TIMESTAMP
+    total_pages = (SELECT COALESCE(SUM(page_count), 0) FROM books b WHERE b.series_id = ?)
 WHERE series.id = ?;
 
 -- name: RefreshSeriesCover :exec

@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { writePreference } from '../utils/browserPreferences';
-import { APP_THEMES, DARK_THEMES, LIGHT_THEMES, THEME_STORAGE_KEY, applyTheme, getStoredThemeId, getThemeById, type AppTheme, type AppThemeId } from './themes';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useDevicePreferences } from '../session/devicePreferences';
+import { APP_THEMES, DARK_THEMES, LIGHT_THEMES, THEME_STORAGE_KEY, applyTheme, getThemeById, type AppTheme, type AppThemeId } from './themes';
 
 interface ThemeContextValue {
   themeId: AppThemeId;
@@ -14,12 +14,13 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [themeId, setThemeId] = useState<AppThemeId>(() => getStoredThemeId());
+  const { readPreference, writePreference } = useDevicePreferences();
+  const [themeId, setThemeId] = useState<AppThemeId>(() => getThemeById(readPreference(THEME_STORAGE_KEY)).id);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyTheme(themeId);
     writePreference(THEME_STORAGE_KEY, themeId);
-  }, [themeId]);
+  }, [themeId, writePreference]);
 
   const setTheme = useCallback((nextThemeId: AppThemeId | string) => {
     setThemeId(getThemeById(nextThemeId).id);

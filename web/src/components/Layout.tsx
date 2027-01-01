@@ -1,3 +1,4 @@
+import { useDevicePreferences } from '../session/devicePreferences';
 import { MobileNavigation } from './layout/MobileNavigation';
 import { useBrowseScroll } from '../session/BrowseHistoryProvider';
 import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -25,7 +26,7 @@ import { useEvidencePrefetch } from '../features/identification/useEvidencePrefe
 import { useLayoutShortcuts } from './layout/useLayoutShortcuts';
 
 import { DeleteLibraryDialog } from '../features/libraries/DeleteLibraryDialog';
-import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
+import { PREFERENCE_KEYS } from '../utils/browserPreferences';
 
 const LibraryFormModal = lazy(() => import('../features/libraries/LibraryFormModal').then((module) => ({ default: module.LibraryFormModal })));
 const SearchModal = lazy(() => import('./layout/SearchModal').then((module) => ({ default: module.SearchModal })));
@@ -44,6 +45,7 @@ export default function Layout() {
     // 普通账号的写权限只有阅读进度、书签与短评）；任务与日志更连读都要管理员（见 isAdminOnlyPath：
     // /api/system/ 整片划归管理员）。这些入口必须只对管理员渲染，否则普通用户点了只会吃一个
     // 403 再弹一句泛化的失败提示，或者整屏加载失败——看起来像系统坏了，而不是没权限。
+    const { readPreference, writePreference } = useDevicePreferences();
     const { isAdmin, user } = useAuth();
     const { t } = useI18n();
     const [deleteLibraryTarget, setDeleteLibraryTarget] = useState<Library | null>(null);
@@ -62,7 +64,8 @@ export default function Layout() {
     const [openLibraryMenu, setOpenLibraryMenu] = useState<{ library: Library; anchor: HTMLButtonElement } | null>(null);
     const managementKey = `yomifolio_management_expanded_${user?.id}`;
     const [managementExpanded, setManagementExpanded] = useState(() => readPreference(managementKey) === 'true');
-    const [readingExpanded, setReadingExpanded] = useState(true);
+    const readingKey = 'yomifolio_reading_expanded';
+    const [readingExpanded, setReadingExpanded] = useState(() => readPreference(readingKey) !== 'false');
     const [isLibrariesExpanded, setIsLibrariesExpanded] = useState(() => {
         try {
             const stored = readPreference(PREFERENCE_KEYS.librariesExpanded);
@@ -595,7 +598,10 @@ export default function Layout() {
                             label={t('layout.sidebar.reading')}
                             collapsed={isDesktopSidebarCollapsed}
                             expanded={readingExpanded}
-                            onToggle={() => setReadingExpanded(!readingExpanded)}
+                            onToggle={() => {
+                                setReadingExpanded(!readingExpanded);
+                                writePreference(readingKey, String(!readingExpanded));
+                            }}
                         >
                             <SidebarLink
                                 to="/reading-lists"

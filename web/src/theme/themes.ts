@@ -1,4 +1,4 @@
-import { PREFERENCE_KEYS, readPreference } from '../utils/browserPreferences';
+import { PREFERENCE_KEYS } from '../utils/browserPreferences';
 
 export const THEME_STORAGE_KEY = PREFERENCE_KEYS.theme;
 
@@ -125,15 +125,6 @@ export function getThemeById(themeId?: string | null): AppTheme {
   return APP_THEMES.find((theme) => theme.id === themeId) ?? APP_THEMES[0];
 }
 
-export function getStoredThemeId(): AppThemeId {
-  if (typeof window === 'undefined') {
-    return DEFAULT_THEME_ID;
-  }
-
-  const stored = readPreference(THEME_STORAGE_KEY);
-  return getThemeById(stored).id;
-}
-
 export function applyTheme(themeId: string) {
   if (typeof document === 'undefined') {
     return;
@@ -147,8 +138,4 @@ export function applyTheme(themeId: string) {
   } else {
     document.documentElement.classList.remove('dark');
   }
-}
-
-export function initializeTheme() {
-  applyTheme(getStoredThemeId());
 }

@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/en-US';
 import { fetchStub } from '../test/fetchStub';
-import { continueReading, dashboardStats, sequelSuggestion } from '../test/fixtures';
+import { seriesListItem, seriesPage, continueReading, dashboardStats, sequelSuggestion } from '../test/fixtures';
 import { libraryView } from '../test/libraryFixtures';
 import Dashboard from './Dashboard';
 
@@ -43,4 +43,20 @@ it('dashboard separates series links, resume and next book actions, and related 
   fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
   expect((await screen.findByRole('link', { name: /The Sequel/ })).getAttribute('href')).toBe('/series/3');
   expect(screen.getByText('Sequel to Finished')).toBeTruthy();
+});
+
+it('distinguishes additions from supplements and opens each complete shelf', async () => {
+  fetchStub()
+    .on('GET', /^\/api\//, [])
+    .on('GET', '/api/libraries', [libraryView()])
+    .on('GET', '/api/stats/dashboard', dashboardStats())
+    .on('GET', '/api/series/search', ({ query }) => seriesPage([query.get('recent') === 'updated'
+      ? seriesListItem(7, { name: 'Returning', arrival_count: 2, arrival_unit: 'chapter' })
+      : seriesListItem(9, { name: 'Debut', arrival_count: 1, arrival_unit: 'volume' })]));
+  render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Dashboard /></MemoryRouter></LocaleProvider>);
+
+  expect((await screen.findByRole('link', { name: /Returning.*2 chapters/ })).getAttribute('href')).toBe('/series/7');
+  expect((await screen.findByRole('link', { name: /Debut.*1 volume/ })).getAttribute('href')).toBe('/series/9');
+  expect(screen.getByRole('link', { name: 'Recently updated' }).getAttribute('href')).toBe('/manga?recent=updated&sort=content&dir=desc');
+  expect(screen.getByRole('link', { name: 'Recently added' }).getAttribute('href')).toBe('/manga?recent=added&sort=created&dir=desc');
 });

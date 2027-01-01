@@ -20,6 +20,7 @@ On phones, tap **Manga** for all manga, libraries or collections. **Saved** open
 In the sidebar, **Libraries** and its folder icon open the full list. Use the arrow to hide or show library names. Select a name to browse, or use **…** beside it for administrator actions. **Administration** at the bottom starts closed and remembers your choice in this browser.
 
 On a series page, search across volumes in **Contents**. Open a volume with its folder icon and copy the address to share it. **Related series** includes franchise browsing. **Details** shows the synopsis, tags and links. Administrators can edit metadata, add the series to a reading list and toggle the site-wide favorite. **Manage series** groups rescanning, opening the system folder and writing to archives.
+Open **Account → Personal preferences** (on phones, **Me → Personal preferences**) to set the language, theme, library view and reading display. This browser keeps those choices and sidebar state separately for each account on the site. The first account signed in after an upgrade inherits this browser’s previous display preferences. With browser storage blocked, changes last only for the current session and reset on reload.
 
 ## Series and volume folders
 

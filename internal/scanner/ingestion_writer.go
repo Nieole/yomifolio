@@ -2,8 +2,10 @@ package scanner
 
 import (
 	"context"
+	"crypto/rand"
 	"log/slog"
 	"time"
+	"yomifolio/internal/booksort"
 	"yomifolio/internal/database"
 	"yomifolio/internal/seriesmeta"
 	"yomifolio/internal/taskcontrol"
@@ -18,6 +20,7 @@ type ingestionStore interface {
 // ingestionWriter owns one scan's claims, transactional caches and committed follow-up work.
 // Only this single consumer can claim old identities; interpreters have no access to it.
 type ingestionWriter struct {
+	scanID      string
 	store       ingestionStore
 	libraryID   int64
 	seriesCache map[string]database.Series
@@ -166,6 +169,14 @@ func (w *ingestionWriter) persist(ctx context.Context, batch []claimedArchive) (
 
 			// 同路径的书只更新元数据，保留 last_read_page / last_read_at，返回带主键的对象。
 			// 两个 upsert 的差别只在 page_count 与 cover_path 该不该被这一趟改写，语义见 sql/query.sql。
+			isNew := !res.known && !rehomed && w.listedExisting
+			if isNew {
+				exists, err := q.HasBookPath(ctx, input.Path)
+				if err != nil {
+					return err
+				}
+				isNew = !exists
+			}
 			var actualBook database.Book
 			var err error
 			if res.openedArchive {
@@ -179,7 +190,16 @@ func (w *ingestionWriter) persist(ctx context.Context, batch []claimedArchive) (
 				slog.ErrorContext(ctx, "Failed to upsert book", "path", res.book.Path, "error", err)
 				continue
 			}
-			if !res.known && !rehomed && w.preexisting[seriesID] {
+			if isNew {
+				kind := "added"
+				if w.preexisting[seriesID] {
+					kind = "updated"
+				}
+				if err := q.RecordArrival(ctx, seriesID, kind, w.scanID, booksort.ExplicitUnit(actualBook.Name)); err != nil {
+					return err
+				}
+			}
+			if isNew && w.preexisting[seriesID] {
 				added = append(added, AddedBook{SeriesID: seriesID, BookID: actualBook.ID, Name: res.book.Name, ComicInfo: res.comicInfo})
 			}
 			if err := q.UpdateBookIdentity(ctx, database.UpdateBookIdentityParams{
@@ -236,6 +256,7 @@ func (w *ingestionWriter) seriesForUpdate(ctx context.Context, q database.ScanIn
 }
 
 func (w *ingestionWriter) consume(ctx context.Context, results <-chan interpretedArchive) {
+	w.scanID = rand.Text()
 	w.seriesCache = make(map[string]database.Series)
 	w.preexisting = make(map[int64]bool)
 	existing, err := w.store.ListSeriesByLibraryLite(ctx, w.libraryID)

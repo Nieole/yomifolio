@@ -543,7 +543,7 @@ it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操�
   await bar().findByRole('link', { name: '收藏', current: 'page' });
   fireEvent.click(bar().getByRole('button', { name: '我的' }));
   const me = within(screen.getByRole('dialog'));
-  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats']);
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/preferences']);
   expect(me.getByRole('button', { name: zhCN['auth.changePassword'] })).toBeTruthy();
 });
 
@@ -556,7 +556,7 @@ it('手机管理员从我的展开管理入口', async () => {
   const me = within(screen.getByRole('dialog'));
   expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
   fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
-  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings']);
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings', '/preferences']);
 });
 
 it('读者从系列定位到分页中的散书，阅读与查看所属系列各有入口', async () => {
