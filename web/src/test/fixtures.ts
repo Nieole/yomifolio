@@ -40,7 +40,6 @@ import type {
   SeriesMetadata,
   SeriesPage,
   SeriesRelation,
-  SeriesSelectionEdit,
   SeriesView,
   SeriesVolumeSummary,
   SmartCollectionSeriesResponse,
@@ -547,9 +546,4 @@ export function metadataReviewBatch(fields: Partial<MetadataReviewBatchResult> =
 
 export function reviewInboxSummary(metadata: number, koreaderUnmatched = 0): ReviewInboxSummary {
   return { counts: { metadata, koreader_unmatched: koreaderUnmatched, total: metadata } };
-}
-
-/** seriesSelectionEdit 是一次提交了的批量编辑：committed 里的系列都存在，统计都刷新了。 */
-export function seriesSelectionEdit(committed: number[], fields: Partial<SeriesSelectionEdit> = {}): SeriesSelectionEdit {
-  return { updated: committed.length, committed: true, committed_series_ids: committed, refresh_failed_series_ids: [], ...fields };
 }

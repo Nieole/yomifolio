@@ -24,6 +24,7 @@ func (c *organizationHTTP) mountReviews(r chi.Router) {
 func (c *organizationHTTP) mountSeriesReviews(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/{seriesId}/metadata-review", http.StatusOK, reviewRefusals, c.listSeriesMetadataReview)
 	jsonBodyRoute(r, http.MethodPost, "/bulk-edit", http.StatusOK, nil, c.bulkEditSeries)
+	jsonBodyRoute(r, http.MethodPost, "/bulk-edit/selection", http.StatusOK, nil, c.maintainSelection, knownFieldsOnly)
 }
 
 const (
