@@ -28,3 +28,7 @@ references: [mm-catalogsearch, mm-session]
 ## 核对入口
 
 `useGlobalSearch`、`useGlobalSearch.test.tsx`、`searchSession.test.tsx` 与 `SearchModal.session.test.tsx`。验证应经真实客户端组合覆盖取消无效、乱序完成、失败重试与游标失效，静态 hits 不足以证明会话隔离。
+
+## 完整结果
+
+快速搜索进入 `/search?q=…&target=…` 时保存弹窗滚动位置，不将键盘高亮当作已打开的条目。分享地址保留已提交关键词和分类。系列和书可混排，作者单独查询，按原名进入「全部漫画」。`SearchResults` 与弹窗各自使用 `useSearchBatches`，返回按历史条目的成功批数重查，由浏览容器恢复页面位置。浏览器验收见 `scripts/search-browser-results.cjs`。

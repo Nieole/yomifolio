@@ -15,6 +15,8 @@ The binary embeds the web UI. End users do not need Node, Go, a cloud database, 
 
 On **Home**, select a name under **My libraries** to browse its series. For larger collections, search by part of a library name or choose **Show all**. **View all** and **more...** in the storage chart open the complete library list. Only administrators can add a library using **+**.
 
+On phones, tap **Manga** for all manga, libraries or collections. **Saved** opens your reading lists. **Me** includes offline books, reading statistics and account actions. Administrators can expand **Administration** there for maintenance and settings. Tap **Home** to return to the dashboard. The bottom bar disappears while reading.
+
 In the sidebar, **Libraries** and its folder icon open the full list. Use the arrow to hide or show library names. Select a name to browse, or use **…** beside it for administrator actions. **Administration** at the bottom starts closed and remembers your choice in this browser.
 
 On a series page, search across volumes in **Contents**. Open a volume with its folder icon and copy the address to share it. **Related series** includes franchise browsing. **Details** shows the synopsis, tags and links. Administrators can edit metadata, add the series to a reading list and toggle the site-wide favorite. **Manage series** groups rescanning, opening the system folder and writing to archives.

@@ -30,6 +30,11 @@ func TestSearchAcceptanceBrowser(t *testing.T) {
 		normalizedExec(t, store, `INSERT INTO series(id,library_id,name,path) VALUES(?,1,?,?)`, id, fmt.Sprintf("Browser Needle %02d", id), fmt.Sprintf("/browser/s%d", id))
 		normalizedExec(t, store, `INSERT INTO books(id,series_id,library_id,name,path,size,file_modified_at) VALUES(?,?,1,?,?,1,CURRENT_TIMESTAMP)`, id, id, fmt.Sprintf("Browser Needle Book %02d", id), fmt.Sprintf("/browser/b%d.cbz", id))
 	}
+	for id := 101; id <= 145; id++ {
+		normalizedExec(t, store, `INSERT INTO series(id,library_id,name,path) VALUES(?,1,'Twin',?)`, id, fmt.Sprintf("/browser/s%d", id))
+		normalizedExec(t, store, `INSERT INTO authors(id,name,role) VALUES(?,?,'story')`, id, fmt.Sprintf("Twin, A & %d", id))
+		normalizedExec(t, store, `INSERT INTO series_authors VALUES(?,?)`, id, id)
+	}
 	longLibrary, longSeries, longBook := seedBookFixture(t, store, root, "browser-real", "Long Needle", "Readable.cbz", 1)
 	_ = longLibrary
 	normalizedExec(t, store, `UPDATE series SET title=? WHERE id=?`, "Long Needle "+strings.Repeat("界Wide", 600), longSeries.ID)
@@ -42,6 +47,7 @@ func TestSearchAcceptanceBrowser(t *testing.T) {
 	c.SetupRoutes(router)
 	dist, err := filepath.Abs(os.Getenv("SEARCH_BROWSER_DIST"))
 	acceptanceCheck(t, err)
+	router.Get("/search", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(dist, "index.html")) })
 	router.Handle("/*", http.FileServer(http.Dir(dist)))
 	server := httptest.NewServer(router)
 	defer func() {

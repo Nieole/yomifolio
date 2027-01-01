@@ -38,6 +38,7 @@ The default `config.yaml` is created in the **working directory**, not inside `d
 Click a library name to browse all its series with your preferred sort order and layout. From a series, **Back** returns to the list you were browsing. **Open library** opens the full library. Copy the filtered library URL to share the current search and page.
 
 Press Ctrl+K or ⌘K to search. Choose a series to see its details or a book to start reading. Back restores your query, scope and position in the results, even after you switch books. Press Esc to dismiss the search and keep it closed when navigating through history.
+Shared search links retain the keyword and category. Choose **View full results** to load more series or books, or switch to **Authors** and select a name to browse their series.
 
 Search across volumes by book title, volume or chapter number. In long lists, choose a range of 50 books. **Last read** and **First unread** clear the search and reveal the book in your current sort order. Browsing leaves the reading order unchanged.
 

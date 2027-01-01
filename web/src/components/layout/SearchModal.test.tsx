@@ -17,7 +17,7 @@ function setup(locale: 'zh-CN' | 'en-US', overrides: Partial<GlobalSearchSession
     isSearchModalOpen: true, searchQuery: 'ScienceFictionAndFantasyCompleteCollection',
     searchResults: [{ id: 's_7', fields: { id: 's_7', cover_path: '', series_name: '', type: 'series', title: 'Science fiction' }, score: 0.8 }],
     selectedIndex: 0, searchTarget: 'all', searchStatus: 'success', hasMore: false, appendStatus: 'idle',
-    setIsSearchModalOpen: idle, setSearchQuery: idle, resetSearch: idle, setSearchTarget: idle, retrySearch: idle,
+    setIsSearchModalOpen: idle, openResults: idle, setSearchQuery: idle, resetSearch: idle, setSearchTarget: idle, retrySearch: idle,
     resultsPane: { current: null }, loadMore: idle, setSelectedIndex: idle, selectResult: idle, handleSearchKeyDown: idle,
     ...overrides,
   };

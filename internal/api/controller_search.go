@@ -10,7 +10,7 @@ import (
 	"yomifolio/internal/catalogsearch"
 )
 
-// searchBooks answers one batch of the global search over series and books.
+// searchBooks answers one batch of the global search over catalogue entries.
 func (c *ReaderHTTP) searchBooks(r *http.Request) (SearchResult, error) {
 	params, parseErr := url.ParseQuery(r.URL.RawQuery)
 	if parseErr != nil || len(params["cursor"]) > 1 {
@@ -43,7 +43,7 @@ func (c *ReaderHTTP) searchBooks(r *http.Request) (SearchResult, error) {
 	}
 	out := SearchResult{Hits: make([]*SearchHit, 0, len(result.Hits)), Total: result.Total, MaxScore: result.MaxScore, HasMore: result.HasMore, NextCursor: result.NextCursor}
 	for _, hit := range result.Hits {
-		out.Hits = append(out.Hits, &SearchHit{ID: hit.ID, Score: hit.Score, Fields: SearchHitFields{ID: hit.ID, Title: hit.Title, SeriesName: hit.SeriesName, Type: hit.Kind, CoverPath: hit.CoverPath}})
+		out.Hits = append(out.Hits, &SearchHit{ID: hit.ID, Score: hit.Score, Fields: SearchHitFields{LibraryID: hit.LibraryID, ID: hit.ID, Title: hit.Title, SeriesName: hit.SeriesName, Type: hit.Kind, CoverPath: hit.CoverPath}})
 	}
 	return out, nil
 }

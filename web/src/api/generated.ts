@@ -1892,6 +1892,7 @@ export interface SearchHit {
 }
 
 export interface SearchHitFields {
+  library_id?: number;
   id: string;
   title: string;
   series_name: string;

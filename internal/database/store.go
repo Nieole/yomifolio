@@ -39,6 +39,7 @@ var schemaIdentificationSQL string
 var schemaSQL = schemaCoreSQL + "\n" + schemaHandwrittenSQL + "\n" + schemaModelBudgetSQL + "\n" + schemaIdentificationSQL
 
 type Store interface {
+	SearchAuthorBatch(context.Context, string, int32, *GlobalSearchKey) ([]AuthorSearchHit, error)
 	SearchGlobalBatch(context.Context, string, string, int32, *GlobalSearchKey) ([]BookSearchHit, []SeriesSearchHit, error)
 	WithAccountPassword(context.Context, func(AccountPasswordWrite) error) error
 	WithAccountManagement(context.Context, func(AccountManagementWrite) error) error

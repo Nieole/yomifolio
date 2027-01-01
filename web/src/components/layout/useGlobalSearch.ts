@@ -17,36 +17,24 @@ export function isSeriesHit(hit: SearchHit): boolean {
   return hit.fields?.type === 'series' || hit.id.startsWith('s_');
 }
 
-function hitDestination(hit: SearchHit): string {
+export function hitDestination(hit: SearchHit): string {
+  if (hit.fields?.type === 'author') return '/manga?' + new URLSearchParams({ author: hit.fields.title });
   return isSeriesHit(hit) ? `/series/${hit.id.replace('s_', '')}` : `/reader/${hit.id.replace('b_', '')}`;
 }
 
-function startSearch(entry: ReturnType<typeof useBrowseEntry>) {
-  const restore = entry?.quickSearch;
-  return {
-    entry, restore, query: restore?.query ?? '', target: restore?.target ?? 'all',
-    open: !!restore, immediate: !!restore,
-  };
-}
+type Query = {
+  open: boolean; immediate: boolean; query: string; target: string;
+  restore?: { batches: number; hit?: string };
+};
 
-/** GlobalSearchSession 是一次全局搜索会话：Layout 只用它开关弹窗，SearchModal 拿整个对象渲染与交互。 */
-export type GlobalSearchSession = ReturnType<typeof useGlobalSearch>;
-
-/**
- * useGlobalSearch 持有全局搜索会话：输入、范围、请求与迟到隔离、追加分页、键盘选择，以及选中后的导航。
- * 须挂在 Router 之内。
- */
-export function useGlobalSearch() {
-  const entry = useBrowseEntry();
-  const [session, setSession] = useState(() => startSearch(entry));
-  if (session.entry !== entry) setSession(startSearch(entry));
+export function useSearchBatches(session: Query) {
   type Response = { owner: typeof session; scope: object; batches: number; hits: SearchHit[]; status: SearchStatus; appendStatus: AppendStatus; hasMore: boolean; cursor: string };
   const [response, setResponse] = useState<Response>();
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const resultsPane = useRef<HTMLDivElement>(null);
+
   const scope = useSessionQueryScope();
   const request = useLatestRequest();
-  const navigate = useNavigate();
+
   const continuation = useRef<{ owner: typeof session; scope: object; load: () => void } | undefined>(undefined);
   // Ownership is checked during render too: debounce must never leave old hits selectable.
   const owned = response?.owner === session && response.scope === scope;
@@ -102,19 +90,45 @@ export function useGlobalSearch() {
     return () => { disposed = true; continuation.current = undefined; request.invalidate(); clearTimeout(timer); };
   }, [session, scope, request]);
 
-  const restored = owned && session.restore && response.status === 'success'
-    && (!response.hasMore || response.batches >= session.restore.batches) ? session.restore : undefined;
-  useLayoutEffect(() => {
-    const pane = resultsPane.current;
-    if (!pane || !restored) return;
-    pane.scrollTop = restored.scroll;
-    pane.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
-  }, [restored]);
-
   const loadMore = () => {
     const next = continuation.current;
     if (session.open && next?.owner === session && next.scope === scope) next.load();
   };
+  return { searchStatus, searchResults, appendStatus, hasMore, loadMore, selectedIndex, setSelectedIndex,
+    batches: owned ? response.batches : 0, clear: () => setResponse(undefined) };
+}
+
+function startSearch(entry: ReturnType<typeof useBrowseEntry>) {
+  const restore = entry?.quickSearch;
+  return {
+    entry, restore, query: restore?.query ?? '', target: restore?.target ?? 'all',
+    open: !!restore, immediate: !!restore,
+  };
+}
+
+/** GlobalSearchSession 是一次全局搜索会话：Layout 只用它开关弹窗，SearchModal 拿整个对象渲染与交互。 */
+export type GlobalSearchSession = ReturnType<typeof useGlobalSearch>;
+
+/**
+ * useGlobalSearch 持有全局搜索会话：输入、范围、请求与迟到隔离、追加分页、键盘选择，以及选中后的导航。
+ * 须挂在 Router 之内。
+ */
+export function useGlobalSearch() {
+  const entry = useBrowseEntry();
+  const [session, setSession] = useState(() => startSearch(entry));
+  if (session.entry !== entry) setSession(startSearch(entry));
+  const resultsPane = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const { searchStatus, searchResults, appendStatus, hasMore, loadMore, selectedIndex, setSelectedIndex, batches, clear } = useSearchBatches(session);
+  const restored = session.restore && searchStatus === 'success'
+    && (!hasMore || batches >= session.restore.batches) ? session.restore : undefined;
+  useLayoutEffect(() => {
+    const pane = resultsPane.current;
+    if (!pane || !restored) return;
+    pane.scrollTop = restored.scroll;
+    if (restored.hit) pane.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [restored]);
+
   const setSearchQuery = (query: string) => { setSession(value => ({ ...value, restore: undefined, query, immediate: false })); setSelectedIndex(0); };
   const setSearchTarget = (target: string) => { setSession(value => ({ ...value, restore: undefined, target, immediate: false })); setSelectedIndex(0); };
   const setIsSearchModalOpen = (open: boolean) => {
@@ -143,12 +157,19 @@ export function useGlobalSearch() {
   };
   // 只有当前成功结果里的命中可以打开；选中即关闭并清空会话，再进入目的地。
   const selectResult = (hit: SearchHit) => {
-    if (!owned || !searchResults.includes(hit)) return;
-    if (entry) entry.quickSearch = { query: session.query, target: session.target, batches: response.batches, hit: hit.id, scroll: resultsPane.current?.scrollTop ?? 0 };
+    if (!searchResults.includes(hit)) return;
+    leaveSearch(hit.id, hitDestination(hit));
+  };
+  const openResults = () => {
+    const q = session.query.trim();
+    if (q) leaveSearch(undefined, '/search?' + new URLSearchParams({ q, target: session.target }));
+  };
+  const leaveSearch = (hit: string | undefined, destination: string) => {
+    if (entry) entry.quickSearch = { query: session.query, target: session.target, batches, hit, scroll: resultsPane.current?.scrollTop ?? 0 };
     setSession({ ...session, open: false, query: '', target: 'all', restore: undefined });
-    setResponse(undefined);
+    clear();
     setSelectedIndex(0);
-    navigate(hitDestination(hit));
+    navigate(destination);
   };
   const handleSearchKeyDown = (e: KeyboardEvent | ReactKeyboardEvent) => {
     if (isImeComposing(e)) return;
@@ -174,6 +195,6 @@ export function useGlobalSearch() {
     searchQuery: session.query, setSearchQuery, searchResults,
     isSearchModalOpen: session.open, setIsSearchModalOpen,
     selectedIndex, setSelectedIndex, searchTarget: session.target, setSearchTarget, resetSearch,
-    selectResult, handleSearchKeyDown,
+    openResults, selectResult, handleSearchKeyDown,
   };
 }

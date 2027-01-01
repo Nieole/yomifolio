@@ -24,7 +24,7 @@ class Source {
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
   await Promise.all([import('../pages/Stats'), import('../pages/ReviewCenter'), import('../pages/identification-pending'),
-    import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
+    import('../pages/SearchResults'), import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
     import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
@@ -443,6 +443,26 @@ it('drops the search return when the same reader changes role', async () => {
   expect(screen.queryByDisplayValue('private')).toBeNull();
 });
 
+it('opens full results in the quick scope and links author names without splitting them', async () => {
+  renderApp('/libraries', [], url => {
+    if (!url.startsWith('/api/search?')) return commonReply(url);
+    const params = new URL(url, 'http://localhost').searchParams;
+    const type = params.get('target');
+    const title = type === 'author' ? 'Lin, A & B' : 'Lin series';
+    return { hits: [{ id: type === 'author' ? 'a_5' : 's_4', fields: { type, title, library_id: 2 } }], has_more: false, next_cursor: '' };
+  });
+  await screen.findByRole('searchbox');
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  fireEvent.change(await screen.findByPlaceholderText(zhCN['searchModal.placeholder']), { target: { value: 'Lin' } });
+  fireEvent.click(screen.getByRole('button', { name: '仅系列' }));
+  fireEvent.click(screen.getByRole('button', { name: '查看完整结果' }));
+  expect((await screen.findByRole('searchbox') as HTMLInputElement).value).toBe('Lin');
+  expect(await screen.findByRole('link', { name: /Lin series.*My library 2/ })).toHaveProperty('pathname', '/series/4');
+  expect(screen.getByRole('button', { name: '系列', pressed: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '作者' }));
+  expect((await screen.findByRole('link', { name: /Lin, A & B/ })).getAttribute('href')).toBe('/manga?author=Lin%2C+A+%26+B');
+});
+
 it('统计明细按所选月份列出读完的书，零页标记仍有活动，返回保留月份', async () => {
   const year = new Date().getFullYear();
   renderApp('/stats', [], url => {
@@ -505,4 +525,35 @@ it('文件夹按库记忆模式，主动重进从根开始，筛选链接打开�
   await waitFor(() => expect(screen.queryByText('01.cbz')).toBeNull());
   fireEvent.click(screen.getByText('go /library/1?q=shared'));
   await screen.findByText('Prism');
+});
+
+it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操作', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  renderApp('/library/1', []);
+  await screen.findByRole('navigation', { name: '主导航' });
+  const bar = () => within(screen.getByRole('navigation', { name: '主导航' }));
+  expect(bar().getByRole('link', { name: '首页' }).getAttribute('href')).toBe('/');
+  fireEvent.click(bar().getByRole('button', { name: '漫画', current: 'page' }));
+  const manga = within(screen.getByRole('dialog'));
+  expect(manga.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/manga', '/libraries', '/collections']);
+  fireEvent.click(manga.getByRole('link', { name: '资料库' }));
+  await screen.findByRole('region', { name: '全部资料库' });
+  fireEvent.click(bar().getByRole('link', { name: '收藏' }));
+  await bar().findByRole('link', { name: '收藏', current: 'page' });
+  fireEvent.click(bar().getByRole('button', { name: '我的' }));
+  const me = within(screen.getByRole('dialog'));
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats']);
+  expect(me.getByRole('button', { name: zhCN['auth.changePassword'] })).toBeTruthy();
+});
+
+it('手机管理员从我的展开管理入口', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  renderApp('/libraries', [], url => url === '/api/auth/status'
+    ? { authenticated: true, setup_required: false, user: { id: 1, username: 'owner', role: 'admin', must_change_password: false } }
+    : commonReply(url));
+  fireEvent.click(await screen.findByRole('button', { name: '我的' }));
+  const me = within(screen.getByRole('dialog'));
+  expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
+  fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings']);
 });
