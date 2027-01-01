@@ -10,6 +10,7 @@ interface ModalShellProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  wrapTitle?: boolean;
   description?: string;
   icon?: ReactNode;
   headerActions?: ReactNode;
@@ -50,6 +51,7 @@ export function ModalShell({
   open,
   onClose,
   title,
+  wrapTitle,
   description,
   icon,
   headerActions,
@@ -131,7 +133,7 @@ export function ModalShell({
                             </div>
                           ) : null}
                           <div className="min-w-0">
-                            <h3 id={titleId} className="truncate text-xl font-semibold tracking-tight text-white">
+                            <h3 id={titleId} className={`text-xl font-semibold tracking-tight text-white ${wrapTitle ? "wrap-anywhere" : "truncate"}`}>
                               {title}
                             </h3>
                           </div>

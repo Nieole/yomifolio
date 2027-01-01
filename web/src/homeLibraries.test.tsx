@@ -12,7 +12,7 @@ import { fetchStub, jsonResponse } from './test/fetchStub';
 import { libraryView, refusal } from './test/libraryFixtures';
 import { dashboardStats, seriesListItem, seriesPage } from './test/fixtures';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 async function home(names: string[], role = 'regular', path = '/', state?: EmptyLibraryState) {
   vi.stubGlobal('EventSource', class { close() {} });
@@ -24,6 +24,7 @@ async function home(names: string[], role = 'regular', path = '/', state?: Empty
       setup_required: false, authenticated: true, csrf_token: 'csrf',
       user: { id: 1, username: role, role, display_name: role, must_change_password: false },
     })
+    .on('GET', '/api/system/config', { config: { scanner: { scan_profile: 'metadata_scan' } } })
     .on('GET', '/api/libraries', libraries)
     .on('GET', '/api/health/report', jsonResponse({}, { status: 503 }))
     .on('GET', '/api/identification/pending', { total: 7, items: [] })
@@ -131,7 +132,7 @@ it.each<[EmptyLibraryState, string]>([
 it('管理员能从尚未扫描的资料库直接启动扫描', async () => {
   const page = await home(['North'], 'admin', '/library/10', 'unscanned');
   fireEvent.click(await page.findByRole('button', { name: '开始扫描' }));
-  expect(await screen.findByText('增量扫描任务已提交。')).toBeTruthy();
+  expect(await screen.findByText('扫描任务已提交。')).toBeTruthy();
 });
 
 it('系列不存在时保留原因和资料库入口', async () => {
@@ -202,4 +203,33 @@ it('自定义首页可调整顺序、隐藏资料库并恢复默认，普通用�
   fireEvent.click(page.getByRole('button', { name: '恢复默认' }));
   await page.findByRole('region', { name: '我的资料库' });
   expect(page.getAllByRole('heading', { name: /最近/ }).map(h => h.textContent)).toEqual(['最近更新', '最近添加']);
+});
+
+it('完整列表按库打开操作，进入另一库后确认弹窗标明新目标', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 200));
+  const page = await home(['North', 'South'], 'admin', '/libraries');
+  const list = within(await page.findByRole('region', { name: '全部资料库' }));
+  fireEvent.click(list.getByRole('button', { name: 'South: 详情' }));
+  const group = within(screen.getByRole('group', { name: '资料库操作 · South' }));
+  fireEvent.click(group.getByRole('button', { name: '全量重新扫描' }));
+  expect((await screen.findByRole('dialog')).textContent).toContain('South');
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  fireEvent.click(list.getByRole('link', { name: 'North' }));
+  await page.findByRole('heading', { name: 'North' });
+  fireEvent.click(page.getByRole('button', { name: 'North: 资料库更多选项' }));
+  fireEvent.click(screen.getByRole('button', { name: '全量重新扫描' }));
+  expect((await screen.findByRole('dialog')).textContent).toContain('North');
+});
+
+it('完整列表打开外部库对比抽屉时标明目标库', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 200));
+  const page = await home(['North', 'South'], 'admin', '/libraries');
+  const list = within(await page.findByRole('region', { name: '全部资料库' }));
+  fireEvent.click(list.getByRole('button', { name: 'South: 详情' }));
+  fireEvent.click(screen.getByRole('button', { name: '外部库对比与传输' }));
+  expect(await screen.findByRole('heading', { name: '外部库对比与传输 · South' })).toBeTruthy();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('heading', { name: '外部库对比与传输 · South' })).toBeNull();
 });

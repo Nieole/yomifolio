@@ -119,3 +119,10 @@ it('does not report a cache clear that finishes after the page is left', async (
   expect(screen.queryByText(messages['settings.maintenance.pageCacheClearSuccess'])).toBeNull();
   expect(stub.requests('GET', '/api/system/page-cache')).toHaveLength(1);
 });
+
+it('names the objects rebuilt across all libraries before starting maintenance', async () => {
+  setup();
+  for (const object of ['search index', 'thumbnail cache', 'file fingerprints']) {
+    expect(await screen.findByRole('button', { name: new RegExp('Rebuild ' + object + '.*all libraries', 'i') })).toBeTruthy();
+  }
+});

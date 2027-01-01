@@ -14,10 +14,10 @@ var apiMessages = map[string]map[string]string{
 		"library.scan.force_coalesced":     "这个库已经排着一次扫描，本次强制重扫并入了那一次——而那一次不是强制的。想要强制重扫，请等它跑完之后再点一次。",
 
 		"maintenance.initials_rebuilt":              "首字母索引重建完成",
-		"maintenance.search_index_rebuilt":          "搜索索引已在线重建，并已触发全库重新建立索引。",
-		"maintenance.thumbnails_rebuilding":         "当前的所有缩略图缓存已彻底撕毁，后台已发起全量静默遍历来重制封面。",
+		"maintenance.search_index_rebuilt":          "全站搜索索引重建任务已提交。",
+		"maintenance.thumbnails_rebuilding":         "全站缩略图缓存重建任务已提交。",
 		"maintenance.cover_cleanup_started":         "已在后台启动无效封面资源清理任务。",
-		"maintenance.file_identity_rebuild_started": "文件身份索引重建已启动",
+		"maintenance.file_identity_rebuild_started": "全站文件指纹重建任务已提交。",
 		"config.saved": "配置已保存；生效范围见设置结果。",
 
 		"auth.login_required":           "请先登录。",
@@ -38,10 +38,10 @@ var apiMessages = map[string]map[string]string{
 		"library.scan.force_coalesced":     "This library already has a scan queued, so the forced rescan was merged into it — and that one is not a forced scan. To force a rescan, wait for it to finish and trigger one again.",
 
 		"maintenance.initials_rebuilt":              "Rebuilt initial letters successfully",
-		"maintenance.search_index_rebuilt":          "Search index rebuilt online; a full re-index has been triggered.",
-		"maintenance.thumbnails_rebuilding":         "All thumbnail caches were cleared; a full background sweep is regenerating covers.",
+		"maintenance.search_index_rebuilt":          "Site-wide search index rebuild submitted.",
+		"maintenance.thumbnails_rebuilding":         "Site-wide thumbnail cache rebuild submitted.",
 		"maintenance.cover_cleanup_started":         "Started a background task to clean up orphaned cover assets.",
-		"maintenance.file_identity_rebuild_started": "File identity index rebuild started",
+		"maintenance.file_identity_rebuild_started": "Site-wide file fingerprint rebuild submitted.",
 		"config.saved": "Configuration saved; see the settings result for when changes take effect.",
 
 		"auth.login_required":           "Please sign in first.",

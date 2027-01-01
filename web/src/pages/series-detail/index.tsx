@@ -286,6 +286,7 @@ export default function SeriesDetailPage() {
     <div className="relative min-h-dvh">
       {actions.pending && (
         <ConfirmDialog
+          wrapTitle
           open
           title={t(actions.pending.series ? 'series.book.seriesScope' : 'series.book.singleScope')}
           confirmLabel={t('series.book.confirmWrite')}

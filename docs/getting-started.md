@@ -19,6 +19,10 @@ On **Home**, select a name under **My libraries** to browse its series. For larg
 
 Use the pin in the full list to pin or unpin a library. Clear the search to move libraries within each group with the arrows. Home and the sidebar share this order. Refresh on another device signed into the same account to see changes. With more than six libraries, frequently read libraries come first until you set a custom order.
 
+Administrators can open **…** in the full list, sidebar or library toolbar. Check the library name at the top. **Scan history** links to the last 20 library scans. **More maintenance actions** includes series evidence preparation, invalid record cleanup and path relocation. While relocation protection is active, review the recovery option at the top before restoring automatic processing. **Remove library** is separate at the bottom.
+
+**Check for changes using current settings** checks one library. **Full rescan** includes unchanged files and can keep disks busy. Fast scans compare file details without reading archive metadata. Repair forces processing even during routine checks. Rescanning a series targets that series alone. Refreshing duplicates reloads the list. Maintenance rebuilds affect the named data across all libraries. Check task history for results.
+
 On phones, tap **Manga** for all manga, libraries or collections. **Saved** opens your reading lists. **Me** includes offline books, reading statistics and account actions. Administrators can expand **Administration** there for maintenance and settings. Tap **Home** to return to the dashboard. The bottom bar disappears while reading.
 
 In the sidebar, **Libraries** and its folder icon open the full list. Use the arrow to hide or show library names. Select a name to browse, or use **…** beside it for administrator actions. **Administration** at the bottom starts closed and remembers your choice in this browser.

@@ -142,6 +142,7 @@ export function DuplicatesPanel() {
       )}
 
       <ConfirmDialog
+        wrapTitle
         open={confirming}
         onClose={() => {
           setConfirming(false);

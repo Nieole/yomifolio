@@ -110,3 +110,13 @@ it('离开面板之后才答复的移除照样走完，但不提示', async () =
   expect(screen.queryByText(messages['dedup.removed'].replace('{{count}}', '1'))).toBeNull();
   expect(stub.requests('GET', '/api/books/duplicates')).toHaveLength(1);
 });
+
+it('刷新列表只更新已知重复分组，不启动扫描', async () => {
+  const stub = fetchStub().on('GET', '/api/books/duplicates', { groups: [] });
+  renderPanel();
+  await screen.findByText(messages['dedup.empty']);
+  stub.on('GET', '/api/books/duplicates', { groups: [GROUP] });
+  fireEvent.click(screen.getByRole('button', { name: '刷新重复文件列表' }));
+  expect(await screen.findByRole('checkbox', { name: /第1卷 \(1\)/ })).toBeTruthy();
+  expect(stub.requests('POST', /^\/api\//)).toEqual([]);
+});

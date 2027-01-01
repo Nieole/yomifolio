@@ -12,7 +12,7 @@ export function LibraryActionsPopover(props: LibraryActionsPopoverProps) {
     return (
         <AnchoredPopover
             {...props}
-            className="w-48 bg-gray-800 border border-gray-700 rounded-lg shadow-xl"
+            className="w-72 bg-gray-800 border border-gray-700 rounded-lg shadow-xl"
         />
     );
 }
