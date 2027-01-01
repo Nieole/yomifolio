@@ -48,6 +48,7 @@ it('Stats fails independently without fabricated zeroes and recovers to a genuin
   respond = () => ({ pages: 0, read_seconds: 0, active_days: 0, books_touched: 0, books_completed: 0, top_series: [] });
   fireEvent.click(screen.getByRole('button', { name: 'Retry Period review' }));
   expect(await screen.findByText(messages['stats.review.empty'])).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Browse libraries' }).getAttribute('href')).toBe('/libraries');
   expect(screen.getByText('Reading streak: unavailable.')).toBeTruthy();
 });
 

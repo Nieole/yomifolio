@@ -554,6 +554,8 @@ export interface DuplicateGroups {
   groups: DuplicateGroup[];
 }
 
+export type EmptyLibraryState = "missing" | "unscanned" | "empty" | "incomplete" | "scanning";
+
 export interface Escalation {
   id: number;
   category: string;
@@ -2030,6 +2032,7 @@ export interface SeriesMetadataSummary {
 }
 
 export interface SeriesPage {
+  empty_library?: EmptyLibraryState;
   items: SeriesListItem[];
   total: number;
   page: number;

@@ -16,6 +16,7 @@ import (
 	"yomifolio/internal/application/identification"
 	"yomifolio/internal/database"
 	"yomifolio/internal/reading"
+	"yomifolio/internal/task"
 )
 
 // errSeriesNotFound is a series ID no series has.
@@ -67,6 +68,12 @@ func (c *ReaderHTTP) searchSeriesPaged(r *http.Request) (SeriesPage, error) {
 	}
 	out := SeriesPage{Items: make([]SeriesListItem, len(view.Items)), Total: view.Total, Page: page, Limit: limit, NextCursor: view.NextCursor, HasMore: view.HasMore}
 	if len(view.Items) == 0 {
+		if libID > 0 && view.Total == 0 {
+			out.EmptyLibrary, err = c.emptyLibraryState(ctx, libID)
+			if err != nil {
+				return SeriesPage{}, err
+			}
+		}
 		return out, nil
 	}
 	ids := make([]int64, len(view.Items))
@@ -308,4 +315,32 @@ func (c *ReaderHTTP) searchAuthors(r *http.Request) ([]AuthorView, error) {
 // facetSearchLimit reads how many tags or authors a facet search lists: 1 to 100, 30 when left out.
 func facetSearchLimit(r *http.Request) (int, error) {
 	return parseQueryInt(r, "limit", 30, 1, 100)
+}
+
+// emptyLibraryState distinguishes a missing target from an empty shelf without exposing task details.
+func (c *ReaderHTTP) emptyLibraryState(ctx context.Context, id int64) (EmptyLibraryState, error) {
+	count, err := c.store.CountSeriesByLibrary(ctx, id)
+	if err != nil || count > 0 {
+		return "", err
+	}
+	if _, err = c.store.GetLibrary(ctx, id); errors.Is(err, sql.ErrNoRows) {
+		return LibraryMissing, nil
+	} else if err != nil {
+		return "", err
+	}
+	runs, err := c.runs.ListSnapshots(ctx, task.RunFilter{Types: []task.Type{"scan_library"}, Scope: task.ScopeLibrary, ScopeID: &id, Order: task.OrderIDDesc, Limit: 1})
+	if err != nil {
+		return "", err
+	}
+	if len(runs) == 0 {
+		return LibraryUnscanned, nil
+	}
+	status := runs[0].Run.Status
+	if status == task.StatusCompleted {
+		return LibraryScanned, nil
+	}
+	if status.IsTerminal() {
+		return LibraryIncomplete, nil
+	}
+	return LibraryScanning, nil
 }

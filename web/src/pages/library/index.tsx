@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { LayoutOutletContext } from '../../components/layout/types';
+import { Link, useOutletContext, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
@@ -43,6 +44,7 @@ export default function LibraryPage() {
   const { showToast } = useToast();
   const { t } = useI18n();
   const { isAdmin } = useAuth();
+  const scan = useOutletContext<LayoutOutletContext | null>()?.scanLibrary;
 
   // 浏览查询持有筛选、排序、分页、关键词与它们在 URL 和本地存档里的样子，连同取回来的列表；页面只负责编排。
   const browse = useLibraryBrowseQuery({ libId, canFilterIdentification: isAdmin });
@@ -66,7 +68,7 @@ export default function LibraryPage() {
 
   const showError = useCallback((messageKey: string) => showToast(t(messageKey), 'error'), [showToast, t]);
 
-  const { allSeries, totalSeries, loading, error: seriesError, refreshLoadedSeries, retry: retrySeries, patchSeries } = browse.result;
+  const { allSeries, emptyLibrary, totalSeries, loading, error: seriesError, refreshLoadedSeries, retry: retrySeries, patchSeries } = browse.result;
 
   // ===== 选择 =====
   const selection = useLibrarySelection({
@@ -193,6 +195,15 @@ export default function LibraryPage() {
     },
   });
 
+  if (emptyLibrary === 'missing' && seriesError === null && !loading) {
+    return (
+      <div className="text-center py-20 space-y-4">
+        <p role="alert">{t('navigation.missing')}</p>
+        <Link to="/libraries" className="text-komgaPrimary hover:underline">{t('navigation.browse')}</Link>
+      </div>
+    );
+  }
+
   if (!libId) {
     return (
       <div className="text-center py-20 text-gray-400">
@@ -279,6 +290,21 @@ export default function LibraryPage() {
           >
             {t('common.retry')}
           </button>
+        </div>
+      )}
+
+      {!loading && seriesError === null && !allSeries.length && (
+        <div className="text-center py-20 space-y-4 text-gray-400">
+          <p role="status">{t(emptyLibrary ? `navigation.${emptyLibrary}` : 'home.noMatches')}</p>
+          {emptyLibrary && !isAdmin && emptyLibrary !== 'scanning' && <p>{t('navigation.contact')}</p>}
+          <div className="flex flex-wrap justify-center gap-4 text-komgaPrimary">
+            {page > 1 && <button onClick={() => goToPage(1)}>{t('navigation.firstPage')}</button>}
+            {emptyLibrary && emptyLibrary !== 'scanning' && isAdmin && scan && (
+              <button onClick={() => void scan(Number(libId)).then(refreshLoadedSeries)}>{t('navigation.scan')}</button>
+            )}
+            {emptyLibrary && <button onClick={retrySeries}>{t('navigation.refresh')}</button>}
+            <Link to="/libraries" className="hover:underline">{t('navigation.browse')}</Link>
+          </div>
         </div>
       )}
 
