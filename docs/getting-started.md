@@ -28,6 +28,8 @@ Open **Account → Personal preferences** (on phones, **Me → Personal preferen
 
 ## Series and volume folders
 
+When adding a library, select a path and scan formats, then choose **Preview series and volumes**. The preview checks up to 1,000 entries in scan order and lists up to 50 matching files. Conflicts outside the sample may go undetected. Preview again after changing the root or formats. This checks paths without opening archives, creating a library or moving files.
+
 Select **Folders** in a library to browse indexed books and their parent folders. Open a book by its cover or use the breadcrumbs and **Up one level** to navigate. Each account remembers its view per library on this device. Opening a library starts at the root or all series. Returning from the reader restores your position. Switching views preserves series, volumes, metadata and reading order.
 
 Select **Locate in folders** on a series to open its directory. A loose book is highlighted on its page at the root. Use **View series** below a file to open its series. If the target is unavailable, browse from **Root** or use **Open library** on the series page. Administrators can separately select **Manage series** and **Open system directory**.

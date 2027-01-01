@@ -544,7 +544,7 @@ it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操�
   await bar().findByRole('link', { name: '收藏', current: 'page' });
   fireEvent.click(bar().getByRole('button', { name: '我的' }));
   const me = within(screen.getByRole('dialog'));
-  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/preferences']);
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/history', '/offline', '/stats', '/preferences']);
   expect(me.getByRole('button', { name: zhCN['auth.changePassword'] })).toBeTruthy();
 });
 
@@ -557,7 +557,7 @@ it('手机管理员从我的展开管理入口', async () => {
   const me = within(screen.getByRole('dialog'));
   expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
   fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
-  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings', '/preferences']);
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/history', '/offline', '/stats', '/organize', '/reviews', '/ops', '/settings', '/preferences']);
 });
 
 it('断网时从首页进入本机书架，不挂在线导航，重连确认身份后回传进度', async () => {
@@ -592,7 +592,7 @@ it('读者从系列定位到分页中的散书，阅读与查看所属系列各�
   fireEvent.click(await screen.findByRole('link', { name: '在文件夹中定位' }));
   const book = await screen.findByRole('link', { name: 'Z.cbz' });
   expect(book.getAttribute('href')).toBe('/reader/17');
-  expect(document.activeElement).toBe(book);
+  await waitFor(() => expect(document.activeElement).toBe(book));
   expect(screen.getByText('上一页').closest('a')?.getAttribute('href')).toBe('/library/2?view=folders');
   fireEvent.click(screen.getByRole('link', { name: '查看所属系列 Z.cbz' }));
   await screen.findByText('所在资料库');
