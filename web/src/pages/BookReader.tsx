@@ -31,6 +31,7 @@ export default function BookReader() {
     const { t } = useI18n();
     const { bookId = '' } = useParams();
     const navigate = useNavigate();
+    const { backendUnreachable } = useAuth();
 
     // 阅读器偏好是跨书籍保留的设备配置，整份交给阅读会话与设置抽屉。
     const preferences = useReaderPreferences();
@@ -39,7 +40,7 @@ export default function BookReader() {
         loading, error, title, volume, pageIndex, pageCount, progress, destinations,
         next, prev, first, last, jumpToPage: jumpSessionToPage, reportVisiblePage, reportRenderedRange,
         pageImage, pageImageUrl,
-    } = useReadingSession({ bookId, preferences });
+    } = useReadingSession({ bookId, preferences, unreachable: backendUnreachable });
     const webtoonReaderRef = useRef<WebtoonReaderHandle>(null);
 
     const [showSettings, setShowSettings] = useState(false);
@@ -90,7 +91,6 @@ export default function BookReader() {
         handleMouseMove,
     } = useReaderPointerDrag();
 
-    const { backendUnreachable } = useAuth();
     const offline = !progress.online || backendUnreachable;
     const hasInAppHistory = !!useBrowseEntry()?.hasSource;
     const seriesUrl = offline ? null : readerSeriesUrl(destinations.seriesId, volume);

@@ -5,7 +5,7 @@
  * 设备上的另一个普通用户，不是设备持有者本人。真正的隔离得靠系统账户或浏览器配置分离。
  */
 
-import { HttpError } from '../api/http';
+import { isAbortFailure } from '../api/http';
 import { hasOfflineOwner, isOfflineBookDownloaded } from '../features/offline/offlineReader';
 
 // isBackendUnreachable 判断状态探测是不是「根本没走到后端」。
@@ -14,7 +14,7 @@ import { hasOfflineOwner, isOfflineBookDownloaded } from '../features/offline/of
 // 请求只在 fetch 抛错时才回落缓存，收到错误码是原样透传的，此时放行也读不到任何东西。
 // 断网、超时、中止都拿不到响应，算连不上。
 export function isBackendUnreachable(error: unknown): boolean {
-  return !(error instanceof HttpError);
+  return error instanceof TypeError || isAbortFailure(error);
 }
 
 const READER_PATH = /^\/reader\/([^/]+)\/?$/;
