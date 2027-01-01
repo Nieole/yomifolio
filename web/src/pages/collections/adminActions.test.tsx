@@ -14,7 +14,7 @@ import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { fetchStub } from '../../test/fetchStub';
-import { collectionSeriesItem, collectionView, franchiseState, smartCollectionView, smartFilter } from '../../test/fixtures';
+import { seriesListItem, seriesPage, collectionSeriesItem, collectionView, franchiseState, smartCollectionView, smartFilter } from '../../test/fixtures';
 import Collections from './index';
 
 const MANUAL_VIEW = collectionView(3, { name: '手工精选', series_count: 1 });
@@ -37,6 +37,7 @@ async function renderPage(role: 'admin' | 'regular') {
   fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/collection-views', [MANUAL_VIEW, SMART_VIEW])
+    .on('GET', '/api/series/search', seriesPage([seriesListItem(42, { name: '跨库推荐', is_favorite: true })]))
     .on('GET', '/api/collections/3/series', [collectionSeriesItem(201, { series_name: '手工系列 甲' })])
     .on('GET', '/api/franchise-state', franchiseState());
   render(
@@ -101,4 +102,21 @@ describe('合集页的管理员动作', () => {
     expect(screen.getByRole('button', { name: '编辑' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '移除' })).toBeTruthy();
   });
+});
+
+it('读者能区分精选、人工合集与智能书架，切换时不残留其他分类的成员', async () => {
+  await renderPage('regular');
+  fireEvent.click(screen.getByText('手工精选'));
+  await screen.findByText('手工系列 甲');
+  fireEvent.click(screen.getByRole('button', { name: '精选' }));
+  expect((await screen.findByRole('link', { name: '跨库推荐' })).getAttribute('href')).toBe('/series/42');
+  expect(screen.queryByText('手工系列 甲')).toBeNull();
+  expect(screen.queryByRole('button', { name: '移出精选' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /智能书架/ }));
+  expect(screen.queryByText('跨库推荐')).toBeNull();
+  expect(screen.getByText('高分书架')).toBeTruthy();
+  expect(screen.queryByText('手工精选')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /人工合集/ }));
+  expect(screen.getByText('手工精选')).toBeTruthy();
+  expect(screen.queryByText('高分书架')).toBeNull();
 });

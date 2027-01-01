@@ -15,7 +15,7 @@ interface LibraryGridProps {
   scrapingSeriesId: number | null;
   externalSeriesMap: Record<number, ExternalSeriesCoverage>;
   externalSessionActive: boolean;
-  // 透传给卡片：刮削、重扫与收藏在后端都是管理员专属。
+  // 透传给卡片：刮削、重扫与精选在后端都是管理员专属。
   canManage: boolean;
   hasMore: boolean;
   paginationMode: 'paged' | 'infinite';
