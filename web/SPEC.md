@@ -15,6 +15,8 @@ references: [mm-web-search, mm-web-reader, mm-session, mm-identification]
 
 Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群图不在该作用域，不能要求所有页面依赖会话 Provider。`features/task-observation` 共享任务快照与气泡投影，不由每个页面各建 SSE；`features/external-library` 管传输会话功能状态。本机阅读数据的生命周期归 `mm-web-reader`。
 
+应用外壳的跳转键和帮助面板共用 `shortcutDestinations` 按角色提供的目的地。页面用 `data-page-search` 标记主搜索框，分页列表由 `usePageKeys` 接收首末页按键。输入法和模态弹窗优先，页面选择只接收浮层未消费的 Esc。
+
 首页「继续阅读」的封面和标题打开系列，常显按钮按服务端给出的书打开阅读器。有页码时显示续读页，无进度时提示阅读下一本。「猜你喜欢」中的关联系列展示关系和来源，推荐面板单独加载。
 
 首页「我的资料库」与完整列表（`/libraries`）共用库名卡片和本地搜索。首页只折叠未搜索的长列表，检索覆盖全部可见资料库。库名按资料库 ID 进入系列网格，管理员加号独立打开建库表单。

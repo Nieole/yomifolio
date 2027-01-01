@@ -23,6 +23,7 @@ type HarnessProps = { modalOpen?: boolean } & Partial<Parameters<typeof useLayou
 // 应用外壳的最小形态：快捷键 hook、一个输入框与弹窗挂在同一棵树上。未传的回调用空函数兜底。
 function Harness({ modalOpen = false, ...handlers }: HarnessProps) {
   useLayoutShortcuts({
+    isAdmin: true,
     onOpenSearch: () => {},
     onOpenShortcuts: () => {},
     onToggleSidebar: () => {},
@@ -120,17 +121,6 @@ describe('useLayoutShortcuts 的让位与前缀边界', () => {
     expect(onOpenShortcuts).not.toHaveBeenCalled();
     expect(onToggleSidebar).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
-  });
-
-  it('⌘K 与 Ctrl+K 在输入框里照常开搜索', () => {
-    const onOpenSearch = vi.fn();
-    render(<Harness onOpenSearch={onOpenSearch} />);
-    const input = screen.getByLabelText('输入框');
-
-    fireEvent.keyDown(input, { key: 'k', metaKey: true });
-    fireEvent.keyDown(input, { key: 'k', ctrlKey: true });
-
-    expect(onOpenSearch).toHaveBeenCalledTimes(2);
   });
 
   it('g 前缀超时后作废，隔太久再按 s 不跳转', () => {

@@ -23,7 +23,8 @@ class Source {
 // 用例走过的懒加载路由，渲染前先把模块载好：等待期限只该覆盖会话与请求，不该替测试环境等 Vite
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
-  await Promise.all([import('../pages/Stats'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
+  await Promise.all([import('../pages/Stats'), import('../pages/ReviewCenter'), import('../pages/identification-pending'),
+    import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
     import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
@@ -263,6 +264,98 @@ it('断网后阅读器返回离线书架，不提供在线系列入口', async (
   expect(screen.queryByTitle('查看系列')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(await screen.findByRole('heading', { name: '离线书架' })).toBeTruthy();
+});
+
+it.each([{ ctrlKey: true }, { metaKey: true }])('slash focuses the library field alone and composition takes priority over %o + K', async modifier => {
+  renderApp('/library/1', []);
+  const input = await screen.findByPlaceholderText(zhCN['library.search.placeholder']);
+  fireEvent.keyDown(document.body, { key: '/' });
+  expect(document.activeElement === input).toBe(true);
+  expect(screen.queryAllByRole('dialog')).toHaveLength(0);
+  fireEvent.keyDown(input, { key: 'k', ctrlKey: true, isComposing: true });
+  fireEvent.keyDown(document.body, { key: '?', keyCode: 229 });
+  expect(screen.queryAllByRole('dialog')).toHaveLength(0);
+  fireEvent.keyDown(input, { key: 'k', ...modifier });
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  const search = screen.getByPlaceholderText(zhCN['searchModal.placeholder']);
+  expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
+});
+
+it('Home and End page through the library, while g stays on the current page until navigation', async () => {
+  renderApp('/library/1', [], url => {
+    if (!url.startsWith('/api/series/search?')) return commonReply(url);
+    const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+    return seriesPage([seriesListItem(page, { name: 'Shelf ' + page })], { total: 61 });
+  });
+  await screen.findByText('Shelf 1');
+  fireEvent.keyDown(document.body, { key: 'End' });
+  await screen.findByText('Shelf 3');
+  fireEvent.keyDown(document.body, { key: 'g' });
+  fireEvent.keyDown(document.body, { key: 's' });
+  expect(screen.getByText('第 3 / 3 页')).toBeTruthy();
+  fireEvent.keyDown(document.body, { key: 'Home' });
+  await screen.findByText('Shelf 1');
+  fireEvent.keyDown(document.body, { key: 'g' });
+  fireEvent.keyDown(document.body, { key: 'l' });
+  await screen.findByRole('heading', { name: '阅读清单' });
+});
+
+it('reader help lists only available shortcuts and Escape respects the top dialog before selection', async () => {
+  renderApp('/library/1', [], url => url.startsWith('/api/series/search?') ? seriesPage([seriesListItem(1)]) : commonReply(url));
+  await screen.findByText('批量操作');
+  fireEvent.keyDown(document.body, { key: 'e' });
+  fireEvent.keyDown(document.body, { key: '?' });
+  const help = screen.getByRole('dialog', { name: '键盘快捷键' });
+  expect(within(help).queryByText('跳到设置')).toBeNull();
+  expect(within(help).getByText('End')).toBeTruthy();
+  fireEvent.keyDown(help, { key: 'Escape' });
+  fireEvent(help, new Event('cancel', { cancelable: true }));
+  expect(screen.getByText('取消选择')).toBeTruthy();
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(screen.getByText('批量操作')).toBeTruthy();
+});
+
+it('slash uses the directory search rather than the sidebar and falls back to global search on collections', async () => {
+  renderApp('/libraries', ['/collections']);
+  const input = await screen.findByRole('searchbox');
+  fireEvent.keyDown(document.body, { key: '/' });
+  expect(document.activeElement === input).toBe(true);
+  fireEvent.click(screen.getByText('go /collections'));
+  await waitFor(() => expect(input.isConnected).toBe(false));
+  fireEvent.keyDown(document.body, { key: '/' });
+  await screen.findByRole('dialog');
+});
+
+it('admin pending reviews support jumping to the last page and back', async () => {
+  renderApp('/reviews?tab=identification', [], url => {
+    if (url === '/api/auth/status') return { authenticated: true, setup_required: false, user: { id: 1, username: 'owner', role: 'admin', must_change_password: false } };
+    if (!url.startsWith('/api/identification/pending')) return commonReply(url);
+    const query = new URLSearchParams(url.split('?')[1]);
+    const offset = Number(query.get('offset'));
+    const items = Array.from({ length: Math.min(21 - offset, Number(query.get('limit'))) }, (_, index) => ({
+      series_id: offset + index + 1, title: 'Pending ' + (offset + index + 1), library_name: 'North',
+      directory_name: 'North', book_count: 1, cover_book_id: 0, identification: { status: 'awaiting_owner', escalations: [] },
+    }));
+    return { items, total: 21, categories: [], next_offset: offset ? undefined : 20 };
+  });
+  await screen.findByText('Pending 1');
+  fireEvent.keyDown(document.body, { key: 'End' });
+  await screen.findByText('Pending 21');
+  fireEvent.keyDown(document.body, { key: 'Home' });
+  await screen.findByText('Pending 1');
+});
+
+it('on a narrow screen bracket opens the drawer, Escape closes it before selection', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  renderApp('/library/1', [], url => url.startsWith('/api/series/search?') ? seriesPage([seriesListItem(1)]) : commonReply(url));
+  await screen.findByText('批量操作');
+  fireEvent.keyDown(document.body, { key: 'e' });
+  const menu = screen.getByTitle(zhCN['layout.openMenu']);
+  fireEvent.keyDown(document.body, { key: '[' });
+  expect(menu.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(menu.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByText('取消选择')).toBeTruthy();
 });
 
 it('月榜按身份打开同名系列，返回仍是所选年月，页数只展示', async () => {

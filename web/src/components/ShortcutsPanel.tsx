@@ -2,6 +2,8 @@ import { useId, type KeyboardEvent } from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { ModalDialog } from './ui/ModalDialog';
+import { isImeComposing } from '../utils/keyboard';
+import { shortcutDestinations } from './layout/shortcutDestinations';
 
 interface ShortcutEntry {
   keys: string[];
@@ -13,66 +15,41 @@ interface ShortcutGroup {
   entries: ShortcutEntry[];
 }
 
-const GROUPS: ShortcutGroup[] = [
-  {
-    titleKey: 'shortcuts.group.global',
-    entries: [
-      { keys: ['?'], labelKey: 'shortcuts.global.openPanel' },
-      { keys: ['/'], labelKey: 'shortcuts.global.search' },
-      { keys: ['Esc'], labelKey: 'shortcuts.global.close' },
-      { keys: ['g', 'h'], labelKey: 'shortcuts.global.goHome' },
-      { keys: ['g', 'r'], labelKey: 'shortcuts.global.goReviews' },
-      { keys: ['g', 'o'], labelKey: 'shortcuts.global.goOps' },
-      { keys: ['g', 'c'], labelKey: 'shortcuts.global.goCollections' },
-      { keys: ['g', 'l'], labelKey: 'shortcuts.global.goReadingLists' },
-      { keys: ['g', 's'], labelKey: 'shortcuts.global.goSettings' },
-      { keys: ['['], labelKey: 'shortcuts.global.toggleSidebar' },
-    ],
-  },
-  {
-    titleKey: 'shortcuts.group.library',
-    entries: [
-      { keys: ['/'], labelKey: 'shortcuts.library.search' },
-      { keys: ['g'], labelKey: 'shortcuts.library.jumpFirst' },
-      { keys: ['Shift', 'G'], labelKey: 'shortcuts.library.jumpLast' },
-      { keys: ['e'], labelKey: 'shortcuts.library.toggleSelection' },
-      { keys: ['Esc'], labelKey: 'shortcuts.library.exitSelection' },
-    ],
-  },
-  {
-    titleKey: 'shortcuts.group.reviews',
-    entries: [
-      { keys: ['j'], labelKey: 'shortcuts.reviews.next' },
-      { keys: ['k'], labelKey: 'shortcuts.reviews.prev' },
-      { keys: ['a'], labelKey: 'shortcuts.reviews.approve' },
-      { keys: ['r'], labelKey: 'shortcuts.reviews.reject' },
-      { keys: ['Space'], labelKey: 'shortcuts.reviews.toggleSelect' },
-    ],
-  },
-  {
-    titleKey: 'shortcuts.group.organize',
-    entries: [
-      { keys: ['j'], labelKey: 'shortcuts.organize.next' },
-      { keys: ['k'], labelKey: 'shortcuts.organize.prev' },
-      { keys: ['Enter'], labelKey: 'shortcuts.organize.open' },
-    ],
-  },
-  {
-    titleKey: 'shortcuts.group.tasks',
-    entries: [
-      { keys: ['p'], labelKey: 'shortcuts.tasks.pause' },
-      { keys: ['c'], labelKey: 'shortcuts.tasks.cancel' },
-      { keys: ['y'], labelKey: 'shortcuts.tasks.retry' },
-    ],
-  },
-];
+function shortcutGroups(isAdmin: boolean): ShortcutGroup[] {
+  return [
+    {
+      titleKey: 'shortcuts.group.global',
+      entries: [
+        { keys: ['?'], labelKey: 'shortcuts.global.openPanel' },
+        { keys: ['Ctrl / ⌘ + K'], labelKey: 'shortcuts.global.search' },
+        { keys: ['Esc'], labelKey: 'shortcuts.global.close' },
+        { keys: ['/'], labelKey: 'shortcuts.library.search' },
+        { keys: ['Home'], labelKey: 'shortcuts.library.jumpFirst' },
+        { keys: ['End'], labelKey: 'shortcuts.library.jumpLast' },
+        { keys: ['['], labelKey: 'shortcuts.global.toggleSidebar' },
+      ],
+    },
+    {
+      titleKey: 'shortcuts.group.navigation',
+      entries: shortcutDestinations(isAdmin).map(({ key, labelKey }) => ({ keys: ['g', key], labelKey })),
+    },
+    {
+      titleKey: 'shortcuts.group.library',
+      entries: [
+        { keys: ['e'], labelKey: 'shortcuts.library.toggleSelection' },
+        { keys: ['Esc'], labelKey: 'shortcuts.library.exitSelection' },
+      ],
+    },
+  ];
+}
 
 interface ShortcutsPanelProps {
   open: boolean;
+  isAdmin?: boolean;
   onClose: () => void;
 }
 
-export function ShortcutsPanel({ open, onClose }: ShortcutsPanelProps) {
+export function ShortcutsPanel({ open, onClose, isAdmin = false }: ShortcutsPanelProps) {
   const { t } = useI18n();
   const titleId = useId();
   const descriptionId = useId();
@@ -80,7 +57,7 @@ export function ShortcutsPanel({ open, onClose }: ShortcutsPanelProps) {
   // 打开期间全局快捷键整体让位，打开面板的 ? 由面板自己接住，仍是开关。要截住冒泡：真实按键在两个监听之间
   // 会清空微任务，React 在那时就卸掉了面板，window 上的快捷键监听再看到这个 ? 会把面板重新打开。
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.repeat || isImeComposing(event) || event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
     event.stopPropagation();
     onClose();
@@ -119,7 +96,7 @@ export function ShortcutsPanel({ open, onClose }: ShortcutsPanelProps) {
             </button>
           </header>
           <div className="grid gap-4 p-5 sm:grid-cols-2 overflow-y-auto min-h-0">
-            {GROUPS.map((group) => (
+            {shortcutGroups(isAdmin).map((group) => (
               <section key={group.titleKey} className="rounded-xl border border-gray-800 bg-gray-900/40 p-3">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                   {t(group.titleKey)}

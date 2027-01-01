@@ -48,7 +48,7 @@ export function LibraryDirectory({ libraries, full = false }: { libraries: Libra
       </div>
       {(many || query) && (
         <div className="flex items-center gap-3 text-sm">
-          <input type="search" aria-label={t('layout.sidebar.searchLibraries')} placeholder={t('layout.sidebar.searchLibraries')}
+          <input data-page-search type="search" aria-label={t('layout.sidebar.searchLibraries')} placeholder={t('layout.sidebar.searchLibraries')}
             className="min-w-0 w-full max-w-md bg-gray-900 text-white border border-gray-700 rounded-lg px-3 py-2"
             value={query} onChange={event => setQuery(event.target.value)} />
           {query && <button className="shrink-0 text-komgaPrimary py-2" onClick={() => setQuery('')}>{t('dashboard.libraries.clear')}</button>}

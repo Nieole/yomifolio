@@ -123,6 +123,7 @@ export function SettingsTagsPage() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            data-page-search
             placeholder={t('settingsTags.searchPlaceholder')}
             className={`${inputClassName} pl-9`}
           />

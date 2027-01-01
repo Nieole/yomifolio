@@ -11,3 +11,7 @@ export function isImeComposing(event: KeyboardEvent | ReactKeyboardEvent): boole
   const native = 'nativeEvent' in event ? event.nativeEvent : event;
   return native.isComposing || native.keyCode === 229;
 }
+
+export function isEditable(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
+}

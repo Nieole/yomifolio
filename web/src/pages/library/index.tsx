@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider';
@@ -63,7 +63,6 @@ export default function LibraryPage() {
   const [externalDrawerOpen, setExternalDrawerOpen] = useState(false);
   const [showCollectionModal, setShowCollectionModal] = useState(false);
   const [showBulkEditModal, setShowBulkEditModal] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null!);
 
   const showError = useCallback((messageKey: string) => showToast(t(messageKey), 'error'), [showToast, t]);
 
@@ -182,10 +181,11 @@ export default function LibraryPage() {
   }, [allSeriesIds, externalLib.externalSeriesMap]);
 
   // ===== 键盘 =====
+  const totalPages = Math.max(1, Math.ceil(totalSeries / pageSize));
+  const canPage = paginationMode === 'paged' && totalPages > 1;
   useLibraryKeyboard({
-    onFocusSearch: () => searchInputRef.current?.focus(),
-    onJumpFirst: () => goToPage(1),
-    onJumpLast: () => goToPage(Math.max(1, Math.ceil(totalSeries / pageSize))),
+    onJumpFirst: canPage ? () => goToPage(1) : undefined,
+    onJumpLast: canPage ? () => goToPage(totalPages) : undefined,
     onToggleSelection: selection.toggleSelectionMode,
     onEscape: () => {
       if (externalDrawerOpen) setExternalDrawerOpen(false);
@@ -204,7 +204,6 @@ export default function LibraryPage() {
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(totalSeries / pageSize));
   const hasMore = paginationMode === 'infinite' && !seriesError && allSeries.length < totalSeries;
 
   return (
@@ -219,7 +218,6 @@ export default function LibraryPage() {
         sortByField={sortByField}
         sortDir={sortDir}
         searchValue={keyword}
-        searchInputRef={searchInputRef}
         externalSessionActive={Boolean(externalLib.externalSession)}
         canUseExternal={isAdmin}
         viewMode={viewMode}

@@ -109,6 +109,7 @@ export default function Logs({ embedded = false, runID, onClearRunID }: LogsProp
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => !isImeComposing(e) && e.key === 'Enter' && applyQuery()}
+              data-page-search
               placeholder={t('logs.searchPlaceholder')}
               className="w-full sm:w-64 rounded-lg border border-gray-700 bg-gray-900 pl-10 pr-4 py-2 text-sm text-white focus:outline-hidden focus:ring-2 focus:ring-komgaPrimary/40"
             />
