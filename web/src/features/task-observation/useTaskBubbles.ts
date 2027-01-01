@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { TaskBubbleEntry } from './types';
 import { useSessionRecovery, useSessionRunPush } from '../../session/ApplicationSessionProvider';
-import { sendJSON } from '../../api/http';
+import { errorCode, sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import type { RunSnapshot } from '../../api/generated';
 import { isTerminalRunStatus } from '../../utils/runStatus';
@@ -10,19 +10,21 @@ export function useTaskBubbles() {
   const [entries, setEntries] = useState<Record<number, TaskBubbleEntry>>({});
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
-  const revisions = useRef(new Map<number, number>());
+  const revisions = useRef(new Map<number, symbol>());
   const recovery = useLatestRequest();
   const cleanupTimers = useRef<Map<number, number>>(new Map());
 
   // 新增或更新任务气泡，为终态安排延时移除
-  //（完成 8s、其余终态 20s）；再次收到同一个任务会先取消旧的延时定时器。
-  // 推送帧与恢复时取回的运行都按可能缺字段来读：缺了任务 id 的帧认不出是哪个气泡，直接丢掉。
+  //（完成 8s、其余终态 20s）；再次收到同一次运行会先取消旧的延时定时器。
+  // 推送帧与恢复时取回的运行都按可能缺字段来读：缺了运行 id 的帧认不出是哪个气泡，直接丢掉。
   const ingestRunSnapshot = useCallback((progress: Partial<RunSnapshot>) => {
-    if (progress.task_id === undefined) return;
-    const key = progress.task_id;
-    revisions.current.set(key, (revisions.current.get(key) ?? 0) + 1);
+    if (!progress.run_id || !Number.isSafeInteger(progress.run_id) || progress.run_id < 1) return;
+    const key = progress.run_id;
+    revisions.current.set(key, Symbol());
     const entry: TaskBubbleEntry = {
-      taskId: key,
+      run_id: key,
+      metrics: progress.metrics,
+      params: progress.params,
       type: progress.type || '',
       status: progress.status || 'running',
       message: progress.message || '',
@@ -49,13 +51,14 @@ export function useTaskBubbles() {
           return next;
         });
         cleanupTimers.current.delete(key);
+        revisions.current.delete(key);
       }, entry.status === 'completed' ? 8000 : 20000);
       cleanupTimers.current.set(key, timer);
     }
   }, []);
 
   const dismiss = useCallback((key: number) => {
-    revisions.current.set(key, (revisions.current.get(key) ?? 0) + 1);
+    revisions.current.delete(key);
     setEntries((prev) => {
       if (!prev[key]) return prev;
       const next = { ...prev };
@@ -77,6 +80,7 @@ export function useTaskBubbles() {
         if (!isTerminalRunStatus(entry.status)) {
           next[key] = entry;
         } else {
+          revisions.current.delete(key);
           const timer = cleanupTimers.current.get(key);
           if (timer) {
             clearTimeout(timer);
@@ -95,15 +99,18 @@ export function useTaskBubbles() {
   useSessionRecovery(() => {
     // 新一次恢复取代上一次；同一次里各个气泡各自成败。期间推送已改过的气泡以推送为准。
     recovery.invalidate();
-    for (const taskId of Object.keys(entriesRef.current).map(Number)) {
-      const revision = revisions.current.get(taskId);
-      void recovery.follow((signal) => sendJSON<RunSnapshot[] | null>('GET', '/api/system/tasks', { query: { task_id: taskId, limit: 1 }, signal }), {
+    for (const runId of Object.keys(entriesRef.current).map(Number)) {
+      const revision = revisions.current.get(runId);
+      void recovery.follow((signal) => sendJSON<RunSnapshot>('GET', `/api/system/runs/${runId}`, { signal }), {
         onSuccess: (data) => {
-          if (revision !== revisions.current.get(taskId) || !entriesRef.current[taskId]) return;
-          const run = Array.isArray(data) ? data.find(item => item.task_id === taskId) : undefined;
-          if (run) ingestRunSnapshot(run);
+          if (revision !== revisions.current.get(runId) || !entriesRef.current[runId]) return;
+          if (data.run_id === runId) ingestRunSnapshot(data);
         },
-        onError: (error) => console.warn('Failed to recover task bubble', error),
+        onError: (error) => {
+          if (revision !== revisions.current.get(runId)) return;
+          if (errorCode(error) === 'run_not_found') dismiss(runId);
+          else console.warn('Failed to recover task bubble', error);
+        },
       });
     }
   });

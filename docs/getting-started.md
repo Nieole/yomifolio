@@ -110,6 +110,8 @@ Keep the existing working directory, database, configuration, and cache. Stop th
 
 ## Routine operations
 
+Open an administrator task notification or select a run number in task history. Raw logs stay filtered to that run. Check failed files and their reasons before retrying. Follow the library or series link to inspect the target. When a job reports IDs for books it wrote, expand the book list to open them. Retry submits the same task again and leaves the previous run intact. A removed run has no replacement at its old link.
+
 The task center shows runs, SSE progress, history, and controls supported by each task; pause/resume/cancel/retry are not universal. Resumable work can requeue after restart; interrupted destructive/billable work may need an explicit decision. Retention, throughput samples, run slots, and automatic backoff are configured under `tasks` in the example YAML.
 
 Administrator log viewing supports levels and run/task filtering. Structured `slog` output uses Lumberjack rotation: 10 MB per file, five backups, 28-day retention, gzip compression. Diagnostics find empty books, missing covers/metadata, duplicate/missing identities, and unmatched KOReader records, with appropriate scan/scrape/identity/reconciliation actions.

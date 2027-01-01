@@ -4,7 +4,7 @@ import type { LibraryRunStart, LibrarySaveResult, RunSnapshot } from '../../api/
 import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useI18n } from '../../i18n/LocaleProvider';
-import { isLiveRunStatus } from '../../utils/runStatus';
+import { hasPartialFailure, isLiveRunStatus } from '../../utils/runStatus';
 
 interface Props {
   library: LibrarySaveResult;
@@ -82,9 +82,8 @@ function Progress({ id }: { id: number }) {
   }, [request, id, failed]);
 
   const failures = run?.metrics?.failed_archives ?? 0;
-  const total = run?.metrics?.discovered_archives ?? run?.total ?? 0;
   const hasFailures = failures > 0 && (run?.status === 'completed' || run?.status === 'failed');
-  const partial = hasFailures && failures < total;
+  const partial = run && hasPartialFailure(run);
   const status = hasFailures ? 'failed' : run?.status;
   return (
     <>

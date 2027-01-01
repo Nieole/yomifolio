@@ -17,7 +17,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useI18n } from '../../i18n/LocaleProvider';
 import { useToast } from '../../components/ToastProvider';
 import { useCollectionSeries } from './useCollectionSeries';
-import { StaffPicks } from './StaffPicks';
+import { FavoriteShelf } from './FavoriteShelf';
 import { CollectionListPanel, type CollectionTab } from './CollectionListPanel';
 import { CollectionDetailPanel } from './CollectionDetailPanel';
 import { CreateCollectionModal, EditCollectionModal } from './CollectionFormModals';
@@ -369,7 +369,7 @@ export default function Collections() {
           t={t}
         />
 
-        {kindTab === 'picks' ? <StaffPicks /> : <CollectionDetailPanel
+        {kindTab === 'picks' ? <FavoriteShelf /> : <CollectionDetailPanel
           selected={selected}
           seriesItems={series.items}
           seriesTotal={series.total}

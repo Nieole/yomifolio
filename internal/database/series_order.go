@@ -15,12 +15,13 @@ const (
 	SortByBooks    SeriesSortField = "books"
 	SortByPages    SeriesSortField = "pages"
 	SortByRead     SeriesSortField = "read"
+	SortByPersonal SeriesSortField = "personal"
 	SortByFavorite SeriesSortField = "favorite"
 )
 
 // SeriesSortFields lists every SeriesSortField, in the order the sort menus offer them.
 func SeriesSortFields() []SeriesSortField {
-	return []SeriesSortField{SortByName, SortByCreated, SortByContent, SortByLastRead, SortByUpdated, SortByRating, SortByVolumes, SortByBooks, SortByPages, SortByRead, SortByFavorite}
+	return []SeriesSortField{SortByName, SortByCreated, SortByContent, SortByLastRead, SortByUpdated, SortByRating, SortByVolumes, SortByBooks, SortByPages, SortByRead, SortByPersonal, SortByFavorite}
 }
 
 // SeriesReadState is where the reader stands in a series, as the shelf and a smart shelf filter by it.

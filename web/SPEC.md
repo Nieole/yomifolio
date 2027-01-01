@@ -13,6 +13,8 @@ references: [mm-web-search, mm-web-reader, mm-session, mm-identification]
 
 带路由参数的页面（资料库、系列详情、阅读器、作品群图）一个实例只对应一个对象：路由参数变化即新的页面实例（`mm-adr-0021`），由 `App` 的 `PageInstance` 按路由参数取 key 表达，由 `ApplicationRoutes.test` 守住。选择、弹窗、草稿与在飞请求随旧实例一起消失，换系列或换书时滚动位置与展开的面板也随之重置；页面不为路由参数声明作用域、不写换对象时的重置，要跨实例存活的状态放到实例之外。页面内的选择不是路由参数，照旧经取数原语的 `scope` 声明。
 
+管理员在 `/ops?tab=tasks&run_id=…` 仅查看指定运行，气泡、重连恢复和日志过滤沿用该编号。运行缺失不回退到任务的最近记录。暂停、继续和取消按运行寻址，重试按任务寻址。
+
 Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群图不在该作用域，不能要求所有页面依赖会话 Provider。`features/task-observation` 共享任务快照与气泡投影，不由每个页面各建 SSE；`features/external-library` 管传输会话功能状态。本机阅读数据的生命周期归 `mm-web-reader`。
 
 手机底栏由 Layout 在内容滚动区外渲染，按当前路径标记所属入口。横屏手机保留底栏，平板与桌面使用可折叠侧栏。手机的「我的」与侧栏共用管理入口和展开状态，与顶栏共用账户操作。
@@ -31,6 +33,8 @@ Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群�
 首页书籍总册数进入 `/manga?view=books`。切换按书与按系列时只保留范围 `libraryId` 和关键词 `q`。按书视图用 `dir` 表示书名排序方向、`page` 和 `size` 表示分页。书名进入阅读器，系列名进入详情。
 
 未知地址保留原链接并提供资料库入口。资料库和系列读取失败时可重试，资料库不存在时返回完整列表。空库按扫描记录区分未扫描、进行中、未完成与无内容，管理员可发起扫描，读者可刷新或联系管理员。筛选无匹配时可清空条件。
+
+个人收藏页 `/favorites` 用 `libraryId=0&personalFavorites=true` 查询当前账号的系列。卡片和详情页爱心通过 `PUT /api/series/{seriesId}/personal-favorite` 更新个人关系。目录和智能书架的 `personal` 排序按查看者的收藏状态排列，同值按系列名、ID 升序。
 
 合集页按全部、精选、人工合集和智能书架浏览。精选调用 `/api/series/search`，以 `libraryId=0&staffPicks=true` 跨库分页，保留同名系列并标注所属库。星标、`is_favorite` 和智能书架的 `favorite` 排序均指管理员维护的公共精选。
 

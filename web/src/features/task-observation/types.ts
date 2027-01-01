@@ -30,10 +30,7 @@ export interface RunDetailView {
   loading?: boolean;
 }
 
-/** One sidebar bubble: the latest pushed run of a task, with when the bubble last changed. */
-export type TaskBubbleEntry = Pick<RunSnapshot, 'type' | 'status' | 'message' | 'message_code' | 'message_params' | 'error' | 'current' | 'total' | 'scope_name'> & {
-  // taskId 是气泡的身份：同一个**任务**的历次推送更新同一个气泡。
-  // 它不是**任务键**——契约上已经没有那一格（ADR 0007），键也认不出「哪一次」。
-  taskId: number;
+/** One sidebar bubble: one run, with when the bubble last changed. */
+export type TaskBubbleEntry = Pick<RunSnapshot, 'run_id' | 'type' | 'status' | 'metrics' | 'params' | 'message' | 'message_code' | 'message_params' | 'error' | 'current' | 'total' | 'scope_name'> & {
   updatedAt: number;
 };

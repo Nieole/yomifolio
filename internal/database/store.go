@@ -39,6 +39,8 @@ var schemaIdentificationSQL string
 var schemaSQL = schemaCoreSQL + "\n" + schemaHandwrittenSQL + "\n" + schemaModelBudgetSQL + "\n" + schemaIdentificationSQL
 
 type Store interface {
+	PersonalFavorite(context.Context, int64, int64) (bool, error)
+	SetPersonalFavorite(context.Context, int64, int64, bool) error
 	LibraryRanks(context.Context, int64) (map[int64]LibraryRank, error)
 	SaveLibraryOrder(context.Context, int64, []int64, int) error
 	HomeModules(context.Context, int64) ([]string, error)

@@ -576,3 +576,15 @@ func (e *taskEngine) observeIdentity(ctx context.Context, id task.Identity) erro
 	e.rememberIdentity(owner.ID, identity)
 	return nil
 }
+
+func (e *taskEngine) runByID(ctx context.Context, id int64) (RunSnapshot, error) {
+	snapshot, err := e.engine.SnapshotOf(ctx, id)
+	if err != nil {
+		return RunSnapshot{}, err
+	}
+	items, err := e.statusesFrom(ctx, []task.Snapshot{snapshot})
+	if err != nil {
+		return RunSnapshot{}, err
+	}
+	return items[0], nil
+}

@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { ApplicationSessionProvider } from '../session/ApplicationSessionProvider';
@@ -14,6 +14,7 @@ import type { RunPush } from '../api/generated';
 import { ToastProvider } from '../components/ToastProvider';
 import { fetchStub, type FetchStub } from '../test/fetchStub';
 import BackgroundTasks from './BackgroundTasks';
+import Ops from './Ops';
 
 // 词条只要能渲染出来即可：本文件断言的是发了几个请求，与译文无关。
 // 这一份必须是**同一个对象**：取数闭包把 t 收在依赖里，每次渲染换一个新的会让 effect 反复重挂，
@@ -111,4 +112,30 @@ describe('任务中心的序号缺口', () => {
     push({ sequence: 815, prev: 814, live: { active: 1, queued: 0, slots: 2, paused: false, paused_all: false } });
     expect(since()).toEqual([]);
   });
+});
+
+it('opens the requested attempt with its outcome and known targets, without inventing failure details', async () => {
+  vi.stubGlobal('EventSource', Source);
+  const stub = fetchStub();
+  stub.on('GET', '/api/system/tasks/live', EMPTY_LIVE);
+  stub.on('GET', '/api/system/tasks/summary', []);
+  stub.on('GET', '/api/system/runs/42', {
+    run_id: 42, task_id: 5, type: 'transfer_external_library', scope: 'library', scope_id: 7,
+    status: 'completed', params: { committed_book_ids: '22' }, metrics: { transferred_files: 1, failed: 1 }, current: 2, total: 2,
+    can_pause: false, can_cancel: false, retryable: false,
+  });
+  stub.on('GET', '/api/system/runs/42/events', { run_id: 42, phases: [], events: [] });
+  stub.on('GET', '/api/system/runs/42/samples', { run_id: 42, samples: [] });
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/ops?tab=tasks&run_id=42']}>
+        <ApplicationSessionProvider identity="1:admin" isAdmin><Ops /></ApplicationSessionProvider>
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+  expect(await screen.findByText('logs.task.noEvents')).toBeTruthy();
+  expect(screen.getByText('logs.task.partial')).toBeTruthy();
+  expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(expect.arrayContaining(['/library/7', '/reader/22']));
+  expect(screen.queryByText('common.retry')).toBeNull();
+  expect(screen.queryByText('logs.task.failedItems')).toBeNull();
 });

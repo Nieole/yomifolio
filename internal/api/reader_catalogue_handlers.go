@@ -39,5 +39,7 @@ func (c *ReaderHTTP) getSeriesContext(r *http.Request) (SeriesContextResponse, e
 	if err != nil {
 		return SeriesContextResponse{}, err
 	}
-	return seriesContextOf(out, failedTasks), nil
+	result := seriesContextOf(out, failedTasks)
+	result.Series.PersonalFavorite, err = c.favorites.PersonalFavorite(r.Context(), c.currentUserID(r), seriesID)
+	return result, err
 }

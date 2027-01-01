@@ -255,10 +255,11 @@ it('阅读分组的折叠选择在同账号重载后保留', async () => {
 });
 
 it.each([
-  [1, '首扫部分失败 · 4 / 4'],
-  [4, '首扫 · 失败 · 4 / 4'],
-  [0, '首扫 · 完成 · 4 / 4'],
-] as const)('首个管理员自动进入建库预览，导航刷新失败后仅重试首扫，失败数 %i', async (failures, expected) => {
+  [1, 1, '首扫 · 失败 · 1 / 4'],
+  [1, 4, '首扫部分失败 · 4 / 4'],
+  [4, 4, '首扫 · 失败 · 4 / 4'],
+  [0, 4, '首扫 · 完成 · 4 / 4'],
+] as const)('首个管理员自动进入建库预览，导航刷新失败后仅重试首扫，失败数 %i，处理数 %i', async (failures, processed, expected) => {
   mockApi('admin');
   stub.on('GET', '/api/auth/status', { setup_required: true, authenticated: false });
   stub.on('POST', '/api/auth/setup', { ...statusOf('admin'), account_committed: true, warnings: [] });
@@ -278,7 +279,7 @@ it.each([
   stub.on('POST', '/api/libraries/4/scan', { run_id: 42, outcome: 'started' });
   stub.on('GET', '/api/system/runs/42', {
     run_id: 42, task_id: 3, type: 'scan_library', scope: 'library', scope_id: 4,
-    status: 'completed', current: 4, total: 4, metrics: { discovered_archives: 4, failed_archives: failures },
+    status: failures ? 'failed' : 'completed', current: processed, total: 4, metrics: { discovered_archives: 4, processed_archives: processed, failed_archives: failures },
   });
   await act(async () => { fireEvent.submit(document.getElementById('library-form-modal')!); });
   await screen.findByText('首扫未启动');
