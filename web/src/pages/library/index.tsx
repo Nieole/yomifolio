@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
+import { useFolderMode } from './hooks/useFolderMode';
+import { FolderBrowser } from './FolderBrowser';
 import type { LayoutOutletContext } from '../../components/layout/types';
 import { Link, useOutletContext, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
@@ -42,10 +44,12 @@ export default function LibraryPage({ allManga = false }: { allManga?: boolean }
   const { libId } = useParams<{ libId: string }>();
   const [params] = useSearchParams();
   const scope = allManga ? params.get('libraryId') ?? '0' : libId;
+  const folders = useFolderMode(scope ?? '');
   const { t } = useI18n();
   if (!scope || !/^(0|[1-9]\d*)$/.test(scope) || (!allManga && scope === '0')) {
     return <Link to="/libraries">{t('navigation.browse')}</Link>;
   }
+  if (!allManga && folders) return <FolderBrowser key={scope + params.toString()} id={scope} />;
   if (allManga && params.get('view') === 'books') return <BookBrowser libId={scope} />;
   return <SeriesBrowser key={scope} libId={scope} allManga={allManga} />;
 }

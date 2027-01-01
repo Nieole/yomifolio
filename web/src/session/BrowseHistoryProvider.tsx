@@ -3,7 +3,9 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 
 interface Entry {
   scroll: number;
-  quickSearch?: { query: string; target: string; batches: number; hit: string; scroll: number };
+  folderMode?: boolean;
+  quickSearch?: { query: string; target: string; batches: number; hit?: string; scroll: number };
+  searchBatches?: number;
   storageOpen?: boolean;
   review?: { year: number; month: number };
   collection?: { id: string; tab: 'all' | 'smart' | 'manual'; count: number };

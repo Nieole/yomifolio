@@ -24,7 +24,7 @@ class Source {
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
   await Promise.all([import('../pages/Stats'), import('../pages/ReviewCenter'), import('../pages/identification-pending'),
-    import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
+    import('../pages/SearchResults'), import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
     import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/ReadingLists')]);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); Source.instances = []; });
@@ -275,7 +275,8 @@ it.each([{ ctrlKey: true }, { metaKey: true }])('slash focuses the library field
   fireEvent.keyDown(input, { key: 'k', ctrlKey: true, isComposing: true });
   fireEvent.keyDown(document.body, { key: '?', keyCode: 229 });
   expect(screen.queryAllByRole('dialog')).toHaveLength(0);
-  fireEvent.keyDown(input, { key: 'k', ...modifier });
+  // 首次打开时连同懒加载的搜索弹窗一起提交，再检查对话框。
+  await act(async () => { fireEvent.keyDown(input, { key: 'k', ...modifier }); });
   expect(await screen.findByRole('dialog')).toBeTruthy();
   const search = screen.getByPlaceholderText(zhCN['searchModal.placeholder']);
   expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
@@ -443,6 +444,26 @@ it('drops the search return when the same reader changes role', async () => {
   expect(screen.queryByDisplayValue('private')).toBeNull();
 });
 
+it('opens full results in the quick scope and links author names without splitting them', async () => {
+  renderApp('/libraries', [], url => {
+    if (!url.startsWith('/api/search?')) return commonReply(url);
+    const params = new URL(url, 'http://localhost').searchParams;
+    const type = params.get('target');
+    const title = type === 'author' ? 'Lin, A & B' : 'Lin series';
+    return { hits: [{ id: type === 'author' ? 'a_5' : 's_4', fields: { type, title, library_id: 2 } }], has_more: false, next_cursor: '' };
+  });
+  await screen.findByRole('searchbox');
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  fireEvent.change(await screen.findByPlaceholderText(zhCN['searchModal.placeholder']), { target: { value: 'Lin' } });
+  fireEvent.click(screen.getByRole('button', { name: '仅系列' }));
+  fireEvent.click(screen.getByRole('button', { name: '查看完整结果' }));
+  expect((await screen.findByRole('searchbox') as HTMLInputElement).value).toBe('Lin');
+  expect(await screen.findByRole('link', { name: /Lin series.*My library 2/ })).toHaveProperty('pathname', '/series/4');
+  expect(screen.getByRole('button', { name: '系列', pressed: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '作者' }));
+  expect((await screen.findByRole('link', { name: /Lin, A & B/ })).getAttribute('href')).toBe('/manga?author=Lin%2C+A+%26+B');
+});
+
 it('统计明细按所选月份列出读完的书，零页标记仍有活动，返回保留月份', async () => {
   const year = new Date().getFullYear();
   renderApp('/stats', [], url => {
@@ -487,6 +508,24 @@ it('library search accepts slash as soon as the field appears', async () => {
   });
   renderApp('/library/1', []);
   await expect(focused).resolves.toBe(true);
+});
+
+it('文件夹按库记忆模式，主动重进从根开始，筛选链接打开系列', async () => {
+  renderApp('/library/1', ['/library/1', '/library/1?q=shared'], url => {
+    if (url.startsWith('/api/series/search?')) return seriesPage([seriesListItem(1, { name: 'Prism' })]);
+    if (!url.startsWith('/api/books/folder?')) return commonReply(url);
+    const directory = !new URL(url, 'http://localhost').searchParams.get('folder');
+    return { total: 1, items: [{ name: directory ? 'Forest' : '01.cbz', directory, book_id: 17, series_id: 1 }] };
+  });
+  await screen.findByText('Prism');
+  fireEvent.click(screen.getByText('按文件夹'));
+  fireEvent.click(await screen.findByText('Forest'));
+  expect((await screen.findByText('01.cbz')).closest('a')?.getAttribute('href')).toBe('/reader/17');
+  fireEvent.click(screen.getByText('go /library/1'));
+  await screen.findByText('Forest');
+  await waitFor(() => expect(screen.queryByText('01.cbz')).toBeNull());
+  fireEvent.click(screen.getByText('go /library/1?q=shared'));
+  await screen.findByText('Prism');
 });
 
 it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操作', async () => {

@@ -11,6 +11,7 @@ import (
 
 // ReaderQueryStore supplies read-only catalogue and statistics projections.
 type ReaderQueryStore interface {
+	BrowseFolder(context.Context, int64, string, int, int) ([]database.FolderEntry, int, error)
 	SearchBooksPaged(context.Context, database.BookFilters, int, int) ([]database.CatalogueBook, int, error)
 	GetLibrary(context.Context, int64) (database.Library, error)
 	reading.BookQueryStore

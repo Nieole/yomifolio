@@ -39,6 +39,7 @@ var schemaIdentificationSQL string
 var schemaSQL = schemaCoreSQL + "\n" + schemaHandwrittenSQL + "\n" + schemaModelBudgetSQL + "\n" + schemaIdentificationSQL
 
 type Store interface {
+	SearchAuthorBatch(context.Context, string, int32, *GlobalSearchKey) ([]AuthorSearchHit, error)
 	SearchGlobalBatch(context.Context, string, string, int32, *GlobalSearchKey) ([]BookSearchHit, []SeriesSearchHit, error)
 	WithAccountPassword(context.Context, func(AccountPasswordWrite) error) error
 	WithAccountManagement(context.Context, func(AccountManagementWrite) error) error
@@ -70,6 +71,7 @@ type Store interface {
 	ListExternalLibraryBooksByLibrary(ctx context.Context, libraryID int64) ([]ExternalLibraryBookRow, error)
 	UpdateSeriesMetadata(ctx context.Context, arg UpdateSeriesMetadataParams) (Series, error)
 	ExecTx(ctx context.Context, fn func(*Queries) error) error
+	BrowseFolder(context.Context, int64, string, int, int) ([]FolderEntry, int, error)
 	SearchBooksPaged(context.Context, BookFilters, int, int) ([]CatalogueBook, int, error)
 	SearchSeriesPaged(ctx context.Context, libraryID int64, f SeriesListFilters, limit, offset int32, sortBy string) ([]SearchSeriesPagedRow, int, error)
 	SearchSeriesCursor(ctx context.Context, libraryID int64, f SeriesListFilters, limit int32, sortBy, cursor string) ([]SearchSeriesPagedRow, string, bool, error)

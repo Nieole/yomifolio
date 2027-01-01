@@ -720,6 +720,18 @@ export interface FieldSourceRecord {
   operation_id?: string;
 }
 
+export interface FolderItem {
+  name: string;
+  directory: boolean;
+  book_id: number;
+  series_id: number;
+}
+
+export interface FolderPage {
+  items: FolderItem[];
+  total: number;
+}
+
 export interface FranchiseRelation {
   id: number;
   source_series_id: number;
@@ -1880,6 +1892,7 @@ export interface SearchHit {
 }
 
 export interface SearchHitFields {
+  library_id?: number;
   id: string;
   title: string;
   series_name: string;
