@@ -32,6 +32,7 @@ async function renderPage(): Promise<FetchStub> {
   const stub = fetchStub()
     .on('GET', '/api/auth/status', ADMIN)
     .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/identification/series/1', { series_id: 1, library_id: 1, status: 'unprocessed', conclusions: [], excluded_candidates: [] })
     .on('GET', '/api/series/1/context', CONTEXT)
     .on('GET', '/api/series/1/franchise', []);
   render(
@@ -47,6 +48,7 @@ async function renderPage(): Promise<FetchStub> {
       </ToastProvider>
     </LocaleProvider>,
   );
+  fireEvent.click(await screen.findByRole('button', { name: '管理系列' }));
   await screen.findByRole('button', { name: zhCN['series.header.writeComicInfo'] });
   return stub;
 }

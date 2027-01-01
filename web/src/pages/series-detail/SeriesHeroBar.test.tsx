@@ -14,12 +14,10 @@ it('asks the browser to fetch the large series cover first', () => {
       <MemoryRouter>
         <SeriesHeroBar
           series={null}
-          tags={[]}
           authors={[]}
-          links={[]}
           continueInfo={null}
           continueCta={null}
-          bookCount={1}
+          books={[]}
           volumeCount={1}
           standaloneCount={0}
           coverUrl="/api/thumbnails/series-1.jpg"
