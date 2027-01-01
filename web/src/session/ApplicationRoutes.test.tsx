@@ -275,7 +275,8 @@ it.each([{ ctrlKey: true }, { metaKey: true }])('slash focuses the library field
   fireEvent.keyDown(input, { key: 'k', ctrlKey: true, isComposing: true });
   fireEvent.keyDown(document.body, { key: '?', keyCode: 229 });
   expect(screen.queryAllByRole('dialog')).toHaveLength(0);
-  fireEvent.keyDown(input, { key: 'k', ...modifier });
+  // 首次打开时连同懒加载的搜索弹窗一起提交，再检查对话框。
+  await act(async () => { fireEvent.keyDown(input, { key: 'k', ...modifier }); });
   expect(await screen.findByRole('dialog')).toBeTruthy();
   const search = screen.getByPlaceholderText(zhCN['searchModal.placeholder']);
   expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
@@ -542,7 +543,7 @@ it('手机底栏从漫画切到收藏，读者的我的菜单只提供个人操�
   await bar().findByRole('link', { name: '收藏', current: 'page' });
   fireEvent.click(bar().getByRole('button', { name: '我的' }));
   const me = within(screen.getByRole('dialog'));
-  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats']);
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/preferences']);
   expect(me.getByRole('button', { name: zhCN['auth.changePassword'] })).toBeTruthy();
 });
 
@@ -555,5 +556,5 @@ it('手机管理员从我的展开管理入口', async () => {
   const me = within(screen.getByRole('dialog'));
   expect(me.queryByRole('link', { name: '系统设置' })).toBeNull();
   fireEvent.click(me.getByRole('button', { name: '管理与维护' }));
-  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings']);
+  expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings', '/preferences']);
 });

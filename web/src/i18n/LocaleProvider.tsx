@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { setRequestLocale } from '../api/http';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type AppLocale, type MessageCatalog } from './core';
-import { PREFERENCE_KEYS, readPreference, writePreference } from '../utils/browserPreferences';
+import { PREFERENCE_KEYS, readPreference as readBrowserPreference } from '../utils/browserPreferences';
+import { useDevicePreferences } from '../session/devicePreferences';
 
 const LOCALE_STORAGE_KEY = PREFERENCE_KEYS.locale;
 const localeCatalogLoaders: Record<AppLocale, () => Promise<{ messages: MessageCatalog }>> = {
@@ -51,11 +52,15 @@ export function normalizeAppLocale(locale?: string | null): AppLocale {
   return DEFAULT_LOCALE as AppLocale;
 }
 
-export function getClientLocale(): AppLocale {
+export function getClientLocale(readPreference?: typeof readBrowserPreference): AppLocale {
   if (typeof window === 'undefined') {
     return DEFAULT_LOCALE as AppLocale;
   }
-  const stored = readPreference(LOCALE_STORAGE_KEY);
+  // React 之外的格式化函数沿用当前页面的语言。
+  if (!readPreference && typeof document !== 'undefined' && document.documentElement.lang) {
+    return normalizeAppLocale(document.documentElement.lang);
+  }
+  const stored = (readPreference ?? readBrowserPreference)(LOCALE_STORAGE_KEY);
   if (stored) {
     return normalizeAppLocale(stored);
   }
@@ -204,7 +209,8 @@ export function LocaleProvider({
   initialMessages,
   fallbackMessages,
 }: LocaleProviderProps) {
-  const resolvedInitialLocale = initialLocale ?? getClientLocale();
+  const { readPreference, writePreference } = useDevicePreferences();
+  const [resolvedInitialLocale] = useState(() => initialLocale ?? getClientLocale(readPreference));
   const initialCurrentMessages = initialMessages ?? getCachedLocaleMessages(resolvedInitialLocale) ?? {};
   const initialFallbackMessages = fallbackMessages
     ?? getCachedLocaleMessages(DEFAULT_LOCALE as AppLocale)
@@ -233,7 +239,7 @@ export function LocaleProvider({
     if (typeof document !== 'undefined') {
       document.documentElement.lang = locale;
     }
-  }, [locale]);
+  }, [locale, writePreference]);
 
   // 请求语言必须在 layout effect 里同步：passive effect 先子后父，子组件挂载或随语言重新取数的请求
   // 会抢在这里之前发出，带上旧语言或干脆不带。请求经 localeHeaders() 取它。

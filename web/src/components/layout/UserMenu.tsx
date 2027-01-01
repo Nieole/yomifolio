@@ -1,11 +1,12 @@
 /**
- * 本文件是顶栏的账户菜单：显示当前登录用户，提供「修改密码」与「退出登录」。
+ * 本文件是顶栏的账户菜单：显示当前登录用户，提供偏好与账户操作。
  * 修改密码走 AuthProvider.changePassword（校验当前密码 → 更新 → 失效旧会话并重建当前会话）。
  * 维护要点：密码明文只在提交时发送，不入任何本地状态之外的存储；下拉点击外部即关闭。
  */
 
 import { useState } from 'react';
-import { LogOut, KeyRound, UserCircle2, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Settings, SlidersHorizontal, LogOut, KeyRound, UserCircle2, ShieldCheck } from 'lucide-react';
 import { getApiErrorMessage } from '../../api/http';
 import { useAuth } from '../../auth/AuthProvider';
 import { useI18n } from '../../i18n/LocaleProvider';
@@ -15,7 +16,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 const inputClass =
   'w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-sm text-white placeholder:text-gray-500 focus:outline-hidden focus:ring-2 focus:ring-komgaPrimary/40 transition-all';
 
-export function UserMenu({ inline = false }: { inline?: boolean }) {
+export function UserMenu({ inline = false, onNavigate }: { onNavigate?: () => void; inline?: boolean }) {
   const { t } = useI18n();
   const { showToast } = useToast();
   const { user, isAdmin, logout, changePassword } = useAuth();
@@ -29,6 +30,11 @@ export function UserMenu({ inline = false }: { inline?: boolean }) {
 
   if (!user) return null;
 
+  const closeMenu = () => {
+    setOpen(false);
+    onNavigate?.();
+  };
+  const linkClass = 'flex items-center gap-2 px-4 py-3 text-sm text-gray-300 hover:bg-gray-800 hover:text-white';
   const submitChange = async () => {
     if (next.length < 8) {
       showToast(t('auth.error.passwordTooShort'), 'error');
@@ -66,7 +72,7 @@ export function UserMenu({ inline = false }: { inline?: boolean }) {
       {inline || open ? (
         <>
           {!inline && <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />}
-          <div className={inline ? "border-t border-gray-800 py-2" : "absolute right-0 mt-2 w-56 z-40 rounded-xl border border-gray-800 bg-komgaSurface shadow-lg shadow-black/30 py-2"}>
+          <div className={inline ? "border-t border-gray-800 py-2" : "absolute right-0 mt-2 max-h-[calc(100dvh-5rem)] overflow-y-auto w-56 z-40 rounded-xl border border-gray-800 bg-komgaSurface shadow-lg shadow-black/30 py-2"}>
             <div className="px-4 py-2 border-b border-gray-800">
               <div className="flex items-center gap-1.5">
                 <span className="truncate font-medium text-white">{user.display_name || user.username}</span>
@@ -76,6 +82,14 @@ export function UserMenu({ inline = false }: { inline?: boolean }) {
                 @{user.username} · {isAdmin ? t('auth.role.admin') : t('auth.role.regular')}
               </div>
             </div>
+            <Link to="/preferences" onClick={closeMenu} className={linkClass}>
+              <SlidersHorizontal className="size-4" />{t('preferences.title')}
+            </Link>
+            {isAdmin && !inline && (
+              <Link to="/settings" onClick={closeMenu} className={linkClass}>
+                <Settings className="size-4" />{t('layout.sidebar.settings')}
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => { setOpen(false); setPwOpen(true); }}

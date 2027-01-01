@@ -497,7 +497,7 @@ function confirmQueuedFact(bookId: string, sent: QueuedProgress) {
   }
 }
 
-function offlineOwner(): string | null {
+export function offlineOwner(): string | null {
   try {
     return window.localStorage.getItem(OFFLINE_OWNER_KEY);
   } catch {
