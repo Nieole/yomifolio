@@ -4,6 +4,7 @@ import { useBrowseScroll } from '../session/BrowseHistoryProvider';
 import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
+import { FirstScan } from '../features/libraries/FirstScan';
 import { useLibraryManagement } from '../features/libraries/useLibraryManagement';
 import type { LibraryRunStart } from '../api/generated';
 import { getApiErrorMessage, sendJSON } from '../api/http';
@@ -46,7 +47,7 @@ export default function Layout() {
     // /api/system/ 整片划归管理员）。这些入口必须只对管理员渲染，否则普通用户点了只会吃一个
     // 403 再弹一句泛化的失败提示，或者整屏加载失败——看起来像系统坏了，而不是没权限。
     const { readPreference, writePreference } = useDevicePreferences();
-    const { isAdmin, user } = useAuth();
+    const { isAdmin, user, offerFirstLibrary, dismissFirstLibrary } = useAuth();
     const { t } = useI18n();
     const [deleteLibraryTarget, setDeleteLibraryTarget] = useState<Library | null>(null);
     const [relocationTarget, setRelocationTarget] = useState<string | undefined>();
@@ -94,7 +95,7 @@ export default function Layout() {
 // 任务气泡自行消费会话，持有终态延时清理与手动关闭状态。
     const { entries: taskBubbleEntries, dismiss: dismissTaskBubble, clearFinished: clearFinishedTaskBubbles } = useTaskBubbles();
 
-    const { libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, browsing, setBrowsing, browseDirs, browseCurrent, browseParent, browseDrives, openDirectoryBrowser, navigateDirectoryBrowser } = useLibraryManagement(isAdmin, (id, path) => { setRelocationLibraryID(id); setRelocationTarget(path); });
+    const { created, setCreated, libraries, loading, librariesError, fetchLibraries, showAddModal, setShowAddModal, showEditModal, setShowEditModal, addForm, editForm, supportedScanFormats, recentLibraryPaths, openEditLibraryModal, handleAddLibrary, handleEditLibrarySubmit, browsing, setBrowsing, browseDirs, browseCurrent, browseParent, browseDrives, openDirectoryBrowser, navigateDirectoryBrowser } = useLibraryManagement(isAdmin, (id, path) => { setRelocationLibraryID(id); setRelocationTarget(path); });
 
     const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>({
         open: false,
@@ -112,6 +113,11 @@ export default function Layout() {
     const { libId } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
+    useEffect(() => {
+        if (!isAdmin || !offerFirstLibrary || loading || librariesError) return;
+        if (!libraries.length) setShowAddModal(true);
+        dismissFirstLibrary?.();
+    }, [isAdmin, offerFirstLibrary, loading, librariesError, libraries.length, setShowAddModal, dismissFirstLibrary]);
     const viewport = useBrowseScroll();
     const { showToast } = useToast();
     const startPrefetch = useEvidencePrefetch();
@@ -132,7 +138,7 @@ export default function Layout() {
     );
 
     useEffect(() => {
-        const openAddLibrary = () => setShowAddModal(true);
+        const openAddLibrary = () => { if (isAdmin) setShowAddModal(true); };
         const openEditLibrary = (event: Event) => {
             const customEvent = event as CustomEvent<{ libraryId?: number }>;
             if (customEvent.detail?.libraryId != null) {
@@ -147,7 +153,7 @@ export default function Layout() {
             window.removeEventListener('yomifolio:open-edit-library', openEditLibrary as EventListener);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [openEditLibraryModal]);
+    }, [isAdmin, openEditLibraryModal]);
 
     useLayoutShortcuts({
         isAdmin,
@@ -657,6 +663,8 @@ export default function Layout() {
                 </aside>
 
                 <div ref={viewport} className="flex-1 overflow-y-auto bg-komgaDark relative">
+                    {isAdmin && created && <FirstScan key={created.id} library={created} refreshFailed={librariesError}
+                        refresh={fetchLibraries} close={() => setCreated(null)} add={() => setShowAddModal(true)} />}
                     <Outlet context={outletContext} />
                 </div>
 
@@ -678,7 +686,7 @@ export default function Layout() {
                         title={t('layout.libraryModal.addTitle')}
                         submitLabel={t('layout.libraryModal.addSubmit')}
                         submittingLabel={t('layout.libraryModal.addSubmitting')}
-                        open={showAddModal}
+                        open={isAdmin && showAddModal}
                         creating
                         {...addForm.bindings}
                         browsing={browsing}

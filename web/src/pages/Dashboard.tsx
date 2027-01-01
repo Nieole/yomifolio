@@ -3,13 +3,13 @@ import type { HomeLayout } from '../api/generated';
 import { HomeEditor } from './HomeEditor';
 import { homeModules, type HomeModule } from './homeModules';
 import { Fragment, useState, useEffect, useRef, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { RecentShelf } from './RecentShelf';
 import { LibraryDirectory } from './LibraryDirectory';
 import { useInsightPanel } from './insights/useInsightPanel';
 import { InsightNotice } from './insights/InsightNotice';
-import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw, FolderPlus, Settings as SettingsIcon } from 'lucide-react';
+import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight, Sparkles, RefreshCcw } from 'lucide-react';
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
 import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation } from '../api/generated';
@@ -31,7 +31,6 @@ function DashboardContent() {
     const [heatmapWeeks, setHeatmapWeeks] = useState(52);
     const scrollRef = useRef<HTMLDivElement>(null);
     const recommendationsRef = useRef<HTMLDivElement>(null);
-    const navigate = useNavigate();
 
     const layout = useInsightPanel<HomeLayout>('/api/preferences/home');
     const [saved, setSaved] = useState<HomeLayout>();
@@ -163,30 +162,6 @@ function DashboardContent() {
                             <p className="mt-3 text-gray-400 leading-7">
                                 {t('dashboard.onboarding.description')}
                             </p>
-                        </div>
-
-                        <div className="grid gap-4 md:grid-cols-3">
-                            <OnboardingCard
-                                title={t('dashboard.onboarding.step1.title')}
-                                description={t('dashboard.onboarding.step1.description')}
-                                actionLabel={t('dashboard.onboarding.step1.action')}
-                                onClick={() => window.dispatchEvent(new Event('yomifolio:open-add-library'))}
-                                icon={<FolderPlus className="w-5 h-5 text-komgaPrimary" />}
-                            />
-                            <OnboardingCard
-                                title={t('dashboard.onboarding.step2.title')}
-                                description={t('dashboard.onboarding.step2.description')}
-                                actionLabel={t('dashboard.onboarding.step2.action')}
-                                onClick={() => navigate('/settings')}
-                                icon={<SettingsIcon className="w-5 h-5 text-amber-400" />}
-                            />
-                            <OnboardingCard
-                                title={t('dashboard.onboarding.step3.title')}
-                                description={t('dashboard.onboarding.step3.description')}
-                                actionLabel={t('dashboard.onboarding.step3.action')}
-                                onClick={() => navigate('/settings')}
-                                icon={<Library className="w-5 h-5 text-blue-400" />}
-                            />
                         </div>
                     </div>
                 </div>}
@@ -584,40 +559,6 @@ function ActivityHeatmap({ data, activeDays7, weeks, onChangeWeeks }: { data: Ac
     );
 }
 
-function OnboardingCard({
-    title,
-    description,
-    actionLabel,
-    onClick,
-    icon,
-}: {
-    title: string;
-    description: string;
-    actionLabel: string;
-    // onClick 为空时只渲染说明、不渲染按钮：引导卡说的是「怎么把站点搭起来」，
-    // 而那些动作在后端都是管理员专属。给普通用户留一颗必然吃 403 的按钮，
-    // 比不给按钮更糟——他会以为系统坏了。
-    onClick?: () => void;
-    icon: React.ReactNode;
-}) {
-    return (
-        <div className="rounded-2xl border border-gray-800 bg-black/20 p-5">
-            <div className="flex items-center gap-2 mb-3">
-                {icon}
-                <h2 className="text-base font-semibold text-white">{title}</h2>
-            </div>
-            <p className="text-sm text-gray-400 leading-6 min-h-[72px]">{description}</p>
-            {onClick && (
-                <button
-                    onClick={onClick}
-                    className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm text-white hover:bg-gray-800"
-                >
-                    {actionLabel}
-                </button>
-            )}
-        </div>
-    );
-}
 
 // 格式化字节数
 function formatBytes(bytes: number, decimals = 2) {
