@@ -7,6 +7,7 @@
 
 import { Pencil, Camera, BookOpen, X, Search } from 'lucide-react';
 import type { CollectionView } from '../../api/generated';
+import { SmartFilterChips } from './SmartFilterChips';
 import { isReadOnlyCollection, type TFunc } from './types';
 import type { CollectionMember } from './useCollectionSeries';
 
@@ -79,7 +80,7 @@ export function CollectionDetailPanel({
                     </>
                   )}
                 </div>
-                {selected.description && <p className="text-xs text-gray-500 mt-1">{selected.description}</p>}
+                {selected.kind === 'smart' ? <SmartFilterChips filter={selected.smart_filter} t={t} /> : selected.description && <p className="text-xs text-gray-500 mt-1">{selected.description}</p>}
               </div>
               <span className="shrink-0 whitespace-nowrap text-xs text-gray-500 bg-gray-900 px-3 py-1 rounded-full">
                 {partiallyLoaded
@@ -94,10 +95,10 @@ export function CollectionDetailPanel({
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-komgaPrimary" />
             </div>
           ) : seriesItems.length === 0 ? (
-            <div className="text-center py-20 text-gray-600">
+            <div className="text-center py-20 text-gray-300">
               <BookOpen className="w-10 h-10 mx-auto mb-3 opacity-40" />
-              <p className="text-sm">{t('collections.noSeries')}</p>
-              <p className="text-xs mt-1">{t('collections.noSeriesHint')}</p>
+              <p className="text-sm">{t(selected.kind === 'smart' ? 'collections.noMatches' : 'collections.noSeries')}</p>
+              {selected.kind === 'collection' && <p className="text-xs mt-1">{t('collections.noSeriesHint')}</p>}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">

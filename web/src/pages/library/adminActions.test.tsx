@@ -10,13 +10,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 
-import { fetchStub } from '../../test/fetchStub';
+import { fetchStub, networkError } from '../../test/fetchStub';
 import { AuthProvider, useAuth } from '../../auth/AuthProvider';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import { seriesListItem, seriesPage } from '../../test/fixtures';
+import { seriesListItem, seriesPage, smartFilter } from '../../test/fixtures';
 import { ApplicationSessionScope } from '../../session/ApplicationSessionProvider';
 import LibraryPage from './index';
 
@@ -29,7 +29,7 @@ function AuthProbe() {
   return <span>{loading ? '加载中' : isAdmin ? '管理员' : '普通用户'}</span>;
 }
 
-async function renderPage(role: 'admin' | 'regular') {
+async function renderPage(role: 'admin' | 'regular', unavailable = false) {
   vi.stubGlobal('EventSource', class { close() {} });
   const status = {
     setup_required: false,
@@ -43,6 +43,7 @@ async function renderPage(role: 'admin' | 'regular') {
     .on('POST', /^\/api\//, {})
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/series/search', page)
+    .on('GET', '/api/libraries/1/smart-filters/', unavailable ? networkError() : [smartFilter(42, { name: '公开未读', readState: 'unread' })])
     .on('GET', '/api/series/1/continue', {
       next_unread_book_id: 101, last_read_book_id: null, last_read_at: null, last_read_page: null,
       total_books: 1, read_books: 0, read_pages: 0, total_pages: 10,
@@ -148,4 +149,31 @@ it('卡片阅读按钮直接打开当前读者应读的书', async () => {
   await renderPage('regular');
   fireEvent.click(screen.getByRole('button', { name: '阅读' }));
   await screen.findByText('Reading 101');
+});
+
+it('管理员保存智能书架前能看到公开范围、动态规则和合集入口', async () => {
+  await renderPage('admin');
+  fireEvent.click(screen.getByText(/^智能书架/));
+  expect(screen.getByText(/所有读者.*自动更新.*各自/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: '合集 → 智能书架' }).getAttribute('href')).toBe('/collections?tab=smart');
+  expect(action('保存书架')).toBeTruthy();
+});
+
+it('读者直接看到服务器的智能书架，已删除的本地缓存不能再套用', async () => {
+  localStorage.setItem('lib_smart_filters_cache_1', JSON.stringify([{ id: '2', name: '已删除' }]));
+  await renderPage('regular');
+  expect(screen.queryByText('已删除')).toBeNull();
+  fireEvent.click(await screen.findByText('公开未读'));
+  await screen.findByText('已应用智能书架「公开未读」');
+  fireEvent.click(screen.getByText(/^智能书架/));
+  expect(action('保存书架')).toBeNull();
+  expect(action('删除智能书架')).toBeNull();
+});
+
+it('读取智能书架失败时可重试，不能误报空书架', async () => {
+  await renderPage('regular', true);
+  fireEvent.click(screen.getByText(/^智能书架/));
+  await screen.findByText('无法加载智能书架');
+  expect(action('重试')).toBeTruthy();
+  expect(screen.queryByText(zhCN['home.smartFilters.empty'])).toBeNull();
 });

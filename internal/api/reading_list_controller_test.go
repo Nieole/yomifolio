@@ -372,6 +372,9 @@ func TestReadingListHTTPDoesNotInheritAnotherReaderOrGlobalCompletion(t *testing
 
 func TestReadingListRoutesKeepSharedListsAdminEditable(t *testing.T) {
 	controller, store, _, _ := newTestController(t)
+	if list, err := organize.NewReadingLists(store).Create(context.Background(), "public", ""); err != nil || list.ID != 1 {
+		t.Fatal(list, err)
+	}
 	_ = mkTestUser(t, store, "admin", database.RoleAdmin)
 	_ = mkTestUser(t, store, "reader", database.RoleRegular)
 	router := chi.NewRouter()
@@ -418,5 +421,64 @@ func TestReadingListRoutesKeepSharedListsAdminEditable(t *testing.T) {
 	response, _ = authDo(t, admin, http.MethodPost, server.URL+"/api/reading-lists/", session.CSRFToken, map[string]string{"name": "Order"})
 	if response.StatusCode != http.StatusCreated {
 		t.Fatalf("admin create=%d", response.StatusCode)
+	}
+}
+
+func TestReadingListPrivateOwnership(t *testing.T) {
+	c, admin, root := readingListRoutes(t)
+	_, series, book := seedBookFixture(t, c.store, root, "Library", "Series", "01.cbz", 10)
+	user := mkTestUser(t, c.store, "owner", database.RoleRegular)
+	mkTestUser(t, c.store, "other", database.RoleRegular)
+	server := newRouteServer(t, c)
+	owner, other := server.signIn("owner"), server.signIn("other")
+	const path = "/api/reading-lists/"
+	var list, second ReadingListView
+	create := map[string]any{"name": "secret", "private": true}
+	owner.call("POST", path, create, 201, &list)
+	var member ReadingListMembership
+	add := map[string]any{"series_id": series.ID, "note": "private note"}
+	owner.call("POST", listPath(list.ID, "/items"), add, 201, &member)
+	for _, u := range []*routeSession{other, admin} {
+		if got := u.call("GET", path, nil, 200, nil); strings.Contains(string(got), "secret") {
+			t.Fatal(string(got))
+		}
+		u.call("GET", listPath(list.ID, "/items"), nil, 404, nil)
+		u.call("PUT", listPath(list.ID, ""), create, 404, nil)
+		u.call("POST", listPath(list.ID, "/items"), add, 404, nil)
+		u.call("DELETE", listPath(list.ID, fmt.Sprintf("/items/%d", member.ID)), nil, 404, nil)
+		u.call("POST", listPath(list.ID, "/items/reorder"), map[string]any{"item_ids": []int64{member.ID}}, 404, nil)
+		u.call("DELETE", listPath(list.ID, ""), nil, 404, nil)
+	}
+	other.call("POST", path, create, 201, &second)
+	other.call("POST", listPath(second.ID, "/items/reorder"), map[string]any{"item_ids": []int64{member.ID}}, 404, nil)
+	other.call("DELETE", listPath(second.ID, fmt.Sprintf("/items/%d", member.ID)), nil, 404, nil)
+	var items []ReadingListItemView
+	server.signIn("owner").call("GET", listPath(list.ID, "/items"), nil, 200, &items)
+	if len(items) != 1 || items[0].Note != "private note" {
+		t.Fatal(items)
+	}
+
+	id := strconv.FormatInt(list.ID, 10)
+	for _, feed := range []http.HandlerFunc{c.reader.opdsReadingListSeries, c.reader.mihonReadingListSeries} {
+		rec := httptest.NewRecorder()
+		feed(rec, requestWithRouteParam(http.MethodGet, "/", nil, "listId", id))
+		if rec.Code != 404 || strings.Contains(rec.Body.String(), "private note") {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+	}
+	var public ReadingListView
+	admin.call("POST", path, map[string]string{"name": "public"}, 201, &public)
+	admin.call("POST", listPath(public.ID, "/items"), add, 201, nil)
+	if _, err := reading.New(c.store, nil).MarkBooks(context.Background(), reading.MarkBooksInput{UserID: user.ID, BookIDs: []int64{book.ID}, IsRead: true}); err != nil {
+		t.Fatal(err)
+	}
+	owner.call("DELETE", listPath(list.ID, ""), nil, 200, nil)
+	owner.call("GET", listPath(public.ID, "/items"), nil, 200, &items)
+	if len(items) != 1 || items[0].CompletedBooks != 1 || items[0].NextBookID != book.ID {
+		t.Fatal(items)
+	}
+	other.call("GET", listPath(public.ID, "/items"), nil, 200, &items)
+	if len(items) != 1 || items[0].CompletedBooks != 0 || items[0].NextBookID != book.ID {
+		t.Fatal(items)
 	}
 }

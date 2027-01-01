@@ -19,7 +19,7 @@ var collectionRefusals = refusalTable{
 	{err: organize.ErrCollectionTooManyMembers, status: http.StatusBadRequest, code: "invalid_collection_members", message: "collection.invalid_members"},
 }
 
-// smartFilterRefusals answers the smart collection saves' refusals.
+// smartFilterRefusals answers the smart shelf saves' refusals.
 var smartFilterRefusals = refusalTable{
 	{err: organize.ErrSmartFilterNotFound, status: http.StatusNotFound, code: "smart_filter_not_found", message: "smart_filter.not_found"},
 	{err: organize.ErrLibraryNotFound, status: http.StatusNotFound, code: "library_not_found", message: "library.not_found"},
@@ -27,7 +27,7 @@ var smartFilterRefusals = refusalTable{
 	{err: organize.ErrSmartFilterNameTaken, status: http.StatusConflict, code: "smart_filter_name_taken", message: "smart_filter.name_taken"},
 }
 
-// smartCollectionRefusals answers reading a smart collection and snapshotting it into a hand-made
+// smartCollectionRefusals answers reading a smart shelf and snapshotting it into a hand-made
 // collection, which can collide with a taken name or find a member gone as it copies.
 var smartCollectionRefusals = refusalTable{
 	{err: organize.ErrSmartFilterNotFound, status: http.StatusNotFound, code: "smart_filter_not_found", message: "smart_filter.not_found"},
@@ -58,9 +58,9 @@ var collectionMessages = map[string]map[string]string{
 		"collection.read_only":        "A franchise is derived from series relations and cannot be edited by hand.",
 		"collection.name_required":    "The collection name cannot be empty.",
 		"collection.invalid_members":  "An addition lists 1 to 1000 series.",
-		"smart_filter.not_found":      "The smart collection does not exist; it may have been deleted.",
-		"smart_filter.invalid":        "The smart collection's conditions are invalid: a name of 1 to 80 characters; ratings within 0 to 10 and progress within 0 to 100, the lower bound not above the upper; added within 1 to 3650 days; 30, 50 or 100 per page; a read state and an order the interface offers.",
-		"smart_filter.name_taken":     "This library already has a smart collection with this name; choose another name.",
-		"smart_filter.snapshot_empty": "This smart collection holds no series right now, so there is nothing to snapshot.",
+		"smart_filter.not_found":      "The smart shelf does not exist; it may have been deleted.",
+		"smart_filter.invalid":        "The smart shelf's conditions are invalid: a name of 1 to 80 characters; ratings within 0 to 10 and progress within 0 to 100, the lower bound not above the upper; added within 1 to 3650 days; 30, 50 or 100 per page; a read state and an order the interface offers.",
+		"smart_filter.name_taken":     "This library already has a smart shelf with this name; choose another name.",
+		"smart_filter.snapshot_empty": "This smart shelf holds no series right now, so there is nothing to snapshot.",
 	},
 }

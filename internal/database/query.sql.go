@@ -619,18 +619,19 @@ func (q *Queries) CreateMetadataReviewField(ctx context.Context, arg CreateMetad
 }
 
 const createReadingList = `-- name: CreateReadingList :one
-INSERT INTO reading_lists (name, description)
-VALUES (?, ?)
-RETURNING id, name, description, sort_order, created_at, updated_at
+INSERT INTO reading_lists (name, description, owner_id)
+VALUES (?, ?, ?)
+RETURNING id, name, description, sort_order, created_at, updated_at, owner_id
 `
 
 type CreateReadingListParams struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	OwnerID     sql.NullInt64 `json:"owner_id"`
 }
 
 func (q *Queries) CreateReadingList(ctx context.Context, arg CreateReadingListParams) (ReadingList, error) {
-	row := q.db.QueryRowContext(ctx, createReadingList, arg.Name, arg.Description)
+	row := q.db.QueryRowContext(ctx, createReadingList, arg.Name, arg.Description, arg.OwnerID)
 	var i ReadingList
 	err := row.Scan(
 		&i.ID,
@@ -639,6 +640,7 @@ func (q *Queries) CreateReadingList(ctx context.Context, arg CreateReadingListPa
 		&i.SortOrder,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OwnerID,
 	)
 	return i, err
 }
@@ -1636,7 +1638,7 @@ func (q *Queries) GetNextBookInSeries(ctx context.Context, id int64) (Book, erro
 }
 
 const getReadingList = `-- name: GetReadingList :one
-SELECT id, name, description, sort_order, created_at, updated_at FROM reading_lists WHERE id = ? LIMIT 1
+SELECT id, name, description, sort_order, created_at, updated_at, owner_id FROM reading_lists WHERE id = ? LIMIT 1
 `
 
 func (q *Queries) GetReadingList(ctx context.Context, id int64) (ReadingList, error) {
@@ -1649,6 +1651,7 @@ func (q *Queries) GetReadingList(ctx context.Context, id int64) (ReadingList, er
 		&i.SortOrder,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OwnerID,
 	)
 	return i, err
 }
@@ -4440,25 +4443,28 @@ SELECT
     rl.sort_order,
     rl.created_at,
     rl.updated_at,
+    rl.owner_id,
     COUNT(rli.id) as item_count
 FROM reading_lists rl
 LEFT JOIN reading_list_items rli ON rli.reading_list_id = rl.id
+WHERE rl.owner_id IS NULL OR rl.owner_id = ?1
 GROUP BY rl.id
 ORDER BY rl.sort_order, rl.name
 `
 
 type ListReadingListsRow struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	SortOrder   int64     `json:"sort_order"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	ItemCount   int64     `json:"item_count"`
+	ID          int64         `json:"id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	SortOrder   int64         `json:"sort_order"`
+	CreatedAt   time.Time     `json:"created_at"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+	OwnerID     sql.NullInt64 `json:"owner_id"`
+	ItemCount   int64         `json:"item_count"`
 }
 
-func (q *Queries) ListReadingLists(ctx context.Context) ([]ListReadingListsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listReadingLists)
+func (q *Queries) ListReadingLists(ctx context.Context, ownerID sql.NullInt64) ([]ListReadingListsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReadingLists, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -4473,6 +4479,7 @@ func (q *Queries) ListReadingLists(ctx context.Context) ([]ListReadingListsRow, 
 			&i.SortOrder,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OwnerID,
 			&i.ItemCount,
 		); err != nil {
 			return nil, err
@@ -5395,7 +5402,7 @@ const updateReadingList = `-- name: UpdateReadingList :one
 UPDATE reading_lists
 SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, name, description, sort_order, created_at, updated_at
+RETURNING id, name, description, sort_order, created_at, updated_at, owner_id
 `
 
 type UpdateReadingListParams struct {
@@ -5414,6 +5421,7 @@ func (q *Queries) UpdateReadingList(ctx context.Context, arg UpdateReadingListPa
 		&i.SortOrder,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OwnerID,
 	)
 	return i, err
 }

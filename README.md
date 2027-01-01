@@ -44,6 +44,7 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
 
 - **Search across libraries** by series or book name and title; narrow the library view with author, tag, rating, publication status, and reading-progress filters.
 - **Staff picks** appear under Collections across libraries. Administrators use the star on series cards to update the list for everyone. Existing site-wide favorites and smart shelf ordering carry over.
+- **Smart shelves** share one public rule between a library and **Collections → Smart shelves**. Readers can filter temporarily or apply a shelf. Administrators can save filters in a library, replace a rule by saving under the same name, or edit it in Collections. Matches update with the library and use each reader’s own status and progress. Manual collections and existing snapshots keep their members.
 - **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list. After an upgrade, previously applied AI groupings appear as manual collections. Their links and member order stay the same. AI grouping is retired. Pending suggestions remain in the database and grouping runs stay in task history without a retry option.
 - **Keep a series together:** view books, authors, tags, descriptions, and progress in one place. Link prequels, sequels, and spinoffs, then explore relationships in a graph.
 

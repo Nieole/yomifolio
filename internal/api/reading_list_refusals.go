@@ -9,6 +9,7 @@ import (
 // readingListRefusals answers the reading list use cases' refusals. A list, member or series that
 // is not there is never answered as done: the page would show a change the server did not make.
 var readingListRefusals = refusalTable{
+	{err: organize.ErrPublicListDenied, status: http.StatusForbidden, code: "admin_required", message: "auth.admin_required"},
 	{err: organize.ErrReadingListMissing, status: http.StatusNotFound, code: "reading_list_not_found", message: "reading_list.not_found"},
 	{err: organize.ErrReadingListItemMissing, status: http.StatusNotFound, code: "reading_list_item_not_found", message: "reading_list.item_not_found"},
 	{err: organize.ErrReadingListSeriesMissing, status: http.StatusNotFound, code: "series_not_found", message: "series.not_found"},

@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useBrowseEntry } from '../../session/BrowseHistoryProvider';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { CollectionView, SmartCollectionSnapshotPreview, SmartFilter } from '../../api/generated';
 import { getApiErrorMessage, sendJSON } from '../../api/http';
 import { useLatestRequest, type Load } from '../../hooks/useLatestRequest';
@@ -54,7 +54,8 @@ export default function Collections() {
   const [pendingDeleteSmart, setPendingDeleteSmart] = useState<CollectionView | null>(null);
   const entry = useBrowseEntry();
   const restore = useRef(entry?.collection);
-  const [kindTab, setKindTab] = useState<CollectionTab>(entry?.staffPicksPage ? 'picks' : restore.current?.tab ?? 'all');
+  const [search] = useSearchParams();
+  const [kindTab, setKindTab] = useState<CollectionTab>(entry?.staffPicksPage ? 'picks' : restore.current?.tab ?? (search.get('tab') === 'smart' ? 'smart' : 'all'));
   const navigate = useNavigate();
   const snapshotPreviewRequest = useLatestRequest();
   // 页面上的写都挂在选中合集的作用域上：切换选中项之后，迟到的答复不再改界面、不再提示，声明的失效照发。
@@ -64,23 +65,8 @@ export default function Collections() {
     refresh: { area: 'collections' },
     onRefresh: () => {
       fetchCollections();
-      if (selectedRef.current) refreshMembers(selectedRef.current);
     },
   });
-
-  const fetchCollections = useCallback(() => {
-    void collectionsRequest.run((signal) => sendJSON<CollectionView[]>('GET', '/api/collection-views', { signal }), {
-      onSuccess: next => {
-        setCollections(next);
-        setSelected(current => {
-          if (!current) return current;
-          const updated = next.find(item => item.view_id === current.view_id);
-          return updated ? { ...updated, smart_filter: current.smart_filter } : current;
-        });
-      },
-      onSettled: () => setLoading(false),
-    });
-  }, [collectionsRequest]);
 
   // 成员响应里回显的筛选定义比左栏列表新（用户可能刚在别处改过），认准是当前选中的那一个才回灌。
   const applySmartFilter = useCallback((viewID: string, filter: SmartFilter) => {
@@ -91,6 +77,30 @@ export default function Collections() {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const refreshMembers = series.refresh;
+  const clearMembers = series.clear;
+
+  const fetchCollections = useCallback(() => {
+    void collectionsRequest.run((signal) => sendJSON<CollectionView[]>('GET', '/api/collection-views', { signal }), {
+      onSuccess: next => {
+        setCollections(next);
+        const current = selectedRef.current;
+        if (!current) return;
+        const updated = next.find(item => item.view_id === current.view_id);
+        if (updated) {
+          setSelected(updated);
+          refreshMembers(updated);
+        } else {
+          setSelected(null);
+          clearMembers();
+          setShowSmartEdit(false);
+          setShowSnapshot(false);
+        }
+      },
+      onSettled: () => setLoading(false),
+    });
+  }, [collectionsRequest, refreshMembers, clearMembers]);
+
+
   useEffect(() => {
     fetchCollections();
   }, [fetchCollections]);
