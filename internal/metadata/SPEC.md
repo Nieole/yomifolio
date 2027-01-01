@@ -8,7 +8,7 @@ parent: mm-architecture
 
 ## Responsibility
 
-将外部漫画数据源与 LLM 响应转换为内存候选 `SeriesMetadata`，并生成推荐、合集分组建议与测试响应；不把候选当成已接受的系列事实。
+将外部漫画数据源与 LLM 响应转换为内存候选 `SeriesMetadata`，并生成推荐与测试响应；不把候选当成已接受的系列事实。
 
 ## Contract
 

@@ -140,7 +140,6 @@ func TestResumableIsStricterThanRetryable(t *testing.T) {
 		{Type: "cleanup_library", Variant: variantSole},
 		{Type: "evidence_prefetch", Variant: "all_libraries"},
 		{Type: "evidence_prefetch", Variant: "one_library"},
-		{Type: "ai_grouping", Variant: variantSole},
 	}
 	for _, key := range strictlyRetryable {
 		entry, ok := dispatch[key]

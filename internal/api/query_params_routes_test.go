@@ -97,7 +97,6 @@ func TestQueryParametersAtTheirBoundsAreTaken(t *testing.T) {
 		"/api/system/koreader/unmatched?limit=200",
 		"/api/health/report?limit=200&type=missing_cover",
 		"/api/metadata/reviews?library_id=0&limit=100",
-		"/api/ai-grouping/reviews?status=applied&limit=1",
 	} {
 		t.Run(path, func(t *testing.T) {
 			admin.t = t

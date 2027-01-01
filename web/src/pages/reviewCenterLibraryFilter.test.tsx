@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * 守审核中心两个收件箱的资料库筛选：下拉列出 Layout 交给子路由的全部资料库，选中一个就只取那个资料库的审核。
+ * 守审核中心元数据收件箱的资料库筛选：下拉列出 Layout 交给子路由的全部资料库，选中一个就只取那个资料库的审核。
  */
 
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { LocaleProvider } from '../i18n/LocaleProvider';
 import { ToastProvider } from '../components/ToastProvider';
 import { messages as zhCN } from '../i18n/locales/zh-CN';
 import { fetchStub } from '../test/fetchStub';
-import { aiGroupingReviewPage, metadataReviewInboxPage, reviewInboxSummary } from '../test/fixtures';
+import { metadataReviewInboxPage, reviewInboxSummary } from '../test/fixtures';
 import { libraryView } from '../test/libraryFixtures';
 import { LayoutOutlet } from '../test/layoutOutlet';
 import ReviewCenter from './ReviewCenter';
@@ -21,7 +21,7 @@ const LIBRARIES = [libraryView({ id: 3, name: '漫画' }), libraryView({ id: 8, 
 
 // 标签页是懒加载的，先把模块载好：等待只该覆盖列表请求，不替测试环境等 Vite 现场转换整个标签页。
 beforeAll(async () => {
-  await Promise.all([import('./MetadataReviews'), import('./AIGroupingReviews')]);
+  await Promise.all([import('./MetadataReviews')]);
 });
 
 beforeEach(() => {
@@ -35,13 +35,11 @@ afterEach(() => {
 
 it.each([
   ['metadata', '/api/metadata/reviews', 'metadataReviews.allLibraries'],
-  ['ai-grouping', '/api/ai-grouping/reviews', 'aiGroupingReviews.allLibraries'],
 ] as const)('the %s tab lists every library the layout provides and filters by the one chosen', async (tab, path, allKey) => {
   const stub = fetchStub()
-    .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(0, 0))
+    .on('GET', '/api/reviews/inbox/summary', reviewInboxSummary(0))
     .on('GET', '/api/identification/pending', { items: [], total: 0, categories: [] })
-    .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]))
-    .on('GET', '/api/ai-grouping/reviews', aiGroupingReviewPage([]));
+    .on('GET', '/api/metadata/reviews', metadataReviewInboxPage([]));
   render(
     <LocaleProvider initialLocale="zh-CN" initialMessages={zhCN} fallbackMessages={zhCN}>
       <ToastProvider>

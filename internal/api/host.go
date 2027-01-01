@@ -12,7 +12,6 @@ import (
 	"yomifolio/internal/application"
 	"yomifolio/internal/application/configuration"
 	"yomifolio/internal/application/diskjobs"
-	"yomifolio/internal/application/intelligence"
 	"yomifolio/internal/application/libraries"
 	"yomifolio/internal/application/maintenance"
 	"yomifolio/internal/application/relocating"
@@ -62,20 +61,19 @@ type RunDependencies struct {
 
 // LibraryDependencies supplies library and disk-use cases to their transport family.
 type LibraryDependencies struct {
-	Removal      BookRemovalStore
-	Initials     interface{ BackfillSeriesInitials(context.Context) error }
-	Queries      LibraryQueries
-	ComicInfo    ComicInfoQueries
-	Management   *libraries.Service
-	Scans        *scanning.Service
-	Maintenance  *maintenance.Service
-	Moves        *relocating.Service
-	Disk         *diskjobs.Service
-	Intelligence *intelligence.Service
-	External     *external.Manager
-	Relocation   *relocation.Service
-	Scanner      *scanner.Scanner
-	Runs         RunDependencies
+	Removal     BookRemovalStore
+	Initials    interface{ BackfillSeriesInitials(context.Context) error }
+	Queries     LibraryQueries
+	ComicInfo   ComicInfoQueries
+	Management  *libraries.Service
+	Scans       *scanning.Service
+	Maintenance *maintenance.Service
+	Moves       *relocating.Service
+	Disk        *diskjobs.Service
+	External    *external.Manager
+	Relocation  *relocation.Service
+	Scanner     *scanner.Scanner
+	Runs        RunDependencies
 }
 
 // AdministrationDependencies supplies configuration publication, not a Runtime.
@@ -140,7 +138,6 @@ func (t *Transport) RuntimeEffects() appruntime.Effects {
 		InvalidateReading:         func() { e.stats.InvalidateVolatile("koreader_progress") },
 		RunEvents:                 t.events.run, StopEvents: t.events.closeClients,
 		TrimPageCache: func() { t.media.enforcePageCacheBudget() }, ObserveIdentity: t.projection.observeIdentity,
-		Sources:   intelligence.Sources{Grouping: func() intelligence.GroupingProvider { return t.clients.sources.configuredAI(t.cfg.Snapshot()) }},
 		Catalogue: t.clients.sources.MetadataProvider}
 }
 

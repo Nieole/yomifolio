@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"yomifolio/internal/application/identification"
-	"yomifolio/internal/application/intelligence"
 	"yomifolio/internal/application/maintenance"
 	"yomifolio/internal/application/scanning"
 	"yomifolio/internal/config"
@@ -32,8 +31,8 @@ type restartEntry struct {
 type Registry struct{ entries map[restartKey]restartEntry }
 
 // NewRegistry registers complete feature restart declarations without starting any work.
-func NewRegistry(scans *scanning.Service, maintenance *maintenance.Service, intelligence *intelligence.Service, prefetch *identification.Prefetcher) *Registry {
-	r := &Runtime{Scans: scans, Maintenance: maintenance, Intelligence: intelligence, Prefetch: prefetch}
+func NewRegistry(scans *scanning.Service, maintenance *maintenance.Service, prefetch *identification.Prefetcher) *Registry {
+	r := &Runtime{Scans: scans, Maintenance: maintenance, Prefetch: prefetch}
 	return newRegistry(r)
 }
 func newRegistry(r *Runtime) *Registry {
@@ -44,12 +43,6 @@ func newRegistry(r *Runtime) *Registry {
 	for _, def := range r.Scans.Restarts() {
 		add(RestartDefinition{def.Type, def.Variant, def.Resumable}, func(ctx context.Context, id task.Identity, args map[string]string, t task.Trigger) error {
 			_, err := r.Scans.Restart(ctx, id, args, t)
-			return err
-		})
-	}
-	for _, def := range intelligence.Restarts() {
-		add(RestartDefinition{def.Type, def.Variant, def.Resumable}, func(ctx context.Context, id task.Identity, args map[string]string, t task.Trigger) error {
-			_, err := r.Intelligence.Restart(ctx, id, args, t)
 			return err
 		})
 	}

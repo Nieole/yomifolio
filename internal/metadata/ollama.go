@@ -160,28 +160,6 @@ func (o *OllamaProvider) GenerateRecommendations(ctx context.Context, userTags [
 	return result.Recommendations, nil
 }
 
-// GenerateGrouping 请求LLM对系列分类归档
-func (o *OllamaProvider) GenerateGrouping(ctx context.Context, seriesList []CandidateSeries) ([]AIGroupCollection, error) {
-	if len(seriesList) == 0 {
-		return nil, nil
-	}
-
-	prompt := BuildGroupingPrompt(ctx, seriesList)
-
-	content, err := o.sendRequest(ctx, prompt, true)
-	if err != nil {
-		return nil, fmt.Errorf("ollama: grouping request failed: %w", err)
-	}
-	content = extractJSONString(content)
-
-	var result AIGroupingResult
-	if err := json.Unmarshal([]byte(content), &result); err != nil {
-		return nil, fmt.Errorf("ollama: grouping response is not valid JSON: %w\nRaw: %s", err, content)
-	}
-
-	return result.NormalizedCollections(), nil
-}
-
 func (o *OllamaProvider) TestLLM(ctx context.Context, prompt string) (string, error) {
 	return o.sendRequest(ctx, prompt, false)
 }

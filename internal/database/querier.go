@@ -19,8 +19,6 @@ type Querier interface {
 	ClearSeriesTags(ctx context.Context, seriesID int64) error
 	CollectionNameExists(ctx context.Context, name string) (int64, error)
 	CompleteFranchiseRebuild(ctx context.Context, arg CompleteFranchiseRebuildParams) (int64, error)
-	CountAIGroupingReviews(ctx context.Context, arg CountAIGroupingReviewsParams) (int64, error)
-	CountAppliedAIGroupingReviewCollections(ctx context.Context, reviewID int64) (int64, error)
 	CountHealthDuplicateFileHash(ctx context.Context, libraryID interface{}) (interface{}, error)
 	CountHealthDuplicateQuickHash(ctx context.Context, libraryID interface{}) (interface{}, error)
 	CountHealthEmptyPages(ctx context.Context, libraryID interface{}) (int64, error)
@@ -29,13 +27,10 @@ type Querier interface {
 	CountHealthMissingQuickHash(ctx context.Context, libraryID interface{}) (int64, error)
 	CountHealthUnmatchedKOReader(ctx context.Context) (int64, error)
 	CountMihonSeries(ctx context.Context, arg CountMihonSeriesParams) (int64, error)
-	CountPendingAIGroupingReviewCollections(ctx context.Context, reviewID int64) (int64, error)
 	CountPendingMetadataReviewInbox(ctx context.Context, arg CountPendingMetadataReviewInboxParams) (int64, error)
 	CountReadingListSeries(ctx context.Context, readingListID int64) (int64, error)
 	CountRecentAddedSeries(ctx context.Context, libraryID int64) (int64, error)
 	CountSeriesByLibrary(ctx context.Context, libraryID int64) (int64, error)
-	CreateAIGroupingReview(ctx context.Context, arg CreateAIGroupingReviewParams) (AiGroupingReview, error)
-	CreateAIGroupingReviewCollection(ctx context.Context, arg CreateAIGroupingReviewCollectionParams) (AiGroupingReviewCollection, error)
 	CreateBook(ctx context.Context, arg CreateBookParams) (Book, error)
 	CreateCollection(ctx context.Context, arg CreateCollectionParams) (Collection, error)
 	// Business note: this file is the database SQL contract layer. It defines the sqlc-generated
@@ -67,8 +62,6 @@ type Querier interface {
 	DeleteStaleFranchiseCollections(ctx context.Context, keepKeys []string) (int64, error)
 	DeleteUnchangedSeriesRelation(ctx context.Context, arg DeleteUnchangedSeriesRelationParams) (int64, error)
 	FindExistingSeriesRelation(ctx context.Context, arg FindExistingSeriesRelationParams) (int64, error)
-	GetAIGroupingReview(ctx context.Context, id int64) (AiGroupingReview, error)
-	GetAIGroupingReviewCollection(ctx context.Context, id int64) (AiGroupingReviewCollection, error)
 	GetActivityHeatmap(ctx context.Context, sinceDate string) ([]GetActivityHeatmapRow, error)
 	GetAllAuthors(ctx context.Context) ([]Author, error)
 	GetAllSeriesRelations(ctx context.Context) ([]SeriesRelation, error)
@@ -103,7 +96,6 @@ type Querier interface {
 	GetSeriesMetadataProvenance(ctx context.Context, seriesID int64) ([]SeriesMetadataProvenance, error)
 	GetSeriesNamesByIDs(ctx context.Context, ids []int64) ([]GetSeriesNamesByIDsRow, error)
 	GetSeriesRelation(ctx context.Context, id int64) (GetSeriesRelationRow, error)
-	GetSeriesWithoutCollection(ctx context.Context, libraryID int64) ([]GetSeriesWithoutCollectionRow, error)
 	GetSmartFilterByID(ctx context.Context, id int64) (SmartFilter, error)
 	GetStaticCollectionView(ctx context.Context, id int64) (GetStaticCollectionViewRow, error)
 	GetTagsForSeries(ctx context.Context, seriesID int64) ([]Tag, error)
@@ -111,9 +103,6 @@ type Querier interface {
 	LinkSeriesAuthor(ctx context.Context, arg LinkSeriesAuthorParams) error
 	LinkSeriesLink(ctx context.Context, arg LinkSeriesLinkParams) (SeriesLink, error)
 	LinkSeriesTag(ctx context.Context, arg LinkSeriesTagParams) error
-	ListAIGroupingReviewCollections(ctx context.Context, reviewID int64) ([]AiGroupingReviewCollection, error)
-	ListAIGroupingReviewCollectionsByReviews(ctx context.Context, reviewIds []int64) ([]AiGroupingReviewCollection, error)
-	ListAIGroupingReviews(ctx context.Context, arg ListAIGroupingReviewsParams) ([]ListAIGroupingReviewsRow, error)
 	ListAuthorsBySeriesIDs(ctx context.Context, seriesIds []int64) ([]ListAuthorsBySeriesIDsRow, error)
 	ListBooksByLibrary(ctx context.Context, libraryID int64) ([]ListBooksByLibraryRow, error)
 	ListBooksBySeries(ctx context.Context, seriesID int64) ([]Book, error)
@@ -171,11 +160,6 @@ type Querier interface {
 	// proposals spanning many series, and per-series lookups would be an N+1.
 	ListTagsBySeriesIDs(ctx context.Context, seriesIds []int64) ([]ListTagsBySeriesIDsRow, error)
 	LogReadingActivity(ctx context.Context, arg LogReadingActivityParams) error
-	// Terminal-state CAS: callers must roll back when it affects 0 rows, otherwise two
-	// requests holding the same pending snapshot each build a collection out of this row.
-	MarkAIGroupingReviewCollectionApplied(ctx context.Context, arg MarkAIGroupingReviewCollectionAppliedParams) (int64, error)
-	MarkAIGroupingReviewCollectionRejected(ctx context.Context, id int64) error
-	MarkAIGroupingReviewCollectionsRejected(ctx context.Context, reviewID int64) error
 	MarkFranchiseRebuildPending(ctx context.Context) error
 	RecordFranchiseRebuildFailure(ctx context.Context, arg RecordFranchiseRebuildFailureParams) (int64, error)
 	RefreshSeriesCover(ctx context.Context, id int64) error
@@ -189,8 +173,6 @@ type Querier interface {
 	SeriesExistsByID(ctx context.Context, id int64) (int64, error)
 	SetBookCoverIfMissing(ctx context.Context, arg SetBookCoverIfMissingParams) (int64, error)
 	TouchCollection(ctx context.Context, id int64) error
-	UpdateAIGroupingReviewCollection(ctx context.Context, arg UpdateAIGroupingReviewCollectionParams) (AiGroupingReviewCollection, error)
-	UpdateAIGroupingReviewStatus(ctx context.Context, arg UpdateAIGroupingReviewStatusParams) (AiGroupingReview, error)
 	UpdateBookProgress(ctx context.Context, arg UpdateBookProgressParams) error
 	UpdateCollectionDetails(ctx context.Context, arg UpdateCollectionDetailsParams) error
 	UpdateLibrary(ctx context.Context, arg UpdateLibraryParams) (Library, error)
