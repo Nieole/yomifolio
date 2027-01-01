@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { bookCountKey } from './bookCountKey';
 import { bookReadingState } from '../../reading/bookState';
 import { ChevronDown, CheckCircle2, FolderOpen } from 'lucide-react';
 import type { BookView } from '../../api/generated';
@@ -94,7 +96,7 @@ export function SeriesVolumeAccordion({
                     </div>
                   </div>
                   <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-2 sm:gap-4 text-[10px] sm:text-xs font-semibold text-gray-400 uppercase tracking-wide">
-                    <span className="bg-black/20 px-1.5 py-0.5 rounded-md">{t('series.content.bookCount', { count: volume.books.length })}</span>
+                    <span className="bg-black/20 px-1.5 py-0.5 rounded-md">{t(bookCountKey(volume.books), { count: volume.books.length })}</span>
                     <span className="bg-black/20 px-1.5 py-0.5 rounded-md">{t('series.content.pageCount', { count: volume.total_pages })}</span>
                     {volume.total_pages > 0 && (
                       <span className={`px-1.5 py-0.5 rounded-md ${isFullyRead ? 'bg-green-500/20 text-green-300' : 'bg-komgaPrimary/20 text-komgaPrimary'}`}>
@@ -111,6 +113,13 @@ export function SeriesVolumeAccordion({
                     </div>
                   )}
                 </button>
+                {!isSelectionMode && (
+                  <Link replace to={`?${new URLSearchParams({ volume: volume.name })}`}
+                    title={t('series.directory.open', { volume: volume.name })}
+                    className="shrink-0 rounded-lg p-2 text-gray-300 hover:bg-white/10">
+                    <FolderOpen className="size-4" />
+                  </Link>
+                )}
                 {!isSelectionMode && (
                   <button
                     type="button"

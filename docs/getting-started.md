@@ -17,6 +17,8 @@ On **Home**, select a name under **My libraries** to browse its series. For larg
 
 In the sidebar, **Libraries** and its folder icon open the full list. Use the arrow to hide or show library names. Select a name to browse, or use **…** beside it for administrator actions. **Administration** at the bottom starts closed and remembers your choice in this browser.
 
+On a series page, search across volumes in **Contents**. Open a volume with its folder icon and copy the address to share it. **Related series** includes franchise browsing. **Details** shows the synopsis, tags and links. Administrators can edit metadata, add the series to a reading list and toggle the site-wide favorite. **Manage series** groups rescanning, opening the system folder and writing to archives.
+
 ## Series and volume folders
 
 Choose the folder **directly above your series folders** as the library root. Each first-level folder defines one series. Its books share series metadata such as the title, authors, tags, and cover. The second folder level defines the volume. Deeper folders stay in that series and volume.

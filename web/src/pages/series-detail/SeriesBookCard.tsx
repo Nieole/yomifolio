@@ -240,7 +240,7 @@ export function SeriesBookCard({
 
         <div className="absolute inset-0 bg-linear-to-t from-gray-950/90 via-gray-950/10 to-transparent flex items-end p-3 z-10 pointer-events-none opacity-80 group-hover:opacity-100 transition-opacity">
           <span className="text-[10px] font-bold uppercase tracking-widest text-white px-2 py-1 bg-gray-950/40 border border-white/10 rounded-md backdrop-blur-md drop-shadow-md">
-            {book.page_count} Pages
+            {t('series.content.pageCount', { count: book.page_count })}
           </span>
         </div>
 
@@ -255,9 +255,10 @@ export function SeriesBookCard({
       </div>
       <div className="p-4 flex-1 bg-linear-to-b from-transparent to-gray-950/20">
         {showVolume && book.volume && <p className="truncate text-xs text-gray-400">{book.volume}</p>}
-        <h4 className="text-sm font-bold text-gray-200 line-clamp-2 leading-snug group-hover:text-white transition-colors drop-shadow-xs">
+        <h4 className="text-sm font-bold text-gray-200 [overflow-wrap:anywhere] leading-snug group-hover:text-white transition-colors drop-shadow-xs">
           {book.title || book.name}
         </h4>
+        {book.title && book.name !== book.title && <p className="mt-1 text-xs text-gray-400 [overflow-wrap:anywhere]">{book.name}</p>}
       </div>
     </Link>
   );
