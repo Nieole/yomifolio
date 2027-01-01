@@ -1483,7 +1483,7 @@ export const messages: MessageCatalog = {
     'storage.error.pathUnreadable': 'This book cannot be read (permission or disk error): {{path}}. Check that the server process may access that path.',
     'storage.error.archiveUnreadable': 'This archive cannot be opened - it may be corrupted, encrypted, or contain no pages: {{path}}.',
     'reader.retry': 'Retry',
-    'reader.backToSeries': 'Back to series',
+    'reader.viewSeries': 'View series',
     'reader.nextBook': '▶ Continue to the next book',
     'reader.nextBookNamed': '▶ Continue: {{name}}',
     'reader.pagePreview': 'Page {{page}}',
