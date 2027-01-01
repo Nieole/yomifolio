@@ -785,6 +785,15 @@ export interface HealthReport {
   limit: number;
 }
 
+export interface HomeLayout {
+  modules: string[];
+}
+
+export interface HomeLayoutRequest {
+  modules?: string[];
+  reset?: boolean;
+}
+
 export interface IdentificationBasis {
   entries: IdentifiedEntry[];
   placeholder_title?: boolean;

@@ -64,6 +64,11 @@ func TestDashboardOverviewCountsTheLibraryAndTheReadersOwnReading(t *testing.T) 
 	if want := []string{"active_days_7", "library_sizes", "read_books", "total_books", "total_pages", "total_series"}; !reflect.DeepEqual(fieldsOf(answer), want) {
 		t.Fatalf("the overview answers %v, want %v", fieldsOf(answer), want)
 	}
+	if sizes, ok := answer["library_sizes"].([]any); !ok || len(sizes) != 0 {
+		t.Fatalf("reader sees storage %v", answer["library_sizes"])
+	}
+	mkTestUser(t, store, "owner", database.RoleAdmin)
+	answer = answerOf(t, server.signIn("owner").call(http.MethodGet, "/api/stats/dashboard", nil, http.StatusOK, nil))
 	if sizes, ok := answer["library_sizes"].([]any); !ok || len(sizes) != 2 {
 		t.Fatalf("the overview lists library sizes %v, want one per library", answer["library_sizes"])
 	}

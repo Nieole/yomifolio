@@ -17,6 +17,8 @@ import (
 func (c *libraryHTTP) mountLibraries(r chi.Router) {
 	jsonRoute(r, http.MethodGet, "/libraries", http.StatusOK, libraryRefusals, c.listLibraries)
 	jsonBodyRoute(r, http.MethodPut, "/preferences/libraries", http.StatusOK, libraryRefusals, c.saveLibraryOrder)
+	jsonRoute(r, http.MethodGet, "/preferences/home", http.StatusOK, libraryRefusals, c.homePreferences)
+	jsonBodyRoute(r, http.MethodPut, "/preferences/home", http.StatusOK, libraryRefusals, c.saveHomePreferences)
 	jsonBodyRoute(r, http.MethodPost, "/libraries", http.StatusCreated, libraryRefusals, c.createLibrary)
 	jsonBodyRoute(r, http.MethodPut, "/libraries/{libraryId}", http.StatusOK, libraryRefusals, c.updateLibrary)
 	jsonRoute(r, http.MethodDelete, "/libraries/{libraryId}", http.StatusOK, libraryDeleteRefusals, c.deleteLibrary)

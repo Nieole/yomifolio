@@ -405,7 +405,7 @@ func isRegularWritablePath(p string) bool {
 		return true
 	}
 	switch p {
-	case "/api/preferences/libraries", "/api/auth/logout", "/api/auth/change-password":
+	case "/api/preferences/home", "/api/preferences/libraries", "/api/auth/logout", "/api/auth/change-password":
 		return true
 	case "/api/books/bulk-progress", "/api/books/bulk-progress/sync", "/api/series/bulk-progress":
 		return true
