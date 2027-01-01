@@ -9,9 +9,28 @@ Prefer a [prebuilt release](https://github.com/Nieole/yomifolio/releases/latest)
 1. Create a writable working directory owned by the service account. Put the binary there. The service account needs read access to archives; metadata write-back and moving files to trash also need write access.
 2. Linux/macOS: `chmod +x ./ACTUAL_FILENAME`, then `./ACTUAL_FILENAME`. PowerShell: `.\ACTUAL_DOWNLOADED_FILENAME`. Use the actual downloaded filename, including `.exe` on Windows; do not append another extension.
 3. Open `http://localhost:8080` on the server and create the administrator **before public exposure**. For a headless host use a trusted LAN or SSH tunnel; your browser's `localhost` otherwise points to your own computer.
-4. In Settings, add the absolute directory containing ZIP/CBZ or RAR/CBR archives, then scan. EPUB/PDF are not supported archive formats. The English/Simplified Chinese UI follows supported browser language preferences and can be switched in the UI.
+4. Choose a library root using the folder rules below. Click **+** beside **Libraries** in the sidebar, enter the absolute path to the directory containing ZIP/CBZ or RAR/CBR archives, then scan. EPUB/PDF are not supported archive formats. The English/Simplified Chinese UI follows supported browser language preferences and can be switched in the UI.
 
 The binary embeds the web UI. End users do not need Node, Go, a cloud database, or an LLM for basic reading. Optional scrapers, remote models, and remotely hosted cover images require network access.
+
+## Series and volume folders
+
+Choose the folder **directly above your series folders** as the library root. Each first-level folder defines one series. Its books share series metadata such as the title, authors, tags, and cover. The second folder level defines the volume. Deeper folders stay in that series and volume.
+
+Each row shows a separate example relative to a library root named `Manga/`.
+
+| Relative path | Series | Volume |
+|---|---|---|
+| `Slam Dunk/Vol 01.cbz` | Slam Dunk | None |
+| `Slam Dunk/Vol 01/Ch 01.cbz` | Slam Dunk | Vol 01 |
+| `Slam Dunk/Vol 01/Extras/Interview.cbz` | Slam Dunk | Vol 01 |
+| `One-shot.cbz` | One-shot | None |
+
+**Check the root when grouping by author.** If you scan `Manga/` with both `Inoue/Slam Dunk/` and `Inoue/Vagabond/` beneath it, both titles belong to a single series named Inoue. To maintain separate metadata, put both series folders directly under `Manga/` before importing, or choose `Manga/Inoue/` as the library root. The scanner does not infer separate series from author names, book titles, or embedded metadata.
+
+An archive directly under the root uses its filename without the extension as its series name. Avoid placing `One-shot.cbz` alongside `One-shot/` or another root archive with the same base name and a different extension. They share a series. Put multiple books from one series in a single series folder.
+
+Reorganizing files after import can change series membership. Library path relocation preserves relative paths when changing the root. It cannot guarantee that series metadata will follow a rearranged folder tree.
 
 ## Paths and command-line options
 
