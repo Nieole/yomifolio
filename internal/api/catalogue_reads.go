@@ -357,3 +357,19 @@ func (c *ReaderHTTP) emptyLibraryState(ctx context.Context, id int64) (EmptyLibr
 	}
 	return LibraryScanning, nil
 }
+
+func (c *ReaderHTTP) matchingSeriesIDs(r *http.Request) ([]int64, error) {
+	libID, err := requiredQueryInt(r, "libraryId", 0, math.MaxInt64)
+	if err != nil {
+		return nil, err
+	}
+	filters, err := shelfFilters(r)
+	if err != nil {
+		return nil, err
+	}
+	subject, err := c.currentReadingSubject(r)
+	if err != nil {
+		return nil, err
+	}
+	return c.catalogue.MatchingSeriesIDs(r.Context(), subject, libID, filters)
+}

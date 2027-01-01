@@ -294,6 +294,16 @@ export interface CollectionRef {
   id: number;
 }
 
+export interface CollectionSelectionRequest {
+  series_ids: number[];
+}
+
+export interface CollectionSelectionResult {
+  added: number;
+  existing: number;
+  unavailable: number;
+}
+
 export interface CollectionSeriesItem {
   series_id: number;
   series_name: string;

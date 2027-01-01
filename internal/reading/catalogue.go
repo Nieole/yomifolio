@@ -9,6 +9,7 @@ import (
 // SeriesCatalogueStore keeps subject aggregates inside SQL so filtering, ordering,
 // counts and pagination all observe the same state before selecting a page.
 type SeriesCatalogueStore interface {
+	MatchingSeriesIDs(context.Context, int64, database.SeriesListFilters) ([]int64, error)
 	SearchSeriesPaged(context.Context, int64, database.SeriesListFilters, int32, int32, string) ([]database.SearchSeriesPagedRow, int, error)
 	SearchSeriesCursor(context.Context, int64, database.SeriesListFilters, int32, string, string) ([]database.SearchSeriesPagedRow, string, bool, error)
 	GetUserRecentReadSeries(context.Context, int64, int64, int64) ([]database.GetRecentReadSeriesRow, error)

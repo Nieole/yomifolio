@@ -3,6 +3,7 @@ import { getApiErrorMessage, sendJSON } from '../../../api/http';
 import type { BulkUpdateSeriesRequest, SeriesListItem } from '../../../api/generated';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { useReadStateMutation } from '../../../reading/useReadStateMutation';
+import type { searchConditions } from './useLibrarySeries';
 import { CATALOG_CHANGED } from '../../../session/refreshHits';
 
 interface UseLibrarySelectionParams {
@@ -25,6 +26,8 @@ interface UseLibrarySelectionResult {
   toggleSelectionMode: () => void;
   toggleSelectSeries: (id: number) => void;
   toggleSelectCurrentPage: () => void;
+  selectMatching: (query: ReturnType<typeof searchConditions>) => void;
+  selecting: boolean;
   clearSelection: () => void;
   bulkFavorite: (isFav: boolean) => Promise<void>;
   bulkProgress: (isRead: boolean) => Promise<void>;
@@ -55,14 +58,31 @@ export function useLibrarySelection({
   const allCurrentPageSelected =
     currentPageSeriesIds.length > 0 && currentPageSelectedCount === currentPageSeriesIds.length;
 
+  const matches = useLatestRequest();
+  const [selecting, setSelecting] = useState(false);
+  const stopMatching = useCallback(() => {
+    matches.invalidate();
+    setSelecting(false);
+  }, [matches]);
+  const selectMatching: UseLibrarySelectionResult['selectMatching'] = (query) => {
+    setSelecting(true);
+    void matches.run(signal => sendJSON<number[]>('GET', '/api/series/matching-ids', { query, signal }), {
+      onSuccess: ids => setSelectedSet(new Set(ids)),
+      onError: err => onError(getApiErrorMessage(err, 'home.selection.matchFailed')),
+      onSettled: () => setSelecting(false),
+    });
+  };
+
   const toggleSelectionMode = useCallback(() => {
+    stopMatching();
     setIsSelectionMode((prev) => {
       if (prev) setSelectedSet(new Set());
       return !prev;
     });
-  }, []);
+  }, [stopMatching]);
 
   const toggleSelectSeries = useCallback((id: number) => {
+    stopMatching();
     setIsSelectionMode(true);
     setSelectedSet((prev) => {
       const next = new Set(prev);
@@ -70,9 +90,10 @@ export function useLibrarySelection({
       else next.add(id);
       return next;
     });
-  }, []);
+  }, [stopMatching]);
 
   const toggleSelectCurrentPage = useCallback(() => {
+    stopMatching();
     setSelectedSet((prev) => {
       const allSelected =
         currentPageSeriesIds.length > 0 && currentPageSeriesIds.every((id) => prev.has(id));
@@ -84,12 +105,13 @@ export function useLibrarySelection({
       }
       return next;
     });
-  }, [currentPageSeriesIds]);
+  }, [currentPageSeriesIds, stopMatching]);
 
   const clearSelection = useCallback(() => {
+    stopMatching();
     setSelectedSet(new Set());
     setIsSelectionMode(false);
-  }, []);
+  }, [stopMatching]);
 
   const bulkFavorite = useCallback(
     async (isFav: boolean) => {
@@ -144,6 +166,8 @@ export function useLibrarySelection({
     toggleSelectSeries,
     toggleSelectCurrentPage,
     clearSelection,
+    selecting,
+    selectMatching,
     bulkFavorite,
     bulkProgress,
   };

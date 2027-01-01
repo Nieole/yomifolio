@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ func (c *organizationHTTP) mountCollections(r chi.Router) {
 		jsonRoute(r, http.MethodDelete, "/{collectionId}", http.StatusOK, refusals, c.deleteCollection)
 		jsonRoute(r, http.MethodGet, "/{collectionId}/series", http.StatusOK, refusals, c.getCollectionSeries)
 		jsonBodyRoute(r, http.MethodPost, "/{collectionId}/series", http.StatusCreated, refusals, c.addSeriesToCollection)
+		jsonBodyRoute(r, http.MethodPost, "/{collectionId}/selection", http.StatusCreated, refusals, c.addSelection, knownFieldsOnly)
 		jsonRoute(r, http.MethodDelete, "/{collectionId}/series/{seriesId}", http.StatusOK, refusals, c.removeSeriesFromCollection)
 	})
 }
@@ -172,4 +174,28 @@ func (c *organizationHTTP) removeSeriesFromCollection(r *http.Request) (Collecti
 		return CollectionMemberRef{}, err
 	}
 	return CollectionMemberRef{CollectionID: id, SeriesID: seriesID}, c.collections.RemoveMember(r.Context(), id, seriesID)
+}
+
+// CollectionSelectionResult counts distinct targets after the membership transaction commits.
+type CollectionSelectionResult struct {
+	Added       int `json:"added"`
+	Existing    int `json:"existing"`
+	Unavailable int `json:"unavailable"`
+}
+
+type CollectionSelectionRequest struct {
+	SeriesIDs []int64 `json:"series_ids"`
+}
+
+func (c *organizationHTTP) addSelection(r *http.Request, in CollectionSelectionRequest) (CollectionSelectionResult, error) {
+	id, err := parseID(r, "collectionId")
+	if err != nil {
+		return CollectionSelectionResult{}, err
+	}
+	lib, err := requiredQueryInt(r, "libraryId", 0, math.MaxInt64)
+	if err != nil {
+		return CollectionSelectionResult{}, err
+	}
+	added, existing, unavailable, err := c.collections.AddSelection(r.Context(), id, lib, in.SeriesIDs)
+	return CollectionSelectionResult{Added: added, Existing: existing, Unavailable: unavailable}, err
 }

@@ -944,3 +944,27 @@ func decodeSeriesCursor(cursor string) (seriesCursorPayload, error) {
 	}
 	return payload, nil
 }
+
+// MatchingSeriesIDs selects one snapshot without materializing card data or following cursors.
+func (s *SqlStore) MatchingSeriesIDs(ctx context.Context, libraryID int64, f SeriesListFilters) ([]int64, error) {
+	_, join, where, _, args, progress := buildSeriesSearchQuery(libraryID, f)
+	if !progress {
+		join = ""
+	} else if f.UserID > 0 {
+		args = append([]any{f.UserID}, args...)
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT s.id FROM series s "+join+where+" ORDER BY s.id", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

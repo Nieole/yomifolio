@@ -43,6 +43,9 @@ async function renderPage(role: 'admin' | 'regular', unavailable = false) {
     .on('POST', /^\/api\//, {})
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/series/search', page)
+    .on('GET', '/api/series/matching-ids', [1, 2, 3])
+    .on('GET', '/api/collections/', [{ id: 7, name: '精选合集', series_count: 1 }])
+    .on('POST', '/api/collections/7/selection', { added: 1, existing: 1, unavailable: 1 })
     .on('GET', '/api/libraries/1/smart-filters/', unavailable ? networkError() : [smartFilter(42, { name: '公开未读', readState: 'unread' })])
     .on('GET', '/api/series/1/continue', {
       next_unread_book_id: 101, last_read_book_id: null, last_read_at: null, last_read_page: null,
@@ -182,4 +185,18 @@ it('读取智能书架失败时可重试，不能误报空书架', async () => {
   await screen.findByText('无法加载智能书架');
   expect(action('重试')).toBeTruthy();
   expect(screen.queryByText(zhCN['home.smartFilters.empty'])).toBeNull();
+});
+
+it('扩大到全部匹配后取消改条件保留选择，加入合集按实际结果计数', async () => {
+  await renderPage('admin');
+  enterSelection();
+  fireEvent.click(screen.getByText(/选择全部匹配/));
+  await screen.findByText('已选 3 项');
+  vi.stubGlobal('confirm', () => false);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'abc' } });
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+  fireEvent.click(screen.getByText('加入合集'));
+  fireEvent.click(await screen.findByText('精选合集'));
+  await screen.findByText('已加入 1，已有 1，未处理 1');
+  expect(screen.queryByText('取消选择')).toBeNull();
 });

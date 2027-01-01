@@ -1,6 +1,9 @@
 package database
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // CollectionCreateWrite supplies only named collection creation and member validation.
 type CollectionCreateWrite interface {
@@ -14,6 +17,7 @@ type CollectionCreateWrite interface {
 
 // CollectionWrite adds the edits owned by manual collection use cases.
 type CollectionWrite interface {
+	AddSelectedSeries(ctx context.Context, id, libraryID int64, ids []int64) (eligible, added int, err error)
 	CollectionCreateWrite
 	UpdateCollectionDetails(ctx context.Context, input UpdateCollectionDetailsParams) error
 	DeleteCollection(ctx context.Context, id int64) (int64, error)
@@ -73,4 +77,24 @@ func (tx smartSnapshotWrite) GetSmartFilterByID(ctx context.Context, id int64) (
 }
 func (tx smartSnapshotWrite) SearchSmartCollectionSeries(ctx context.Context, filter SmartCollectionFilter, limit, offset int) ([]SearchSeriesPagedRow, int, error) {
 	return tx.q.SearchSmartCollectionSeries(ctx, filter, limit, offset)
+}
+
+// AddSelectedSeries checks and inserts the same fixed IDs inside the collection transaction.
+// json_each keeps the number of SQL parameters independent of the size of the selection.
+func (tx collectionWrite) AddSelectedSeries(ctx context.Context, id, libraryID int64, ids []int64) (int, int, error) {
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return 0, 0, err
+	}
+	const scope = " FROM series WHERE id IN (SELECT value FROM json_each(?)) AND (? = 0 OR library_id = ?)"
+	var eligible int
+	if err := tx.q.db.QueryRowContext(ctx, "SELECT count(*)"+scope, string(data), libraryID, libraryID).Scan(&eligible); err != nil {
+		return 0, 0, err
+	}
+	result, err := tx.q.db.ExecContext(ctx, "INSERT INTO collection_series(collection_id, series_id) SELECT ?, id"+scope+" ON CONFLICT(collection_id, series_id) DO NOTHING", id, string(data), libraryID, libraryID)
+	if err != nil {
+		return 0, 0, err
+	}
+	n, err := result.RowsAffected()
+	return eligible, int(n), err
 }

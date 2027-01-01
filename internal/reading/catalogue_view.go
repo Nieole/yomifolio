@@ -47,12 +47,15 @@ type CataloguePage struct {
 	HasMore    bool
 }
 
-func (q *CatalogueQueries) Search(ctx context.Context, subject Subject, input CatalogueSearch) (CataloguePage, error) {
+func (q *CatalogueQueries) MatchingSeriesIDs(ctx context.Context, subject Subject, libraryID int64, filters CatalogueFilters) ([]int64, error) {
 	if err := subject.validate(); err != nil {
-		return CataloguePage{}, err
+		return nil, err
 	}
-	filters := input.Filters
-	storedFilters := database.SeriesListFilters{
+	return q.store.MatchingSeriesIDs(ctx, libraryID, filters.forSubject(subject))
+}
+
+func (filters CatalogueFilters) forSubject(subject Subject) database.SeriesListFilters {
+	return database.SeriesListFilters{
 		PersonalFavorites: filters.PersonalFavorites,
 		StaffPicks:        filters.StaffPicks,
 		Recent:            filters.Recent, Keyword: filters.Keyword, Letter: filters.Letter, Status: filters.Status, Tags: filters.Tags, Authors: filters.Authors,
@@ -60,6 +63,12 @@ func (q *CatalogueQueries) Search(ctx context.Context, subject Subject, input Ca
 		MinProgress: filters.MinProgress, MaxProgress: filters.MaxProgress, AddedWithinDays: filters.AddedWithinDays,
 		Identification: filters.Identification, UserID: subject.userID,
 	}
+}
+func (q *CatalogueQueries) Search(ctx context.Context, subject Subject, input CatalogueSearch) (CataloguePage, error) {
+	if err := subject.validate(); err != nil {
+		return CataloguePage{}, err
+	}
+	storedFilters := input.Filters.forSubject(subject)
 	if input.Limit <= 0 {
 		input.Limit = 50
 	}
