@@ -15,6 +15,8 @@ references: [mm-web-search, mm-web-reader, mm-session, mm-identification]
 
 Layout 路由位于 `ApplicationSessionScope` 内；全屏阅读器与作品群图不在该作用域，不能要求所有页面依赖会话 Provider。`features/task-observation` 共享任务快照与气泡投影，不由每个页面各建 SSE；`features/external-library` 管传输会话功能状态。本机阅读数据的生命周期归 `mm-web-reader`。
 
+首页「继续阅读」的封面和标题打开系列，常显按钮按服务端给出的书打开阅读器。有页码时显示续读页，无进度时提示阅读下一本。「猜你喜欢」中的关联系列展示关系和来源，推荐面板单独加载。
+
 首页「我的资料库」与完整列表（`/libraries`）共用库名卡片和本地搜索。首页只折叠未搜索的长列表，检索覆盖全部可见资料库。库名按资料库 ID 进入系列网格，管理员加号独立打开建库表单。
 
 资料库标题从 `LayoutOutletContext` 取当前库名，面包屑链接首页和完整列表。标准网格显示作者与读者进度，点作者按人筛选，紧凑网格突出封面和标题，列表补充资料修改日期等维护信息。切换布局保留查询。卡片的封面和标题各自链接系列，阅读按钮按 `/api/series/{seriesId}/continue` 的下一本未读书或上次阅读的书进入阅读器。复选框进入批量选择。更多操作弹窗可滚动，重扫、刮削与卡片上的全站收藏仅管理员可写。

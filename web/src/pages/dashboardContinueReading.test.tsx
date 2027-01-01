@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleProvider';
 import { messages } from '../i18n/locales/en-US';
@@ -17,15 +17,17 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('continue reading shows each book by its title or name with the reader\'s page, then the sequels', async () => {
+it('dashboard separates series links, resume and next book actions, and related recommendations', async () => {
   fetchStub()
     .on('GET', /^\/api\//, [])
     .on('GET', '/api/libraries', [libraryView()])
     .on('GET', '/api/stats/dashboard', dashboardStats({ total_series: 2, total_books: 3 }))
     .on('GET', '/api/stats/recent-read', [
       continueReading(7, { book_name: 'reading-01.cbz', last_read_page: 7, last_read_at: '2026-12-01T10:00:00Z' }),
-      continueReading(8, { book_name: 'reading-02.cbz', book_title: 'Volume Two' }),
-      sequelSuggestion(3, { series_name: 'The Sequel' }),
+      continueReading(8, { series_id: 2, series_name: 'Another', book_name: 'reading-02.cbz', book_title: 'Volume Two' }),
+    ])
+    .on('GET', '/api/stats/recommendations', [
+      sequelSuggestion(3, { title: 'The Sequel', source_series_name: 'Finished' }),
     ]);
   render(<LocaleProvider initialLocale="en-US" initialMessages={messages} fallbackMessages={messages}><MemoryRouter><Dashboard /></MemoryRouter></LocaleProvider>);
 
@@ -34,9 +36,11 @@ it('continue reading shows each book by its title or name with the reader\'s pag
   expect(screen.getByText('70% read')).toBeTruthy();
   expect(screen.getByText('Volume Two')).toBeTruthy();
   expect(screen.queryByText('reading-02.cbz')).toBeNull();
-  expect(screen.getByText('Resume → page 1')).toBeTruthy();
-  expect(screen.getByText('0% read')).toBeTruthy();
-  expect(screen.getByText('The Sequel')).toBeTruthy();
-  expect(screen.getByText(messages['series.relations.type.sequel'])).toBeTruthy();
-  expect(screen.getByText(messages['series.franchise.description'])).toBeTruthy();
+  expect(screen.getByRole('link', { name: /系列1/ }).getAttribute('href')).toBe('/series/1');
+  expect(screen.getByRole('link', { name: 'Resume → page 7' }).getAttribute('href')).toBe('/reader/7');
+  expect(screen.getByRole('link', { name: 'Read next book' }).getAttribute('href')).toBe('/reader/8');
+  expect(screen.queryByText('0% read')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: messages['dashboard.recommendations.refresh'] }));
+  expect((await screen.findByRole('link', { name: /The Sequel/ })).getAttribute('href')).toBe('/series/3');
+  expect(screen.getByText('Sequel to Finished')).toBeTruthy();
 });

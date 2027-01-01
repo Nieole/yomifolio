@@ -449,9 +449,6 @@ export interface ContinueReadingItem {
   last_read_page: number | null;
   last_read_at: string | null;
   page_count: number;
-  is_sequel_suggestion?: boolean;
-  relation_type?: string;
-  source_series_name?: string;
 }
 
 export interface CorrectionBasis {
@@ -1475,6 +1472,8 @@ export interface RecentSeriesList {
 }
 
 export interface Recommendation {
+  relation_type?: string;
+  source_series_name?: string;
   series_id: number;
   reason: string;
   title: string;

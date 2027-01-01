@@ -13,6 +13,7 @@ import (
 type ReaderQueryStore interface {
 	reading.BookQueryStore
 	reading.RecentStore
+	reading.ContinuationStore
 	dashboard.Store
 	recommendation.Store
 	CountRecentAddedSeries(ctx context.Context, libraryID int64) (int64, error)
@@ -21,7 +22,6 @@ type ReaderQueryStore interface {
 	GetAllAuthors(ctx context.Context) ([]database.Author, error)
 	GetAllTags(ctx context.Context) ([]database.Tag, error)
 	GetAuthorsForSeries(ctx context.Context, seriesID int64) ([]database.Author, error)
-	GetContinueReadingSequels(ctx context.Context) ([]database.GetContinueReadingSequelsRow, error)
 	GetLinksForSeries(ctx context.Context, seriesID int64) ([]database.SeriesLink, error)
 	GetMihonSeries(ctx context.Context, id int64) (database.GetMihonSeriesRow, error)
 	GetSeries(ctx context.Context, id int64) (database.Series, error)

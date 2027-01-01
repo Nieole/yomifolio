@@ -112,21 +112,7 @@ describe('a route parameter change starts a new page instance', () => {
   });
 
   it('reader: the help panel opened on one book is gone on the next', async () => {
-    // jsdom 没有 Object URL；页图换成一张空图，不走接口桩。
-    vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:page'; } static revokeObjectURL() {} });
-    renderApp('/reader/1', ['/reader/2'], url => {
-      const info = /^\/api\/book-info\/(\d+)$/.exec(url);
-      if (info) return bookView(Number(info[1]), { series_id: 7, title: `Book ${info[1]}`, page_count: 1 });
-      if (/^\/api\/pages\/\d+$/.test(url)) return [{ number: 1 }];
-      if (/^\/api\/book-(prev|next)\/\d+$/.test(url)) return jsonResponse({ code: 'no_next_book', error: '这已经是系列里的最后一本了。' }, { status: 404 });
-      if (url === '/api/series/7/context') return seriesContext(7, { books: [bookView(1, { series_id: 7 }), bookView(2, { series_id: 7 })] });
-      if (/^\/api\/books\/\d+\/(progress|reading-time)$/.test(url)) return {};
-      return commonReply(url);
-    });
-    const api = globalThis.fetch;
-    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => (/^\/api\/pages\/\d+\/\d+/.test(String(input))
-      ? Promise.resolve(new Response(new Blob()))
-      : api(input, init)));
+    renderReading('/reader/1');
     expect(await screen.findByText('Book 1')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'h' });
     expect(screen.getByText('快捷操作')).toBeTruthy();
@@ -230,4 +216,46 @@ it('切换浏览密度保留搜索与阅读进度，点作者可以筛选', asyn
   expect(screen.getByDisplayValue('Moon')).toBeTruthy();
   fireEvent.click(screen.getByText('Lin'));
   await screen.findByText('Moon by Lin');
+});
+
+function renderReading(path: string) {
+  // jsdom 没有 Object URL；页图换成一张空图，不走接口桩。
+  vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:page'; } static revokeObjectURL() {} });
+  renderApp(path, ['/reader/2'], url => {
+    const info = /^\/api\/book-info\/(\d+)$/.exec(url);
+    if (info) return bookView(Number(info[1]), { series_id: 7, title: `Book ${info[1]}`, page_count: 1 });
+    if (/^\/api\/pages\/\d+$/.test(url)) return [{ number: 1 }];
+    if (url === '/api/book-next/1') return bookView(2, { series_id: 7, title: 'Book 2' });
+    if (/^\/api\/book-(prev|next)\/\d+$/.test(url)) return jsonResponse({ code: 'no_next_book', error: '这已经是系列里的最后一本了。' }, { status: 404 });
+    if (url === '/api/series/7/context') return seriesContext(7, { series: { name: '书的系列' }, books: [bookView(1, { series_id: 7 }), bookView(2, { series_id: 7 })] });
+    if (/^\/api\/books\/\d+\/(progress|reading-time)$/.test(url)) return {};
+    return commonReply(url);
+  });
+  const api = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => (/^\/api\/pages\/\d+\/\d+/.test(String(input))
+    ? Promise.resolve(new Response(new Blob()))
+    : api(input, init)));
+}
+
+it('直达阅读器切书后返回所属系列', async () => {
+  renderReading('/reader/1');
+  fireEvent.click(await screen.findByTitle('下一本: Book 2'));
+  expect(await screen.findByText('Book 2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  expect(await screen.findByText('书的系列')).toBeTruthy();
+});
+
+it('阅读器可独立查看当前书的系列', async () => {
+  renderReading('/reader/1');
+  fireEvent.click(await screen.findByTitle('查看系列'));
+  expect(await screen.findByText('书的系列')).toBeTruthy();
+});
+
+it('断网后阅读器返回离线书架，不提供在线系列入口', async () => {
+  renderReading('/reader/1');
+  expect(await screen.findByText('Book 1')).toBeTruthy();
+  fireEvent(window, new Event('offline'));
+  expect(screen.queryByTitle('查看系列')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  expect(await screen.findByRole('heading', { name: '离线书架' })).toBeTruthy();
 });

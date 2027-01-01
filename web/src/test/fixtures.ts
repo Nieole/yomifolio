@@ -9,6 +9,7 @@ import type {
   CollectionSummary,
   CollectionView,
   ContinueReadingItem,
+  Recommendation,
   DashboardStats,
   DuplicateBook,
   DuplicateGroup,
@@ -158,9 +159,9 @@ export function continueReading(bookId: number, fields: Partial<ContinueReadingI
   };
 }
 
-/** sequelSuggestion 是「继续阅读」里接在读完的系列 1 之后的续作系列 seriesId，没有书。 */
-export function sequelSuggestion(seriesId: number, fields: Partial<ContinueReadingItem> = {}): ContinueReadingItem {
-  return continueReading(0, { series_id: seriesId, series_name: `系列${seriesId}`, book_name: '', page_count: 0, is_sequel_suggestion: true, relation_type: 'sequel', source_series_name: '系列1', ...fields });
+/** sequelSuggestion 是读完系列 1 后推荐的续作。 */
+export function sequelSuggestion(seriesId: number, fields: Partial<Recommendation> = {}): Recommendation {
+  return { series_id: seriesId, title: `系列${seriesId}`, reason: '', cover_path: '', relation_type: 'sequel', source_series_name: '系列1', ...fields };
 }
 
 /** readingBookmark 是书 1 第 page 页上没有笔记的书签。 */

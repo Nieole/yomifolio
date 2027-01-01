@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeft, Bookmark, CircleHelp, Download, Ellipsis, ImagePlus, ListOrdered, Loader2, Settings } from 'lucide-react';
+import { ArrowLeft, Library, Bookmark, CircleHelp, Download, Ellipsis, ImagePlus, ListOrdered, Loader2, Settings } from 'lucide-react';
 import type { ProgressSyncStatus } from './useReadingProgress';
 import type { VolumeBookEntry } from './useReaderSiblings';
 import { downloadBookFile } from '../../utils/download';
@@ -22,6 +22,7 @@ interface ReaderTopBarProps {
   showSettings: boolean;
   progressStatus?: ProgressSyncStatus;
   onBack: () => void;
+  onViewSeries?: () => void;
   onSaveBookmark: () => void;
   onToggleHelp: () => void;
   onToggleSettings: () => void;
@@ -62,6 +63,7 @@ export function ReaderTopBar({
   showSettings,
   progressStatus,
   onBack,
+  onViewSeries,
   onSaveBookmark,
   onToggleHelp,
   onToggleSettings,
@@ -118,6 +120,9 @@ export function ReaderTopBar({
   };
 
   const secondaryActions = [
+    ...(onViewSeries ? [{
+      key: 'series', label: t('reader.viewSeries'), onClick: onViewSeries, disabled: false, active: false, icon: <Library className="w-5 h-5" />,
+    }] : []),
     ...(currentBookId !== null && isAdmin ? [{
       key: 'cover', label: t('reader.setCover'), onClick: handleSetCover, disabled: settingCover, active: false,
       icon: settingCover ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />,
@@ -145,7 +150,7 @@ export function ReaderTopBar({
         <span className="hidden sm:inline">{t('reader.back')}</span>
       </button>
 
-      <div className="flex min-w-0 flex-1 items-center justify-center pointer-events-none sm:absolute sm:inset-0 sm:px-32">
+      <div className="flex min-w-0 flex-1 items-center justify-center pointer-events-none">
         <div className="flex flex-col items-center max-w-full">
           <div className="flex items-center gap-2 max-w-full">
             {progressStatus && (

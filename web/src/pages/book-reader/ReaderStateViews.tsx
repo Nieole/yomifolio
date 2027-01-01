@@ -5,7 +5,7 @@ type Translate = (key: string, params?: Record<string, string | number | boolean
 interface ReaderErrorStateProps {
   t: Translate;
   message: string;
-  onBackToSeries: () => void;
+  onBack: () => void;
   onRetry: () => void;
 }
 
@@ -32,7 +32,7 @@ export function ReaderLoadingState() {
 export function ReaderErrorState({
   t,
   message,
-  onBackToSeries,
+  onBack,
   onRetry,
 }: ReaderErrorStateProps) {
   return (
@@ -49,11 +49,11 @@ export function ReaderErrorState({
             {t('reader.retry')}
           </button>
           <button
-            onClick={onBackToSeries}
+            onClick={onBack}
             className="inline-flex items-center gap-2 rounded-xl bg-komgaPrimary px-4 py-2 text-sm text-white hover:bg-komgaPrimaryHover"
           >
             <ArrowLeft className="w-4 h-4" />
-            {t('reader.backToSeries')}
+            {t('reader.back')}
           </button>
         </div>
       </div>

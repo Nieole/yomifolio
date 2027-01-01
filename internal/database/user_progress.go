@@ -163,7 +163,7 @@ func (s *SqlStore) AssignOrphanKOReaderAccountsToUser(ctx context.Context, userI
 }
 
 // GetUserRecentReadAll 是 GetRecentReadAll 的每用户版本：从 user_series_progress + user_book_progress 取
-// 该用户最近阅读的书目（跨库，用于看板「继续阅读」）。返回行结构与全局版一致。
+// 该用户最近阅读的书目（跨库，含读完的书）。返回行结构与全局版一致。
 func (s *SqlStore) GetUserRecentReadAll(ctx context.Context, userID, limit int64) ([]GetRecentReadAllRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT s.name, s.id, b.id, b.name, b.title, usp.last_read_at, ubp.last_read_page, b.page_count, COALESCE(sc.cover_path, ''), b.path
@@ -179,6 +179,10 @@ func (s *SqlStore) GetUserRecentReadAll(ctx context.Context, userID, limit int64
 	if err != nil {
 		return nil, err
 	}
+	return scanRecentBooks(rows)
+}
+
+func scanRecentBooks(rows *sql.Rows) ([]GetRecentReadAllRow, error) {
 	defer rows.Close()
 	var items []GetRecentReadAllRow
 	for rows.Next() {

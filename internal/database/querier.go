@@ -73,7 +73,6 @@ type Querier interface {
 	GetBookCoverPath(ctx context.Context, id int64) (string, error)
 	GetBookCoverPathsByIDs(ctx context.Context, ids []int64) ([]GetBookCoverPathsByIDsRow, error)
 	GetConnectedSeriesRelations(ctx context.Context, startSeriesID int64) ([]GetConnectedSeriesRelationsRow, error)
-	GetContinueReadingSequels(ctx context.Context) ([]GetContinueReadingSequelsRow, error)
 	GetDashboardCoreStats(ctx context.Context, sinceDate string) (GetDashboardCoreStatsRow, error)
 	GetEnrichmentCoverBook(ctx context.Context, seriesID int64) (Book, error)
 	GetFranchiseRebuildState(ctx context.Context) (FranchiseRebuildState, error)
