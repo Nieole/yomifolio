@@ -1,3 +1,4 @@
+import { useBrowseScroll } from '../session/BrowseHistoryProvider';
 import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
@@ -15,6 +16,7 @@ import { useToast } from './ToastProvider';
 import { ShortcutsPanel } from './ShortcutsPanel';
 import { SidebarTaskBubble } from './SidebarTaskBubble';
 import { SidebarGroup, SidebarLink } from './layout/SidebarNav';
+import { useDesktopSidebar, useIconLabel } from './layout/useSidebar';
 import { UserMenu } from './layout/UserMenu';
 import { LibraryActionsPopover } from './layout/LibraryActionsPopover';
 import { useTaskBubbles } from '../features/task-observation/useTaskBubbles';
@@ -37,26 +39,28 @@ interface ConfirmDialogState {
 }
 
 export default function Layout() {
-    // 资料库的增删改、扫描、AI 分组与系统设置在后端都是管理员专属（见 isRegularWritablePath：
+    // 资料库的增删改、扫描与系统设置在后端都是管理员专属（见 isRegularWritablePath：
     // 普通账号的写权限只有阅读进度、书签与短评）；任务与日志更连读都要管理员（见 isAdminOnlyPath：
     // /api/system/ 整片划归管理员）。这些入口必须只对管理员渲染，否则普通用户点了只会吃一个
     // 403 再弹一句泛化的失败提示，或者整屏加载失败——看起来像系统坏了，而不是没权限。
-    const { isAdmin } = useAuth();
+    const { isAdmin, user } = useAuth();
     const { t } = useI18n();
     const [deleteLibraryTarget, setDeleteLibraryTarget] = useState<Library | null>(null);
     const [relocationTarget, setRelocationTarget] = useState<string | undefined>();
     const [relocationLibraryID, setRelocationLibraryID] = useState<number | null>(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-    const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(() => {
+    const [preferCollapsed, setIsDesktopSidebarCollapsed] = useState(() => {
         try {
             return readPreference(PREFERENCE_KEYS.sidebarCollapsed) === 'true';
         } catch { return false; }
     });
+    const isDesktopSidebarCollapsed = useDesktopSidebar() && preferCollapsed;
+    const sidebarLabel = isDesktopSidebarCollapsed ? t('layout.sidebar.expand') : t('layout.sidebar.collapse');
+    const sidebarHint = useIconLabel(sidebarLabel, isDesktopSidebarCollapsed);
     const [openLibraryMenu, setOpenLibraryMenu] = useState<{ library: Library; anchor: HTMLButtonElement } | null>(null);
-    const [isShelfExpanded, setIsShelfExpanded] = useState(true);
-    const [isViewsExpanded, setIsViewsExpanded] = useState(true);
-    const [isCurateExpanded, setIsCurateExpanded] = useState(true);
-    const [isSystemExpanded, setIsSystemExpanded] = useState(true);
+    const managementKey = `yomifolio_management_expanded_${user?.id}`;
+    const [managementExpanded, setManagementExpanded] = useState(() => readPreference(managementKey) === 'true');
+    const [readingExpanded, setReadingExpanded] = useState(true);
     const [isLibrariesExpanded, setIsLibrariesExpanded] = useState(() => {
         try {
             const stored = readPreference(PREFERENCE_KEYS.librariesExpanded);
@@ -103,9 +107,10 @@ export default function Layout() {
     const { libId } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
+    const viewport = useBrowseScroll();
     const { showToast } = useToast();
     const startPrefetch = useEvidencePrefetch();
-    // 侧栏的扫描、清理与 AI 分组各报各的结果；会话结束之后才答复的不提示。界面随后端推送的运行与刷新更新。
+    // 侧栏的扫描与清理各报各的结果；会话结束之后才答复的不提示。界面随后端推送的运行与刷新更新。
     const libraryActions = useLatestRequest();
 
     const openConfirmDialog = (next: Omit<ConfirmDialogState, 'open'>) => {
@@ -248,172 +253,57 @@ export default function Layout() {
                         <button
                             onClick={toggleDesktopSidebar}
                             className="text-gray-400 hover:text-white transition-colors hidden md:block p-1 hover:bg-gray-800 rounded-md"
-                            title={isDesktopSidebarCollapsed ? t('layout.sidebar.expand') : t('layout.sidebar.collapse')}
+                            aria-label={sidebarLabel}
+                            title={sidebarLabel}
+                            {...sidebarHint.events}
                         >
+                            {sidebarHint.tooltip}
                             {isDesktopSidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
                         </button>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-3 px-2 select-none">
-                        {/* 1. 我的书架 */}
-                        <SidebarGroup
-                            label={t('layout.sidebar.groupShelf')}
+                    <div className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col gap-3 px-2 pb-4 select-none [&>*]:shrink-0">
+                        <SidebarLink
+                            to="/"
+                            icon={<LayoutDashboard className="w-4 h-4 shrink-0" />}
+                            label={t('layout.sidebar.overview')}
                             collapsed={isDesktopSidebarCollapsed}
-                            expanded={isShelfExpanded}
-                            onToggle={() => setIsShelfExpanded(!isShelfExpanded)}
-                            collapsedIcon={<LayoutDashboard className="w-5 h-5" />}
-                        >
-                            <SidebarLink
-                                to="/"
-                                exact
-                                icon={<LayoutDashboard className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.overview')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                            <SidebarLink
-                                to="/stats"
-                                icon={<BarChart3 className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.stats')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                        </SidebarGroup>
-
-                        {/* 2. 我的视图 */}
-                        <SidebarGroup
-                            label={t('layout.sidebar.groupViews')}
-                            collapsed={isDesktopSidebarCollapsed}
-                            expanded={isViewsExpanded}
-                            onToggle={() => setIsViewsExpanded(!isViewsExpanded)}
-                            collapsedIcon={<FolderHeart className="w-5 h-5" />}
-                        >
-                            <SidebarLink
-                                to="/collections"
-                                icon={<FolderHeart className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.collections')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                            <SidebarLink
-                                to="/reading-lists"
-                                icon={<ListOrdered className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.readingLists')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                            <SidebarLink
-                                to="/offline"
-                                icon={<HardDriveDownload className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.offlineShelf')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                        </SidebarGroup>
-
-                        {/* 3. 整理与审核 */}
-                        <SidebarGroup
-                            label={t('layout.sidebar.groupCurate')}
-                            collapsed={isDesktopSidebarCollapsed}
-                            expanded={isCurateExpanded}
-                            onToggle={() => setIsCurateExpanded(!isCurateExpanded)}
-                            collapsedIcon={<Wrench className="w-5 h-5" />}
-                        >
-                            <SidebarLink
-                                to="/organize"
-                                icon={<ClipboardCheck className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.organize')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                            {/* 审核收件箱整屏只有裁决提案这一件事，后端全要管理员 */}
-                            {isAdmin && (
-                            <SidebarLink
-                                to="/reviews"
-                                icon={<GitCompareArrows className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.reviewsInbox')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                matcher={(p) => p.startsWith('/reviews') || p === '/metadata-reviews' || p === '/ai-grouping-reviews'}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                            )}
-                        </SidebarGroup>
-
-                        {/* 4. 系统：两页都是整屏管理端点，整组只对管理员出现——
-                            只藏链接会给普通用户留下一个点开空无一物的分组。 */}
-                        {isAdmin && (
-                        <SidebarGroup
-                            label={t('layout.sidebar.groupSystem')}
-                            collapsed={isDesktopSidebarCollapsed}
-                            expanded={isSystemExpanded}
-                            onToggle={() => setIsSystemExpanded(!isSystemExpanded)}
-                            collapsedIcon={<Activity className="w-5 h-5" />}
-                        >
-                            <SidebarLink
-                                to="/ops"
-                                icon={<Activity className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.ops')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                matcher={(p) => p.startsWith('/ops') || p === '/logs' || p === '/organize/tasks'}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                            <SidebarLink
-                                to="/settings"
-                                icon={<SettingsIcon className="w-4 h-4 shrink-0" />}
-                                label={t('layout.sidebar.settings')}
-                                collapsed={isDesktopSidebarCollapsed}
-                                pathname={location.pathname}
-                                matcher={(p) => p.startsWith('/settings')}
-                                onClick={() => setIsSidebarOpen(false)}
-                            />
-                        </SidebarGroup>
-                        )}
-
-                        {/* 分割线 */}
-                        <div className="border-t border-gray-800/60 my-2 mx-3"></div>
-
+                            pathname={location.pathname}
+                            onClick={() => setIsSidebarOpen(false)}
+                        />
                         {/* 资料库列表 */}
                         <div className="space-y-1">
-                            {!isDesktopSidebarCollapsed ? (
-                                <div className="flex items-center justify-between px-3 py-2 text-xs font-bold tracking-wider text-amber-400 uppercase rounded-lg hover:bg-gray-800/40 transition-colors group">
+                            <div className="flex items-center">
+                                <SidebarLink
+                                    to="/libraries"
+                                    icon={<FolderOpen className="size-5 shrink-0 text-amber-400" />}
+                                    label={t('layout.sidebar.libraries')}
+                                    collapsed={isDesktopSidebarCollapsed}
+                                    pathname={location.pathname}
+                                    matcher={(path) => path === '/libraries' || ((!isLibrariesExpanded || isDesktopSidebarCollapsed) && !!libId)}
+                                    onClick={() => setIsSidebarOpen(false)}
+                                />
+                                {!isDesktopSidebarCollapsed && (
                                     <button
                                         type="button"
+                                        aria-label={isLibrariesExpanded ? t('layout.sidebar.hideLibraries') : t('layout.sidebar.showLibraries')}
+                                        aria-expanded={isLibrariesExpanded}
                                         onClick={toggleLibrariesExpanded}
-                                        className="flex items-center gap-2 flex-1 text-left text-amber-400 hover:text-amber-300 transition-colors"
+                                        className="flex size-10 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-gray-800 hover:text-white"
                                     >
-                                        <FolderOpen className="w-4 h-4 text-amber-400" />
-                                        <span>{t('layout.sidebar.libraries')}</span>
-                                        {libraries.length > 0 && (
-                                            <span className="text-[10px] font-mono text-amber-400/60">{libraries.length}</span>
-                                        )}
-                                        <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${isLibrariesExpanded ? 'rotate-0' : '-rotate-90'}`} />
+                                        <ChevronDown className={`size-4 transition-transform ${isLibrariesExpanded ? '' : '-rotate-90'}`} />
                                     </button>
-                                    {isAdmin && (
+                                )}
+                                {!isDesktopSidebarCollapsed && isAdmin && (
                                     <button
                                         onClick={() => setShowAddModal(true)}
-                                        className="text-gray-500 hover:text-white transition-colors"
+                                        className="flex size-10 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-gray-800 hover:text-white"
                                         title={t('layout.sidebar.addLibrary')}
                                     >
-                                        <Plus className="w-4 h-4" />
+                                        <Plus className="size-4" />
                                     </button>
-                                    )}
-                                </div>
-                            ) : (
-                                <div className="w-full flex justify-center py-2 text-amber-400/50">
-                                    <FolderOpen
-                                        className={`w-5 h-5 ${isAdmin ? 'cursor-pointer hover:text-white' : ''}`}
-                                        onClick={isAdmin ? () => setShowAddModal(true) : undefined}
-                                    />
-                                </div>
-                            )}
+                                )}
+                            </div>
 
                             {!isDesktopSidebarCollapsed && isLibrariesExpanded && libraries.length > 6 && (
                                 <div className="px-2">
@@ -440,7 +330,7 @@ export default function Layout() {
                                 </div>
                             )}
 
-                            {(isDesktopSidebarCollapsed || isLibrariesExpanded) && (
+                            {(!isDesktopSidebarCollapsed && isLibrariesExpanded) && (
                             <nav className="space-y-1 overflow-y-auto max-h-[25vh]">
                         {loading ? (
                             <div className="animate-pulse px-3 py-2 bg-gray-800 rounded-md h-10 w-full mb-2" />
@@ -459,33 +349,35 @@ export default function Layout() {
                             <div className="text-gray-500 px-3 text-sm">{t('layout.sidebar.noLibraries')}</div>
                         ) : (() => {
                             const q = librariesQuery.trim().toLowerCase();
-                            const filtered = !isDesktopSidebarCollapsed && q
+                            const filtered = q
                                 ? libraries.filter((lib) => lib.name.toLowerCase().includes(q))
                                 : libraries;
                             if (filtered.length === 0) {
                                 return <div className="text-gray-500 px-3 text-xs italic">{t('layout.sidebar.searchEmpty')}</div>;
                             }
                             return filtered.map(lib => (
-                                <Link
-                                    key={lib.id}
-                                    to={`/library/${lib.id}`}
-                                    onClick={() => setIsSidebarOpen(false)}
-                                    title={isDesktopSidebarCollapsed ? lib.name : undefined}
-                                    className={`w-full flex justify-between items-center group px-3 py-2.5 rounded-lg transition-colors duration-200 ${Number(libId) === lib.id
-                                        ? 'bg-komgaPrimary/10 text-komgaPrimary font-medium'
-                                        : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                                        } ${isDesktopSidebarCollapsed ? 'md:justify-center md:px-0' : ''}`}
-                                >
-                                    <div className={`flex items-center space-x-3 overflow-hidden min-w-0 ${isDesktopSidebarCollapsed ? 'md:space-x-0 md:overflow-visible' : ''}`}>
-                                        <FolderOpen className="w-5 h-5 shrink-0" />
-                                        <div className={`min-w-0 ${isDesktopSidebarCollapsed ? 'md:hidden' : 'block'}`}>
-                                            <span className="truncate block">{lib.name}</span>
-                                            <span className={`text-[10px] ${lib.koreader_sync_enabled ?? true ? 'text-sky-400/80' : 'text-gray-500'}`}>
-                                                {lib.koreader_sync_enabled ?? true ? t('layout.sidebar.koreaderOn') : t('layout.sidebar.koreaderOff')}
-                                            </span>
+                                <div key={lib.id} className="flex items-center">
+                                    <Link
+                                        aria-label={lib.name}
+                                        aria-current={Number(libId) === lib.id ? 'page' : undefined}
+                                        to={`/library/${lib.id}`}
+                                        onClick={() => setIsSidebarOpen(false)}
+                                        className={`min-w-0 flex-1 flex items-center px-3 py-2.5 rounded-lg transition-colors duration-200 ${Number(libId) === lib.id
+                                            ? 'bg-komgaPrimary/10 text-komgaPrimary font-medium'
+                                            : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                                            }`}
+                                    >
+                                        <div className="flex items-center space-x-3 overflow-hidden min-w-0">
+                                            <FolderOpen className="w-5 h-5 shrink-0" />
+                                            <div className="min-w-0">
+                                                <span className="truncate block">{lib.name}</span>
+                                                <span className={`text-[10px] ${lib.koreader_sync_enabled ?? true ? 'text-sky-400/80' : 'text-gray-500'}`}>
+                                                    {lib.koreader_sync_enabled ?? true ? t('layout.sidebar.koreaderOn') : t('layout.sidebar.koreaderOff')}
+                                                </span>
+                                            </div>
                                         </div>
-                                    </div>
-                                    {!isDesktopSidebarCollapsed && isAdmin && (
+                                    </Link>
+                                    {isAdmin && (
                                     <div>
                                         <button
                                             onClick={(e) => {
@@ -497,7 +389,7 @@ export default function Layout() {
                                                     setOpenLibraryMenu({ library: lib, anchor: e.currentTarget });
                                                 }
                                             }}
-                                            className="text-gray-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1 rounded-sm hover:bg-gray-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-komgaPrimary"
+                                            className="text-gray-400 hover:text-white p-2.5 rounded-sm hover:bg-gray-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-komgaPrimary"
                                             title={t('common.details')}
                                             aria-label={`${lib.name}: ${t('common.details')}`}
                                             aria-expanded={openLibraryMenu?.library.id === lib.id}
@@ -627,16 +519,105 @@ export default function Layout() {
                                         )}
                                     </div>
                                     )}
-                                </Link>
+                                </div>
                             ));
                         })()}
                             </nav>
                             )}
                         </div>
+                        <SidebarGroup
+                            label={t('layout.sidebar.reading')}
+                            collapsed={isDesktopSidebarCollapsed}
+                            expanded={readingExpanded}
+                            onToggle={() => setReadingExpanded(!readingExpanded)}
+                        >
+                            <SidebarLink
+                                to="/reading-lists"
+                                icon={<ListOrdered className="w-4 h-4 shrink-0" />}
+                                label={t('layout.sidebar.readingLists')}
+                                collapsed={isDesktopSidebarCollapsed}
+                                pathname={location.pathname}
+                                onClick={() => setIsSidebarOpen(false)}
+                            />
+                            <SidebarLink
+                                to="/offline"
+                                icon={<HardDriveDownload className="w-4 h-4 shrink-0" />}
+                                label={t('layout.sidebar.offlineShelf')}
+                                collapsed={isDesktopSidebarCollapsed}
+                                pathname={location.pathname}
+                                onClick={() => setIsSidebarOpen(false)}
+                            />
+                            <SidebarLink
+                                to="/stats"
+                                icon={<BarChart3 className="w-4 h-4 shrink-0" />}
+                                label={t('layout.sidebar.stats')}
+                                collapsed={isDesktopSidebarCollapsed}
+                                pathname={location.pathname}
+                                onClick={() => setIsSidebarOpen(false)}
+                            />
+                        </SidebarGroup>
+                        <SidebarLink
+                            to="/collections"
+                            icon={<FolderHeart className="w-4 h-4 shrink-0" />}
+                            label={t('layout.sidebar.collections')}
+                            collapsed={isDesktopSidebarCollapsed}
+                            pathname={location.pathname}
+                            onClick={() => setIsSidebarOpen(false)}
+                        />
+                        {isAdmin && (
+                            <div className="mt-auto border-t border-gray-800 pt-3">
+                                <SidebarGroup
+                                    label={t('layout.sidebar.management')}
+                                    collapsed={isDesktopSidebarCollapsed}
+                                    icon={<Wrench className="size-4" />}
+                                    expanded={managementExpanded}
+                                    onToggle={() => {
+                                        setManagementExpanded(!managementExpanded);
+                                        writePreference(managementKey, String(!managementExpanded));
+                                    }}
+                                >
+                                    <SidebarLink
+                                        to="/organize"
+                                        icon={<ClipboardCheck className="w-4 h-4 shrink-0" />}
+                                        label={t('layout.sidebar.organize')}
+                                        collapsed={isDesktopSidebarCollapsed}
+                                        pathname={location.pathname}
+                                        onClick={() => setIsSidebarOpen(false)}
+                                    />
+                                    <SidebarLink
+                                        to="/reviews"
+                                        icon={<GitCompareArrows className="w-4 h-4 shrink-0" />}
+                                        label={t('layout.sidebar.reviewsInbox')}
+                                        collapsed={isDesktopSidebarCollapsed}
+                                        pathname={location.pathname}
+                                        matcher={(p) => p.startsWith('/reviews') || p === '/metadata-reviews' || p === '/ai-grouping-reviews'}
+                                        onClick={() => setIsSidebarOpen(false)}
+                                    />
+                                    <SidebarLink
+                                        to="/ops"
+                                        icon={<Activity className="w-4 h-4 shrink-0" />}
+                                        label={t('layout.sidebar.ops')}
+                                        collapsed={isDesktopSidebarCollapsed}
+                                        pathname={location.pathname}
+                                        matcher={(p) => p.startsWith('/ops') || p === '/logs' || p === '/organize/tasks'}
+                                        onClick={() => setIsSidebarOpen(false)}
+                                    />
+                                    <SidebarLink
+                                        to="/settings"
+                                        icon={<SettingsIcon className="w-4 h-4 shrink-0" />}
+                                        label={t('layout.sidebar.settings')}
+                                        collapsed={isDesktopSidebarCollapsed}
+                                        pathname={location.pathname}
+                                        matcher={(p) => p.startsWith('/settings')}
+                                        onClick={() => setIsSidebarOpen(false)}
+                                    />
+                                </SidebarGroup>
+                            </div>
+                        )}
                     </div>
                 </aside>
 
-                <div className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100dvh-73px)]">
+                <div ref={viewport} className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100dvh-73px)]">
                     <Outlet context={outletContext} />
                 </div>
 

@@ -15,6 +15,8 @@ The binary embeds the web UI. End users do not need Node, Go, a cloud database, 
 
 On **Home**, select a name under **My libraries** to browse its series. For larger collections, search by part of a library name or choose **Show all**. **View all** and **more...** in the storage chart open the complete library list. Only administrators can add a library using **+**.
 
+In the sidebar, **Libraries** and its folder icon open the full list. Use the arrow to hide or show library names. Select a name to browse, or use **…** beside it for administrator actions. **Administration** at the bottom starts closed and remembers your choice in this browser.
+
 ## Series and volume folders
 
 Choose the folder **directly above your series folders** as the library root. Each first-level folder defines one series. Its books share series metadata such as the title, authors, tags, and cover. The second folder level defines the volume. Deeper folders stay in that series and volume.

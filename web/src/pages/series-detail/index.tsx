@@ -5,7 +5,8 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useBrowseBack } from '../../session/BrowseHistoryProvider';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { BookImage, List, Grid, FolderOpen, ArrowLeft } from 'lucide-react';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import { useToast } from '../../components/ToastProvider';
@@ -53,7 +54,7 @@ import { useManualSearch } from '../../features/manual-search/useManualSearch';
 export default function SeriesDetailPage() {
   const { locale, t } = useI18n();
   const { seriesId } = useParams();
-  const navigate = useNavigate();
+
   const { showToast } = useToast();
   const scrapeProviders = useScrapeProviders();
   // 识别区的撤换走该来源的手动搜索，只有当前启用的目录来源有这个入口。
@@ -169,13 +170,7 @@ export default function SeriesDetailPage() {
     return b ? `/api/covers/${b.id}` : null;
   }, [ctx.books]);
 
-  // 按钮写着「返回资料库」，落点就由 library_id 直接算出，不回退一步：上一页未必是资料库
-  // （搜索结果、关系图、合集、继续阅读都能进到这里），历史栈深几条也不是本页能担保的事。
-  // 资料库的筛选、排序、页码由 useLibraryBrowseQuery 从 URL 与 library:{id}:settings 恢复，
-  // 因此直达 /library/{id} 不会丢掉用户之前的浏览状态。系列还没加载出来时才退回首页。
-  const handleBack = useCallback(() => {
-    navigate(ctx.series?.library_id ? `/library/${ctx.series.library_id}` : '/');
-  }, [navigate, ctx.series]);
+  const handleBack = useBrowseBack(ctx.series?.library_id ? `/library/${ctx.series.library_id}` : '/');
 
   const { runBulk } = selection;
   const handleBulkMark = useCallback(

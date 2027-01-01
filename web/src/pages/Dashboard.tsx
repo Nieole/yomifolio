@@ -8,6 +8,7 @@ import { BookOpen, Library, Eye, FileText, TrendingUp, ChevronLeft, ChevronRight
 import { useI18n } from '../i18n/LocaleProvider';
 import { buildHeatmapCells, monthIndexFromDateStr, formatHeatmapMonthLabel } from '../utils/heatmap';
 import type { ActivityDay, ContinueReadingItem, DashboardStats, LibrarySize, LibraryView, Recommendation, ReviewInboxSummary } from '../api/generated';
+import { useBrowseEntry } from '../session/BrowseHistoryProvider';
 import { REVIEW_BANNER_REFRESH, STATS_REFRESH } from '../session/refreshScopes';
 
 export default function Dashboard() {
@@ -18,7 +19,9 @@ export default function Dashboard() {
 function DashboardContent() {
     const { isAdmin } = useAuth();
     const { t, formatNumber } = useI18n();
-    const [recommendationsRequested, setRecommendationsRequested] = useState(false);
+    const entry = useBrowseEntry();
+    // 返回首页时先加载推荐，避免滚动恢复等待页面高度，而推荐又在等待进入视口。
+    const [recommendationsRequested, setRecommendationsRequested] = useState(() => Boolean(entry?.scroll));
     const [recommendationsForced, setRecommendationsForced] = useState(false);
     const [heatmapWeeks, setHeatmapWeeks] = useState(52);
     const scrollRef = useRef<HTMLDivElement>(null);

@@ -35,6 +35,8 @@ The default `config.yaml` is created in the **working directory**, not inside `d
 
 ### Find a book, then give it a place
 
+Click a library name to browse all its series with your preferred sort order and layout. From a series, **Back** returns to the list you were browsing. **Open library** opens the full library. Copy the filtered library URL to share the current search and page.
+
 - **Search across libraries** by series or book name and title; narrow the library view with author, tag, rating, publication status, and reading-progress filters.
 - **Organize beyond folders:** curate collections, save smart filters, turn their current matches into a collection snapshot, or build an ordered reading list. After an upgrade, previously applied AI groupings appear as manual collections. Their links and member order stay the same. AI grouping is retired. Pending suggestions remain in the database and grouping runs stay in task history without a retry option.
 - **Keep a series together:** view books, authors, tags, descriptions, and progress in one place. Link prequels, sequels, and spinoffs, then explore relationships in a graph.

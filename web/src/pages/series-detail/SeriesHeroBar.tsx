@@ -96,15 +96,22 @@ export function SeriesHeroBar({
     <div className="mb-8 relative z-10">
       {/* 顶栏：返回 / 工具区 */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-6 relative z-20">
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-300/90 hover:text-white transition-colors group"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/5 border border-white/10 group-hover:bg-white/15 group-hover:border-white/20 transition-colors">
-            <ArrowLeft className="w-4 h-4" />
-          </span>
-          <span>{t('series.header.backToLibrary')}</span>
-        </button>
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-300/90 hover:text-white transition-colors group"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/5 border border-white/10 group-hover:bg-white/15 group-hover:border-white/20 transition-colors">
+              <ArrowLeft className="w-4 h-4" />
+            </span>
+            <span>{t('common.back')}</span>
+          </button>
+          {series?.library_id && (
+            <Link to={`/library/${series.library_id}`} className="text-sm text-komgaPrimary hover:underline">
+              {t('series.header.library')}
+            </Link>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {badgeSlot}
           <button
