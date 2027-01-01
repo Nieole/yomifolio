@@ -9,8 +9,8 @@ import (
 )
 
 // mountSettings serves the administrator's system settings: the configuration document, what the
-// server supports, the LLM connection test and the diagnostics pages. Every path is administrator-only
-// (isAdminOnlyPath), reads included.
+// server supports, the LLM connection test and the diagnostics pages. Only library health issues are
+// available to regular accounts.
 func (c *administrationHTTP) mountSettings(r chi.Router) {
 	refusals := settingsRefusals
 	jsonRoute(r, http.MethodGet, "/system/config", http.StatusOK, refusals, c.getSystemConfig)

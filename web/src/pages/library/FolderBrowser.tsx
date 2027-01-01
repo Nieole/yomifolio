@@ -15,7 +15,7 @@ export function LibraryMode({ id, folders = false }: { id: string; folders?: boo
   const key = useModeKey(id);
   const active = 'rounded-md bg-gray-700 px-3 py-2 text-white';
   return (
-    <div className="inline-flex rounded-lg bg-gray-900 p-1 text-sm">
+    <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-gray-900 p-1 text-sm">
       {folders
         ? <Link className="px-3 py-2 text-gray-300 hover:text-komgaPrimary" to={`/library/${id}?view=series`}
           onClick={() => writePreference(key, 'series')}>{t('manga.series')}</Link>
@@ -24,6 +24,12 @@ export function LibraryMode({ id, folders = false }: { id: string; folders?: boo
         ? <span className={active}>{t('folder.mode')}</span>
         : <Link className="px-3 py-2 text-gray-300 hover:text-komgaPrimary" to={folderURL(id)}
           onClick={() => writePreference(key, 'folders')}>{t('folder.mode')}</Link>}
+      <details className="text-gray-300">
+        <summary className="cursor-pointer px-3 py-2 hover:text-white">{t('organize.more')}</summary>
+        <Link className="block rounded-md bg-gray-800 px-3 py-2 hover:text-white" to={`/organize?library_id=${id}`}>
+          {t('layout.sidebar.organize')}
+        </Link>
+      </details>
     </div>
   );
 }

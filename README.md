@@ -17,6 +17,7 @@ Your collection, with real covers and a place to continue reading. Screenshots f
 ## Why Yomifolio?
 
 - **Keep your collection local.** Scan ZIP/CBZ and RAR/CBR files into an embedded SQLite index. Basic library browsing and reading need no cloud database or LLM.
+- **Check a library.** Open More library options → Library checks to inspect books and series. Administrators can also review duplicates across libraries and unmatched KOReader records. Fingerprint rebuilds and progress reconciliation apply to all libraries.
 - **Find your next read.** Search series and books, build collections and reading lists, and review metadata suggestions before applying them.
 - **Read your way.** Switch between paged, double-page, and vertical reading on desktop or mobile. Download books into this browser for offline use, or enable a supported client integration.
 - **Share a server, not your reading history.** Each account has its own progress, bookmarks, comments, and reading statistics; administrators manage the shared library.
@@ -25,7 +26,7 @@ Your collection, with real covers and a place to continue reading. Screenshots f
 
 1. Download the binary for your platform from [Releases](https://github.com/Nieole/yomifolio/releases/latest): Linux AMD64, Windows AMD64, or macOS ARM64. Use the **actual asset filename** on the release page: older releases may still use `manga-manager` names; current source builds and release workflow outputs use `yomifolio`. This documentation and its screenshots describe current source; for downloaded binaries, consult that release’s notes for available features.
 2. Put it in a writable working directory. On Linux/macOS, make the downloaded file executable (`chmod +x ./ACTUAL_FILENAME`), then run `./ACTUAL_FILENAME`; in PowerShell, run `.\ACTUAL_DOWNLOADED_FILENAME`. These are placeholders—use the actual downloaded filename, including `.exe` on Windows.
-3. On the server, open [http://localhost:8080](http://localhost:8080), create the first administrator, choose a library root using the [series and volume folder rules](docs/getting-started.md#series-and-volume-folders), then click **+** beside **Libraries** in the sidebar to add its absolute path and scan. Use archives you are authorized to store and read. The web interface supports English and Simplified Chinese.
+3. On the server, open [http://localhost:8080](http://localhost:8080), create the first administrator, choose a library root using the [series and volume folder rules](docs/getting-started.md#series-and-volume-folders), then enter its absolute path in the form that opens, preview the folder layout and choose **Save and scan**. Use archives you are authorized to store and read. The web interface supports English and Simplified Chinese.
 
 > **Set up locally or on a trusted network before exposing the server.** It listens on `0.0.0.0:8080` by default and has no built-in HTTPS. Protected Web APIs reject access before setup; the public setup endpoint can still be claimed by anyone who can reach it. For Internet access, use a TLS reverse proxy and configure trusted proxies / secure cookies. See [deployment and security](docs/getting-started.md#deployment-and-security).
 

@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -68,5 +69,49 @@ func TestHealthReportAnswersWhatAnIssueLacksAsNull(t *testing.T) {
 				t.Fatalf("%s: %s = %v (present %v), want %v in %v", user, field, got, present, want, issue)
 			}
 		}
+	}
+}
+
+func TestHealthScope(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	mkTestUser(t, store, "admin", database.RoleAdmin)
+	mkTestUser(t, store, "reader", database.RoleRegular)
+	cfg := c.currentConfig()
+	cfg.KOReader.Enabled = true
+	c.config.Replace(&cfg)
+	north, _, _ := seedBookFixture(t, store, root, "North", "Alpha", "01.cbz", 1)
+	seedBookFixture(t, store, root, "South", "Beta", "02.cbz", 2)
+	if _, err := store.(*database.SqlStore).DB().ExecContext(t.Context(), `
+UPDATE books SET file_hash='same', quick_hash='same', page_count=library_id-1;
+INSERT INTO koreader_progress (username, document, progress, percentage, device, device_id, book_id) VALUES ('other', 'missing.cbz', '{}', 0.5, 'device', 'id', NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	server := newRouteServer(t, c)
+	admin := server.signIn("admin")
+	var report HealthReport
+	admin.call(http.MethodGet, fmt.Sprintf("/api/health/report?library_id=%d", north.ID), nil, http.StatusOK, &report)
+	if len(report.Summary) != 4 || len(report.Issues) == 0 {
+		t.Fatalf("missing library checks: %+v", report)
+	}
+	for _, issue := range report.Issues {
+		if issue.LibraryID == nil || *issue.LibraryID != north.ID {
+			t.Fatalf("outside North: %+v", issue)
+		}
+	}
+	admin.call(http.MethodGet, "/api/health/report?scope=site", nil, http.StatusOK, &report)
+	if len(report.Summary) != 3 || len(report.Issues) != 5 {
+		t.Fatalf("want two duplicate pairs and one sync issue: %+v", report)
+	}
+	reader := server.signIn("reader")
+	reader.refused(http.MethodGet, "/api/health/report?scope=site", nil, http.StatusBadRequest, "invalid_query")
+	admin.refused(http.MethodGet, "/api/health/report?scope=site&library_id=1", nil, http.StatusBadRequest, "invalid_query")
+	reader.call(http.MethodGet, "/api/health/report", nil, http.StatusOK, &report)
+	for _, issue := range report.Issues {
+		if issue.Type == "unmatched_koreader" || issue.Type == "duplicate_file_hash" || issue.Type == "duplicate_quick_hash" {
+			t.Fatalf("reader saw global issue: %+v", issue)
+		}
+	}
+	for _, path := range []string{"/api/system/rebuild-file-identities", "/api/system/koreader/reconcile", "/api/series/1/rescan", "/api/series/1/scrape"} {
+		reader.refused(http.MethodPost, path, nil, http.StatusForbidden, "admin_required")
 	}
 }
