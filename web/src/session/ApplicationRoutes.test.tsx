@@ -392,3 +392,33 @@ it('累计时长榜区分系列和书，书名缺标题时仍可进入阅读器�
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(await screen.findByText('每本累计阅读时长排行')).toBeTruthy();
 });
+
+it('统计明细按所选月份列出读完的书，零页标记仍有活动，返回保留月份', async () => {
+  const year = new Date().getFullYear();
+  renderApp('/stats', [], url => {
+    if (url === '/api/stats/streak') return { current: 0, longest: 1 };
+    if (url.startsWith('/api/stats/reading-time')) return { total_seconds: 0, top: [] };
+    const query = new URLSearchParams(url.split('?')[1]);
+    const selected = query.get('year') === String(year) && query.get('month') === '3';
+    if (url.startsWith('/api/stats/period')) {
+      const count = selected ? 1 : 0;
+      return { pages: 0, read_seconds: 0, active_days: count, books_completed: count, books_touched: count, top_series: [] };
+    }
+    if (url.startsWith('/api/books/search')) {
+      const items = selected && query.get('metric') === 'completed' && query.get('libraryId') === '0'
+        ? [{ id: 8, name: 'Manual', title: '', series_id: 7, series_name: 'Prism', library_name: 'North', library_id: 1, volume: '' }] : [];
+      return { items, total: items.length };
+    }
+    return commonReply(url);
+  });
+  const [, months] = await screen.findAllByRole('combobox');
+  fireEvent.change(months, { target: { value: '3' } });
+  const link = await screen.findByRole('link', { name: /读完本数.*1/ });
+  expect(screen.queryByText(zhCN['stats.review.empty'])).toBeNull();
+  expect(screen.getByRole('link', { name: /涉及本数/ }).getAttribute('href')).toContain('metric=touched');
+  fireEvent.click(link);
+  expect((await screen.findByRole('link', { name: 'Manual' })).getAttribute('href')).toBe('/reader/8');
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  await screen.findByRole('link', { name: /读完本数.*1/ });
+  expect((screen.getAllByRole('combobox')[1] as HTMLSelectElement).value).toBe('3');
+});

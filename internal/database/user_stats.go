@@ -205,6 +205,11 @@ func (s *SqlStore) GetUserBookReadingTimeTop(ctx context.Context, userID int64, 
 
 // ---- 年度 / 月度回顾 ----
 
+const completedFrom = ` FROM user_book_progress ubp JOIN books b ON b.id = ubp.book_id
+		 WHERE ubp.user_id = ? AND (ubp.is_read OR (b.page_count > 0 AND ubp.last_read_page >= b.page_count))
+		   AND ubp.last_read_at IS NOT NULL AND ubp.last_read_at >= ? AND ubp.last_read_at < ?`
+const touchedFrom = ` FROM user_reading_activity WHERE user_id = ? AND date >= ? AND date < ?`
+
 // GetUserPeriodStats 聚合某用户在指定年（month=0）或年月的阅读回顾。
 func (s *SqlStore) GetUserPeriodStats(ctx context.Context, userID int64, year, month int) (UserPeriodStats, error) {
 	var stats UserPeriodStats
@@ -218,9 +223,7 @@ func (s *SqlStore) GetUserPeriodStats(ctx context.Context, userID int64, year, m
 
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(pages_read),0), COALESCE(SUM(read_seconds),0),
-		        COUNT(DISTINCT date), COUNT(DISTINCT book_id)
-		 FROM user_reading_activity
-		 WHERE user_id = ? AND date >= ? AND date < ?`,
+		        COUNT(DISTINCT date), COUNT(DISTINCT book_id)`+touchedFrom,
 		userID, lowerBound, upperBound).Scan(&stats.Pages, &stats.ReadSeconds, &stats.ActiveDays, &stats.BooksTouched)
 	if err != nil {
 		return UserPeriodStats{}, err
@@ -229,9 +232,7 @@ func (s *SqlStore) GetUserPeriodStats(ctx context.Context, userID int64, year, m
 	// 期间读完的书：以 last_read_at 落在该期、且进度到达页数为准。区间比较利用其 'YYYY-MM-DD' 前缀，
 	// 与上面 date 同口径（本地墙钟日期），可走 idx_user_book_progress_user_time(user_id, last_read_at)。
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM user_book_progress ubp JOIN books b ON b.id = ubp.book_id
-		 WHERE ubp.user_id = ? AND (ubp.is_read OR (b.page_count > 0 AND ubp.last_read_page >= b.page_count))
-		   AND ubp.last_read_at IS NOT NULL AND ubp.last_read_at >= ? AND ubp.last_read_at < ?`,
+		`SELECT COUNT(*)`+completedFrom,
 		userID, lowerBound, upperBound).Scan(&stats.BooksCompleted); err != nil {
 		return UserPeriodStats{}, err
 	}

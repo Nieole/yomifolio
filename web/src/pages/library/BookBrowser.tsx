@@ -1,3 +1,5 @@
+import { useBrowseBack } from '../../session/BrowseHistoryProvider';
+import { STATS_REFRESH } from '../../session/refreshScopes';
 import { LibraryPagination } from './LibraryPagination';
 import { MangaScope } from './MangaScope';
 import { usePageKeys } from '../../hooks/usePageKeys';
@@ -11,6 +13,11 @@ import { useI18n } from '../../i18n/LocaleProvider';
 export function BookBrowser({ libId }: { libId: string }) {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
+  const metric = params.get('metric');
+  const year = Number(params.get('year'));
+  const month = Number(params.get('month'));
+  const period = metric === 'touched' || metric === 'completed';
+  const back = useBrowseBack(period ? `/stats?year=${year}&month=${month}` : '/');
   const q = params.get('q') ?? '';
   const [keyword, setKeyword] = useState(q);
   useEffect(() => {
@@ -28,7 +35,16 @@ export function BookBrowser({ libId }: { libId: string }) {
   const control = 'rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-white';
   return (
     <div className="px-4 sm:px-6 py-6">
+      {metric && <button onClick={back} className="min-h-11 mb-3 text-sky-300 hover:underline"><span aria-hidden="true">← </span>{t('common.back')}</button>}
       <h1 className="text-2xl sm:text-3xl font-bold text-white">{t('layout.sidebar.allManga')}</h1>
+      {(metric === 'started' || metric === 'unread') && (
+        <p className="mt-3 text-gray-300">{t(metric === 'started' ? 'dashboard.stats.read' : 'dashboard.stats.unread')}</p>
+      )}
+      {period && <p className="mt-3 text-gray-300">
+        {t(metric === 'touched' ? 'stats.review.booksTouched' : 'stats.period.booksCompleted')}
+        {' · '}{t('stats.review.year', { year })}{month ? ' · ' + t('stats.review.month', { month }) : ''}
+      </p>}
+      {metric && <Link className="inline-flex min-h-11 items-center text-sm text-sky-300 underline" replace to="/manga?view=books">{t('stats.clear')}</Link>}
       <div className="my-4 flex flex-wrap items-center gap-2">
         <MangaScope libraryId={libId} onLibraryChange={id => update('libraryId', id === '0' ? '' : id)} />
         <input data-page-search type="search" value={q} onChange={e => update('q', e.target.value)}
@@ -54,12 +70,15 @@ function BookResults({ libId, update }: { libId: string; update: (key: string, v
   const [error, setError] = useState('');
   const request = useLatestRequest({
     scope: libId,
-    refresh: { libraryId: libId === '0' ? undefined : libId },
+    refresh: [{ libraryId: libId === '0' ? undefined : libId }, STATS_REFRESH],
     onRefresh: () => load(),
   });
   const load = useCallback(() => {
     void request.run(signal => sendJSON<BookCataloguePage>('GET', '/api/books/search', {
-      query: { libraryId: libId, page, limit, q: params.get('q') ?? '', dir: params.get('dir') ?? 'asc' }, signal,
+      query: {
+        libraryId: libId, page, limit, q: params.get('q') ?? '', dir: params.get('dir') ?? 'asc',
+        metric: params.get('metric'), year: params.get('year'), month: params.get('month'),
+      }, signal,
     }), {
       onSuccess: data => { setResult(data); setError(''); },
       onError: err => setError(getApiErrorMessage(err, t('manga.booksFailed'))),
