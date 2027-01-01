@@ -14,6 +14,8 @@ import (
 // in it.
 type SeriesListItem struct {
 	SeriesView
+	// AuthorNames lists distinct filter values on library pages. Smart shelf previews and members omit this projection (null).
+	AuthorNames *[]string `json:"author_names"`
 	// CoverPath is the series cover under /api/thumbnails/, null when the series has none.
 	CoverPath *string `json:"cover_path"`
 	// ReadPages counts the pages this reader has read in the series.

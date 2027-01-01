@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
@@ -15,7 +15,9 @@ import { LibrarySavedViews } from './LibrarySavedViews';
 import { LibrarySelectionBar } from './LibrarySelectionBar';
 import { ExternalLibraryDrawer } from './ExternalLibraryDrawer';
 import { TransferConfirmModal } from './TransferConfirmModal';
-import type { SeriesListItem } from '../../api/generated';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
+import type { SeriesContinue, SeriesListItem } from '../../api/generated';
 import { type ViewMode } from './types';
 import { hasAdvancedFilters, viewOf } from './hooks/libraryQuery';
 import { useLibraryBrowseQuery } from './hooks/useLibraryBrowseQuery';
@@ -46,6 +48,7 @@ export default function LibraryPage() {
   const browse = useLibraryBrowseQuery({ libId, canFilterIdentification: isAdmin });
   const { query, update, reset, applyView, goToPage } = browse;
   const { activeTag, activeAuthor, activeStatus, activeIdentification, activeLetter, advanced, sortByField, sortDir, keyword, page, pageSize, paginationMode } = query;
+  const filterByAuthor = useCallback((activeAuthor: string) => update({ activeAuthor }), [update]);
   const scrapeProviders = useScrapeProviders();
 
   // 视图密度是纯前端体验偏好，只影响渲染布局，不改后端契约。
@@ -109,6 +112,19 @@ export default function LibraryPage() {
     useLibraryFilterOptions({ activeTag, activeAuthor });
 
   // ===== 卡片操作 =====
+  const navigate = useNavigate();
+  const reading = useLatestRequest({ scope: useLocation().search });
+  const openReader = useCallback((series: SeriesListItem) => {
+    void reading.run(signal => sendJSON<SeriesContinue>('GET', `/api/series/${series.id}/continue`, { signal }), {
+      onSuccess: info => {
+        const bookId = info.next_unread_book_id || info.last_read_book_id;
+        if (bookId) navigate(`/reader/${bookId}`);
+        else showToast(t('series.content.loadFailed'), 'error');
+      },
+      onError: error => showToast(getApiErrorMessage(error, t('series.content.loadFailed')), 'error'),
+    });
+  }, [navigate, reading, showToast, t]);
+
   const { rescanningId, handleCardClick, handleToggleFavorite, handleRescanSeries } = useLibraryCardActions({
     toggleSelectSeries: selection.toggleSelectSeries,
     patchSeries,
@@ -123,18 +139,14 @@ export default function LibraryPage() {
       if (outcome.kind === 'identified' || outcome.result.outcome === 'queued') refreshLoadedSeries();
     },
   });
-  const [scrapeMenuOpenId, setScrapeMenuOpenId] = useState<number | null>(null);
   // 最近一次从卡片发起手动搜索的系列：会话忙着时，这张卡片的刮削按钮停用。
   const [searchedSeriesId, setSearchedSeriesId] = useState<number | null>(null);
 
   // 稳定化传给 LibraryCard 的刮削菜单回调，配合 LibraryCard 的 React.memo，避免库页（扫描/刷新期）
   // 重渲染时大量卡片跟着重算：只依赖会话里稳定的 start，不依赖每次渲染都会变的整个会话对象。
   const { start: startSearch } = manualSearch;
-  const handleOpenScrapeMenu = useCallback((s: SeriesListItem) => setScrapeMenuOpenId(s.id), []);
-  const handleCloseScrapeMenu = useCallback(() => setScrapeMenuOpenId(null), []);
   const handleChooseScrapeProvider = useCallback(
     (s: SeriesListItem, source: string) => {
-      setScrapeMenuOpenId(null);
       setSearchedSeriesId(s.id);
       void startSearch({ series: s }, source);
     },
@@ -279,17 +291,16 @@ export default function LibraryPage() {
         selectedSeriesIds={selection.selectedSet}
         rescanningId={rescanningId}
         scrapingSeriesId={manualSearch.busy ? searchedSeriesId : null}
-        scrapeMenuOpenId={scrapeMenuOpenId}
         externalSeriesMap={externalLib.externalSeriesMap}
         externalSessionActive={Boolean(externalLib.externalSession)}
         hasMore={hasMore}
         paginationMode={paginationMode}
         viewMode={viewMode}
+        onRead={openReader}
+        onAuthor={filterByAuthor}
         onCardClick={handleCardClick}
         onToggleFavorite={handleToggleFavorite}
         onRescan={handleRescanSeries}
-        onOpenScrapeMenu={handleOpenScrapeMenu}
-        onCloseScrapeMenu={handleCloseScrapeMenu}
         onChooseScrapeProvider={handleChooseScrapeProvider}
         scrapeProviders={scrapeProviders}
         canManage={isAdmin}

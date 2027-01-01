@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Grid3x3, HardDrive, LayoutGrid, LayoutList, Search, GitBranch } from 'lucide-react';
 import { useI18n } from '../../i18n/LocaleProvider';
-import { useNavigate } from 'react-router-dom';
+import type { LayoutOutletContext } from '../../components/layout/types';
+import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { SeriesSortFieldValues } from '../../api/generated';
 import type { ViewMode } from './types';
 
@@ -53,6 +54,8 @@ export function LibraryHeader({
 }: LibraryHeaderProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const layout = useOutletContext<LayoutOutletContext | null>();
+  const name = layout?.libraries.find(library => library.id === Number(libraryId))?.name;
 
   const viewModes: { mode: ViewMode; icon: typeof LayoutGrid; label: string }[] = [
     { mode: 'grid', icon: LayoutGrid, label: t('library.view.grid') },
@@ -62,13 +65,18 @@ export function LibraryHeader({
 
   return (
     <div className="mb-6 flex flex-col gap-4 border-b border-gray-800/30 pb-4">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
+      <nav aria-label={t('library.breadcrumb')} className="flex items-center gap-2 text-sm text-gray-400">
+        <Link to="/" className="hover:underline">{t('layout.sidebar.overview')}</Link>
+        <span aria-hidden>/</span>
+        <Link to="/libraries" className="hover:underline">{t('layout.sidebar.libraries')}</Link>
+      </nav>
+      <div className="flex flex-col gap-4">
         <div className="min-w-0">
-          <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight mb-1">{t('home.toolbar.title')}</h2>
+          <h1 className="[overflow-wrap:anywhere] text-2xl sm:text-3xl font-bold text-white tracking-tight mb-1">{name || t('home.toolbar.title')}</h1>
           <p className="text-gray-400 text-xs sm:text-sm">{t('home.toolbar.resultCount', { count: totalSeries })}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto justify-between sm:justify-end">
-          <div className="relative w-full sm:w-64 order-1 sm:order-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full justify-start">
+          <div className="relative w-full sm:flex-1 sm:min-w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
             <input
               ref={searchInputRef}
@@ -110,7 +118,7 @@ export function LibraryHeader({
           {hasSeries && (
             <button
               onClick={onToggleSelectionMode}
-              className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors border focus:outline-hidden shrink-0 ${
+              className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors border shrink-0 ${
                 isSelectionMode
                   ? 'bg-komgaPrimary border-komgaPrimary text-white shadow-md'
                   : 'bg-transparent border-white/10 text-gray-400 hover:border-white/20 hover:text-white'
@@ -138,7 +146,7 @@ export function LibraryHeader({
                 <button
                   key={mode}
                   onClick={() => onViewModeChange(mode)}
-                  className={`flex items-center justify-center rounded-md p-1.5 transition-colors ${
+                  className={`flex items-center justify-center rounded-md p-2.5 transition-colors ${
                     viewMode === mode
                       ? 'bg-komgaPrimary text-white shadow-xs'
                       : 'text-gray-400 hover:text-white'
@@ -152,21 +160,24 @@ export function LibraryHeader({
               ))}
             </div>
           )}
-          <span className="text-xs sm:text-sm text-gray-400 font-medium sm:ml-0">{t('home.toolbar.sortBy')}</span>
-          <select
-            value={sortByField}
-            onChange={(e) => onSortFieldChange(e.target.value)}
-            className="bg-komgaSurface border border-white/10 text-gray-100 text-sm rounded-lg focus:ring-komgaPrimary focus:border-komgaPrimary block p-2 outline-hidden transition-colors cursor-pointer hover:border-white/20 shadow-xs"
-          >
-            {SeriesSortFieldValues.map((field) => <option key={field} value={field}>{t(`home.toolbar.sort.${field}`)}</option>)}
-          </select>
-          <button
-            onClick={onToggleSortDir}
-            className="p-2 bg-komgaSurface border border-white/10 hover:border-white/20 rounded-lg text-gray-400 hover:text-komgaPrimary transition-colors flex items-center justify-center shadow-xs"
-            title={sortDir === 'asc' ? t('home.toolbar.sortAsc') : t('home.toolbar.sortDesc')}
-          >
-            {sortDir === 'asc' ? <ArrowUp className="w-5 h-5" /> : <ArrowDown className="w-5 h-5" />}
-          </button>
+          <div className="flex items-center gap-2">
+            <span className="text-xs sm:text-sm text-gray-400 font-medium sm:ml-0">{t('home.toolbar.sortBy')}</span>
+            <select
+              aria-label={t('home.toolbar.sortBy')}
+              value={sortByField}
+              onChange={(e) => onSortFieldChange(e.target.value)}
+              className="bg-komgaSurface border border-white/10 text-gray-100 text-sm rounded-lg focus:ring-komgaPrimary focus:border-komgaPrimary block p-2 outline-hidden transition-colors cursor-pointer hover:border-white/20 shadow-xs"
+            >
+              {SeriesSortFieldValues.map((field) => <option key={field} value={field}>{t(`home.toolbar.sort.${field}`)}</option>)}
+            </select>
+            <button
+              onClick={onToggleSortDir}
+              className="p-2 bg-komgaSurface border border-white/10 hover:border-white/20 rounded-lg text-gray-400 hover:text-komgaPrimary transition-colors flex items-center justify-center shadow-xs"
+              title={sortDir === 'asc' ? t('home.toolbar.sortAsc') : t('home.toolbar.sortDesc')}
+            >
+              {sortDir === 'asc' ? <ArrowUp className="w-5 h-5" /> : <ArrowDown className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
       </div>
     </div>
