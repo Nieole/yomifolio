@@ -401,7 +401,7 @@ func isPublicAuthPath(p string) bool {
 // 自身账户（登出、改密、资料库排列）与本人阅读状态（进度、书签、阅读时长、系列短评）。其余改写一律要求管理员。
 func isRegularWritablePath(p string) bool {
 	switch p {
-	case "/api/preferences/libraries", "/api/auth/logout", "/api/auth/change-password":
+	case "/api/preferences/home", "/api/preferences/libraries", "/api/auth/logout", "/api/auth/change-password":
 		return true
 	case "/api/books/bulk-progress", "/api/books/bulk-progress/sync", "/api/series/bulk-progress":
 		return true

@@ -245,3 +245,8 @@ CREATE TABLE IF NOT EXISTS user_library_order (
     PRIMARY KEY (user_id, library_id)
 );
 CREATE INDEX IF NOT EXISTS idx_library_order_library ON user_library_order(library_id);
+
+CREATE TABLE IF NOT EXISTS user_home_layout (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    modules TEXT NOT NULL
+);
