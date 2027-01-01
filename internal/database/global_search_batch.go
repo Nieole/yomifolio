@@ -55,3 +55,43 @@ func (s *SqlStore) SearchGlobalBatch(ctx context.Context, keyword, target string
 	}
 	return books, series, nil
 }
+
+type AuthorSearchHit struct {
+	ID   int64
+	Name string
+	Rank SearchMatchRank
+}
+
+// SearchAuthorBatch groups credited names across roles before seeking. The
+// destination filters by exact name, so distinct spellings remain separate.
+func (s *SqlStore) SearchAuthorBatch(ctx context.Context, keyword string, limit int32, after *GlobalSearchKey) ([]AuthorSearchHit, error) {
+	keyword = NormalizeSearchText(keyword)
+	if keyword == "" {
+		return nil, nil
+	}
+	seek, args := globalSearchSeek(after, 2)
+	rows, err := s.db.QueryContext(ctx, `
+ WITH names AS MATERIALIZED (
+   SELECT min(a.id) AS id, a.name, search_normalize(a.name) AS field
+   FROM authors a JOIN series_authors sa ON sa.author_id=a.id GROUP BY a.name
+ ), ranked AS (
+   SELECT id,name,CASE WHEN field=? THEN 0 ELSE 1 END AS tier,
+   instr(field,?)-1 AS position,length(field)-length(?) AS extra
+   FROM names WHERE instr(field,?)>0
+ )
+ SELECT id,name,tier,position,extra FROM ranked r WHERE 1=1 `+seek+`
+ ORDER BY tier,position,extra,id LIMIT ?`, append(append([]any{keyword, keyword, keyword, keyword}, args...), limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var hits []AuthorSearchHit
+	for rows.Next() {
+		var h AuthorSearchHit
+		if err := rows.Scan(&h.ID, &h.Name, &h.Rank.Tier, &h.Rank.Position, &h.Rank.Extra); err != nil {
+			return nil, err
+		}
+		hits = append(hits, h)
+	}
+	return hits, rows.Err()
+}

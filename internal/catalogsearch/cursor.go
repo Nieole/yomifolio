@@ -38,6 +38,8 @@ func cursorPrefix(query, target string, reader int64, authority string) []byte {
 		b[34] = 1
 	case "series":
 		b[34] = 2
+	case "author":
+		b[34] = 3
 	}
 	binary.BigEndian.PutUint64(b[35:43], uint64(reader))
 	p := digest([2]string{"catalogue-policy-v1", authority})
@@ -54,7 +56,7 @@ func decodeCursor(raw string, prefix []byte) (*SortKey, error) {
 		return nil, ErrCursor
 	}
 	k := &SortKey{SearchMatchRank: database.SearchMatchRank{Tier: b[75], Position: binary.BigEndian.Uint32(b[76:80]), Extra: binary.BigEndian.Uint32(b[80:84])}, Kind: b[84], ID: int64(binary.BigEndian.Uint64(b[85:93]))}
-	if k.Tier > 2 || k.Position > k.Extra || (k.Tier == 1 && k.Extra == 0) || k.Position > math.MaxInt32 || k.Extra > math.MaxInt32 || k.Kind > 1 || k.ID <= 0 || (k.Tier == 0 && (k.Position != 0 || k.Extra != 0)) || (k.Tier == 2 && k.Kind != 0) || (prefix[34] == 1 && k.Kind != 0) || (prefix[34] == 2 && k.Kind != 1) {
+	if k.Tier > 2 || k.Position > k.Extra || (k.Tier == 1 && k.Extra == 0) || k.Position > math.MaxInt32 || k.Extra > math.MaxInt32 || k.Kind > 2 || (prefix[34] == 3) != (k.Kind == 2) || k.ID <= 0 || (k.Tier == 0 && (k.Position != 0 || k.Extra != 0)) || (k.Tier == 2 && k.Kind != 0) || (prefix[34] == 1 && k.Kind != 0) || (prefix[34] == 2 && k.Kind != 1) {
 		return nil, ErrCursor
 	}
 	return k, nil

@@ -181,3 +181,22 @@ func TestGlobalCursorHTTPLongMetadataAndQuery(t *testing.T) {
 	normalizedEqual(t, last.HasMore, false)
 	normalizedEqual(t, last.NextCursor, "")
 }
+
+func TestGlobalAuthorCursor(t *testing.T) {
+	c, store, _, _ := newTestController(t)
+	normalizedExec(t, store, `INSERT INTO libraries(id,name,path) VALUES(1,'one','/one')`)
+	normalizedExec(t, store, `INSERT INTO series(id,library_id,name,path) VALUES(1,1,'Book','/s1')`)
+	normalizedExec(t, store, `INSERT INTO authors(id,name,role) VALUES(1,'Lin, A','story'),(2,'Lin','art'),(3,'Lin','story'),(4,'Lin orphan','story')`)
+	normalizedExec(t, store, `INSERT INTO series_authors VALUES(1,1),(1,2),(1,3)`)
+	f := normalizedSearchServer(t, c, store)
+	first := cursorPage(t, f, "lin", "author", 1, "")
+	if len(first.Hits) != 1 || first.Hits[0].Fields.Title != "Lin" || first.Hits[0].Fields.Type != "author" || !first.HasMore {
+		t.Fatalf("first %+v", first)
+	}
+	next := cursorPage(t, f, "lin", "author", 1, first.NextCursor)
+	if len(next.Hits) != 1 || next.Hits[0].Fields.Title != "Lin, A" || next.HasMore {
+		t.Fatalf("next %+v", next)
+	}
+	cursorStatus(t, f, "/api/search?q=lin&target=series&cursor="+first.NextCursor, f.cookie, 400, "invalid_search_cursor")
+	cursorStatus(t, f, "/api/search?q=lin&target=author", nil, 401, "")
+}
