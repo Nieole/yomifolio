@@ -114,7 +114,7 @@ export function AnchoredPopover({ anchor, label, onClose, className, children }:
     return createPortal(
         <>
             <div
-                className="fixed inset-0 z-40"
+                className="fixed inset-0 z-50"
                 onClick={(event) => {
                     event.preventDefault();
                     event.stopPropagation();

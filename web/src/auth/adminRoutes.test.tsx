@@ -7,10 +7,11 @@
  * 判据必须问真的 App 路由表与真的 Layout 侧栏——复刻一份守卫逻辑来测，等于不测。
  */
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { libraryView } from '../test/libraryFixtures';
 import App from '../App';
 import { AuthProvider } from './AuthProvider';
 import { LocaleProvider } from '../i18n/LocaleProvider';
@@ -20,6 +21,7 @@ import { fetchStub, type FetchStub } from '../test/fetchStub';
 
 // 页面本身只用来认「进没进去」，替成标记避免为它们搭各自的数据依赖。
 vi.mock('../pages/Dashboard', () => ({ default: () => <div>home-page</div> }));
+vi.mock('../pages/LibraryDirectory', () => ({ default: () => <div>directory-page</div> }));
 vi.mock('../pages/Ops', () => ({ default: () => <div>ops-page</div> }));
 vi.mock('../pages/Settings', () => ({ default: () => <div>settings-page</div> }));
 vi.mock('../pages/ReviewCenter', () => ({ default: () => <div>reviews-page</div> }));
@@ -97,11 +99,30 @@ describe('管理端点撑起来的页面', () => {
     expect(sidebarLink('任务与日志')).toHaveLength(0);
     expect(sidebarLink('系统设置')).toHaveLength(0);
     expect(sidebarLink('待办审核')).toHaveLength(0);
-    // 「系统」分组整组消失：只藏链接的话，普通用户会剩下一个点开空无一物的分组。
-    expect(screen.queryByRole('button', { name: '系统' })).toBeNull();
+
+    expect(screen.queryByRole('button', { name: '管理与维护' })).toBeNull();
     // 反向判据：普通入口照旧在，别把侧栏整个关掉。
-    expect(sidebarLink('概览').length).toBeGreaterThan(0);
+    expect(sidebarLink('首页').length).toBeGreaterThan(0);
     expect(sidebarLink('合集').length).toBeGreaterThan(0);
+  });
+
+  it('箭头只折叠库名，折叠侧栏后的资料库链接仍可进完整列表', async () => {
+    mockApi('regular');
+    stub.on('GET', '/api/libraries', [libraryView({ id: 3, name: 'Forest' })]);
+    await renderApp('/');
+    expect(screen.getByRole('link', { name: 'Forest' }).getAttribute('href')).toBe('/library/3');
+    expect(screen.queryByRole('button', { name: 'Forest: 详情' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '添加新资料库' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '收起资料库' }));
+    expect(sidebarLink('Forest')).toHaveLength(0);
+    expect(screen.getByText('home-page')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '折叠侧边栏' }));
+    const directory = screen.getByRole('link', { name: '资料库' });
+    fireEvent.focus(directory);
+    expect(screen.getByRole('tooltip').textContent).toBe('资料库');
+    fireEvent.click(directory);
+    expect(await screen.findByText('directory-page')).toBeTruthy();
+    expect(directory.getAttribute('aria-current')).toBe('page');
   });
 
   it('普通用户直接输 /ops 会被送回首页，并被告知这是管理员页面', async () => {
@@ -148,19 +169,22 @@ describe('管理端点撑起来的页面', () => {
     expect(requested().filter((url) => url.startsWith('/api/system/'))).toHaveLength(0);
   });
 
-  it('管理员一切照旧：两个入口都在，两条路由都进得去', async () => {
+  it('管理员展开管理区后可见所有入口，重新进站保留选择', async () => {
     mockApi('admin');
     await renderApp('/ops');
 
     expect(await screen.findByText('ops-page')).toBeTruthy();
+    expect(sidebarLink('任务与日志')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: '管理与维护' }));
     expect(sidebarLink('任务与日志').length).toBeGreaterThan(0);
     expect(sidebarLink('系统设置').length).toBeGreaterThan(0);
     expect(sidebarLink('待办审核').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: '系统' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '管理与维护' })).toBeTruthy();
 
     cleanup();
     await renderApp('/settings');
     expect(await screen.findByText('settings-page')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '系统设置' }).getAttribute('aria-current')).toBe('page');
 
     cleanup();
     await renderApp('/reviews');
