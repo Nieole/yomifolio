@@ -92,6 +92,7 @@ type runCapabilities interface {
 	pauseAll(context.Context) (int, error)
 	resumeAll(context.Context) (int, error)
 	setTaskDisabled(context.Context, int64, bool) error
+	runByID(context.Context, int64) (RunSnapshot, error)
 	runEvents(context.Context, int64) (RunEventsResponse, error)
 	runSamples(context.Context, int64, int) (RunSamplesResponse, error)
 }

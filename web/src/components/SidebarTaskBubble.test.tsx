@@ -28,9 +28,9 @@ vi.mock('../i18n/LocaleProvider', () => ({
 
 const TERMINAL_STATUSES = ['completed', 'cancelled', 'failed', 'interrupted'];
 
-function makeTask(status: string, taskId = 41): TaskBubbleEntry {
+function makeTask(status: string, runID = 41): TaskBubbleEntry {
   return {
-    taskId,
+    run_id: runID,
     type: 'scan_library',
     status,
     message: '扫描资料库',
@@ -80,8 +80,7 @@ describe('SidebarTaskBubble 的终态条目', () => {
 });
 
 describe('taskBubble.status 的词条覆盖', () => {
-  // 后端会推给气泡的全部状态取值：活动态三种加终态四种。
-  const ALL_STATUSES = ['running', 'paused', 'cancelling', ...TERMINAL_STATUSES];
+  const ALL_STATUSES = ['queued', 'running', 'paused', 'cancelling', ...TERMINAL_STATUSES];
 
   it.each(ALL_STATUSES)('两份语言表都有 %s 的词条', (status) => {
     const key = `taskBubble.status.${status}`;
@@ -102,7 +101,7 @@ describe('折叠条的概括', () => {
     return render(
       <MemoryRouter>
         <SidebarTaskBubble
-          tasks={statuses.map((status, index) => makeTask(status, `scan_library:${index}`))}
+          tasks={statuses.map((status, index) => makeTask(status, index + 1))}
           onDismiss={vi.fn()}
           onClearFinished={vi.fn()}
         />
@@ -178,4 +177,10 @@ describe('taskBubble.summary 的词条覆盖', () => {
     expect(zhCN[key], `zh-CN 缺 ${key}`).toBeTruthy();
     expect(enUS[key], `en-US 缺 ${key}`).toBeTruthy();
   });
+});
+
+it('links queued work to this run', () => {
+  renderOpened('queued');
+  expect(screen.getByRole('link').getAttribute('href')).toBe('/ops?tab=tasks&run_id=41');
+  expect(screen.getByText('排队中')).toBeTruthy();
 });

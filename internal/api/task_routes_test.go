@@ -154,6 +154,7 @@ func TestRunRoutesRefuseARunThatDoesNotExist(t *testing.T) {
 		{http.MethodPost, "/api/system/runs/4242/pause"},
 		{http.MethodPost, "/api/system/runs/4242/resume"},
 		{http.MethodPost, "/api/system/runs/4242/cancel"},
+		{http.MethodGet, "/api/system/runs/4242"},
 		{http.MethodGet, "/api/system/runs/4242/events"},
 		{http.MethodGet, "/api/system/runs/4242/samples"},
 	} {
@@ -258,5 +259,22 @@ func TestBulkControlsAndClearingAnswerTheirCounts(t *testing.T) {
 	}
 	if body := admin.call(http.MethodDelete, "/api/system/tasks?status=completed", http.StatusOK, nil); string(body) != `{"removed":1}`+"\n" {
 		t.Errorf("clear %s", body)
+	}
+}
+
+func TestRunLinkKeepsOriginalAttempt(t *testing.T) {
+	c, _, _, _ := newTestController(t)
+	admin := adminRoutesOf(t, c)
+	seed := taskSeed{Key: "scan_library_1", Identity: libraryTask("scan_library", 1, variantSole), Total: 1, Terminal: "failed"}
+	seedTask(t, c.taskEngine, seed)
+	var runs []RunSnapshot
+	admin.call(http.MethodGet, "/api/system/tasks", http.StatusOK, &runs)
+	first := runs[0]
+	seed.Terminal = "completed"
+	seedTask(t, c.taskEngine, seed)
+	var got RunSnapshot
+	admin.call(http.MethodGet, "/api/system/runs/"+strconv.FormatInt(first.RunID, 10), http.StatusOK, &got)
+	if got.RunID != first.RunID || got.TaskID != first.TaskID || got.Status != "failed" {
+		t.Fatalf("lost original failure: %+v", got)
 	}
 }

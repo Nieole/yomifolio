@@ -23,6 +23,8 @@ references: [mm-adr-0003, mm-adr-0007, mm-database, mm-adr-0014, mm-adr-0019, mm
 
 控制器可直接使用藏书查询、协议投影与缓存适配，不在此重建阅读、编排、提案或迁移事务。后台工作的声明与重启配方归应用能力；这里映射任务控制、历史和 SSE 快照，不持有另一套准入。`/api/events` 的每帧是事件名（`ServerEventName`）、冒号与 JSON 载荷：`refresh` 带刷新作用域投给所有角色，`run_snapshot`、`run_live` 带推送帧只投给管理员。
 
+管理员通过 `GET /api/system/runs/{runID}` 按运行编号读取 `RunSnapshot` 及当前控制能力，运行缺失返回 `404 run_not_found`。重试仍按任务编号发起。
+
 `NewTransport` 创建认证、事件 broker、运行投影及缓存/内容效果等技术 leaves；`Transport.Bind` 接受显式家庭能力与窄查询，在共享鉴权子树下组合 `Host`。`Host` 不构造应用、不持有 Runtime 或全量 Store，生产资源创建与恢复启动归 `bootstrap.Open`；底层服务不回调 HTTP 请求处理器。响应契约与前端生成类型须一致，协议差异在各适配器内消化。
 
 `NewTransportWithSources` 接收生产装配根传入的外部客户端工厂，HTTP 来源请求和应用来源端口共享这些工厂；接缝契约归 `mm-bootstrap`，不允许替换业务能力。`NewTransport` 等价于不覆盖来源的生产默认装配。
