@@ -50,6 +50,7 @@ function mockBaseApi(getContext: () => SeriesContextResponse): FetchStub {
       user: { id: 1, username: 'admin', role: 'admin', display_name: 'admin', must_change_password: false },
     })
     .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/identification/series/1', { series_id: 1, library_id: 1, status: 'unprocessed', conclusions: [], excluded_candidates: [] })
     .on('GET', '/api/series/1/context', () => getContext())
     .on('GET', '/api/series/1/franchise', []);
 }

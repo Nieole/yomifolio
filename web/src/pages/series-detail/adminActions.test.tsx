@@ -17,11 +17,11 @@ import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { messages as zhCN } from '../../i18n/locales/zh-CN';
 import { ToastProvider } from '../../components/ToastProvider';
 import { __resetScrapeProvidersCacheForTest } from '../../hooks/useScrapeProviders';
-import { bookView, runSnapshot, seriesContext } from '../../test/fixtures';
+import { readingList, bookView, runSnapshot, seriesContext } from '../../test/fixtures';
 import SeriesDetailPage from './index';
 
 const CONTEXT = seriesContext(1, {
-  series: { name: '测试系列' },
+  series: { name: '测试系列', summary: '测试简介' },
   books: [bookView(11)],
   relations: [{ id: 5, target_series_id: 2, target_series_name: '续作系列', relation_type: 'sequel' }],
   metadata_review: {
@@ -66,6 +66,9 @@ function mockApi(role: 'admin' | 'regular') {
   fetchStub()
     .on('GET', '/api/auth/status', status)
     .on('GET', '/api/metadata/providers', [])
+    .on('GET', '/api/reading-lists/', [readingList(3, { name: '暑假书单' })])
+    .on('GET', '/api/reading-lists/3/items', [])
+    .on('POST', '/api/reading-lists/3/items', { id: 1, series_id: 1, reading_list_id: 3, sort_order: 1, note: '', created_at: '2026-01-01T00:00:00Z' })
     .on('GET', '/api/series/1/context', CONTEXT)
     .on('GET', '/api/series/1/franchise', [])
     .on('GET', '/api/series/1/review', { exists: false, rating: null, review: '' })
@@ -135,6 +138,9 @@ describe('系列详情页的管理员动作', () => {
     await renderPage('regular');
 
     expect(action('编辑元数据')).toBeNull();
+    expect(action('加入阅读清单')).toBeNull();
+    expect(action('全站收藏')).toBeNull();
+    expect(action('管理系列')).toBeNull();
     expect(action('添加到合集')).toBeNull();
     expect(action('写入 ComicInfo 到所有归档')).toBeNull();
     expect(action('打开系统目录')).toBeNull();
@@ -197,6 +203,8 @@ describe('系列详情页的管理员动作', () => {
     await renderPage('admin');
 
     expect(action('编辑元数据')).toBeTruthy();
+    expect(action('重新扫描该系列')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '管理系列' }));
     expect(action('添加到合集')).toBeTruthy();
     expect(action('写入 ComicInfo 到所有归档')).toBeTruthy();
     expect(action('打开系统目录')).toBeTruthy();
@@ -219,4 +227,34 @@ describe('系列详情页的管理员动作', () => {
     expect(await screen.findByRole('button', { name: '设为已审定' })).toBeTruthy();
     expect(screen.getByTestId('identification-status').textContent).toBe('未处理');
   });
+});
+
+it('读者独立浏览关联和详情，返回目录仍能阅读', async () => {
+  await renderPage('regular');
+  fireEvent.click(screen.getByRole('button', { name: '相关系列' }));
+  expect(screen.getByRole('link', { name: /续作系列/ }).getAttribute('href')).toBe('/series/2');
+  expect(action('添加关联')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '详细信息' }));
+  expect(screen.getByText('测试简介')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /续作系列/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '目录' }));
+  expect(screen.getByRole('link', { name: /书11/ })).toBeTruthy();
+});
+
+it('管理员可从识别提示直接检查结论', async () => {
+  await renderPage('admin');
+  fireEvent.click(await screen.findByRole('button', { name: /识别状态.*未处理/ }));
+  expect(await screen.findByRole('button', { name: '设为已审定' })).toBeTruthy();
+});
+
+it('管理员在系列页加入已有清单', async () => {
+  await renderPage('admin');
+  fireEvent.click(screen.getByRole('button', { name: '加入阅读清单' }));
+  fireEvent.click(await screen.findByRole('button', { name: '暑假书单' }));
+  expect(await screen.findByText('已加入阅读清单')).toBeTruthy();
+});
+
+it('管理员能明确辨认全站收藏', async () => {
+  await renderPage('admin');
+  expect(screen.getByRole('button', { name: '全站收藏' }).getAttribute('aria-pressed')).toBe('false');
 });

@@ -7,7 +7,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useBrowseBack } from '../../session/BrowseHistoryProvider';
 import { useSeriesDirectory } from './hooks/useSeriesDirectory';
-import { useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { BookImage, List, Grid, FolderOpen, ArrowLeft } from 'lucide-react';
 import AddToCollectionModal from '../../components/AddToCollectionModal';
 import { useToast } from '../../components/ToastProvider';
@@ -15,7 +15,11 @@ import { useI18n } from '../../i18n/LocaleProvider';
 import { useScrapeProviders } from '../../hooks/useScrapeProviders';
 import { copyFailureKey } from '../../utils/clipboard';
 
-import { SeriesHeroBar } from './SeriesHeroBar';
+import { SeriesHeroBar, SeriesDetails } from './SeriesHeroBar';
+import { SeriesListAction } from './SeriesListAction';
+import { getApiErrorMessage, sendJSON } from '../../api/http';
+import { SeriesIdentificationBadge } from './SeriesIdentificationBadge';
+import { useAuth } from '../../auth/AuthProvider';
 import { SeriesQuickActions } from './SeriesQuickActions';
 import { SeriesBrowseOrderControl } from './SeriesBrowseOrderControl';
 import { SeriesBookOrderControl } from './SeriesBookOrderControl';
@@ -55,6 +59,11 @@ import { useManualSearch } from '../../features/manual-search/useManualSearch';
 export default function SeriesDetailPage() {
   const { locale, t } = useI18n();
   const { seriesId } = useParams();
+  const { isAdmin } = useAuth();
+  const [savingFavorite, setSavingFavorite] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const section = params.get('section');
+  const current = section === 'related' || section === 'details' ? section : 'contents';
 
   const { showToast } = useToast();
   const scrapeProviders = useScrapeProviders();
@@ -287,20 +296,18 @@ export default function SeriesDetailPage() {
       <div className="relative z-10 p-4 sm:p-6 lg:p-10">
         <SeriesHeroBar
           series={ctx.series}
-          tags={ctx.tags}
           authors={ctx.authors}
-          links={ctx.links}
           continueInfo={ctx.continueInfo}
           continueCta={continueCta}
-          bookCount={ctx.books.length}
+          books={ctx.books}
           volumeCount={volumes.length}
           standaloneCount={standaloneBooks.length}
           coverUrl={coverUrl}
           onBack={handleBack}
-          selectionToggle={{
+          selectionToggle={current === 'contents' && ctx.books.length ? {
             isSelectionMode: selection.isSelectionMode,
             toggle: selection.toggleSelectionMode,
-          }}
+          } : undefined}
           rightSlot={
             <SeriesQuickActions
               onEdit={() => edit.setIsEditing(true)}
@@ -322,15 +329,74 @@ export default function SeriesDetailPage() {
             />
           }
           badgeSlot={
-            <SeriesSidePanelBadge
-              pendingMetadata={pendingMetadataCount}
-              failedCount={failedTaskCount}
-              onClick={() => openSidePanel(failedTaskCount > 0 ? 'failed' : pendingMetadataCount > 0 ? 'metadata' : 'relations')}
-            />
+            <>
+              {isAdmin && (
+                <>
+                  <button
+                    className="rounded-xl bg-white/10 px-3 py-2 text-sm text-white aria-pressed:bg-komgaPrimary"
+                    aria-pressed={ctx.series.is_favorite}
+                    disabled={savingFavorite}
+                    onClick={async () => {
+                      if (!ctx.series) return;
+                      const body = { series_ids: [ctx.series.id], is_favorite: !ctx.series.is_favorite };
+                      setSavingFavorite(true);
+                      const result = await ctx.command(signal => sendJSON('POST', '/api/series/bulk-update', { body, signal }), {
+                        invalidates: { seriesId },
+                        onError: error => showToast(getApiErrorMessage(error, t('home.bulkFavoriteFailed')), 'error'),
+                      });
+                      if (result.status !== 'void') setSavingFavorite(false);
+                    }}
+                  >
+                    {t('series.header.siteFavorite')}
+                  </button>
+                  <SeriesListAction seriesId={ctx.series.id} />
+                  <SeriesIdentificationBadge seriesId={ctx.series.id} onOpen={() => openSidePanel('identification')} />
+                </>
+              )}
+              <SeriesSidePanelBadge
+                pendingMetadata={pendingMetadataCount}
+                failedCount={failedTaskCount}
+                onClick={() => openSidePanel(failedTaskCount > 0 ? 'failed' : pendingMetadataCount > 0 ? 'metadata' : 'relations')}
+              />
+            </>
           }
         />
 
-        {ctx.books.length === 0 ? (
+        <div className="mb-6 flex flex-wrap gap-2 border-b border-white/10 pb-3">
+          {(['contents', 'related', 'details'] as const).map(key => (
+            <button
+              key={key}
+              aria-pressed={current === key}
+              disabled={selection.isSelectionMode}
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-gray-300 hover:bg-white/10 aria-pressed:bg-komgaPrimary aria-pressed:text-white"
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                if (key === 'contents') next.delete('section');
+                else next.set('section', key);
+                setParams(next, { replace: true });
+              }}
+            >
+              {t('series.section.' + key)}
+            </button>
+          ))}
+        </div>
+        {current === 'related' ? (
+          <>
+            <div className="flex flex-wrap gap-3">
+              {ctx.relations.map(relation => (
+                <Link key={relation.id} to={`/series/${relation.target_series_id}`}
+                  className="rounded-xl border border-white/10 bg-gray-950/50 p-4 text-white hover:border-komgaPrimary [overflow-wrap:anywhere]">
+                  <span className="mr-3 text-sm text-komgaPrimary">{t('series.relations.type.' + relation.relation_type)}</span>
+                  {relation.target_series_name}
+                </Link>
+              ))}
+              {!ctx.relations.length && <p className="text-gray-400">{t('series.relations.emptyReadOnly')}</p>}
+            </div>
+            <SeriesFranchiseView seriesId={Number(seriesId)} />
+          </>
+        ) : current === 'details' ? (
+          <SeriesDetails series={ctx.series} tags={ctx.tags} authors={ctx.authors} links={ctx.links} />
+        ) : ctx.books.length === 0 ? (
           <div className="rounded-4xl border border-white/5 bg-gray-950/40 backdrop-blur-xl p-16 text-center text-gray-400 shadow-2xl">
             <BookImage className="mx-auto w-16 h-16 text-gray-600 mb-6 opacity-60 drop-shadow-md" />
             <h3 className="text-xl font-bold text-gray-200">{t('series.content.empty')}</h3>
@@ -379,7 +445,7 @@ export default function SeriesDetailPage() {
                     >
                       <ArrowLeft className="w-5 h-5" />
                     </button>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                    <h3 className="text-lg font-bold text-white flex items-center gap-2 [overflow-wrap:anywhere]">
                       <FolderOpen className="w-5 h-5 text-komgaPrimary" />
                       {activeVolumeName}
                     </h3>
@@ -412,6 +478,7 @@ export default function SeriesDetailPage() {
                         {orderControls}
                         <div className="flex items-center gap-1 bg-black/40 rounded-lg p-1 border border-white/5 shadow-inner">
                           <button
+                            aria-label={t('library.view.list')}
                             onClick={() => handleVolumeViewModeChange('accordion')}
                             className={`p-1.5 rounded-md transition-all ${
                               volumeViewMode === 'accordion' ? 'bg-white/10 text-komgaPrimary shadow-xs' : 'text-gray-500 hover:text-gray-300'
@@ -420,6 +487,7 @@ export default function SeriesDetailPage() {
                             <List className="w-4 h-4" />
                           </button>
                           <button
+                            aria-label={t('library.view.grid')}
                             onClick={() => handleVolumeViewModeChange('grid')}
                             className={`p-1.5 rounded-md transition-all ${
                               volumeViewMode === 'grid' ? 'bg-white/10 text-komgaPrimary shadow-xs' : 'text-gray-500 hover:text-gray-300'
@@ -491,9 +559,6 @@ export default function SeriesDetailPage() {
               </>
             )}
           </div>
-        )}
-        {seriesId && (
-          <SeriesFranchiseView seriesId={Number(seriesId)} />
         )}
       </div>
 

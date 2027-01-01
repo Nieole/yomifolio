@@ -64,6 +64,7 @@ it('searches with the saved locks and rereads the series after a pick is recorde
     </LocaleProvider>,
   );
 
+  fireEvent.click(await screen.findByRole('button', { name: '管理系列' }));
   fireEvent.click(await screen.findByRole('button', { name: zhCN['series.header.scrape'] }));
   fireEvent.click(await screen.findByRole('button', { name: 'Bangumi' }));
 
