@@ -153,7 +153,7 @@ function App() {
           <Route path="stats" element={withRouteFallback(<Stats />)} />
           {/* 合集管理 */}
           <Route path="collections" element={withRouteFallback(<Collections />)} />
-          {/* 整理工作台 */}
+          {/* 馆藏检查 */}
           <Route path="organize" element={withRouteFallback(<Organize />)} />
           {/* 任务与日志（合并自 BackgroundTasks + Logs）：整屏四个接口全在 /api/system/ 下 */}
           <Route path="ops" element={<RequireAdmin>{withRouteFallback(<Ops />)}</RequireAdmin>} />
