@@ -57,7 +57,7 @@ func (c *ReaderHTTP) bulkUpdateSeriesProgress(r *http.Request, req BulkUpdateSer
 	if req.LibraryID != nil {
 		selection, err := c.positions.MarkSelection(r.Context(), c.store, input, *req.LibraryID)
 		result, err := markResultOf(r, selection.MarkResult, err)
-		result.Selection = &application.SelectionResult{Succeeded: selection.Succeeded, Failed: selection.Failed, Skipped: selection.Skipped}
+		result.Selection = &application.SelectionResult{Succeeded: selection.Succeeded, Failed: selection.Failed, Skipped: selection.Skipped, Partial: selection.Partial}
 		return result, err
 	}
 	result, err := c.positions.MarkSeries(r.Context(), input)

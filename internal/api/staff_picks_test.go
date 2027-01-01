@@ -120,3 +120,92 @@ func TestConfirmedSeriesMarks(t *testing.T) {
 		t.Fatalf("selection %+v", got)
 	}
 }
+
+func TestConfirmedSeriesPartial(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, s, b := seedBookFixture(t, store, root, "North", "Partial", "01.cbz", 10)
+	second := seedBookInSeries(t, store, s, lib.ID, "02.cbz", 10)
+	reader, u := readerAt(t, newRouteServer(t, c), store, "reader")
+	if _, err := store.DB().Exec("INSERT INTO user_book_progress(user_id,book_id,last_read_page,last_read_at) VALUES(?,?,4,'2024-01-01 00:00:00')", u.ID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"series_ids": []int64{s.ID}, "library_id": lib.ID, "is_read": true, "operation_id": "old", "occurred_at": "2021-01-01T00:00:00Z"}
+	const path = "/api/series/bulk-progress"
+	for i := 0; i < 2; i++ {
+		var got struct {
+			Committed []int64 `json:"committed_book_ids"`
+			Selection struct{ Succeeded, Failed, Skipped, Partial []int64 }
+		}
+		reader.call("POST", path, body, 200, &got)
+		if len(got.Selection.Succeeded)+len(got.Selection.Failed) != 0 || !slices.Equal(got.Selection.Skipped, []int64{s.ID}) || !slices.Equal(got.Selection.Partial, []int64{s.ID}) || i == 0 && !slices.Equal(got.Committed, []int64{second.ID}) || i == 1 && len(got.Committed) > 0 {
+			t.Fatalf("attempt %d: %+v", i, got)
+		}
+	}
+	state, err := store.GetReadingPosition(t.Context(), u.ID, b.ID)
+	if err != nil || state.Page != 4 {
+		t.Fatal(state, err)
+	}
+	body["series_ids"] = make([]int64, 2001)
+	reader.refused("POST", path, body, 400, "read_marks_over_limit")
+}
+
+func TestConfirmedSeriesRetry(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, s, b := seedBookFixture(t, store, root, "North", "Retry", "01.cbz", 10)
+	db := store.DB()
+	if _, err := db.Exec(`WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n<500)
+ INSERT INTO books(series_id,library_id,name,path,size,file_modified_at,page_count,canonical_order)
+ SELECT ?,?,printf('%d.cbz',n),printf('book/%d.cbz',n),1,current_timestamp,10,n FROM cnt`, s.ID, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TRIGGER reject_last BEFORE INSERT ON user_book_progress WHEN NEW.book_id=(SELECT max(id) FROM books) BEGIN SELECT RAISE(ABORT,'blocked'); END"); err != nil {
+		t.Fatal(err)
+	}
+	reader, u := readerAt(t, newRouteServer(t, c), store, "reader")
+	body := map[string]any{"series_ids": []int64{s.ID}, "library_id": lib.ID, "is_read": true, "operation_id": "retry", "occurred_at": "2021-01-01T00:00:00Z"}
+	const path = "/api/series/bulk-progress"
+	for i, count := range []int{500, 1, 0, 0} {
+		var got struct {
+			Committed []int64 `json:"committed_book_ids"`
+			Selection struct{ Succeeded, Failed, Skipped, Partial []int64 }
+		}
+		reader.call("POST", path, body, 200, &got)
+		sel := got.Selection
+		expected := [][]int64{sel.Failed, sel.Succeeded, sel.Succeeded, sel.Skipped}[i]
+		if len(got.Committed) != count || len(sel.Succeeded)+len(sel.Failed)+len(sel.Skipped) != 1 || !slices.Equal(expected, []int64{s.ID}) || slices.Contains(sel.Partial, s.ID) != (i == 0 || i == 3) {
+			t.Fatalf("attempt %d: %d committed %+v", i, len(got.Committed), sel)
+		}
+		if i == 0 {
+			if _, err := db.Exec("DROP TRIGGER reject_last"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if i == 2 {
+			reader.call("POST", "/api/books/bulk-progress", map[string]any{"book_ids": []int64{b.ID}, "is_read": false, "operation_id": "newer", "occurred_at": "2022-01-01T00:00:00Z"}, 200, nil)
+		}
+	}
+	state, err := store.GetReadingPosition(t.Context(), u.ID, b.ID)
+	if err != nil || !state.Cleared {
+		t.Fatal(state, err)
+	}
+}
+
+func TestConfirmedSeriesLimitBeforeAnyWrite(t *testing.T) {
+	c, store, _, root := newTestController(t)
+	lib, s, b := seedBookFixture(t, store, root, "North", "Small", "01.cbz", 10)
+	big, err := store.CreateSeries(t.Context(), database.CreateSeriesParams{LibraryID: lib.ID, Name: "Big", Path: filepath.Join(lib.Path, "Big")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().Exec(`WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n<20000)
+ INSERT INTO books(series_id,library_id,name,path,size,file_modified_at,page_count)
+ SELECT ?,?,printf('%d.cbz',n),printf('large/%d.cbz',n),1,current_timestamp,10 FROM cnt`, big.ID, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	reader, u := readerAt(t, newRouteServer(t, c), store, "reader")
+	reader.refused("POST", "/api/series/bulk-progress", map[string]any{"series_ids": []int64{s.ID, big.ID}, "library_id": lib.ID, "is_read": true}, 400, "read_marks_over_limit")
+	state, err := store.GetReadingPosition(t.Context(), u.ID, b.ID)
+	if err != nil || state.Present {
+		t.Fatal(state, err)
+	}
+}

@@ -380,28 +380,32 @@ export default function Collections() {
           t={t}
         />
 
-        {kindTab === 'picks' ? <FavoriteShelf /> : selected && series.error !== null && !series.items.length
-          ? failure(series.error, () => series.open(selected))
-          : <CollectionDetailPanel
-          selected={selected}
-          seriesItems={series.items}
-          seriesTotal={series.total}
-          hasMore={series.hasMore}
-          loading={series.loading}
-          onLoadMore={series.loadMore}
-          onEditCollection={() => {
-            if (!selected) return;
-            setEditName(selected.name);
-            setEditDesc(selected.description);
-            setShowEdit(true);
-          }}
-          onOpenSmartEdit={openSmartEdit}
-          onOpenSnapshot={openSnapshot}
-          onRemoveSeries={handleRemoveSeries}
-          onOpenSeries={(seriesId) => navigate(`/series/${seriesId}`)}
-          canManage={isAdmin}
-          t={t}
-        />}
+        {kindTab === 'picks' ? <FavoriteShelf /> : (
+          <div className="min-w-0 lg:col-span-2">
+            {selected && series.error && !series.error.append && failure(series.error.message, () => series.refresh(selected))}
+            {(!series.error || series.items.length > 0) && <CollectionDetailPanel
+              selected={selected}
+              seriesItems={series.items}
+              seriesTotal={series.total}
+              hasMore={series.hasMore}
+              loading={series.loading}
+              onLoadMore={series.loadMore}
+              onEditCollection={() => {
+                if (!selected) return;
+                setEditName(selected.name);
+                setEditDesc(selected.description);
+                setShowEdit(true);
+              }}
+              onOpenSmartEdit={openSmartEdit}
+              onOpenSnapshot={openSnapshot}
+              onRemoveSeries={handleRemoveSeries}
+              onOpenSeries={(seriesId) => navigate(`/series/${seriesId}`)}
+              canManage={isAdmin}
+              t={t}
+            />}
+            {series.error?.append && failure(series.error.message, series.loadMore)}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -202,7 +202,7 @@ it('自定义首页可调整顺序、隐藏资料库并恢复默认，普通用�
   await click(page.getByRole('checkbox', { name: '我的资料库' }));
   await click(page.getByRole('button', { name: '上移 最近添加' }));
   await click(page.getByRole('button', { name: '保存' }));
-  await vi.waitFor(() => expect(page.queryByRole('region', { name: '我的资料库' })).toBeNull());
+  expect(page.queryByRole('region', { name: '我的资料库' })).toBeNull();
   expect(page.getAllByRole('heading', { name: /最近/ }).map(h => h.textContent)).toEqual(['最近添加', '最近更新']);
   await click(edit);
   await click(page.getByRole('button', { name: '恢复默认' }));

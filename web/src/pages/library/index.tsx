@@ -431,6 +431,18 @@ function SeriesBrowser({ libId, allManga }: { libId: string; allManga: boolean }
           {report === 'unknown' ? t('bulkEdit.unknown') : (
             <div role="status">
               <p>{t('bulkEdit.saved')} {report.succeeded.length} · {t('bulkEdit.failures')} {report.failed.length} · {t('bulkEdit.skipped')} {report.skipped.length}</p>
+              {report.rejection !== undefined && <p>{report.rejection || t('bulkEdit.rejected')}</p>}
+              <div className="mt-3 max-h-48 space-y-2 overflow-auto break-words text-sm">
+                {([
+                  ['bulkEdit.saved', report.succeeded],
+                  ['bulkEdit.failures', report.failed],
+                  ['bulkEdit.skipped', report.skipped],
+                  ['bulkEdit.partial', report.partial],
+                ] as const).map(([key, ids]) => ids?.length
+                  ? <p key={key}>{t(key)} {ids.map(id => '#' + id).join(', ')}</p>
+                  : null)}
+              </div>
+              {!!report.partial?.length && <p>{t('bulkEdit.partialHint')}</p>}
               {!!report.failed.length && <p>{t('home.selection.retry')}</p>}
             </div>
           )}
