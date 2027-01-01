@@ -2,7 +2,7 @@ import { BrowseHistory, useBrowseEntry } from './session/BrowseHistoryProvider';
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ReviewRoute } from './pages/ReviewRoute';
 import { Loader2 } from 'lucide-react';
-import { Routes, Route, Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Routes, Route, Link, Outlet, Navigate, useLocation, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import { ApplicationSessionScope } from './session/ApplicationSessionProvider';
 import { useAuth } from './auth/AuthProvider';
@@ -122,7 +122,7 @@ function UnknownAddress() {
 }
 
 function App() {
-  const { user } = useAuth();
+  const { user, backendUnreachable } = useAuth();
   // 登录闸门关闭时保留条目归属，换账号后不在旧地址上恢复上一个人的查询。
   const owners = useRef(new Map<string, number>());
   const { key } = useLocation();
@@ -136,7 +136,7 @@ function App() {
       <AuthGate>
       {foreign ? <Navigate to="/" replace /> : <BrowseHistory key={`${user?.id}:${user?.role}`}>
       <Routes>
-        <Route path="/" element={<ApplicationSessionScope><Layout /></ApplicationSessionScope>}>
+        <Route path="/" element={backendUnreachable ? <Outlet /> : <ApplicationSessionScope><Layout /></ApplicationSessionScope>}>
           <Route path="*" element={<UnknownAddress />} />
           {/* 默认首页 - 仪表板 */}
           <Route index element={withRouteFallback(<Dashboard />)} />
@@ -166,7 +166,7 @@ function App() {
           {/* 有序阅读清单 */}
           <Route path="reading-lists" element={withRouteFallback(<ReadingLists />)} />
           {/* 离线书架 */}
-          <Route path="offline" element={withRouteFallback(<OfflineShelf />)} />
+          <Route path="offline" element={withRouteFallback(<OfflineShelf unreachable={backendUnreachable} authenticated={!!user} />)} />
           {/* 系统配置中心 */}
           <Route path="preferences" element={withRouteFallback(<Preferences />)} />
           <Route path="settings" element={<RequireAdmin>{withRouteFallback(<Settings />)}</RequireAdmin>}>

@@ -63,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // readStatus 读一次登录态并收下它；读不到时抛出，什么都不动。
   const readStatus = useCallback(async () => {
     const data = await sendJSON<AuthStatus>('GET', '/api/auth/status');
+    if (!data || typeof data.authenticated !== 'boolean') throw new Error('Invalid authentication status');
     setBackendUnreachable(false);
     setSetupRequired(data.setup_required);
     if (data.authenticated && data.user) {

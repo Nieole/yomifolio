@@ -129,7 +129,7 @@ function writeBookMeta(meta: Record<string, OfflineBookMeta>) {
 // hasOfflineOwner 回答「这台设备上有没有人登录过并认领了本地的离线数据」。
 export function hasOfflineOwner(): boolean {
   try {
-    return localStorage.getItem(OFFLINE_OWNER_KEY) !== null;
+    return /^[1-9][0-9]*$/.test(localStorage.getItem(OFFLINE_OWNER_KEY) ?? '');
   } catch {
     // localStorage 不可用（隐私模式/配额）：认不出归属，一律当作没有。
     return false;
@@ -139,7 +139,8 @@ export function hasOfflineOwner(): boolean {
 // isOfflineBookDownloaded 回答「书目索引里有没有这本书」。索引归当前 owner 所有——
 // reconcileOfflineOwner 换人时把它整份清空，所以这同时是「这本书是不是当前这个人下载的」。
 export function isOfflineBookDownloaded(bookId: string): boolean {
-  return Object.prototype.hasOwnProperty.call(readBookMeta(), bookId);
+  const meta = readBookMeta()[bookId];
+  return meta?.bookId === bookId && meta.pageCount > 0 && meta.cachedPages === meta.pageCount;
 }
 
 export async function getOfflineBookStatus(bookId: string): Promise<OfflineBookStatus | null> {

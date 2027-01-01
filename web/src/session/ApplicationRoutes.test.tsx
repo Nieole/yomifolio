@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { queueOfflineProgress } from '../features/offline/offlineReader';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, useNavigate } from 'react-router-dom';
@@ -23,7 +24,7 @@ class Source {
 // 用例走过的懒加载路由，渲染前先把模块载好：等待期限只该覆盖会话与请求，不该替测试环境等 Vite
 // 现场转换并执行整页模块——机器一忙，单这一步就耗光 waitFor 的期限。
 beforeAll(async () => {
-  await Promise.all([import('../pages/Stats'), import('../pages/ReviewCenter'), import('../pages/identification-pending'),
+  await Promise.all([import('../pages/OfflineShelf'), import('../pages/Stats'), import('../pages/ReviewCenter'), import('../pages/identification-pending'),
     import('../pages/SearchResults'), import('../pages/LibraryDirectory'), import('../components/layout/SearchModal'), import('../pages/library'), import('../pages/series-detail'), import('../pages/BookReader'), import('../pages/franchise-graph'),
     import('../pages/Settings'), import('../pages/settings/SettingsLibraryPage'), import('../pages/collections'), import('../pages/ReadingLists')]);
 });
@@ -559,6 +560,25 @@ it('手机管理员从我的展开管理入口', async () => {
   expect(me.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/offline', '/stats', '/organize', '/reviews', '/ops', '/settings', '/preferences']);
 });
 
+it('断网时从首页进入本机书架，不挂在线导航，重连确认身份后回传进度', async () => {
+  localStorage.setItem('manga-manager:offline-owner', '1');
+  queueOfflineProgress('42', 3, '离线作品');
+  let reachable = false;
+  const requests = renderApp('/', [], url => {
+    if (!reachable) throw new TypeError('Failed to fetch');
+    if (url === '/api/books/bulk-progress/sync') return { results: [{ book_id: 42, status: 'updated' }] };
+    return commonReply(url);
+  });
+  fireEvent.click(await screen.findByRole('link', { name: '离线书架' }));
+  expect(await screen.findByText('离线作品')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '打开阅读器' })).toBeNull();
+  expect(requests).toEqual(['/api/auth/status']);
+  reachable = true;
+  fireEvent.click(screen.getByRole('button', { name: '重新连接' }));
+  await waitFor(() => expect(requests).toContain('/api/books/bulk-progress/sync'));
+  await waitFor(() => expect(screen.queryByText('离线作品')).toBeNull());
+});
+
 it('读者从系列定位到分页中的散书，阅读与查看所属系列各有入口', async () => {
   const requests = renderApp('/series/8', [], url => {
     if (url === '/api/series/8/context') return seriesContext(8, {
@@ -577,4 +597,26 @@ it('读者从系列定位到分页中的散书，阅读与查看所属系列各�
   fireEvent.click(screen.getByRole('link', { name: '查看所属系列 Z.cbz' }));
   await screen.findByText('所在资料库');
   expect(requests.some(url => url.endsWith('/open-dir'))).toBe(false);
+});
+
+it('library preferences reorder directory and sidebar together and keep an unpinned library accessible', async () => {
+  const a = { id: 1, name: 'Forest', pinned: false };
+  const b = { id: 2, name: 'Valley', pinned: false };
+  let list = [a, b];
+  const saves = [[{ ...b, pinned: true }, a], [b, a], [a, b]];
+  renderApp('/libraries', [], url => {
+    if (url === '/api/libraries') return list;
+    if (url === '/api/preferences/libraries') {
+      list = saves.shift()!;
+      return { order: list.map(item => item.id), pinned_count: list[0].pinned ? 1 : 0 };
+    }
+    return commonReply(url);
+  });
+  const order = () => screen.getAllByRole('link', { name: /Forest|Valley/ }).map(link => link.getAttribute('href'));
+  fireEvent.click(await screen.findByRole('button', { name: '置顶 Valley' }));
+  await waitFor(() => expect(order()).toEqual(['/library/2', '/library/1', '/library/2', '/library/1']));
+  fireEvent.click(await screen.findByRole('button', { name: '取消置顶 Valley' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '上移 Forest' }).getAttribute('aria-disabled')).toBe('false'));
+  fireEvent.click(screen.getByRole('button', { name: '上移 Forest' }));
+  await waitFor(() => expect(order()).toEqual(['/library/1', '/library/2', '/library/1', '/library/2']));
 });

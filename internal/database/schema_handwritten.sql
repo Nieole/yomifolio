@@ -236,3 +236,12 @@ CREATE TABLE IF NOT EXISTS series_arrivals (
     unit TEXT NOT NULL,
     PRIMARY KEY (series_id, kind)
 );
+
+CREATE TABLE IF NOT EXISTS user_library_order (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    pinned BOOLEAN NOT NULL,
+    PRIMARY KEY (user_id, library_id)
+);
+CREATE INDEX IF NOT EXISTS idx_library_order_library ON user_library_order(library_id);

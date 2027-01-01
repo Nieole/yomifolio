@@ -36,7 +36,7 @@ func newAPIFixture(store database.Store, scan *scanner.Scanner, cfg *config.Mana
 		Organization: OrganizationDependencies{Relations: app.Relations, Proposals: app.Proposals, ProposalQueue: app.Proposals,
 			Collections: organize.NewCollections(store), Shelves: organize.NewSmartCollections(store), ReadingLists: organize.NewReadingLists(store), Series: store, StaticCollections: store,
 			Metadata: seriesediting.New(seriesediting.NewSQLStore(store)), Selection: seriesediting.NewSelection(seriesediting.NewSQLStore(store), func() { effects.InvalidateStats("bulk_edit") }), UnmatchedCount: store.CountUnmatchedKOReaderProgress, KOReaderEnabled: func() bool { return cfg.Snapshot().KOReader.Enabled }, Publish: effects.Publish},
-		Libraries:      LibraryDependencies{Removal: store, Initials: store, Queries: store, ComicInfo: store, Management: app.LibraryManagement, Scans: app.Scans, Maintenance: app.Maintenance, Moves: app.Moves, Disk: app.Disk, External: app.External, Relocation: app.Relocation, Scanner: app.Scanner, Runs: RunDependencies{Engine: app.Engine, Runs: app.Runs, Store: app.Tasks, Registry: app.Registry}},
+		Libraries:      LibraryDependencies{Preferences: store, Removal: store, Initials: store, Queries: store, ComicInfo: store, Management: app.LibraryManagement, Scans: app.Scans, Maintenance: app.Maintenance, Moves: app.Moves, Disk: app.Disk, External: app.External, Relocation: app.Relocation, Scanner: app.Scanner, Runs: RunDependencies{Engine: app.Engine, Runs: app.Runs, Store: app.Tasks, Registry: app.Registry}},
 		Administration: AdministrationDependencies{Configuration: app.Configuration, Store: store, Manager: cfg, KOReader: app.KOReader}, Lifecycle: app,
 	})
 	if err := app.Recover(context.Background()); err != nil {

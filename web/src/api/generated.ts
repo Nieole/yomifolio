@@ -1002,6 +1002,11 @@ export interface LibraryOccupancy {
   conflicts: LibraryConflict[];
 }
 
+export interface LibraryOrder {
+  order: number[];
+  pinned_count: number;
+}
+
 export interface LibraryRelocationProtection {
   library_id: number;
   operation_id: number;
@@ -1049,6 +1054,7 @@ export interface LibraryStoragePolicy {
 }
 
 export interface LibraryView {
+  pinned: boolean;
   id: number;
   name: string;
   path: string;

@@ -202,3 +202,14 @@ describe('Service Worker 激活时的旧缓存清理', () => {
     expect(sw.deletedCaches).not.toContain(STATIC_CACHE);
   });
 });
+
+it.each(['/reader/99', '/libraries/3'])('断网直达未缓存地址 %s 仍加载应用壳，由路由判断权限', async path => {
+  const cache = new SWCache();
+  sw.caches.set(STATIC_CACHE, cache);
+  await cache.put(req('https://app.test/'), 'shell');
+  sw.fetchMock.mockRejectedValue(new TypeError('offline'));
+  const navigation = req('https://app.test' + path);
+  Object.defineProperty(navigation, 'mode', { value: 'navigate' });
+  const event = await dispatchFetch(navigation);
+  await expect(event.responded).resolves.toBe('shell');
+});

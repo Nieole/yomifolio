@@ -67,6 +67,8 @@ Search across volumes by book title, volume or chapter number. In long lists, ch
   <img src="images/yomifolio-reader-mobile.png" width="24%" alt="Phone-sized reader showing Pepper&amp;Carrot in continuous vertical mode">
 </p>
 
+If the server is unreachable, choose **Offline shelf** in the browser where you downloaded the books. Return to the shelf from the reader to check pending progress. Choose **Reconnect** to verify your account and resume syncing. If your session has expired, sign back into the same account.
+
 Offline reading requires Service Worker / Cache Storage support, normally HTTPS or localhost. Browser storage limits and eviction apply; logout or user changes can clear local books. These downloads are not permanent backups. The phone view is a real touch-emulated browser capture, not a physical-device photograph. [Artwork attribution and capture details](images/README.md).
 
 ### Improve metadata without losing editorial control
