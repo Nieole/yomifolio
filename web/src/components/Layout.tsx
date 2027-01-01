@@ -1,3 +1,4 @@
+import { useBrowseScroll } from '../session/BrowseHistoryProvider';
 import { Outlet, Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useAuth } from '../auth/AuthProvider';
@@ -106,6 +107,7 @@ export default function Layout() {
     const { libId } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
+    const viewport = useBrowseScroll();
     const { showToast } = useToast();
     const startPrefetch = useEvidencePrefetch();
     // 侧栏的扫描与清理各报各的结果；会话结束之后才答复的不提示。界面随后端推送的运行与刷新更新。
@@ -615,7 +617,7 @@ export default function Layout() {
                     </div>
                 </aside>
 
-                <div className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100dvh-73px)]">
+                <div ref={viewport} className="flex-1 overflow-y-auto bg-komgaDark relative h-[calc(100dvh-73px)]">
                     <Outlet context={outletContext} />
                 </div>
 

@@ -131,6 +131,7 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
   const [allSeries, setAllSeries] = useState<SeriesListItem[]>([]);
   const [totalSeries, setTotalSeries] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState<{ scope: string; page: number }>();
   const [error, setError] = useState<string | null>(null);
   const [cursorCache, setCursorCache] = useState<{ scope: string; cursors: Record<number, string> }>({
     scope: '',
@@ -160,9 +161,25 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
       setError(null);
       const cursor = supportsCursorPagination(sortByField) && pageNumber > 1 ? pageCursorMap[pageNumber] : undefined;
 
-      void request.run((signal) => requestSeriesSearch(queryScope, { ...conditions, page: pageNumber, cursor }, signal, silent), {
+      // 返回累积列表时从第一页重新取，受实际命中数约束，避免按地址里的任意页码并发发请求。
+      const restore = appendMode && pageNumber > 1 && !allSeries.length;
+      void request.run(async (signal) => {
+        if (!restore) return requestSeriesSearch(queryScope, { ...conditions, page: pageNumber, cursor }, signal, silent);
+        let data = await requestSeriesSearch(queryScope, { ...conditions, page: 1 }, signal);
+        const total = data.total;
+        const items = new Map(data.items.map(item => [item.id, item]));
+        for (let n = 2; n <= pageNumber && data.items.length && items.size < total; n++) {
+          signal.throwIfAborted();
+          data = await requestSeriesSearch(queryScope, { ...conditions, page: n }, signal);
+          const before = items.size;
+          for (const item of data.items) items.set(item.id, item);
+          if (items.size === before) break;
+        }
+        return { ...data, total, items: [...items.values()] };
+      }, {
         onSuccess: (data) => {
           const items = data.items;
+          setLoaded({ scope: cursorScope, page: pageNumber });
           const total = data.total;
           // 无限滚动往后翻（page>1）时按 id 合并：更新已存在项的最新数据、追加新增项，顺序保持不变，
           // 于是滚动加载会累积而不是整屏替换。改了查询就回到第 1 页，走替换分支，累积列表自然清空。
@@ -207,7 +224,7 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
         onSettled: () => setLoading(false),
       });
     },
-    [libId, sortByField, pageCursorMap, cursorScope, appendMode, conditions, queryScope, request],
+    [libId, allSeries.length, sortByField, pageCursorMap, cursorScope, appendMode, conditions, queryScope, request],
   );
 
   /**
@@ -255,9 +272,9 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
   // 分页模式下屏幕上就只有当前页，重取当前页即可（且必须整页替换，才能反映新增与删除）。
   const refreshLoadedSeries = useCallback(() => {
     if (!libId || !request.isCurrent()) return;
-    if (appendMode && page > 1) refreshLoadedPages(page);
+    if (appendMode && page > 1 && allSeries.length) refreshLoadedPages(Math.min(page, allSeries.length));
     else fetchPage(page, true);
-  }, [libId, appendMode, page, refreshLoadedPages, fetchPage, request]);
+  }, [libId, allSeries.length, appendMode, page, refreshLoadedPages, fetchPage, request]);
 
   const retry = useCallback(() => {
     if (libId) fetchPage(page);
@@ -268,5 +285,7 @@ export function useLibrarySeries({ libId, query, enabled }: UseLibrarySeriesPara
     setAllSeries((prev) => prev.map((s) => (s.id === id ? { ...s, ...partial } : s)));
   }, [request]);
 
-  return { allSeries, totalSeries, loading, error, refreshLoadedSeries, retry, patchSeries };
+  // 换页提交后，到取数 effect 启动前，旧的列表尾部仍可能可见。此时不能跳过新页继续翻。
+  const pending = appendMode && enabled && !error && (loaded?.scope !== cursorScope || loaded.page !== page);
+  return { allSeries, totalSeries, loading: loading || pending, error, refreshLoadedSeries, retry, patchSeries };
 }

@@ -1287,7 +1287,7 @@ export const messages: MessageCatalog = {
     'series.metadataReview.current': '当前',
     'series.metadataReview.proposed': '提案值',
     'series.metadataReview.provenanceTitle': '已应用字段来源',
-    'series.header.backToLibrary': '返回资料库',
+    'series.header.library': '所在资料库',
     'series.header.backToSeries': '返回系列',
     'series.header.seriesOverview': '系列总览',
     'series.header.lockedFields': '已锁定 {{count}} 个字段，不会被刮削覆盖',

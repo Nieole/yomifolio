@@ -23,8 +23,6 @@ import {
 import { useLibrarySeries, type LibrarySeriesResult } from './useLibrarySeries';
 
 const KEYWORD_DEBOUNCE_MS = 300;
-// 本地存档在查询停下来这么久之后才落盘，连续输入不逐字写。
-const STORE_DELAY_MS = 400;
 
 export interface LibraryBrowseQuery {
   /** 当前查询；keyword 是输入框里的原文。 */
@@ -52,8 +50,7 @@ function readPaginationMode(): PaginationMode {
 
 /**
  * useLibraryBrowseQuery 持有资料库页的浏览查询。挂载时恢复：URL 里只要出现一个筛选键就整体以 URL 为准，否则读
- * 这个资料库的本地存档，都没有就是默认值；分页模式读设备偏好。之后查询每变一次，URL 只写非默认值，本地存档在停手后
- * 落盘，关键词防抖之后才发请求。
+ * 这个资料库的本地存档，都没有就是默认值；分页模式读设备偏好。之后查询每变一次，URL 只写非默认值，本地只记排序与每页数量，关键词防抖之后才发请求。
  */
 export function useLibraryBrowseQuery({ libId, canFilterIdentification }: UseLibraryBrowseQueryParams): LibraryBrowseQuery {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -71,8 +68,7 @@ export function useLibraryBrowseQuery({ libId, canFilterIdentification }: UseLib
 
   useEffect(() => {
     if (!libId) return;
-    const timer = window.setTimeout(() => writeStoredQuery(libId, query), STORE_DELAY_MS);
-    return () => window.clearTimeout(timer);
+    writeStoredQuery(libId, query);
   }, [libId, query]);
 
   // 分页模式是设备偏好，所有资料库共用一份。

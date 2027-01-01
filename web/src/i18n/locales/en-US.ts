@@ -1287,7 +1287,7 @@ export const messages: MessageCatalog = {
     'series.metadataReview.current': 'Current',
     'series.metadataReview.proposed': 'Proposed',
     'series.metadataReview.provenanceTitle': 'Applied field provenance',
-    'series.header.backToLibrary': 'Back to library',
+    'series.header.library': 'Open library',
     'series.header.backToSeries': 'Back to series',
     'series.header.seriesOverview': 'Series overview',
     'series.header.lockedFields': 'one={{count}} field is locked and will not be overwritten by scraping|other={{count}} fields are locked and will not be overwritten by scraping',

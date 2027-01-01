@@ -5,6 +5,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useBrowseEntry } from '../../session/BrowseHistoryProvider';
 import { useNavigate } from 'react-router-dom';
 import type { CollectionView, SmartCollectionSnapshotPreview, SmartFilter } from '../../api/generated';
 import { getApiErrorMessage, sendJSON } from '../../api/http';
@@ -50,7 +51,9 @@ export default function Collections() {
   const [loading, setLoading] = useState(true);
   const [pendingDeleteCollection, setPendingDeleteCollection] = useState<CollectionView | null>(null);
   const [pendingDeleteSmart, setPendingDeleteSmart] = useState<CollectionView | null>(null);
-  const [kindTab, setKindTab] = useState<'all' | 'manual' | 'smart'>('all');
+  const entry = useBrowseEntry();
+  const restore = useRef(entry?.collection);
+  const [kindTab, setKindTab] = useState<'all' | 'manual' | 'smart'>(restore.current?.tab ?? 'all');
   const navigate = useNavigate();
   const snapshotPreviewRequest = useLatestRequest();
   // 页面上的写都挂在选中合集的作用域上：切换选中项之后，迟到的答复不再改界面、不再提示，声明的失效照发。
@@ -91,7 +94,29 @@ export default function Collections() {
     fetchCollections();
   }, [fetchCollections]);
 
+  const loaded = useRef(0);
+  useEffect(() => {
+    if (loading || !restore.current) return;
+    const saved = restore.current;
+    const match = collections.find(item => item.view_id === saved.id);
+    if (!match) return;
+    if (!selected) {
+      setSelected(match);
+      series.open(match);
+    } else if (selected.view_id !== saved.id || series.items.length >= saved.count) {
+      restore.current = undefined;
+    } else if (series.hasMore && series.items.length > loaded.current) {
+      loaded.current = series.items.length;
+      series.loadMore();
+    }
+  }, [collections, loading, selected, series]);
+
+  useEffect(() => {
+    if (entry && selected) entry.collection = { id: selected.view_id, tab: kindTab, count: series.items.length };
+  }, [entry, selected, kindTab, series.items.length]);
+
   const selectCollection = (c: CollectionView) => {
+    restore.current = undefined;
     setSelected(c);
     series.open(c);
   };
