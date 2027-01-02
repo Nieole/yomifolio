@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.all.mangamanager
 
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.text.InputType
@@ -33,8 +34,9 @@ class MangaManager(private val slot: Int, override val id: Long) : HttpSource(),
     override val name = "Manga Manager ($slot)"
     override val lang = "all"
     override val supportsLatest = true
+    // Komikku exposes Application to Injekt without a Context alias.
     private val preferences: SharedPreferences =
-        Injekt.get<Context>().getSharedPreferences("source_$id", Context.MODE_PRIVATE).also { store ->
+        Injekt.get<Application>().getSharedPreferences("source_$id", Context.MODE_PRIVATE).also { store ->
             migrateLegacyPassword(store::contains, { store.getString(it, null) }) { password ->
                 val editor = store.edit().remove(LEGACY_PASSWORD_PREFERENCE_KEY)
                 if (password != null) editor.putString(PASSWORD_PREFERENCE_KEY, password)

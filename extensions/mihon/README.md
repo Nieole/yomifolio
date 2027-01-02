@@ -48,6 +48,12 @@ python extensions/mihon/tools/repository.py --inspect-only --apk <local.apk> --t
 
 `--inspect-only` 只读，也能检查调试 APK；它不生成发布索引，不代表该 APK 可公开分发。省略此选项会拒绝调试 APK。`publish.py` 是持有 token 的实际发布入口，**不是本地 dry-run 工具**。
 
+### 宿主加载回归检查
+
+在独立的 Android 模拟器上用英文界面完成 Komikku 1.14.3 或 Mihon 0.21.3 首次设置，安装待测 APK 并确认信任。使用竖屏手机布局（1080 × 2160，400 dpi），保留默认的 Browse 导航。无需添加扩展仓库或填写服务器凭据。
+
+从仓库根目录执行 `python3 extensions/mihon/tools/check_host.py <模拟器序列号>`。默认检查 Komikku，检查 Mihon 时追加 `--host app.mihon`。脚本会重启模拟器上的宿主，检查已安装扩展的五个源及首个源的设置项。宿主加载异常时检查对应进程的 ExtensionLoader 日志。
+
 ## 公开安装与更新
 
 维护者首次成功发布后，在官方 Mihon 的设置、浏览、扩展仓库中添加：
