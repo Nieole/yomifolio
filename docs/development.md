@@ -47,6 +47,10 @@ scripts/check.sh --full   # adds full tests, race tests, CGO build, govulncheck 
 scripts/check.sh --stress # adds repeated runs of changed frontend tests under CPU contention (Linux only)
 ```
 
+After an interruption, repeat the command in the same worktree. Each successful step is reusable for 24 hours (one hour for vulnerability scans) if its inputs, tool environment, log and required outputs match. Changes only to `CHANGELOG.md` or `LICENSES/release-review.json` still trigger documentation, license and script checks. Use `--fresh` to rerun selected steps when investigating intermittent failures. Remove `.tmp/check` to clear local evidence.
+
+`.tmp/check/receipt.json` records completion and reuse by step. Stress runs also match the comparison base, round count and load. Their logs point to expected and observed file lists under `.tmp/stress/run.*`. See [local ticket integration](agents/issue-tracker.md#本地合并工单).
+
 The script reproduces the [CI workflow](../.github/workflows/ci.yml) locally and takes tool versions from it. CI also runs native tests on Windows and macOS ARM64; platform differences cannot be reproduced locally. Release builds first depend on the reusable CI gate.
 
 For sandbox/cache permission issues, create `.gocache` and `.tmp`, then use the documented Unix-shell form:
@@ -75,7 +79,7 @@ Read [web/README.md](../web/README.md) before changing frontend dependencies. It
 
 ## Release behavior
 
-The existing release workflow accepts `v*` tags or manual dispatch. Native runners build Linux AMD64, Windows AMD64, and Darwin ARM64 binaries with CGO enabled, after CI. Only tagged runs publish GitHub Release assets; manual runs produce workflow artifacts. New outputs are `yomifolio-${version}-${os}-${arch}` plus `.exe` on Windows, with SHA256 checksums for published assets. Older release assets may retain `manga-manager` filenames; use the filenames and release notes on the actual release page. See the actual [workflow](../.github/workflows/release.yml) rather than creating speculative asset URLs.
+The existing release workflow accepts `v*` tags or manual dispatch. Native runners build Linux AMD64, Windows AMD64, and Darwin ARM64 binaries with CGO enabled, after CI. Manual release runs also publish assets for an existing tag. See the [CI guide](../.github/CI.md#验证边界) for frontend reuse requirements. New outputs are `yomifolio-${version}-${os}-${arch}` plus `.exe` on Windows, with SHA256 checksums for published assets. Older release assets may retain `manga-manager` filenames; use the filenames and release notes on the actual release page. See the actual [workflow](../.github/workflows/release.yml) rather than creating speculative asset URLs.
 
 For contributions, read [CONTRIBUTING.md](../CONTRIBUTING.md). Dependency changes also require review of the [notice inventory and release limitations](../THIRD_PARTY_NOTICES.md); its integrity check is not a compliance audit.
 

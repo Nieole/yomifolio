@@ -310,3 +310,12 @@ jobs:
               expected = 'success' if flags[flag] == 'true' else 'skipped'
               assert needs[job]['result'] == expected, f'{job}: {needs[job]["result"]}, expected {expected}'
           PYTHON
+      - name: Confirm main branch validation for release
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+          needs.frontend.result == 'success' && needs.go-static.result == 'success' &&
+          needs.go-native.result == 'success' && needs.race.result == 'success' &&
+          needs.security.result == 'success' && needs.generated.result == 'success' &&
+          needs.docs.result == 'success' && needs.workflows.result == 'success'
+        run: echo "Full validation for $GITHUB_SHA"

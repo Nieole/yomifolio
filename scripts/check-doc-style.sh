@@ -70,7 +70,7 @@ HISTORY_PATTERN='此前|原来的|以前是|曾经|不再|重构前|旧的'
 
 # ---------------------------------------------------------------- 执行
 
-FILES=$(git ls-files 'internal/*.go' 'cmd/*.go' 'web/*.go' 'web/src/*.ts' 'web/src/*.tsx')
+FILES=$(git ls-files --cached --others --exclude-standard 'internal/*.go' 'cmd/*.go' 'web/*.go' 'web/src/*.ts' 'web/src/*.tsx') || exit 2
 
 BUDGET_OUT=""
 ROT_OUT=""

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -10,6 +11,10 @@ def main():
     root = Path(__file__).resolve().parent.parent
     manifest = json.loads((root / 'LICENSES/manifest.json').read_text(encoding='utf-8'))
     errors = []
+    review = json.loads((root / 'LICENSES/release-review.json').read_text(encoding='utf-8'))
+    heading = re.search(r'^### 🏷️ (v[A-Za-z0-9._+-]+) ', (root / 'CHANGELOG.md').read_text(encoding='utf-8'), re.M)
+    if not heading or review.get('version') != heading.group(1):
+        errors.append('Release review version must match the latest tagged changelog section')
     for item in manifest['files']:
         relative = item['file']
         target = (root / relative).resolve()

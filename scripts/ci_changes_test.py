@@ -22,6 +22,13 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.enabled("web/src/App.tsx"), {"frontend", "backend", "docs"})
         self.assertNotIn("mihon", self.enabled("internal/reading/state.go"))
 
+    def test_release_review_selects_only_docs_and_licenses(self):
+        review = "LICENSES/release-review.json"
+        self.assertEqual(self.enabled(review), {"docs"})
+        self.assertEqual(self.enabled(review, "CHANGELOG.md"), {"docs"})
+        self.assertEqual(self.enabled(review + ".bak"), set(CATEGORIES))
+        self.assertEqual(self.enabled(review, "LICENSES/unknown.json"), set(CATEGORIES))
+
     def test_shared_inputs_and_unknown_paths(self):
         self.assertIn("mihon", self.enabled("web/public/icons/icon-192.png"))
         self.assertIn("mihon", self.enabled("internal/api/mihon.go"))
@@ -43,6 +50,16 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.enabled(), set())
         self.assertEqual(self.enabled("README.md", "extensions/mihon/build.gradle.kts"), {"docs", "mihon"})
         self.assertIn("backend", self.enabled("web/old.ts", "docs/new.md"))
+
+    @patch("ci_changes.changed_paths")
+    def test_main_push_completes_server_checks_only_for_broad_changes(self, paths):
+        paths.return_value = ["internal/reading/state.go"]
+        main = {"ref": "refs/heads/main"}
+        self.assertTrue(select(main, "push")["workflows"])
+        self.assertFalse(select(main, "pull_request")["workflows"])
+        self.assertFalse(select({"ref": "refs/heads/dev"}, "push")["workflows"])
+        paths.return_value = ["LICENSES/release-review.json"]
+        self.assertEqual(select(main, "push"), classify(paths.return_value))
 
     def test_manual_full_cannot_be_path_filtered(self):
         self.assertTrue(all(select({}, "workflow_dispatch", full=True).values()))

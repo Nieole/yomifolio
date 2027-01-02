@@ -12,6 +12,17 @@ GitHub Issues is a public feedback intake surface, not the engineering tracker. 
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
+## 本地合并工单
+
+在工单工作树跑 [本地检查](../development.zh-CN.md#开发与检查)，提交对应文件树。在干净的集成工作树按派工时固定的集成提交和返回的工单提交执行。两边使用相同的工具环境与压力参数。
+
+```bash
+scripts/merge-ticket.sh --integration "$branch" --integration-sha "$base" \
+  --ticket "$worktree" --ticket-sha "$tip"
+```
+
+根据工单要求附加 `--full`、`--stress`。脚本核对两棵树、集成点祖先关系和检查记录，在本地创建双亲合并提交并输出 JSON。分支变化后先整合新基点并验证组合结果。若合并后的校验报错，保留现场检查 JSON 中的提交和 Git 状态。
+
 ## 集成分支在 PR 上跑 CI
 
 一批票合到一条集成分支上时（如 `implement-spec`），第一次合并后把集成分支推到 `origin`，开一个

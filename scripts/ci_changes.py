@@ -31,7 +31,7 @@ def classify(paths):
             selected.update(("frontend", "backend", "generated", "security", "docs"))
             if path.startswith("internal/api/"):
                 selected.add("mihon")
-        elif path == "scripts/check-doc-style.sh":
+        elif path in ("scripts/check-doc-style.sh", "LICENSES/release-review.json"):
             selected.add("docs")
         else:
             selected.update(CATEGORIES)
@@ -66,7 +66,12 @@ def select(event, event_name, full=False):
     if full:
         return dict.fromkeys(CATEGORIES, True)
     try:
-        return classify(changed_paths(event, event_name))
+        selected = classify(changed_paths(event, event_name))
+        # Complete an otherwise full server run so a release can reuse it.
+        if (event_name == "push" and event.get("ref") == "refs/heads/main"
+                and all(selected[key] for key in CATEGORIES if key not in ("mihon", "workflows"))):
+            selected["workflows"] = True
+        return selected
     except (KeyError, ValueError, UnicodeError, subprocess.CalledProcessError, OSError) as error:
         print(f"Conservative full validation: {type(error).__name__}")
         return dict.fromkeys(CATEGORIES, True)

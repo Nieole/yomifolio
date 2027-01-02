@@ -25,7 +25,11 @@ jobs:
   resolve:
     name: Validate version tag and pin commit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      frontend: ${{ steps.import.outcome == 'success' && steps.import.outputs.artifact-id && 'validated-web-dist' || '' }}
       tag: ${{ steps.tag.outputs.tag }}
       sha: ${{ steps.tag.outputs.sha }}
     steps:
@@ -52,7 +56,27 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
+      - name: Check recent full main validation and download verified assets
+        id: reuse
+        if: github.workflow_sha == steps.tag.outputs.sha
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.tag.outputs.sha }}
+        run: python3 scripts/ci_reuse.py
+      - name: Import verified frontend into this release
+        id: import
+        if: steps.reuse.outcome == 'success' && steps.reuse.outputs.verified == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validated-web-dist
+          path: ${{ runner.temp }}/validated-web-dist
+          if-no-files-found: error
+
   ci:
+    if: needs.resolve.outputs.frontend == ''
     name: Full release validation
     needs: resolve
     uses: ./.github/workflows/ci.yml
@@ -63,15 +87,20 @@ jobs:
   package:
     name: Release binaries
     needs: [resolve, ci]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      ((needs.ci.result == 'skipped' && needs.resolve.outputs.frontend == 'validated-web-dist') ||
+       (needs.ci.result == 'success' && needs.ci.outputs.frontend-artifact != ''))
     uses: ./.github/workflows/package.yml
     with:
       ref: ${{ needs.resolve.outputs.sha }}
       version: ${{ needs.resolve.outputs.tag }}
-      frontend-artifact: ${{ needs.ci.outputs.frontend-artifact }}
+      frontend-artifact: ${{ needs.resolve.outputs.frontend || needs.ci.outputs.frontend-artifact }}
 
   notices:
     name: Prepare, download and verify associated notices; gate readiness
     needs: [resolve, package]
+    if: "!cancelled() && needs.resolve.result == 'success' && needs.package.result == 'success'"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout pinned release source
@@ -111,6 +140,9 @@ jobs:
   publish:
     name: Publish version release
     needs: [resolve, package, notices]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      needs.package.result == 'success' && needs.notices.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

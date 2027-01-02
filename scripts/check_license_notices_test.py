@@ -17,6 +17,10 @@ class NoticeIntegrityTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / 'scripts').mkdir()
         (self.root / 'LICENSES').mkdir()
+        self.review = self.root / 'LICENSES/release-review.json'
+        self.review.write_text('{"version":"v1.0.0"}')
+        (self.root / 'CHANGELOG.md').write_text('### 未发布\n### 🏷️ v1.0.0 — Current\n### 🏷️ v0.9.0 — Earlier\n',
+                                               encoding='utf-8')
         self.script = self.root / 'scripts/check-license-notices.py'
         shutil.copyfile(Path(__file__).with_name('check-license-notices.py'), self.script)
         self.legal = self.root / 'LICENSES/example.txt'
@@ -49,6 +53,12 @@ class NoticeIntegrityTests(unittest.TestCase):
         self.assertIn('1 files verified', result.stdout)
         self.assertIn('Recorded collection gaps: 1', result.stdout)
         self.assertIn('does not certify compliance', result.stdout)
+
+    def test_stale_release_review_fails(self):
+        self.review.write_text('{"version":"v0.9.0"}')
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Release review version', result.stderr)
 
     def test_changed_legal_text_fails(self):
         self.legal.write_bytes(b'Altered legal text\n')

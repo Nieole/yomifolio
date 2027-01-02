@@ -47,6 +47,10 @@ scripts/check.sh --full   # 再加全量测试、race、CGO 构建、govulncheck
 scripts/check.sh --stress # 再在 CPU 争抢下连跑改过的前端测试（仅 Linux）
 ```
 
+中断后在同一工作树再次运行原命令，可复用已通过的步骤。检查会核对源码、工具环境、日志和需要的产物。记录有效期为 24 小时，漏洞扫描为 1 小时。仅变更 `CHANGELOG.md` 或 `LICENSES/release-review.json` 时，仍检查文档、许可和脚本。需要重新执行所选步骤时加 `--fresh`。删除本工作树的 `.tmp/check` 可清除记录。
+
+`.tmp/check/receipt.json` 记录本次结果及各步骤是否复用。压力测试另核对基点、轮数和负载，预期清单与每轮实际清单保存在日志指向的 `.tmp/stress/run.*` 目录。排查偶发失败请加 `--fresh`。工单合并见[本地集成说明](agents/issue-tracker.md#本地合并工单)。
+
 脚本照 [CI 工作流](../.github/workflows/ci.yml) 复现检查，工具版本以工作流为准。CI 另在 Windows 与 macOS ARM64 上跑原生测试，平台差异本地复现不了。发布构建依赖复用 CI gate。
 
 沙箱缓存权限有问题时，先建立 `.gocache`、`.tmp`，按 AGENTS 的 Unix shell 写法运行：
@@ -69,7 +73,7 @@ GOCACHE="$(pwd)/.gocache" GOTMPDIR="$(pwd)/.tmp" go test ./...
 
 ## 发布行为
 
-[发布工作流](../.github/workflows/release.yml) 接受 `v*` tag 或手动 dispatch；通过 CI 后在原生 runner 以 CGO 构建 Linux AMD64、Windows AMD64 和 Darwin ARM64。只有 tag 运行发布 GitHub Release 资产，手动运行生成 workflow artifacts。当前产物命名为 `yomifolio-${version}-${os}-${arch}`（Windows 带 `.exe`），发布时附 SHA256 校验文件。
+[发布工作流](../.github/workflows/release.yml) 接受 `v*` tag 或手动 dispatch；通过 CI 后在原生 runner 以 CGO 构建 Linux AMD64、Windows AMD64 和 Darwin ARM64。手动补发同样需要已有版本标签。复用前端产物的条件见 [Actions 操作指南](../.github/CI.md#验证边界)。当前产物命名为 `yomifolio-${version}-${os}-${arch}`（Windows 带 `.exe`），发布时附 SHA256 校验文件。
 
 以发布页实际文件名为准，旧 release 可能仍叫 `manga-manager`；不要构造未发布的下载深链。本文与截图描述当前源码，下载二进制的功能以其 release notes 为准，不承诺新发布的时间。
 

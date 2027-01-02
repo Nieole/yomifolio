@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在本地复现 .github/workflows/ci.yml 的检查。用法：scripts/check.sh [--full] [--stress]
+# 在本地复现 .github/workflows/ci.yml 的检查。用法：scripts/check.sh [--full] [--stress] [--fresh]
 # 默认档跑前端（含构建产物的浏览器冒烟）、静态分析、生成物漂移、文档与许可检查；--full 再加全量测试、race、CGO 构建、
 # govulncheck 与 actionlint，推 main 或交付一批票前跑这一档；--stress 再在 CPU 争抢下连跑改过的前端
 # 测试（scripts/stress-web-tests.sh）。每步的完整输出写进 .tmp/check/<步骤>.log，终端只打印失败步骤的
@@ -8,11 +8,13 @@
 set -uo pipefail
 
 full=0 stress=0
+options=("$@")
 for arg in "$@"; do
   case "$arg" in
+    --fresh) ;;
     --full) full=1 ;;
     --stress) stress=1 ;;
-    *) echo "用法：scripts/check.sh [--full] [--stress]" >&2; exit 2 ;;
+    *) echo "用法：scripts/check.sh [--full] [--stress] [--fresh]" >&2; exit 2 ;;
   esac
 done
 
@@ -28,6 +30,15 @@ export GOTMPDIR=${GOTMPDIR:-$root/.tmp}
 export GOLANGCI_LINT_CACHE=${GOLANGCI_LINT_CACHE:-$root/.tmp/golangci-cache}
 logs=$root/.tmp/check
 mkdir -p "$GOCACHE" "$GOTMPDIR" "$GOLANGCI_LINT_CACHE" "$logs"
+
+# 同一工作树共用日志与检查记录；不同工作树可以并行。
+abort_check() { echo "CHECK DONE exit=2"; exit 2; }
+if command -v flock >/dev/null; then
+  exec 9>"$logs/run.lock" || abort_check
+  flock -n 9 || { echo "本工作树已有检查在运行"; abort_check; }
+fi
+evidence() { python3 -B scripts/check_evidence.py "$@"; }
+rm -f "$logs/receipt.json" || abort_check
 
 # 工具版本以 CI 为准，从工作流里读，不在这里另记一份。
 ci_version() { grep -oE "$1@v[0-9.]+" "$ci" | head -1 | sed 's/.*@//'; }
@@ -48,6 +59,13 @@ want_sqlc=$(ci_version 'sqlc/cmd/sqlc')
 have_sqlc=$(sqlc version 2>/dev/null | tr -d '[:space:]')
 [[ -n "$want_sqlc" && "$have_sqlc" != "$want_sqlc" ]] && echo "注意：sqlc 是 $have_sqlc，CI 用 $want_sqlc"
 
+evidence start "${options[@]}" || abort_check
+if ((full)); then
+  [[ -n $(ci_version 'govulncheck') && -n $(ci_version 'actionlint/cmd/actionlint') ]] || {
+    echo "无法从 CI 确定全量检查工具版本"
+    abort_check
+  }
+fi
 failed=()
 
 # step <名字> <命令…>：跑一步，输出进日志，失败时只打印能定位问题的那几行。
@@ -55,7 +73,14 @@ step() {
   local name=$1; shift
   local log=$logs/$name.log start=$SECONDS
   printf '== %-14s ' "$name"
+  if evidence lookup "$name"; then
+    echo "reused"
+    return
+  elif [[ $? != 1 ]]; then
+    abort_check
+  fi
   if "$@" >"$log" 2>&1; then
+    evidence record "$name" || abort_check
     echo "ok ($((SECONDS - start))s)"
   else
     echo "FAIL ($((SECONDS - start))s)  完整输出：$log"
@@ -125,8 +150,10 @@ if ((full)); then
 fi
 
 if ((${#failed[@]})); then
+  evidence finish --failed || abort_check
   echo "失败：${failed[*]}"
   echo "CHECK DONE exit=1"
   exit 1
 fi
+evidence finish || abort_check
 echo "CHECK DONE exit=0"
